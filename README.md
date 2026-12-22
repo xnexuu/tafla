@@ -1,20 +1,43 @@
+<img src="assets/brand/tafla.png" alt="" width="88">
+
 # Tafla
 
 Nieoficjalny odtwarzacz muzyki na Windows, napisany w Ruście. Układ znany z aplikacji na komputer, wygląd z przezroczystego szkła i tło w kolorach okładki tego, co akurat gra.
 
-> **Projekt w budowie.** W tym repozytorium jest na razie kod Sonory, na której opiera się Tafla. Nowy wygląd pojawi się tu, gdy będzie działał.
+**[Pobierz Tafla-Setup.exe](https://github.com/xnexuu/tafla/releases/latest)**
 
-## Co powstaje
+## Co potrafi
 
-- trzy szklane panele: biblioteka, lista utworów i „teraz gra”
-- tło w kolorach okładki, wersja ciemna i jasna oraz stałe palety do wyboru
-- strona główna, fragment tekstu i informacje o wykonawcy
-- aktywność znajomych
+- biblioteka, playlisty, polubione utwory i wyszukiwarka z twojego konta
+- tło w kolorach okładki, wersja ciemna i jasna oraz sześć stałych palet
+- tekst piosenki w panelu albo na środku ekranu, z podświetlaniem słów
+- korektor z 10 suwakami, gotowymi brzmieniami i własnymi profilami
+- jakość bezstratna przez Soloist, odtwarzacz od Spotify
+- status na Discordzie, mini odtwarzacz i automatyczne aktualizacje
 
-## Wymagania
+## Instalacja
 
-- Windows 10 lub 11
-- konto Spotify Premium, jeśli chcesz słuchać muzyki ze Spotify
+1. Pobierz **Tafla-Setup.exe** z [najnowszego wydania](https://github.com/xnexuu/tafla/releases/latest) i uruchom go.
+2. Windows może ostrzec przed nieznanym wydawcą, bo aplikacja nie ma płatnego podpisu. Sprawdź, czy plik pochodzi z tego repozytorium, a potem kliknij **Więcej informacji → Uruchom mimo to**.
+3. Kliknij **Połącz ze Spotify** i zaloguj się w przeglądarce, na stronie Spotify.
+
+Potrzebujesz Windows 10 lub 11 i konta **Spotify Premium**.
+
+## Gdy muzyka nie chce grać
+
+Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim powie, a ustawiasz go raz:
+
+1. **Pobierz**: program przychodzi prosto ze Spotify.
+2. **Otwórz stronę Spotify**, zaloguj się na to samo konto, zaakceptuj warunki i utwórz klucz (API key).
+3. **Wklej klucz**: Tafla dokończy resztę.
+
+Klucz działa jak hasło, więc nikomu go nie pokazuj. Jeśli łączenie utknie, wyłącz na chwilę VPN.
+
+Przy Soloist korektor i wizualizator nie działają na muzykę ze Spotify, tylko na pliki z komputera.
+
+## Czego nie ma
+
+Teledysków, AI DJ-a i podcastów. Aktywność znajomych jest eksperymentalna i może nie działać. Planem i płatnościami zarządzasz na stronie Spotify.
 
 ## Kompilacja
 
@@ -32,4 +55,4 @@ Tafla nie jest powiązana ze Spotify ani z autorami Sonory i nie jest przez nich
 
 ---
 
-*Tafla is an unofficial, work-in-progress fork of [Sonora](https://github.com/sonorahq/sonora), a native music client written in Rust, licensed under GPL-3.0. It is not affiliated with Spotify or the Sonora project.*
+*Tafla is an unofficial fork of [Sonora](https://github.com/sonorahq/sonora), a native music client written in Rust, restyled in clear glass and licensed under GPL-3.0. It is not affiliated with Spotify or the Sonora project.*
