@@ -425,6 +425,7 @@ impl DetailView {
         });
         self.table.update(cx, |table, cx| {
             let delegate = table.delegate_mut();
+            delegate.source_mut().count_repeats(cx);
             delegate.clear_selection();
             if let Some((at, ids)) = &moved {
                 delegate.select_span(*at, at + ids.len() - 1);

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use music::{Contributor, Track};
@@ -11,6 +12,9 @@ pub(crate) struct TrackSieve {
     pub favorites: bool,
     /// Keep only downloaded tracks, which the source applies for the same reason.
     pub downloaded: bool,
+    /// Keep only songs the list holds more than once, which the source applies for it alone sees
+    /// the whole list.
+    pub repeated: bool,
     /// Keep only the tracks this person added.
     pub person: Option<Arc<Contributor>>,
 }
@@ -21,6 +25,7 @@ impl TrackSieve {
             || self.hide_explicit
             || self.favorites
             || self.downloaded
+            || self.repeated
             || self.person.is_some()
     }
 
@@ -44,13 +49,36 @@ impl TrackSieve {
     }
 }
 
+/// What tells one song from another across its releases: its title and its first artist, whatever
+/// their case.
+pub(super) fn song(track: &Track) -> (String, String) {
+    let artist = match track.artist_refs.first() {
+        Some(artist) => artist.name.to_lowercase(),
+        None => track.artists.to_lowercase(),
+    };
+    (track.name.trim().to_lowercase(), artist)
+}
+
+/// The songs `tracks` holds more than once.
+pub(super) fn repeats<'a>(tracks: impl Iterator<Item = &'a Track>) -> HashSet<(String, String)> {
+    let mut seen = HashSet::new();
+    let mut twice = HashSet::new();
+    for track in tracks {
+        let song = song(track);
+        if !seen.insert(song.clone()) {
+            twice.insert(song);
+        }
+    }
+    twice
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
     use music::Contributor;
 
-    use super::TrackSieve;
+    use super::{TrackSieve, repeats, song};
     use crate::shared::tracks::fixture::track;
 
     #[test]
@@ -66,6 +94,27 @@ mod tests {
         assert!(sieve.keeps(&track(120, false, true)));
         assert!(!sieve.keeps(&track(59, false, true)));
         assert!(!sieve.keeps(&track(181, false, true)));
+    }
+
+    #[test]
+    fn a_song_repeats_by_its_title_and_artist() {
+        let named = |name: &str, artist: &str| {
+            let mut track = track(120, false, true);
+            track.name = name.into();
+            track.artists = artist.into();
+            track.artist_refs = Default::default();
+            track
+        };
+        let tracks = [
+            named("Trap Queen", "Fetty Wap"),
+            named("trap queen", "Fetty Wap"),
+            named("Trap Queen", "Somebody Else"),
+            named("Trap Queen - Slowed", "Fetty Wap"),
+        ];
+        let twice = repeats(tracks.iter());
+
+        assert_eq!(twice.len(), 1);
+        assert!(twice.contains(&song(&tracks[0])) && twice.contains(&song(&tracks[1])));
     }
 
     #[test]

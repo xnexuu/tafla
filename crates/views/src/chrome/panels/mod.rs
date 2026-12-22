@@ -24,7 +24,7 @@ use gpui::{
 use i18n::t;
 use router::Destination;
 use state::{Item, Slot, Sonora, Variant};
-use ui::{ActiveTheme as _, Button, Flight, Glass as _, Springs, Sprung, Text};
+use ui::{ActiveTheme as _, Button, Flight, Glass as _, MenuItem, Springs, Sprung, Text};
 
 pub(crate) use self::tools::Look;
 use self::tools::tool;
@@ -1313,6 +1313,21 @@ pub(crate) fn control(
         .disabled(!tool.enabled(cx))
         .on_click(move |_, window, cx| tool.press(window, cx));
     Some(button.into_any_element())
+}
+
+/// Whether `item` shows now and does something when pressed, which a separator does not.
+pub(crate) fn pressable(item: Item, window: &Window, cx: &App) -> bool {
+    present(item, window, cx) && tool(item).pressable()
+}
+
+/// `item` as a row of a menu, marked while what it opens is on show.
+pub(crate) fn menu_item(item: Item, cx: &App) -> MenuItem {
+    let tool = tool(item);
+    MenuItem::new(item.id(), i18n::lookup(tool.label(), None))
+        .icon(tool.icon())
+        .selected(tool.on(cx) == Some(true))
+        .when(!tool.enabled(cx), MenuItem::disabled)
+        .on_click(move |_, window, cx| tool.press(window, cx))
 }
 
 /// Whether what `item` opens is on show, or `None` for an item that opens nothing to light it by.

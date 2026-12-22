@@ -1,7 +1,8 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window, div,
+    AnyElement, App, Context, Entity, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
+    Window, div,
 };
 use i18n::t;
 use music::features::TrackOpensDetails;
@@ -22,12 +23,13 @@ type OpenMenu<V> = fn(&mut V, Point<Pixels>, &mut Window, &mut Context<V>);
 /// recommended the song. The fullscreen player draws the same block where the
 /// bar has it, so the two read as one. Its two lines are spaced like a track row's stacked title
 /// and artists. `centered` keeps the title centred without moving the
-/// heart into it, and a right click on the title calls `open_menu`.
+/// heart into it, and a right click on the title calls `open_menu`. `beside` stands after the heart.
 pub(crate) fn track_details<V: 'static>(
     track: Option<&music::Track>,
     playback: &Entity<Playback>,
     centered: bool,
     open_menu: OpenMenu<V>,
+    beside: Option<AnyElement>,
     cx: &mut Context<V>,
 ) -> gpui::Div {
     let theme = cx.theme();
@@ -74,6 +76,7 @@ pub(crate) fn track_details<V: 'static>(
             .text_color(muted)
             .truncate(),
     };
+    let buttons = 1. + f32::from(u8::from(beside.is_some()));
     let actions = div()
         .flex()
         .flex_none()
@@ -82,15 +85,16 @@ pub(crate) fn track_details<V: 'static>(
         .when(explicit, |this| {
             this.child(div().flex_none().child(Badge::explicit()))
         })
-        .child(LikeButton::new(track, playback, cx));
+        .child(LikeButton::new(track, playback, cx))
+        .children(beside);
     let headline = match centered {
         true => {
             // Equal clearance on both sides keeps the title itself centered. Actions sit
             // outside its measured width and remain reachable even for a truncated title.
             let clearance = theme.metrics.control_small
                 * match explicit {
-                    true => 2.,
-                    false => 1.,
+                    true => buttons + 1.,
+                    false => buttons,
                 }
                 + theme.metrics.pad;
             div().w_full().flex().justify_center().px(clearance).child(

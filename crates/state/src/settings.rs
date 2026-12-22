@@ -416,6 +416,8 @@ const DEFAULT_VOLUME: f32 = 0.7;
 const MIN_FRAME_RATE: u32 = 15;
 /// How many chosen search results the history keeps, across every provider.
 const PICKS: usize = 40;
+/// How many playlists last added to are kept, which is more than a menu shows without scrolling.
+const FILLED: usize = 20;
 const DEFAULT_SIDEBAR_WIDTH: f32 = 292.;
 const DEFAULT_SIDEBAR_RIGHT_WIDTH: f32 = 304.;
 const DEFAULT_FONT_SIZE: f32 = 14.;
@@ -1276,6 +1278,8 @@ struct StateValues {
     theme_variants: HashMap<String, String>,
     /// The search results the listener chose, newest first, without repeats.
     picks: Vec<Picked>,
+    /// The playlists songs were last added to, by id text, newest first.
+    filled: Vec<String>,
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
     /// Whether the equalizer screen shows its advanced controls, off so a first look shows only
@@ -1320,6 +1324,7 @@ impl Default for StateValues {
             system_theme: ThemeKind::Dark.id().to_owned(),
             theme_variants: HashMap::new(),
             picks: Vec::new(),
+            filled: Vec::new(),
             silenced_requirements: Vec::new(),
             equalizer_advanced: false,
             equalizer_scratch: None,
@@ -3143,6 +3148,22 @@ impl AppSettings {
             },
         );
         picks.truncate(PICKS);
+        self.save_state_quietly(cx);
+    }
+
+    /// The playlists songs were last added to, newest first.
+    pub fn filled_playlists(&self) -> &[String] {
+        &self.state.filled
+    }
+
+    /// Notes that songs went into the playlist `id`, which then leads the menus that offer
+    /// playlists. Like `remember_pick`, it wakes no observers.
+    pub fn remember_filled(&mut self, id: &music::ItemId, cx: &mut Context<Self>) {
+        let id = id.text().to_string();
+        let filled = &mut self.state.filled;
+        filled.retain(|known| *known != id);
+        filled.insert(0, id);
+        filled.truncate(FILLED);
         self.save_state_quietly(cx);
     }
 

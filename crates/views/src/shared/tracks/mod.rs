@@ -4,7 +4,7 @@ mod sort;
 
 use i18n::t;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::hash::{BuildHasher as _, DefaultHasher, Hash as _, Hasher as _, RandomState};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -318,6 +318,8 @@ pub(crate) struct TrackSource {
     table: Option<WeakEntity<TableState<TrackSource>>>,
     sieve: TrackSieve,
     spread: RefCell<Option<Spread>>,
+    /// The songs the list holds more than once, found while the Repeated filter is on.
+    repeats: HashSet<(String, String)>,
     /// The first row the playing track sits on, kept for the rows and the track it was found for.
     playing: RefCell<Option<(Stamp, TrackId, Option<usize>)>>,
     /// Keys the Random sort, so the shuffle holds still until the page is opened again or
@@ -411,6 +413,7 @@ impl TrackSource {
             table: None,
             sieve: TrackSieve::default(),
             spread: RefCell::new(None),
+            repeats: HashSet::new(),
             playing: RefCell::new(None),
             seed: RandomState::new(),
         }
@@ -585,6 +588,15 @@ impl TrackSource {
             Numbering::Disc if sectioned => Some(track.track_number.to_string().into()),
             Numbering::Disc => Some(format!("{}.{}", disc(track), track.track_number).into()),
         }
+    }
+
+    /// Finds the songs the list holds more than once again, after its rows changed. It does
+    /// nothing while the Repeated filter is off.
+    pub(crate) fn count_repeats(&mut self, cx: &App) {
+        self.repeats = match self.sieve.repeated {
+            true => sieve::repeats(self.provider.tracks(cx).iter()),
+            false => HashSet::new(),
+        };
     }
 
     /// Whether the Favorites only filter is on, so a change to the favorites changes the rows.
@@ -1001,6 +1013,9 @@ impl TableSource for TrackSource {
             if self.sieve.favorites && !self.starred(track, cx) {
                 return false;
             }
+            if self.sieve.repeated && !self.repeats.contains(&sieve::song(track)) {
+                return false;
+            }
             let shelf = track.id.as_ref().map_or(Shelf::Streaming, Shelf::of_track);
             if (self.sieve.downloaded || self.downloads_only(shelf, cx))
                 && !track
@@ -1053,13 +1068,20 @@ impl TableSource for TrackSource {
                 on: self.sieve.downloaded,
             }));
         }
+        if self.playlist.is_some() {
+            axes.push(Filter::Flag(FlagAxis {
+                key: "filter-repeated",
+                label: t!("filter-repeated"),
+                on: self.sieve.repeated,
+            }));
+        }
         if self.shelved {
             axes.extend(self.reach.axes(self.provider.tracks(cx).mixed()));
         }
         axes
     }
 
-    fn filter(&mut self, change: FilterChange, _cx: &App) -> bool {
+    fn filter(&mut self, change: FilterChange, cx: &App) -> bool {
         if self.reach.filter(&change) {
             return true;
         }
@@ -1078,6 +1100,11 @@ impl TableSource for TrackSource {
             }
             FilterChange::Flag("filter-downloaded", value) => {
                 self.sieve.downloaded = value;
+                true
+            }
+            FilterChange::Flag("filter-repeated", value) => {
+                self.sieve.repeated = value;
+                self.count_repeats(cx);
                 true
             }
             FilterChange::Reset => {

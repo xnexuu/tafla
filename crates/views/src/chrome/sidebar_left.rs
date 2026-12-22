@@ -357,9 +357,8 @@ impl SidebarLeft {
         cx.refresh_windows();
     }
 
-    /// The sidebar's two slots of navigation items: one row of icons in the full sidebar, whose
-    /// room goes to the library, and a column of them on the rail with a rule between the slots.
-    /// Home and Search are left out, since the title bar always has them. While the bars are
+    /// The sidebar's two slots of navigation items as a column of icons on the rail, with a rule
+    /// between the slots. The full sidebar keeps them in the menu `pages` draws. While the bars are
     /// arranged both slots show as tiles, empty or not.
     fn navigation(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let folded = self.folded();
@@ -387,11 +386,16 @@ impl SidebarLeft {
             rows.push(self.gap(cx));
             return rows;
         }
-        let draw = |slot: Slot, cx: &App| -> Vec<AnyElement> {
-            panels::items(slot, cx)
-                .into_iter()
-                .filter(|item| !matches!(item, Item::Home | Item::Search))
-                .filter_map(|item| panels::control(item, slot, Variant::Compact, window, cx))
+        // The full sidebar offers them in the menu at the end of its heading.
+        if !folded {
+            return rows;
+        }
+        let draw = |wanted: Slot, cx: &App| -> Vec<AnyElement> {
+            placed(window, cx)
+                .filter(|(slot, _)| *slot == wanted)
+                .filter_map(|(slot, item)| {
+                    panels::control(item, slot, Variant::Compact, window, cx)
+                })
                 .collect()
         };
         let top = draw(Slot::Sidebar, cx);
@@ -399,29 +403,13 @@ impl SidebarLeft {
         if top.is_empty() && library.is_empty() {
             return rows;
         }
-        match folded {
-            true => {
-                let ruled = !top.is_empty() && !library.is_empty();
-                rows.extend(top);
-                if ruled {
-                    rows.push(self.divider(cx));
-                }
-                rows.extend(library);
-                rows.push(self.divider(cx));
-            }
-            false => {
-                rows.push(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(panels::spacing(window))
-                        .children(top)
-                        .children(library)
-                        .into_any_element(),
-                );
-                rows.push(self.gap(cx));
-            }
+        let ruled = !top.is_empty() && !library.is_empty();
+        rows.extend(top);
+        if ruled {
+            rows.push(self.divider(cx));
         }
+        rows.extend(library);
+        rows.push(self.divider(cx));
         rows
     }
 
@@ -464,7 +452,7 @@ impl SidebarLeft {
 
     /// The heading over the list with the ways to search it, add to it and sort it, and the chips
     /// that narrow it.
-    fn head(&self, cx: &mut Context<Self>) -> Div {
+    fn head(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = *cx.theme();
         let round = |id: &'static str, icon: &'static str, tooltip: &'static str| {
             Button::new(id)
@@ -516,9 +504,29 @@ impl SidebarLeft {
                             }),
                         ),
                     )
-                    .child(self.sort_picker(cx)),
+                    .child(self.sort_picker(cx))
+                    .children(self.pages(window, cx)),
             )
             .child(self.chips(cx))
+    }
+
+    /// The pages the bars place in the sidebar as one menu, which leaves the chips the only row
+    /// under the heading. The rail draws them as icons of their own, and so does arranging.
+    fn pages(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        if panels::tiled(cx) {
+            return None;
+        }
+        let items: Vec<MenuItem> = placed(window, cx)
+            .map(|(_, item)| panels::menu_item(item, cx))
+            .collect();
+        (!items.is_empty()).then(|| {
+            Picker::icon("sidebar-pages", &self.popovers, "icons/ellipsis.svg")
+                .tooltip("common-more")
+                .width(Picker::NARROW)
+                .tint(cx.theme().muted_foreground)
+                .items(items)
+                .into_any_element()
+        })
     }
 
     /// The shelf a playlist made here goes to: the streaming one while there is an account or a
@@ -947,6 +955,20 @@ impl SidebarLeft {
     }
 }
 
+/// The items the sidebar's two slots hold that have something to show, each with its slot. Home
+/// and Search are left out, since the title bar always has them.
+fn placed<'a>(window: &'a Window, cx: &'a App) -> impl Iterator<Item = (Slot, Item)> + 'a {
+    [Slot::Sidebar, Slot::Library]
+        .into_iter()
+        .flat_map(|slot| {
+            panels::items(slot, cx)
+                .into_iter()
+                .map(move |item| (slot, item))
+        })
+        .filter(|(_, item)| !matches!(item, Item::Home | Item::Search))
+        .filter(|(_, item)| panels::pressable(*item, window, cx))
+}
+
 impl Render for SidebarLeft {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
@@ -968,7 +990,7 @@ impl Render for SidebarLeft {
         let overlaid = self.overlays();
         let rail = self.folded();
         let bottom = super::Chrome::sidebar_bottom(cx);
-        let head = (!rail).then(|| self.head(cx));
+        let head = (!rail).then(|| self.head(window, cx));
         let perch = ui::return_top("sidebar-return-top", &self.scrollbar, cx);
         // Fade through the layout change using the spring's actual width, so reversing
         // the grip reverses the fade too.

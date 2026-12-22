@@ -1,5 +1,9 @@
 # track menu
 menu-new-playlist = New playlist
+menu-remove-copies-from-playlist = { $count ->
+    [one] Remove { $count } copy from playlist
+   *[other] Remove all { $count } copies from playlist
+}
 menu-new-folder = New folder
 menu-import-playlist = Import playlist…
 menu-playlist-from-folder = Playlist from folder…

@@ -13,11 +13,11 @@ use gpui::{
 };
 use i18n::t;
 use music::features::Radio;
-use music::{Contributor, RadioSeed, Shape, Track};
+use music::{Contributor, RadioSeed, Shape, Track, TrackId};
 use router::{Destination, LibraryTab, Link as _};
 use state::{
-    ListenMode, Playback, Queue, QueuePosition, QueueSections as Sections, QueueSlot as Slot,
-    QueueView, Shelf, Sonora, Whence,
+    Addition, ListenMode, Playback, Queue, QueuePosition, QueueSections as Sections,
+    QueueSlot as Slot, QueueView, Shelf, Sonora, Whence,
 };
 use ui::{
     ActiveTheme as _, Avatar, Button, Card, ClippedText, Deselect, Dismiss, DraggedPin, Edge,
@@ -31,6 +31,7 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::effects;
 use crate::shared::menus::ItemMenu;
 use crate::shared::pins::Pinned as _;
+use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 
 use super::sheet::FADE;
 use super::{PanelFrame, PanelHeader};
@@ -312,6 +313,22 @@ impl QueuePanel {
                 },
             )
             .child(
+                Button::new("save-queue")
+                    .ghost()
+                    .small()
+                    .icon("icons/list-plus.svg")
+                    .tooltip("queue-save")
+                    .tint(theme.muted_foreground)
+                    .disabled(!self.savable(cx))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let edit = Edit::Create {
+                            addition: Addition::Tracks(this.kept_tracks(cx)),
+                            shelf: Shelf::Streaming,
+                        };
+                        PlaylistEditor::open(edit, window, cx);
+                    })),
+            )
+            .child(
                 Button::new("reset-queue")
                     .ghost()
                     .small()
@@ -333,6 +350,31 @@ impl QueuePanel {
                         this.queue.update(cx, |queue, cx| queue.clear_upcoming(cx));
                     })),
             )
+    }
+
+    /// The songs a playlist made of the queue holds: the one playing and those to come, each
+    /// once. Local files and stations stay out, since no streamed playlist takes them.
+    fn kept_tracks(&self, cx: &App) -> Vec<TrackId> {
+        let mut seen = HashSet::new();
+        self.queue_tracks(cx)
+            .filter(|id| seen.insert(id.clone()))
+            .collect()
+    }
+
+    /// Whether the queue has a song `kept_tracks` would keep and an account to keep it on.
+    fn savable(&self, cx: &App) -> bool {
+        let session = Sonora::global(cx).session.read(cx);
+        session.client_of(Shelf::Streaming).is_some() && self.queue_tracks(cx).next().is_some()
+    }
+
+    fn queue_tracks<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = TrackId> + 'a {
+        let queue = self.queue.read(cx);
+        queue
+            .current()
+            .into_iter()
+            .chain(queue.upcoming())
+            .filter_map(|track| track.id.clone())
+            .filter(|id| !id.plays_locally())
     }
 
     /// The upcoming occurrence ids in the order the queue lists them.

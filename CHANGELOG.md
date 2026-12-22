@@ -25,6 +25,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Search, sort and play from a toolbar above playlists and liked songs.
 - See who shares a playlist, and show only the songs one added.
 - Leave a playlist someone else shared with you.
+- Add the playing song to a playlist from the player bar, last used playlists first.
+- Save the queue as a playlist.
+- Filter a playlist to the songs it holds more than once.
 
 ### Changed
 
@@ -34,6 +37,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Settings open in a window over the page you were on.
 - The equalizer button sits in the player bar by default.
 - Click who added a song to open their profile.
+- The library's pages moved from a row of icons into the menu beside its sort button.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
 
 ### Fixed

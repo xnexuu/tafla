@@ -17,7 +17,8 @@ use state::{
     Sonora, Variant,
 };
 use ui::{
-    Artwork, Button, Flight, Glass as _, Pinnable, Popup, Room, Scrollbar, ScrubberState, Sprung,
+    Artwork, Button, Flight, Glass as _, Picker, Pinnable, Popovers, Popup, Room, Scrollbar,
+    ScrubberState, Sprung,
 };
 
 use crate::chrome::Chrome;
@@ -133,6 +134,7 @@ pub(crate) struct PlayerBar {
     /// The next button and the panel that opens over it.
     next: Entity<NextPeek>,
     context_menu: Option<(music::Track, Point<Pixels>)>,
+    popovers: Popovers,
     /// The clocks and the seek bar, which follow the position without redrawing the bar.
     timeline: Entity<Timeline>,
     volume: ScrubberState,
@@ -218,6 +220,7 @@ impl PlayerBar {
             sessions,
             next,
             context_menu: None,
+            popovers: Popovers::default(),
             timeline,
             volume: ScrubberState::new("volume"),
             over_volume: None,
@@ -425,7 +428,32 @@ impl PlayerBar {
     /// The title and artist block beside the cover.
     fn details(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.playback.read(cx).shown_track(cx);
-        track_details(shown.as_ref(), &self.playback, false, Self::menu_at, cx)
+        let add = shown.as_ref().and_then(|track| self.add_button(track, cx));
+        track_details(
+            shown.as_ref(),
+            &self.playback,
+            false,
+            Self::menu_at,
+            add,
+            cx,
+        )
+    }
+
+    /// The button beside the heart that lists the playlists the song playing can go to, those it
+    /// is in checked.
+    fn add_button(&self, track: &music::Track, cx: &App) -> Option<AnyElement> {
+        let menu = self.track_menu.playlists_for(track, cx)?;
+        let menus = self.track_menu.clone();
+        Some(
+            Picker::icon("add-playing", &self.popovers, "icons/plus.svg")
+                .tooltip_above("player-add-to-playlist")
+                .tint(cx.theme().muted_foreground)
+                .left()
+                .sticky()
+                .menu(menu)
+                .on_open(move |_, _, cx| menus.reset(cx))
+                .into_any_element(),
+        )
     }
 
     fn menu_at(&mut self, position: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) {
@@ -1257,11 +1285,13 @@ impl Render for PlayerBar {
                         })
                         .child({
                             let shown = self.playback.read(cx).shown_track(cx);
+                            let add = shown.as_ref().and_then(|track| self.add_button(track, cx));
                             let details = track_details(
                                 shown.as_ref(),
                                 &self.playback,
                                 true,
                                 Self::menu_at,
+                                add,
                                 cx,
                             )
                             .w_full();
@@ -1325,6 +1355,7 @@ impl Render for PlayerBar {
                                         &self.playback,
                                         false,
                                         Self::menu_at,
+                                        shown.as_ref().and_then(|track| self.add_button(track, cx)),
                                         cx,
                                     )
                                     // The two lines stand flush, so they read as one block

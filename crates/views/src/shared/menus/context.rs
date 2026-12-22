@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -131,6 +133,20 @@ pub(crate) struct ItemMenu {
     playlist_scrollbar: Entity<Scrollbar>,
     playlist_search: MenuSearch,
     folder_search: MenuSearch,
+    /// The playlists last added to when the menu opened, newest first. They lead the playlists
+    /// offered, and hold still while the menu is up so no row moves under the pointer.
+    recent: Rc<RefCell<Vec<String>>>,
+}
+
+/// The playlists songs were last added to, newest first.
+fn recent_playlists(cx: &App) -> Vec<String> {
+    let settings = Sonora::global(cx).settings.read(cx);
+    settings.filled_playlists().to_vec()
+}
+
+fn remember_filled(playlist: &ItemId, cx: &mut App) {
+    let settings = Sonora::global(cx).settings.clone();
+    settings.update(cx, |settings, cx| settings.remember_filled(playlist, cx));
 }
 
 impl ItemMenu {
@@ -143,6 +159,7 @@ impl ItemMenu {
             playlist_scrollbar,
             playlist_search: MenuSearch::new("menu-search-playlists", cx),
             folder_search: MenuSearch::new("menu-search-folders", cx),
+            recent: Rc::new(RefCell::new(recent_playlists(cx))),
         }
     }
 
@@ -153,6 +170,7 @@ impl ItemMenu {
         self.folder_search.reset();
         self.artist_submenu.reset();
         self.link_submenu.reset();
+        *self.recent.borrow_mut() = recent_playlists(cx);
         self.playlist_scrollbar
             .read(cx)
             .scroll()
@@ -201,22 +219,31 @@ impl ItemMenu {
         {
             return self.build(tracks, None, None, None, columns, cx);
         }
-        let remove = MenuItem::new(
-            "remove-from-playlist",
-            t!("menu-remove-tracks-from-playlist", count = count),
-        )
-        .icon("icons/x.svg")
-        .when_else(
-            ids.is_empty() || !detail.read(cx).playlist_tracks_complete(),
-            MenuItem::disabled,
-            |item| {
-                item.on_click(move |_, _, cx| {
-                    detail.update(cx, |detail, cx| {
-                        detail.remove_tracks_from_playlist(ids.clone(), cx)
-                    });
-                })
-            },
-        );
+        // The provider takes out every copy of a song, so the item says so where there are more.
+        let picked: HashSet<&TrackId> = ids.iter().collect();
+        let copies = detail
+            .read(cx)
+            .tracks()
+            .iter()
+            .filter(|track| track.id.as_ref().is_some_and(|id| picked.contains(id)))
+            .count();
+        let label = match copies > ids.len() {
+            true => t!("menu-remove-copies-from-playlist", count = copies),
+            false => t!("menu-remove-tracks-from-playlist", count = count),
+        };
+        let remove = MenuItem::new("remove-from-playlist", label)
+            .icon("icons/x.svg")
+            .when_else(
+                ids.is_empty() || !detail.read(cx).playlist_tracks_complete(),
+                MenuItem::disabled,
+                |item| {
+                    item.on_click(move |_, _, cx| {
+                        detail.update(cx, |detail, cx| {
+                            detail.remove_tracks_from_playlist(ids.clone(), cx)
+                        });
+                    })
+                },
+            );
         self.build(tracks, Some(remove), None, None, columns, cx)
     }
 
@@ -256,7 +283,7 @@ impl ItemMenu {
         cx: &App,
     ) -> Menu {
         let library = Sonora::global(cx).library.clone();
-        let playlists: Vec<Playlist> = library
+        let mut playlists: Vec<Playlist> = library
             .read(cx)
             .state(shelf)
             .playlists()
@@ -264,6 +291,12 @@ impl ItemMenu {
             .filter(|playlist| playlist.takes_tracks())
             .cloned()
             .collect();
+        let recent = self.recent.borrow();
+        playlists.sort_by_key(|playlist| {
+            let id = playlist.id.text();
+            let known = recent.iter().position(|known| known.as_str() == &*id);
+            known.unwrap_or(usize::MAX)
+        });
         let ids = match &addition {
             Addition::Tracks(ids) => ids.clone(),
             Addition::Album(_) => Vec::new(),
@@ -333,6 +366,7 @@ impl ItemMenu {
                                     cx,
                                 )
                             });
+                            remember_filled(&playlist.id, cx);
                         });
                     }
                     match ids.is_empty() {
@@ -368,6 +402,7 @@ impl ItemMenu {
                                         cx,
                                     )
                                 });
+                                remember_filled(&playlist.id, cx);
                             })
                         }
                     }
@@ -389,6 +424,17 @@ impl ItemMenu {
             ),
             None => copy_link_item("copy-track-link", MediaKind::Track, target, cx),
         }
+    }
+
+    /// The playlists `track` can go to as a menu of its own, or `None` for one no playlist takes.
+    pub(crate) fn playlists_for(&self, track: &Track, cx: &App) -> Option<Menu> {
+        let id = track.id.clone()?;
+        let shelf = match id.is_local() {
+            true => Shelf::Local,
+            false if id.plays_locally() => return None,
+            false => Shelf::Streaming,
+        };
+        Some(self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), cx))
     }
 
     /// The state of the Copy link submenu, for a menu built outside this one such as an
