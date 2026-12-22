@@ -1500,14 +1500,7 @@ impl RenderOnce for Artwork {
             move || match overlay {
                 true => div().w(size).h(tall).into_any_element(),
                 false => blank(size, tall, rounded, muted, glyph, fallback.clone())
-                    .when(accent, |this| {
-                        let [from, to] = ACCENT_TILE;
-                        this.bg(linear_gradient(
-                            ACCENT_ANGLE,
-                            linear_color_stop(rgb(from), 0.),
-                            linear_color_stop(rgb(to), 1.),
-                        ))
-                    })
+                    .when(accent, accented)
                     .into_any_element(),
             }
         };
@@ -1590,7 +1583,7 @@ impl RenderOnce for Artwork {
                 .into_any_element()
             }
             None => refined(
-                blank(size, tall, rounded, muted, glyph, fallback),
+                blank(size, tall, rounded, muted, glyph, fallback).when(accent, accented),
                 interactivity,
             )
             .into_any_element(),
@@ -1604,6 +1597,16 @@ fn refined<T: Styled + InteractiveElement>(mut element: T, mut caller: Interacti
     caller.base_style = style;
     *element.interactivity() = caller;
     element
+}
+
+/// Lays the favorites' colours over a blank tile.
+fn accented(tile: Div) -> Div {
+    let [from, to] = ACCENT_TILE;
+    tile.bg(linear_gradient(
+        ACCENT_ANGLE,
+        linear_color_stop(rgb(from), 0.),
+        linear_color_stop(rgb(to), 1.),
+    ))
 }
 
 fn blank(

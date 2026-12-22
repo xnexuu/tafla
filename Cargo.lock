@@ -7539,6 +7539,7 @@ dependencies = [
  "soloist",
  "sound",
  "spotifyapis",
+ "sys-locale",
  "tokio",
 ]
 

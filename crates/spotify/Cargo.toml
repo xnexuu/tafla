@@ -33,6 +33,7 @@ soloist.workspace = true
 sound.workspace = true
 spotifyapis.workspace = true
 tokio.workspace = true
+sys-locale.workspace = true
 
 [dev-dependencies]
 rustls.workspace = true

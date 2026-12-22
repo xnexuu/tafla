@@ -1,7 +1,7 @@
 //! Casita Home feed messages.
 
 use anyhow::Result;
-use reqwest::header::HeaderMap;
+use reqwest::header::{ACCEPT_LANGUAGE, HeaderMap, HeaderValue};
 
 use super::component;
 use crate::{Session, http};
@@ -241,12 +241,17 @@ pub struct Item {
 }
 
 impl Session {
-    /// Loads personalized shelves for a timezone.
-    pub async fn home(&self, timezone: &str) -> Result<ResolvedHome> {
+    /// Loads personalized shelves for a timezone, with their titles in `language` where Spotify
+    /// has them in it.
+    pub async fn home(&self, timezone: &str, language: Option<&str>) -> Result<ResolvedHome> {
+        let mut headers = HeaderMap::new();
+        if let Some(language) = language.and_then(|language| HeaderValue::from_str(language).ok()) {
+            headers.insert(ACCEPT_LANGUAGE, language);
+        }
         http::get(
             self,
             &format!("{}?timezone={}", ENDPOINT, component(timezone)),
-            HeaderMap::new(),
+            headers,
         )
         .await
     }

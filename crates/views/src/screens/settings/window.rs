@@ -21,7 +21,7 @@ use ui::{
 };
 
 use super::{Layout, SettingsHeader, SettingsView};
-use crate::chrome::panel_radius;
+use crate::chrome::{PlayerBar, panel_radius};
 use crate::screens::equalizer::EqualizerView;
 use crate::shells::shell_context;
 
@@ -168,6 +168,7 @@ impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let pane = extent(window, cx);
+        let bar = clear_bar(window, cx);
         let radius = panel_radius(cx);
         let hidden = self.hidden(window, cx);
         let arriving = hidden > 0.;
@@ -199,7 +200,10 @@ impl Render for SettingsWindow {
         // inside a layer, which the pane is while it arrives, and one blur serves both.
         let scrim = Shield::new("settings-scrim")
             .absolute()
-            .inset_0()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bottom(bar)
             .bg(match blurred {
                 true => theme.overlay.opacity(DIM),
                 false => theme.overlay,
@@ -283,6 +287,7 @@ impl Render for SettingsWindow {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .pb(bar)
                     .child(Linger::new("settings-scrim-leave", stepping(scrim)).fading())
                     .child(Linger::new("settings-window-leave", stepping(panel))),
             )
@@ -298,16 +303,30 @@ pub(super) fn extent(window: &Window, cx: &App) -> Size<Pixels> {
         true => metrics.inset,
         false => metrics.gutter,
     };
-    let pane = fitted(viewport, margin);
+    let pane = fitted(viewport, clear_bar(window, cx), margin);
     size(snapped(pane.width, window), snapped(pane.height, window))
 }
 
-/// The settings window's size in an app of `viewport`, keeping `margin` on every side. A narrow
-/// app gives it all the height too, since there it reads as a page rather than a window.
-fn fitted(viewport: Size<Pixels>, margin: Pixels) -> Size<Pixels> {
+/// How much of the app's foot the window and its blur leave clear for the player bar, so the
+/// music stays at hand and a change to the bar shows on the bar itself. Nothing in an app too
+/// narrow or too short to hold both.
+fn clear_bar(window: &Window, cx: &App) -> Pixels {
+    let viewport = window.viewport_size();
+    let bar = PlayerBar::height(window, cx);
+    let holds = viewport.height - bar - cx.theme().metrics.inset * 2. >= LEAST;
+    match holds && Room::of(viewport.width).fits(Room::Roomy) {
+        true => bar,
+        false => Pixels::ZERO,
+    }
+}
+
+/// The settings window's size in an app of `viewport` whose lowest `bar` stays clear, keeping
+/// `margin` on every side. A narrow app gives it all the height too, since there it reads as a
+/// page rather than a window.
+fn fitted(viewport: Size<Pixels>, bar: Pixels, margin: Pixels) -> Size<Pixels> {
     let room = size(
         (viewport.width - margin * 2.).max(Pixels::ZERO),
-        (viewport.height - margin * 2.).max(Pixels::ZERO),
+        (viewport.height - bar - margin * 2.).max(Pixels::ZERO),
     );
     let height = match Room::of(viewport.width).fits(Room::Roomy) {
         true => (viewport.height * SHARE).max(LEAST).min(room.height),
@@ -324,19 +343,33 @@ mod tests {
 
     #[test]
     fn a_large_app_leaves_the_window_its_own_size() {
-        let pane = fitted(size(px(1600.), px(1000.)), px(24.));
+        let pane = fitted(size(px(1600.), px(1000.)), px(0.), px(24.));
         assert_eq!(pane, size(px(980.), px(820.)));
     }
 
     #[test]
     fn a_short_app_keeps_the_window_readable_inside_its_margin() {
-        assert_eq!(fitted(size(px(1200.), px(700.)), px(24.)).height, px(620.));
-        assert_eq!(fitted(size(px(1200.), px(500.)), px(24.)).height, px(452.));
+        assert_eq!(
+            fitted(size(px(1200.), px(700.)), px(0.), px(24.)).height,
+            px(620.)
+        );
+        assert_eq!(
+            fitted(size(px(1200.), px(500.)), px(0.), px(24.)).height,
+            px(452.)
+        );
+    }
+
+    #[test]
+    fn the_player_bar_keeps_its_room_under_the_window() {
+        let pane = fitted(size(px(1600.), px(900.)), px(108.), px(24.));
+        assert_eq!(pane.height, px(738.));
+        let pane = fitted(size(px(1600.), px(800.)), px(108.), px(24.));
+        assert_eq!(pane.height, px(644.));
     }
 
     #[test]
     fn a_narrow_app_is_nearly_filled() {
-        let pane = fitted(size(px(380.), px(800.)), px(12.));
+        let pane = fitted(size(px(380.), px(800.)), px(0.), px(12.));
         assert_eq!(pane, size(px(356.), px(776.)));
     }
 }

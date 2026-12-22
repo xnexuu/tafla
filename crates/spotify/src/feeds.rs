@@ -451,9 +451,10 @@ async fn read_home(
 /// Reads Casita shelf and shortcut references in Spotify's order.
 async fn casita(session: &Session) -> Result<(Vec<String>, Vec<SectionUris>)> {
     let zone = jiff::tz::TimeZone::system();
+    let language = sys_locale::get_locale();
     let response = session
         .api()
-        .home(zone.iana_name().unwrap_or("UTC"))
+        .home(zone.iana_name().unwrap_or("UTC"), language.as_deref())
         .await
         .map_err(sign_in_error)?;
     let feed = response.structure.context("Spotify Home has no sections")?;
