@@ -194,3 +194,5 @@ confirm-delete-comment = It goes from the song for everyone, and this cannot be 
 confirm-open-website-title = Open a website?
 confirm-open-website = This opens { $url } in your browser.
 confirm-continue = Continue
+confirm-leave-playlist-title = Leave this playlist?
+confirm-leave-playlist = You stop taking part in “{ $name }”. You can only come back if someone invites you again.

@@ -26,11 +26,14 @@ pub(crate) const TABLE_BORDER: Pixels = px(1.);
 const SCROLL_HOLD: Duration = Duration::from_millis(120);
 
 /// How wide a hero standing beside its table is at most, and the space between the two.
-const COLUMN: Pixels = px(340.);
+pub(super) const COLUMN: Pixels = px(340.);
 const COLUMN_GAP: Pixels = px(52.);
 /// How much of the window's height such a hero keeps for the text and the buttons under its
 /// cover, in covers of the usual size. A low window shrinks the cover for them.
 const COLUMN_TEXT: f32 = 1.4;
+/// How much more of it a hero that carries the toolbar of its list keeps, for the search field
+/// and the sort under the buttons.
+const COLUMN_BAR: f32 = 0.75;
 
 /// Draws the page's table once the page knows how it stands, see [`bleed`].
 type DrawTable = Box<dyn FnOnce(Frame, &App) -> AnyElement>;
@@ -504,14 +507,19 @@ impl RenderOnce for Page {
             let metrics = cx.theme().metrics;
             let start = lead + floats;
             let room = window.viewport_size().height - start - Chrome::bottom(cx);
-            let cover = (room - metrics.cover * COLUMN_TEXT).clamp(metrics.cover, COLUMN);
+            let hero = beside?;
+            let text = match hero.barred() {
+                true => COLUMN_TEXT + COLUMN_BAR,
+                false => COLUMN_TEXT,
+            };
+            let cover = (room - metrics.cover * text).clamp(metrics.cover, COLUMN);
             Some(
                 div()
                     .absolute()
                     .top(start)
                     .left(sides.left + metrics.inset)
                     .w(COLUMN)
-                    .child(beside?.upright(ui::snapped(cover, window)))
+                    .child(hero.upright(ui::snapped(cover, window)))
                     .into_any_element(),
             )
         });

@@ -7,10 +7,12 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::hash::{BuildHasher as _, DefaultHasher, Hash as _, Hasher as _, RandomState};
 use std::rc::Rc;
+use std::sync::Arc;
 use ui::{ActiveTheme as _, Filter, FilterChange, FlagAxis, RangeAxis, Unit};
 
 use crate::shared::cells::{
-    ArtistsCell, ArtistsUnder, ArtworkCell, IndexCell, LinkCell, LocalBadge, TextCell, TitleCell,
+    AdderCell, ArtistsCell, ArtistsUnder, ArtworkCell, IndexCell, LinkCell, LocalBadge, TextCell,
+    TitleCell,
 };
 use crate::shared::format;
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
@@ -21,7 +23,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity, div,
 };
-use music::{Album, Arrival, ArtistRef, Track, TrackId};
+use music::{Album, Arrival, ArtistRef, Contributor, Track, TrackId};
 use router::Destination;
 use state::{
     ArtistDetail, Detail, History, Library, LibraryPart, Network, Origin, Playback, Progress,
@@ -290,6 +292,9 @@ fn forget(
 }
 
 type Whence = Rc<dyn Fn(&App) -> Option<Origin>>;
+/// Does something with a person picked from a list of them, as narrowing a playlist to what they
+/// added.
+pub(crate) type PickPerson = Rc<dyn Fn(Arc<Contributor>, &mut App)>;
 
 pub(crate) struct TrackSource {
     columns: &'static [ColumnSpec<TrackField>],
@@ -310,6 +315,8 @@ pub(crate) struct TrackSource {
     /// Whether the rows are the listener's radio stations, which they put in order by dragging.
     stations: bool,
     menu: ItemMenu,
+    /// What a click on whoever added a track does.
+    pick_adder: Option<PickPerson>,
     table: Option<WeakEntity<TableState<TrackSource>>>,
     sieve: TrackSieve,
     spread: RefCell<Option<Spread>>,
@@ -403,6 +410,7 @@ impl TrackSource {
             history: None,
             stations: false,
             menu: ItemMenu::new(playlist_scrollbar, cx),
+            pick_adder: None,
             table: None,
             sieve: TrackSieve::default(),
             spread: RefCell::new(None),
@@ -605,6 +613,22 @@ impl TrackSource {
     pub(crate) fn with_playlist(mut self, detail: Entity<Detail>) -> Self {
         self.playlist = Some(detail);
         self
+    }
+
+    /// Runs `pick` with whoever added a track when their name on its row is clicked.
+    pub(crate) fn on_adder(mut self, pick: PickPerson) -> Self {
+        self.pick_adder = Some(pick);
+        self
+    }
+
+    /// Whose tracks alone the rows show, `None` for everyone's.
+    pub(crate) fn person(&self) -> Option<&Arc<Contributor>> {
+        self.sieve.person.as_ref()
+    }
+
+    /// Keeps the rows to the tracks `person` added, which the next rebuild of the table shows.
+    pub(crate) fn set_person(&mut self, person: Option<Arc<Contributor>>) {
+        self.sieve.person = person;
     }
 
     pub(crate) fn with_album(mut self, detail: Entity<Detail>) -> Self {
@@ -1162,22 +1186,16 @@ impl TableSource for TrackSource {
             TrackField::AddedAt => {
                 TextCell::new(&cell, format::stamp(self.provider.added_at(track, cx)))
                     .text_color(detail)
-                    .when_some(track.meta.added_by.clone(), TextCell::credit)
                     .into_any_element()
             }
             TrackField::LikedAt => TextCell::new(&cell, format::stamp(self.liked_at(track, cx)))
                 .text_color(detail)
                 .into_any_element(),
             TrackField::AddedBy => match track.meta.added_by.clone() {
-                Some(added) => LinkCell::new(
-                    &cell,
-                    "added-name",
-                    added.name.clone(),
-                    Destination::User(added.id.clone().into()),
-                )
-                .text_color(detail)
-                .credit(added)
-                .into_any_element(),
+                Some(added) => AdderCell::new(&cell, added)
+                    .text_color(detail)
+                    .when_some(self.pick_adder.clone(), AdderCell::on_pick)
+                    .into_any_element(),
                 None => cell.frame().into_any_element(),
             },
             TrackField::PlayedAt => TextCell::new(&cell, format::relative_stamp(track.added_at))

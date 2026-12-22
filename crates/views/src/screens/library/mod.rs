@@ -26,14 +26,15 @@ use state::{
     Playback, Scan, Shelf, Sonora,
 };
 use ui::{
-    ActiveTheme as _, Button, Card, Deck, FilterChange, LEADING, Label, Mode, Pin, Pinnable,
-    Popovers, Popup, Scrollbar, Sort, SortAxis, TableDelegate, TableEvent, TableSource, TableState,
-    Text, Vacancy, runtime, scrolled, snapped,
+    ActiveTheme as _, Button, Card, Deck, FilterChange, LEADING, Label, Listing as _, Mode, Pin,
+    Pinnable, Popovers, Popup, Scrollbar, Sort, SortAxis, TableDelegate, TableEvent, TableSource,
+    TableState, Text, Vacancy, runtime, scrolled, snapped,
 };
 
 use crate::shared::album_grid::{AlbumTiles, CardGrid, TileLook};
 use crate::shared::blend::{self, Joined};
 use crate::shared::hero::{HeroMetaStrip, HeroPlayButton, PageHero};
+use crate::shared::list_bar::ListBar;
 use crate::shared::page::Page;
 use crate::shared::pins::Pinned as _;
 use crate::shared::stage::Stage;
@@ -245,9 +246,9 @@ pub struct LibraryView {
     /// The tables, by section slot, whose rows changed since they were last read. Only the
     /// shown section reads its rows again, and the others wait until they are shown.
     stale: [bool; 4],
-    /// What the filter field holds, and the tables, by section slot, that have not been
-    /// filtered by it yet. Only the shown section filters as the listener types, and the others
-    /// catch up when they are shown.
+    /// What the title bar's filter field holds, and the tables, by section slot, that have not
+    /// been filtered by it yet. Only the shown section filters as the listener types, and the
+    /// others catch up when they are shown. The songs have a search of their own.
     query: String,
     unqueried: [bool; 4],
     /// The album cards drawn as views of their own, shared with the deck that draws them.
@@ -259,7 +260,10 @@ pub struct LibraryView {
     playlists: Entity<TableState<PlaylistSource>>,
     artists: Entity<TableState<ArtistSource>>,
     context_menu: Option<(LibraryMenu, Point<Pixels>)>,
+    /// What the title bar shows for the albums, the playlists and the artists.
     toolbar: Entity<Toolbar>,
+    /// The search of the songs, which their page draws under its hero.
+    songs_toolbar: Entity<Toolbar>,
     popovers: Popovers,
     sliders: [Sliders; 4],
     me: WeakEntity<Self>,
@@ -428,6 +432,7 @@ impl LibraryView {
 
         let me = cx.entity();
         let toolbar = Toolbar::searchable(&me, cx);
+        let songs_toolbar = Toolbar::docked(&me, "list-search", Self::search_songs, cx);
 
         let card_scrollbar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id));
 
@@ -457,6 +462,7 @@ impl LibraryView {
             artists,
             context_menu: None,
             toolbar,
+            songs_toolbar,
             popovers: Popovers::default(),
             sliders: Section::ALL.map(|_| Sliders::default()),
             me: me.downgrade(),
@@ -686,7 +692,40 @@ impl LibraryView {
         cx.notify();
     }
 
-    fn header(&self, cx: &Context<Self>) -> PageHero {
+    /// The toolbar of the songs, which their hero carries.
+    fn songs_bar(&self, window: &Window, cx: &App) -> ListBar {
+        let inset = cx.theme().metrics.inset;
+        let room = Page::table_width(window, cx) - Page::column(window, cx) - inset * 2.;
+        let (sifted, sorted) = (self.me.clone(), self.me.clone());
+        let axes = self.songs.filters(cx);
+        let narrowable = !axes.is_empty() || self.songs.narrowed(cx);
+        let filters = tools::filter_picker(
+            &self.popovers,
+            &self.sliders[Section::Songs.slot()],
+            axes,
+            move |change, cx| {
+                sifted.update(cx, |view, cx| view.filter(change, cx)).ok();
+            },
+            cx,
+        );
+        let menu = self
+            .liked_only(cx)
+            .then(|| liked_menu(self.playback.clone(), cx));
+        ListBar::new(
+            HeroPlayButton::listed("play-library", self.tracks(), self.playback.clone()),
+            HeroPlayButton::shuffle_listed("shuffle-library", self.tracks(), self.playback.clone()),
+            &self.songs_toolbar,
+            &self.popovers,
+            room,
+        )
+        .menu(menu)
+        .filters(narrowable.then_some(filters))
+        .sorts(self.songs.sortables(cx), move |key, cx| {
+            sorted.update(cx, |view, cx| view.set_sort(key, cx)).ok();
+        })
+    }
+
+    fn header(&self, window: &Window, cx: &Context<Self>) -> PageHero {
         let state = self.tracks().read(cx);
         let delegate = state.delegate();
         let kept = delegate.kept();
@@ -741,16 +780,7 @@ impl LibraryView {
             .when(Stage::shown(cx), PageHero::shadowed)
             .eyebrow(eyebrow)
             .meta(strip)
-            .action(HeroPlayButton::listed(
-                "play-library",
-                self.tracks(),
-                self.playback.clone(),
-            ))
-            .action(HeroPlayButton::shuffle_listed(
-                "shuffle-library",
-                self.tracks(),
-                self.playback.clone(),
-            ))
+            .bar(self.songs_bar(window, cx))
             .when(liked, |hero| {
                 let view = cx.entity().downgrade();
                 hero.pin(Some(Pin::liked()))
@@ -1303,7 +1333,7 @@ impl Render for LibraryView {
                     .when(header, |page| {
                         page.headed(
                             Stage::backdrop(&self.scrollbar).accent(),
-                            self.header(cx),
+                            self.header(window, cx),
                             window,
                             cx,
                         )
@@ -1355,9 +1385,11 @@ impl Searchable for LibraryView {
         query.clone_into(&mut self.query);
         let shown = self.section;
         for section in Section::ALL {
-            self.unqueried[section.slot()] = section != shown;
+            self.unqueried[section.slot()] = section != shown && !section.listing();
         }
-        self.table(shown).set_query(query, cx);
+        if !shown.listing() {
+            self.table(shown).set_query(query, cx);
+        }
         cx.notify();
     }
 
@@ -1367,6 +1399,12 @@ impl Searchable for LibraryView {
 }
 
 impl LibraryView {
+    /// Finds songs on the page that lists them.
+    fn search_songs(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.table(Section::Songs).set_query(query, cx);
+        cx.notify();
+    }
+
     fn sorts(&self, cx: &App) -> Vec<SortAxis> {
         self.table(self.section).sortables(cx)
     }
@@ -1397,7 +1435,10 @@ impl LibraryView {
 
 impl Tooled for LibraryView {
     fn toolbar(&self) -> Entity<Toolbar> {
-        self.toolbar.clone()
+        match self.section.listing() {
+            true => self.songs_toolbar.clone(),
+            false => self.toolbar.clone(),
+        }
     }
 
     fn tools(&self, cx: &App) -> Vec<Tool> {

@@ -1,6 +1,8 @@
-use music::Track;
+use std::sync::Arc;
 
-#[derive(Clone, Copy, Default, PartialEq)]
+use music::{Contributor, Track};
+
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct TrackSieve {
     pub duration: Option<(f32, f32)>,
     /// Drop tracks marked explicit.
@@ -9,16 +11,28 @@ pub(crate) struct TrackSieve {
     pub favorites: bool,
     /// Keep only downloaded tracks, which the source applies for the same reason.
     pub downloaded: bool,
+    /// Keep only the tracks this person added.
+    pub person: Option<Arc<Contributor>>,
 }
 
 impl TrackSieve {
     pub(crate) fn active(&self) -> bool {
-        self.duration.is_some() || self.hide_explicit || self.favorites || self.downloaded
+        self.duration.is_some()
+            || self.hide_explicit
+            || self.favorites
+            || self.downloaded
+            || self.person.is_some()
     }
 
     pub(super) fn keeps(&self, track: &Track) -> bool {
         if self.hide_explicit && track.explicit {
             return false;
+        }
+        if let Some(person) = &self.person {
+            let adder = track.meta.added_by.as_ref();
+            if adder.is_none_or(|adder| adder.id != person.id) {
+                return false;
+            }
         }
         match self.duration {
             Some((low, high)) => {
@@ -32,6 +46,10 @@ impl TrackSieve {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use music::Contributor;
+
     use super::TrackSieve;
     use crate::shared::tracks::fixture::track;
 
@@ -55,12 +73,36 @@ mod tests {
         let sieve = TrackSieve {
             duration: Some((60., 180.)),
             hide_explicit: true,
-            favorites: false,
-            downloaded: false,
+            ..TrackSieve::default()
         };
 
         assert!(sieve.keeps(&track(120, false, true)));
         assert!(!sieve.keeps(&track(120, true, true)));
         assert!(!sieve.keeps(&track(400, false, true)));
+    }
+
+    #[test]
+    fn a_person_is_told_by_their_id_and_not_their_name() {
+        let person = |id: &str| {
+            Arc::new(Contributor {
+                id: id.to_owned(),
+                name: "Ann".to_owned(),
+                avatar: None,
+            })
+        };
+        let sieve = TrackSieve {
+            person: Some(person("ann")),
+            ..TrackSieve::default()
+        };
+        let added = |adder: Option<Arc<Contributor>>| {
+            let mut track = track(120, false, true);
+            track.meta.edit(|meta| meta.added_by = adder);
+            track
+        };
+
+        assert!(sieve.active());
+        assert!(sieve.keeps(&added(Some(person("ann")))));
+        assert!(!sieve.keeps(&added(Some(person("another ann")))));
+        assert!(!sieve.keeps(&added(None)));
     }
 }

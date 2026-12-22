@@ -213,6 +213,13 @@ view-cards = Siatka
 tool-sort = Sortowanie
 tool-filters = Filtry
 tool-account = Konto
+sort-list-order = Kolejność listy
+
+# the toolbar of a playlist
+list-search = Szukaj na liście
+list-person-only = Pokaż tylko utwory dodane przez: { $name }
+list-person-clear = Widać utwory dodane przez: { $name }. Pokaż utwory wszystkich
+list-person-everyone = Pokaż utwory wszystkich
 
 # release kinds
 release-album = Album

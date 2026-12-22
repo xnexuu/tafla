@@ -1,3 +1,6 @@
+use std::rc::Rc;
+use std::sync::Arc;
+
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
@@ -7,7 +10,7 @@ use gpui::{
 
 use i18n::t;
 use music::features::PlaylistArrival;
-use music::{Album, AlbumDetail, Arrival, ItemId, Playlist, ReleaseType, Track};
+use music::{Album, AlbumDetail, Arrival, Contributor, ItemId, Playlist, ReleaseType, Track};
 use router::navigate;
 use state::{
     AppSettings, Collection, Detail, DownloadsChanged, LibraryEvent, Origin, Outcome, Playback,
@@ -18,8 +21,8 @@ use ui::{
     Popup, SortAxis,
 };
 use ui::{
-    ColumnSpec, FilterChange, Listing as _, MIN_CONTENT, Pending, Pin, PinKind, Scrollbar,
-    TableDelegate, TableEvent, TableState, Text, runtime,
+    ColumnSpec, FilterChange, Listing as _, MIN_CONTENT, Pending, Pin, PinKind, Room, Scrollbar,
+    TableDelegate, TableEvent, TableState, Text, Vacancy, runtime,
 };
 
 use crate::shared::artist_links::ArtistLinks as _;
@@ -36,13 +39,15 @@ use crate::shared::cover_viewer::CoverViewer;
 use crate::shared::hero::{
     ACTION_GAP, HeroMetaStrip, HeroPlayButton, PageHero, copyright_notices, release_date_label,
 };
+use crate::shared::list_bar::ListBar;
 use crate::shared::page::Page;
+use crate::shared::participants::{self, ParticipantsWindow, PeopleLine};
 use crate::shared::shelved::Shelved;
 use crate::shared::shelves::CardRail;
 use crate::shared::stage::Stage;
 use crate::shared::table_memory::TableMemory;
 use crate::shared::tracks::{
-    PlaybackStatus, TrackField, TrackSource, TrackTable as _, Tracks, playback_status,
+    PickPerson, PlaybackStatus, TrackField, TrackSource, TrackTable as _, Tracks, playback_status,
     playlist_columns,
 };
 
@@ -131,6 +136,10 @@ pub(crate) struct DetailView {
     context_menu: Option<Point<Pixels>>,
     cover_viewer: Entity<CoverViewer>,
     countdown_tick: Option<Task<()>>,
+    /// Whether the table is too narrow for the names of who added each track.
+    narrow: bool,
+    /// Who shares the playlist on show, the owner first, or nobody.
+    people: Vec<Arc<Contributor>>,
     toolbar: Entity<Toolbar>,
     popovers: Popovers,
     sliders: Sliders,
@@ -152,6 +161,7 @@ impl DetailView {
 
         let id = cx.entity_id();
         let scrollbar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id));
+        let pick = Self::picks_person(cx.weak_entity());
         let table = cx.new(|cx| {
             let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(id));
             crate::shared::tracks::follow_downloads(cx);
@@ -167,7 +177,7 @@ impl DetailView {
                 false => source,
             };
             let source = match section == "playlist" {
-                true => source.with_playlist(detail.clone()),
+                true => source.with_playlist(detail.clone()).on_adder(pick),
                 false => source,
             };
             let source = match section == "album" {
@@ -206,8 +216,12 @@ impl DetailView {
                     .set_offset(gpui::Point::default());
                 this.restore_sorting(cx);
                 // The rows belong to another detail now, so its filters must not leak across.
+                // Neither does whose tracks alone the last one showed, which the reset clears.
                 this.table.filter(FilterChange::Reset, cx);
                 this.restore_filters(cx);
+                if this.toolbar.read(cx).is_docked() {
+                    this.toolbar.update(cx, |toolbar, cx| toolbar.empty(cx));
+                }
             }
             this.retune(cx);
             this.rebuild(cx);
@@ -318,7 +332,11 @@ impl DetailView {
         cx.observe(&cover_viewer, |_, _, cx| cx.notify()).detach();
 
         let me = cx.entity();
-        let toolbar = Toolbar::searchable(&me, cx);
+        // A playlist draws the toolbar of its list under its hero, and an album in the title bar.
+        let toolbar = match section {
+            "playlist" => Toolbar::docked(&me, "list-search", Searchable::search, cx),
+            _ => Toolbar::searchable(&me, cx),
+        };
 
         let mut view = Self {
             detail,
@@ -335,6 +353,8 @@ impl DetailView {
             context_menu: None,
             cover_viewer,
             countdown_tick: None,
+            narrow: true,
+            people: Vec::new(),
             toolbar,
             popovers: Popovers::default(),
             sliders: Sliders::default(),
@@ -344,6 +364,36 @@ impl DetailView {
         view
     }
 
+    /// What picking a person does: the list keeps to the tracks they added.
+    fn picks_person(view: WeakEntity<Self>) -> PickPerson {
+        Rc::new(move |person, cx| {
+            view.update(cx, |this, cx| this.keep_to(Some(person), cx))
+                .ok();
+        })
+    }
+
+    /// Shows only the tracks `person` added, or everyone's again for `None`.
+    fn keep_to(&mut self, person: Option<Arc<Contributor>>, cx: &mut Context<Self>) {
+        self.table.update(cx, |table, cx| {
+            let delegate = table.delegate_mut();
+            delegate.clear_selection();
+            delegate.source_mut().set_person(person);
+            table.rebuild(cx);
+        });
+        cx.notify();
+    }
+
+    /// Whether the playlist on show is one several people take part in.
+    fn shared(&self, cx: &App) -> bool {
+        self.detail
+            .read(cx)
+            .playlist()
+            .is_some_and(|list| list.blend || (list.collaborative && !list.owned))
+            || !self.people.is_empty()
+    }
+
+    /// Keeps the columns, and who shares the playlist, in step with its rows and the table's
+    /// width.
     fn retune(&mut self, cx: &mut Context<Self>) {
         if self.section != "playlist" {
             return;
@@ -351,14 +401,12 @@ impl DetailView {
 
         let detail = self.detail.read(cx);
         let blend = detail.playlist().is_some_and(|list| list.blend);
-        let shared = detail
-            .tracks()
-            .iter()
-            .any(|track| track.meta.added_by.is_some());
-        let columns = playlist_columns(blend, shared);
+        self.people = participants::sharers(detail);
+        let columns = playlist_columns(blend, !self.people.is_empty(), self.narrow);
 
         self.table.update(cx, |table, cx| {
             if table.delegate_mut().source_mut().set_columns(columns) {
+                table.delegate_mut().remeasure();
                 table.rebuild(cx);
             }
         });
@@ -510,7 +558,9 @@ impl DetailView {
                 muted,
             ));
         }
-        if let Some(owner) = owner {
+        if let Some(sharing) = self.people_line(title.clone(), cx) {
+            strip = strip.item(sharing);
+        } else if let Some(owner) = owner {
             let shelf = self
                 .detail
                 .read(cx)
@@ -548,6 +598,67 @@ impl DetailView {
             shuffle = shuffle.load_origin(None);
         }
         let menu = self.menu(cx);
+
+        let cover = header.and_then(|header| header.cover.clone());
+        let detail = self.detail.read(cx);
+        let pin = match kind {
+            Collection::Album => detail.album().map(|album| &album.id),
+            Collection::Playlist => detail.id(),
+        }
+        .map(|id| {
+            let kind = match kind {
+                Collection::Album => PinKind::Album,
+                Collection::Playlist => PinKind::Playlist,
+            };
+            Pin::new(kind, id.to_string(), title.clone()).cover(cover.clone())
+        });
+
+        let subject = title.clone();
+        let view = self.me.clone();
+        let view_cover = cover.clone().map(|cover| {
+            let view = self.me.clone();
+            let title = title.clone();
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| {
+                    this.open_cover_viewer(title.clone(), cover.clone(), cx);
+                })
+                .ok();
+            }
+        });
+        PageHero::new("detail-hero", title)
+            .pending(header.is_none() && self.detail.read(cx).is_loading())
+            .pin(pin)
+            .when(cover.is_some() && Stage::shown(cx), PageHero::shadowed)
+            .cover(cover)
+            .cover_preview(header.and_then(|header| header.cover_preview.clone()))
+            .cover_away(self.cover_viewer.read(cx).is_open())
+            .when_some(view_cover, |hero, on_cover| hero.on_cover_click(on_cover))
+            .eyebrow(eyebrow)
+            .meta(strip)
+            .map(|hero| match kind {
+                Collection::Playlist => hero.bar(self.bar(play, shuffle, menu, subject, cx)),
+                Collection::Album => self.actions(hero, play, shuffle, menu, window, cx),
+            })
+            .drag_start(move |event, window, cx| {
+                window.prevent_default();
+                view.update(cx, |this, cx| {
+                    this.context_menu = Some(event.position);
+                    cx.notify();
+                })
+                .ok();
+            })
+    }
+
+    /// Gives an album's `hero` its buttons, with those there is no room for in the menu.
+    fn actions(
+        &self,
+        hero: PageHero,
+        play: HeroPlayButton,
+        shuffle: HeroPlayButton,
+        menu: Option<Menu>,
+        window: &Window,
+        cx: &App,
+    ) -> PageHero {
         // Buttons whose action the overflow menu also offers fold into it from the right when
         // the row runs out of room, Download first and Shuffle last. Play and More always show.
         // A hero beside the table leaves the room it stands in out of `width`, and always has
@@ -557,7 +668,8 @@ impl DetailView {
             true => {
                 let gap = ACTION_GAP.to_pixels(window.rem_size());
                 let step = Button::width(std::iter::empty::<SharedString>(), window) + gap;
-                let room = PageHero::room(self.width - theme.metrics.inset * 2., window, cx);
+                let inset = cx.theme().metrics.inset;
+                let room = PageHero::room(self.width - inset * 2., window, cx);
                 ((room - play.width(window) - step) / step).floor().max(0.) as usize
             }
             false => usize::MAX,
@@ -582,55 +694,83 @@ impl DetailView {
                 .left()
                 .menu(menu.lead(folded))
         });
-
-        let cover = header.and_then(|header| header.cover.clone());
-        let detail = self.detail.read(cx);
-        let pin = match kind {
-            Collection::Album => detail.album().map(|album| &album.id),
-            Collection::Playlist => detail.id(),
-        }
-        .map(|id| {
-            let kind = match kind {
-                Collection::Album => PinKind::Album,
-                Collection::Playlist => PinKind::Playlist,
-            };
-            Pin::new(kind, id.to_string(), title.clone()).cover(cover.clone())
-        });
-
-        let view = self.me.clone();
-        let view_cover = cover.clone().map(|cover| {
-            let view = self.me.clone();
-            let title = title.clone();
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                view.update(cx, |this, cx| {
-                    this.open_cover_viewer(title.clone(), cover.clone(), cx);
-                })
-                .ok();
-            }
-        });
-        PageHero::new("detail-hero", title)
-            .pending(header.is_none() && self.detail.read(cx).is_loading())
-            .pin(pin)
-            .when(cover.is_some() && Stage::shown(cx), PageHero::shadowed)
-            .cover(cover)
-            .cover_preview(header.and_then(|header| header.cover_preview.clone()))
-            .cover_away(self.cover_viewer.read(cx).is_open())
-            .when_some(view_cover, |hero, on_cover| hero.on_cover_click(on_cover))
-            .eyebrow(eyebrow)
-            .meta(strip)
-            .action(play)
+        hero.action(play)
             .actions(shuffle)
             .actions(library)
             .actions(download)
             .actions(overflow)
-            .drag_start(move |event, window, cx| {
-                window.prevent_default();
-                view.update(cx, |this, cx| {
-                    this.context_menu = Some(event.position);
-                    cx.notify();
-                })
-                .ok();
+    }
+
+    /// The toolbar of a playlist's list, which its hero carries.
+    fn bar(
+        &self,
+        play: HeroPlayButton,
+        shuffle: HeroPlayButton,
+        menu: Option<Menu>,
+        name: SharedString,
+        cx: &App,
+    ) -> ListBar {
+        let room = self.width - cx.theme().metrics.inset * 2.;
+        let person = self.table.read(cx).delegate().source().person().cloned();
+        let (sifted, sorted, cleared) = (self.me.clone(), self.me.clone(), self.me.clone());
+        let filters = tools::filter_picker(
+            &self.popovers,
+            &self.sliders,
+            self.table.filters(cx),
+            move |change, cx| {
+                sifted.update(cx, |view, cx| view.sift(change, cx)).ok();
+            },
+            cx,
+        );
+        let people = self
+            .opens_people(name, cx)
+            .filter(|_| self.shared(cx))
+            .map(|open| {
+                Button::new("list-people")
+                    .icon("icons/users-round-collaboration.svg")
+                    .tooltip("participants-open")
+                    .on_click(move |_, window, cx| open(window, cx))
+            });
+        ListBar::new(play, shuffle, &self.toolbar, &self.popovers, room)
+            .save(self.library_button(cx))
+            .download(self.download_button(cx))
+            .people(people)
+            .menu(menu)
+            .filters(Some(filters))
+            .sorts(self.sorts(cx), move |key, cx| {
+                sorted.update(cx, |view, cx| view.set_sort(key, cx)).ok();
             })
+            .person(person, move |cx| {
+                cleared.update(cx, |view, cx| view.keep_to(None, cx)).ok();
+            })
+    }
+
+    /// The faces and names of the people who share the playlist, `None` when nobody does.
+    fn people_line(&self, name: SharedString, cx: &App) -> Option<PeopleLine> {
+        if self.people.is_empty() {
+            return None;
+        }
+        let line = PeopleLine::new(self.people.clone());
+        Some(match self.opens_people(name, cx) {
+            Some(open) => line.on_open(open),
+            None => line,
+        })
+    }
+
+    /// What opens the window of the people who share the playlist called `name`, on a service
+    /// that tells who they are.
+    fn opens_people(
+        &self,
+        name: SharedString,
+        cx: &App,
+    ) -> Option<impl Fn(&mut Window, &mut App) + 'static> {
+        let playlist = self.detail.read(cx).id()?.clone();
+        let pick = Self::picks_person(self.me.clone());
+        ParticipantsWindow::offered(&playlist, cx).then_some(
+            move |window: &mut Window, cx: &mut App| {
+                ParticipantsWindow::open(playlist.clone(), name.clone(), pick.clone(), window, cx)
+            },
+        )
     }
 
     /// Opens the album's or the playlist's `large` cover in the viewer.
@@ -855,6 +995,16 @@ impl DetailView {
         )
     }
 
+    /// What stands under the head of a playlist's table once a search or a filter left no row.
+    fn unmatched(&self, cx: &App) -> Option<Vacancy> {
+        let detail = self.detail.read(cx);
+        let emptied = self.section == "playlist"
+            && !detail.tracks().is_empty()
+            && self.table.row_count(cx) == 0
+            && self.table.filtering(cx);
+        emptied.then(|| Vacancy::new(t!("library-no-matches")).spoken("playlist-no-matches"))
+    }
+
     fn menu(&self, cx: &App) -> Option<Menu> {
         let detail = self.detail.read(cx);
         let id = detail.id()?.to_owned();
@@ -893,6 +1043,11 @@ impl Render for DetailView {
 
         let inset = cx.theme().metrics.inset;
         self.width = Page::table_width(window, cx) - Page::column(window, cx);
+        let narrow = !Room::of(self.width).fits(Room::Roomy);
+        if self.narrow != narrow {
+            self.narrow = narrow;
+            self.retune(cx);
+        }
 
         let context_menu = self.context_menu.and_then(|position| {
             let menu = self.menu(cx)?;
@@ -933,6 +1088,7 @@ impl Render for DetailView {
                         this.flex().px(inset).pb_6().child(pill)
                     }))
                     .table(&self.table)
+                    .children(self.unmatched(cx))
                     .children(self.notices(cx))
                     .child(
                         div()

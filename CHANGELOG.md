@@ -19,6 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `sonora current` shows the codec, sample rate, transcoding and output device.
 - The equalizer has its own settings tab with a slider for every band.
 - Click a tile on the customize page to add it.
+- Search, sort and play from a toolbar above playlists and liked songs.
+- See who shares a playlist, and show only the songs one added.
+- Leave a playlist someone else shared with you.
 
 ### Changed
 
@@ -26,6 +29,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The mini player's heart sits beside its close button.
 - Settings open in a window over the page you were on.
 - The equalizer button sits in the player bar by default.
+- Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
 
 ### Fixed
 

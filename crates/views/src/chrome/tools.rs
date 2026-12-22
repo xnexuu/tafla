@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::chrome::Tool;
 use gpui::prelude::*;
-use gpui::{App, div};
+use gpui::{App, SharedString, div};
 use ui::{
     ActiveTheme as _, Button, Filter, FilterChange, Label, MenuItem, Mode, Picker, Popovers,
     RangeScrubber, RangeState, Sort, SortAxis, Text,
@@ -29,42 +29,66 @@ impl Sliders {
     }
 }
 
+/// The control that sorts a list, as a small icon for the title bar.
 pub(crate) fn sorts(
     group: &Popovers,
     axes: Vec<SortAxis>,
     rank: impl Fn(&'static str, &mut App) + 'static,
     cx: &App,
 ) -> Tool {
+    Tool::new(SORTS, sort_picker(group, axes, false, rank, cx))
+}
+
+/// What a list sorted along `axes` is ordered by, in the listener's language.
+pub(crate) fn sorted_by(axes: &[SortAxis]) -> SharedString {
+    axes.iter()
+        .find(|axis| axis.order.is_some())
+        .map_or_else(|| i18n::t!("sort-list-order"), |axis| axis.label.clone())
+}
+
+/// The menu that sorts a list. `named` has its trigger say what the list is ordered by rather
+/// than show an icon alone.
+pub(crate) fn sort_picker(
+    group: &Popovers,
+    axes: Vec<SortAxis>,
+    named: bool,
+    rank: impl Fn(&'static str, &mut App) + 'static,
+    cx: &App,
+) -> Picker {
     let theme = *cx.theme();
     let sorted = axes.iter().any(|axis| axis.order.is_some());
     let rank = Rc::new(rank);
 
-    let picker = Picker::icon(SORTS, group, "icons/arrow-up-down.svg")
-        .tooltip("tool-sort")
-        .sticky()
-        .tint(match sorted {
-            true => theme.primary,
-            false => theme.muted_foreground,
-        })
-        .items(axes.into_iter().map(move |axis| {
-            let key = axis.key;
-            let rank = rank.clone();
-            let arrow = axis
-                .order
-                .filter(|_| axis.directed)
-                .map(|order| match order {
-                    Sort::Ascending => "icons/chevron-up.svg",
-                    Sort::Descending => "icons/chevron-down.svg",
-                });
+    let picker = match named {
+        true => Picker::new(SORTS, group, sorted_by(&axes))
+            .name(i18n::t!("tool-sort"))
+            .ghost(),
+        false => Picker::icon(SORTS, group, "icons/arrow-up-down.svg")
+            .tooltip("tool-sort")
+            .tint(match sorted {
+                true => theme.primary,
+                false => theme.muted_foreground,
+            }),
+    };
+    picker.sticky().items(axes.into_iter().map(move |axis| {
+        let key = axis.key;
+        let rank = rank.clone();
+        let arrow = axis
+            .order
+            .filter(|_| axis.directed)
+            .map(|order| match order {
+                Sort::Ascending => "icons/chevron-up.svg",
+                Sort::Descending => "icons/chevron-down.svg",
+            });
 
-            MenuItem::new(key, axis.label)
-                .selected(axis.order.is_some())
-                .when_some(arrow, MenuItem::icon)
-                .on_click(move |_, _, cx| rank(key, cx))
-        }));
-    Tool::new(SORTS, picker)
+        MenuItem::new(key, axis.label)
+            .selected(axis.order.is_some())
+            .when_some(arrow, MenuItem::icon)
+            .on_click(move |_, _, cx| rank(key, cx))
+    }))
 }
 
+/// The control that filters a list, as a small icon for the title bar.
 pub(crate) fn filters(
     group: &Popovers,
     sliders: &Sliders,
@@ -72,6 +96,17 @@ pub(crate) fn filters(
     filter_fn: impl Fn(FilterChange, &mut App) + 'static,
     cx: &App,
 ) -> Tool {
+    Tool::new(FILTERS, filter_picker(group, sliders, axes, filter_fn, cx))
+}
+
+/// The menu that narrows a list along `axes`, lit while it does.
+pub(crate) fn filter_picker(
+    group: &Popovers,
+    sliders: &Sliders,
+    axes: Vec<Filter>,
+    filter_fn: impl Fn(FilterChange, &mut App) + 'static,
+    cx: &App,
+) -> Picker {
     let theme = *cx.theme();
     let narrowed = axes.iter().any(|axis| axis.narrowed());
     let filter_fn = Rc::new(filter_fn);
@@ -103,7 +138,7 @@ pub(crate) fn filters(
                                     unit.say(axis.value.0),
                                     unit.say(axis.value.1)
                                 ))
-                                .spoken(gpui::SharedString::from(format!("{key}-range")))
+                                .spoken(SharedString::from(format!("{key}-range")))
                                 .text_size(theme.text(Text::Small))
                                 .text_color(theme.muted_foreground),
                             ),
@@ -133,7 +168,7 @@ pub(crate) fn filters(
 
     let reset = filter_fn.clone();
 
-    let picker = Picker::icon(FILTERS, group, "icons/funnel.svg")
+    Picker::icon(FILTERS, group, "icons/funnel.svg")
         .tooltip("tool-filters")
         .sticky()
         .width(Picker::WIDE)
@@ -146,8 +181,7 @@ pub(crate) fn filters(
         .item(
             MenuItem::new("filters-reset", i18n::t!("filter-reset"))
                 .on_click(move |_, _, cx| reset(FilterChange::Reset, cx)),
-        );
-    Tool::new(FILTERS, picker)
+        )
 }
 
 pub(crate) fn views(

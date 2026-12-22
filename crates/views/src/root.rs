@@ -34,6 +34,7 @@ use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
 use crate::shared::overlay::Overlays;
+use crate::shared::participants::ParticipantsWindow;
 use crate::shared::playlist_editor::PlaylistEditor;
 use crate::shared::powerbar::{Powerbar, PowerbarEvent};
 use crate::shared::shell_swap::{Phase, ShellSwap};
@@ -100,6 +101,7 @@ struct Dialogs {
     playlist_editor: Entity<PlaylistEditor>,
     smart_playlist_editor: Entity<SmartPlaylistEditor>,
     station_editor: Entity<StationEditor>,
+    participants: Entity<ParticipantsWindow>,
     tag_editor: Entity<TagEditor>,
     confirm: Entity<Confirm>,
     widevine: Entity<WidevinePrompt>,
@@ -116,6 +118,7 @@ impl Dialogs {
             playlist_editor: PlaylistEditor::entity(cx),
             smart_playlist_editor: SmartPlaylistEditor::entity(cx),
             station_editor: StationEditor::entity(cx),
+            participants: ParticipantsWindow::entity(cx),
             tag_editor: TagEditor::entity(cx),
             confirm: Confirm::entity(cx),
             widevine: cx.new(WidevinePrompt::new),
@@ -133,6 +136,7 @@ impl Dialogs {
             overlays.mount(&self.playlist_editor, window, cx),
             overlays.mount(&self.smart_playlist_editor, window, cx),
             overlays.mount(&self.station_editor, window, cx),
+            overlays.mount(&self.participants, window, cx),
             overlays.mount(&self.tag_editor, window, cx),
             overlays.mount(&self.confirm, window, cx),
             overlays.mount(&self.widevine, window, cx),
@@ -642,7 +646,8 @@ impl Root {
         self.open_search(cx);
     }
 
-    /// Focuses the filter of the page on show. In settings that is the settings search.
+    /// Focuses the filter of the page on show. In settings that is the settings search, and a page
+    /// with nothing to filter opens the search page instead, as the fullscreen player does.
     fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = router::trail(cx).read(cx).current();
         if current.in_settings() {
@@ -650,8 +655,10 @@ impl Root {
             search.update(cx, |search, cx| search.focus(window, cx));
             return;
         }
-        let Some(toolbar) = self.toolbar.clone() else {
-            return;
+        let page = matches!(self.view, RootView::Workspace);
+        let toolbar = self.toolbar.clone().filter(|_| page);
+        let Some(toolbar) = toolbar.filter(|toolbar| toolbar.read(cx).searches()) else {
+            return self.open_search(cx);
         };
         toolbar.update(cx, |toolbar, cx| toolbar.focus(window, cx));
     }
@@ -794,7 +801,12 @@ impl Root {
     }
 
     fn options(&self, cx: &Context<Self>) -> TitleBarOptions {
-        let content = self.toolbar.clone().map(Into::into);
+        // a page that draws its own toolbar leaves the title bar without one
+        let content = self
+            .toolbar
+            .clone()
+            .filter(|toolbar| !toolbar.read(cx).is_docked())
+            .map(Into::into);
 
         match self.view {
             RootView::Workspace => self.shells.workspace.read(cx).title_bar(content, cx),

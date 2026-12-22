@@ -3,6 +3,26 @@ members-empty = Rozpocznij Sesję lub dołącz do niej, aby zobaczyć, kto słuc
 members-picked = Ta osoba dodała odtwarzany utwór
 members-listens-on = { $name }, słucha w { $service }
 
+# the people who share a playlist
+participants-title = Uczestnicy
+participants-open = Pokaż uczestników
+participants-two = { $first } i { $second }
+participants-more = { $first }, { $second } i jeszcze { $others }
+participants-you = { $name } (Ty)
+participants-creator = Twórca
+participants-contributor = Współtwórca
+participants-viewer = Może słuchać
+participants-added = { $count ->
+    [0] Brak dodanych utworów
+    [one] { $count } utwór
+    [few] { $count } utwory
+   *[other] { $count } utworów
+}
+participants-profile = Otwórz profil
+participants-incomplete = Może tu brakować osób, które niczego nie dodały.
+participants-open-in = Otwórz w { $service }
+playlist-leave = Opuść playlistę
+
 # login
 login-restoring = Sprawdzanie zapisanej sesji…
 login-authorizing = Oczekiwanie na autoryzację w przeglądarce…

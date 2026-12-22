@@ -251,7 +251,7 @@ const SHORTCUTS: &[Shortcut] = &[
         section: Section::Navigation,
         scope: Scope::Anywhere,
         bind: bind::<OpenSearch>,
-        defaults: &["cmd-f", "ctrl-f"],
+        defaults: &["cmd-shift-f", "ctrl-shift-f"],
         mac: &[],
     },
     Shortcut {
@@ -323,7 +323,7 @@ const SHORTCUTS: &[Shortcut] = &[
         section: Section::Navigation,
         scope: Scope::Anywhere,
         bind: bind::<OpenFilter>,
-        defaults: &["/"],
+        defaults: &["/", "cmd-f", "ctrl-f"],
         mac: &[],
     },
     Shortcut {
@@ -655,6 +655,25 @@ mod tests {
                 Some(Section::Playback)
             );
         }
+    }
+
+    #[gpui::test]
+    fn the_page_filter_opens_with_ctrl_f_and_not_the_search_page(cx: &mut TestAppContext) {
+        let pressed = Keystroke::parse_with_os("ctrl-f", HOST).expect("a valid keystroke");
+        let actions = cx.update(|cx| {
+            super::bindings(&BTreeMap::new(), cx)
+                .into_iter()
+                .filter(|binding| {
+                    binding.match_keystrokes(std::slice::from_ref(&pressed)) == Some(false)
+                })
+                .map(|binding| binding.action().name())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(actions, [OpenFilter.name()]);
+        assert_eq!(
+            crate::shown("open-filter", &BTreeMap::new()).as_deref(),
+            Some("/")
+        );
     }
 
     #[gpui::test]

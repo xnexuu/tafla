@@ -22,8 +22,12 @@ pub(crate) enum TrackField {
 }
 
 const LENGTH: Pixels = px(84.);
-const CREDITED: Pixels = px(144.);
 const CONTRIBUTOR: Pixels = px(168.);
+/// The room of a contributor's face without their name.
+const CONTRIBUTOR_FACE: Pixels = px(52.);
+/// Above every other column but the title, so who added a track is the last to leave a narrow
+/// table.
+const LASTING: u8 = USEFUL + 10;
 const FILED: Pixels = px(132.);
 const ALBUM_LENGTH: Pixels = px(120.);
 const ALBUM_PLAYS: Pixels = px(108.);
@@ -98,18 +102,21 @@ const LIKED_AT: ColumnSpec<TrackField> = ColumnSpec {
     ..ADDED_AT
 };
 
+/// Who added a track to a playlist several people share.
 const ADDED_BY: ColumnSpec<TrackField> = ColumnSpec {
     field: TrackField::AddedBy,
     key: "added-by",
     header: "column-added-by",
     width: Width::Fixed(CONTRIBUTOR),
-    rank: NICE,
+    rank: LASTING,
     ..COLUMN
 };
 
-const CREDITED_AT: ColumnSpec<TrackField> = ColumnSpec {
-    width: Width::Fixed(CREDITED),
-    ..ADDED_AT
+/// The same in a narrow table, as a face alone under an icon.
+const ADDED_BY_FACE: ColumnSpec<TrackField> = ColumnSpec {
+    icon: Some("icons/user-round.svg"),
+    width: Width::Fixed(CONTRIBUTOR_FACE),
+    ..ADDED_BY
 };
 
 const PLAYS: ColumnSpec<TrackField> = ColumnSpec {
@@ -177,18 +184,34 @@ pub(crate) const SONGS_COLUMNS: &[ColumnSpec<TrackField>] = &[
 ];
 
 pub(crate) const PLAYLIST_COLUMNS_SHARED: &[ColumnSpec<TrackField>] = &[
+    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_BY, ADDED_AT, DURATION,
+];
+
+pub(crate) const PLAYLIST_COLUMNS_SHARED_NARROW: &[ColumnSpec<TrackField>] = &[
     INDEX,
     COVER,
     TITLE,
     ARTISTS,
     ALBUM,
     GENRE,
-    CREDITED_AT,
+    ADDED_BY_FACE,
+    ADDED_AT,
     DURATION,
 ];
 
 pub(crate) const PLAYLIST_COLUMNS_BLEND: &[ColumnSpec<TrackField>] = &[
     INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_BY, DURATION,
+];
+
+pub(crate) const PLAYLIST_COLUMNS_BLEND_NARROW: &[ColumnSpec<TrackField>] = &[
+    INDEX,
+    COVER,
+    TITLE,
+    ARTISTS,
+    ALBUM,
+    GENRE,
+    ADDED_BY_FACE,
+    DURATION,
 ];
 
 /// Internet radio stations, which have a name and a logo and none of a song's other columns.
@@ -223,11 +246,19 @@ pub(crate) const ALBUM_COLUMNS: &[ColumnSpec<TrackField>] =
 pub(crate) const ALBUM_COLUMNS_LEAN: &[ColumnSpec<TrackField>] =
     &[INDEX, ALBUM_TITLE, ALBUM_DURATION];
 
-pub(crate) fn playlist_columns(blend: bool, shared: bool) -> &'static [ColumnSpec<TrackField>] {
-    match (blend, shared) {
-        (true, _) => PLAYLIST_COLUMNS_BLEND,
-        (false, true) => PLAYLIST_COLUMNS_SHARED,
-        (false, false) => LIBRARY_COLUMNS,
+/// The columns of a playlist. One that several people share says who added each track, and a
+/// `narrow` table shows only their faces.
+pub(crate) fn playlist_columns(
+    blend: bool,
+    shared: bool,
+    narrow: bool,
+) -> &'static [ColumnSpec<TrackField>] {
+    match (blend, shared, narrow) {
+        (true, _, false) => PLAYLIST_COLUMNS_BLEND,
+        (true, _, true) => PLAYLIST_COLUMNS_BLEND_NARROW,
+        (false, true, false) => PLAYLIST_COLUMNS_SHARED,
+        (false, true, true) => PLAYLIST_COLUMNS_SHARED_NARROW,
+        (false, false, _) => LIBRARY_COLUMNS,
     }
 }
 
@@ -242,5 +273,29 @@ pub(crate) fn album_columns(playcounts: bool) -> &'static [ColumnSpec<TrackField
     match playcounts {
         true => ALBUM_COLUMNS,
         false => ALBUM_COLUMNS_LEAN,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_added_a_track_is_the_last_column_a_narrow_table_drops() {
+        for blend in [true, false] {
+            for narrow in [true, false] {
+                let columns = playlist_columns(blend, true, narrow);
+                let adder = columns
+                    .iter()
+                    .find(|spec| spec.field == TrackField::AddedBy)
+                    .expect("a shared playlist says who added its tracks");
+                let outranking = columns
+                    .iter()
+                    .filter(|spec| !spec.anchored && spec.rank > adder.rank)
+                    .map(|spec| spec.key)
+                    .collect::<Vec<_>>();
+                assert_eq!(outranking, ["title"]);
+            }
+        }
     }
 }

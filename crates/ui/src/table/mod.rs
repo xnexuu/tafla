@@ -572,6 +572,11 @@ impl<S: TableSource> TableDelegate<S> {
         true
     }
 
+    /// Has the next frame measure the column heads again, for a source that swapped its columns.
+    pub fn remeasure(&mut self) {
+        self.measured = None;
+    }
+
     fn rebuild(&mut self, cx: &App) {
         self.reorder(cx);
         self.relayout(cx);

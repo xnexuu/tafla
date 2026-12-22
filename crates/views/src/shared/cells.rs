@@ -8,28 +8,29 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, Div, ElementId, Entity, HighlightStyle, Hsla, MouseButton, Pixels,
-    SharedString, Stateful, StyleRefinement, Task, Window, div, px, relative, rems, svg,
+    SharedString, StyleRefinement, Task, Window, div, px, relative, rems, svg,
 };
 use i18n::t;
 use music::features::AccountPages;
 use music::{ArtistRef, Contributor};
-use router::{Destination, Link as _};
+use router::Destination;
 use state::{Origin, Playback, Shelf, Sonora};
 use ui::{
-    ActiveTheme as _, Artwork, Avatar, Badge, Cell, ClippedText, InlineLinks, Pinnable, ROW_GROUP,
-    STACKED_LEADING, Tails as _, Text, Theme, clock,
+    ActiveTheme as _, Artwork, Avatar, Badge, Cell, ClippedText, InlineLinks, Perch, Pinnable,
+    ROW_GROUP, STACKED_LEADING, Tails as _, Text, Theme, Tipped as _, clock,
 };
 
+use crate::chrome::jam;
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::menus::{CardMenu, Item};
+use crate::shared::tracks::PickPerson;
 
 const PLAY: &str = "icons/play-filled.svg";
 const PLAYING: &str = "icons/music-2.svg";
 const PAUSE: &str = "icons/pause-filled.svg";
 const UNAVAILABLE: &str = "icons/play-off.svg";
 const HOVER_PRELOAD_DELAY: Duration = Duration::from_millis(200);
-const PERSON: &str = "icons/user.svg";
 
 pub(crate) type Tap = Box<dyn Fn(&mut App)>;
 
@@ -38,7 +39,10 @@ pub(crate) const TRAILING: Pixels = px(72.);
 pub(crate) const DATE: Pixels = px(112.);
 pub(crate) const YEAR: Pixels = px(64.);
 pub(crate) const HIT: Pixels = px(18.);
-pub(crate) const FACE: Pixels = px(20.);
+/// How large the face of whoever added a track is, and the narrowest cell with room for their
+/// name beside it.
+const ADDER_FACE: Pixels = px(24.);
+const ADDER_NAMED: Pixels = px(72.);
 
 pub(crate) fn glyph(theme: &Theme) -> Pixels {
     px((theme.metrics.row / px(1.) * 0.23).round())
@@ -316,7 +320,6 @@ pub(crate) struct LinkCell {
     value: SharedString,
     to: Destination,
     menu: Option<Item>,
-    credit: Option<Arc<Contributor>>,
 }
 
 impl LinkCell {
@@ -334,18 +337,11 @@ impl LinkCell {
             value: value.into(),
             to,
             menu: None,
-            credit: None,
         }
     }
 
     pub(crate) fn menu(mut self, item: Item) -> Self {
         self.menu = Some(item);
-        self
-    }
-
-    /// Puts the face of whoever added the row before the text, linked to their page.
-    pub(crate) fn credit(mut self, added: Arc<Contributor>) -> Self {
-        self.credit = Some(added);
         self
     }
 }
@@ -379,13 +375,87 @@ impl RenderOnce for LinkCell {
             })
             .child(ClippedText::new("text", value).quiet(self.tipped));
 
-        self.base
+        self.base.flex().items_center().child(text)
+    }
+}
+
+/// Whoever added a row, as their face and their name. A cell too narrow for the name shows the
+/// face alone and names them on hover.
+#[derive(IntoElement)]
+pub(crate) struct AdderCell {
+    base: Div,
+    row: usize,
+    tipped: bool,
+    named: bool,
+    added: Arc<Contributor>,
+    pick: Option<PickPerson>,
+}
+
+impl AdderCell {
+    pub(crate) fn new<F>(cell: &Cell<F>, added: Arc<Contributor>) -> Self {
+        Self {
+            base: cell.frame(),
+            row: cell.row,
+            tipped: cell.tipped,
+            named: cell.width >= ADDER_NAMED,
+            added,
+            pick: None,
+        }
+    }
+
+    /// Makes the face and the name a button that runs `pick`, which keeps the list to what they
+    /// added.
+    pub(crate) fn on_pick(mut self, pick: PickPerson) -> Self {
+        self.pick = Some(pick);
+        self
+    }
+}
+
+impl Styled for AdderCell {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.base.style()
+    }
+}
+
+impl RenderOnce for AdderCell {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let added = self.added;
+        let name = SharedString::from(added.name.clone());
+        let base = self.base.flex().items_center();
+        let person = div()
+            .id(("added-by", self.row))
             .flex()
             .items_center()
-            .when_some(self.credit, |this, added| {
-                this.gap_2().child(portrait(&added, self.row))
+            .min_w_0()
+            .gap_2()
+            .child(div().flex_none().child(jam::adder_face(&added, ADDER_FACE)))
+            .when(self.named, |this| {
+                this.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(ClippedText::new("text", name.clone()).quiet(self.tipped)),
+                )
             })
-            .child(text)
+            .when(!self.named && !self.tipped, |this| {
+                this.tip_label(name.clone(), Perch::Above)
+            });
+        match self.pick {
+            Some(pick) => base.child(
+                person
+                    .role(Role::Button)
+                    .aria_label(t!("list-person-only", name = name.as_ref()))
+                    .cursor_pointer()
+                    .hover(|style| style.underline())
+                    // the press picks a person, not the row under them
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        pick(added.clone(), cx);
+                    }),
+            ),
+            None => base.child(person.role(Role::Label).aria_value(name)),
+        }
     }
 }
 
@@ -435,7 +505,6 @@ pub(crate) struct TextCell {
     value: SharedString,
     tabular: bool,
     local: bool,
-    credit: Option<Arc<Contributor>>,
 }
 
 impl TextCell {
@@ -449,7 +518,6 @@ impl TextCell {
             value: value.into(),
             tabular: false,
             local: false,
-            credit: None,
         }
     }
 
@@ -465,12 +533,6 @@ impl TextCell {
     /// shelves.
     pub(crate) fn local(mut self, local: bool) -> Self {
         self.local = local;
-        self
-    }
-
-    /// Puts the face of whoever added the row before the text, linked to their page.
-    pub(crate) fn credit(mut self, added: Arc<Contributor>) -> Self {
-        self.credit = Some(added);
         self
     }
 }
@@ -491,30 +553,17 @@ impl RenderOnce for TextCell {
             value,
             tabular,
             local,
-            credit,
         } = self;
         let base = base.when(tabular, |this| this.font_features(ui::tabular()));
-        match (credit, local) {
-            (Some(added), _) => base
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(portrait(&added, row))
-                .child(said(
-                    div().min_w_0().truncate(),
-                    ("credited", row),
-                    value,
-                    tipped,
-                ))
-                .into_any_element(),
-            (None, true) => base
+        match local {
+            true => base
                 .flex()
                 .items_center()
                 .gap_1p5()
                 .child(said(div().min_w_0().truncate(), id, value, tipped))
                 .child(LocalBadge::new(row))
                 .into_any_element(),
-            (None, false) => said(base, id, value, tipped),
+            false => said(base, id, value, tipped),
         }
     }
 }
@@ -757,22 +806,6 @@ impl RenderOnce for ArtworkCell {
             }),
         })
     }
-}
-
-fn portrait(added: &Contributor, row: usize) -> Stateful<Div> {
-    div()
-        .id(("added-face", row))
-        .role(Role::Link)
-        .aria_label(SharedString::from(added.name.clone()))
-        .flex_none()
-        .cursor_pointer()
-        .link(Destination::User(added.id.clone().into()))
-        .child(
-            Artwork::new(added.avatar.clone())
-                .circle()
-                .size(FACE)
-                .fallback(PERSON),
-        )
 }
 
 /// Puts `value` in `frame` and exposes it to screen readers as a label. Empty text stays out of

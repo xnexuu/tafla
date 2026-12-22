@@ -3,6 +3,25 @@ members-empty = Start or join a Session to see who is listening with you
 members-picked = Queued the song playing now
 members-listens-on = { $name }, listening on { $service }
 
+# the people who share a playlist
+participants-title = Participants
+participants-open = Show participants
+participants-two = { $first } and { $second }
+participants-more = { $first }, { $second } and { $others } more
+participants-you = { $name } (You)
+participants-creator = Creator
+participants-contributor = Contributor
+participants-viewer = Can listen
+participants-added = { $count ->
+    [0] No songs added
+    [one] { $count } song
+   *[other] { $count } songs
+}
+participants-profile = Open profile
+participants-incomplete = Someone who has not added anything may be missing here.
+participants-open-in = Open in { $service }
+playlist-leave = Leave playlist
+
 # login
 login-restoring = Checking your saved session…
 login-authorizing = Waiting for authorization in your browser…

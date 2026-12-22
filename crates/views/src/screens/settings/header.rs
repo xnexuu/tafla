@@ -61,10 +61,7 @@ impl Render for SettingsHeader {
         // a narrow column keeps the icons and leaves the names to the tooltips
         let named = layout.room().fits(Room::Roomy);
         // the equalizer's tab stays away while nothing that plays can pass through it
-        let bypassed = Sonora::global(cx)
-            .soloist
-            .read(cx)
-            .bypasses_equalizer(cx);
+        let bypassed = Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx);
         let offered: Vec<SettingsTab> = SettingsTab::ALL
             .into_iter()
             .filter(|tab| *tab != SettingsTab::Equalizer || !bypassed || chosen == Some(*tab))

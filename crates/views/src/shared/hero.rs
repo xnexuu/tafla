@@ -4,7 +4,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FontWeight, Global, MouseButton,
-    MouseDownEvent, Pixels, Rems, SharedString, TextShadow, Window, div, px, relative, rems,
+    MouseDownEvent, Pixels, Rems, SharedString, TextShadow, Window, div, px, relative, rems, svg,
 };
 use i18n::t;
 use music::{Album, Track, TrackId};
@@ -14,6 +14,8 @@ use ui::{
     Pinnable as _, Skeleton, TableState, Tails as _, Text, Theme, Tipped as _, smoothstep, snapped,
 };
 
+use crate::chrome::softened;
+use crate::shared::list_bar::ListBar;
 use crate::shared::tracks::{TrackSource, TrackTable as _, track_playback};
 
 /// How wide the skeleton bars of a pending hero reach, for the title, the meta line and the
@@ -64,6 +66,10 @@ const TEXT_SHADOW_STRENGTH: f32 = 0.5;
 /// The room the title's clip leaves around its line, so the widest shadow fades out before the
 /// clip cuts it.
 const SHADOW_ROOM: Pixels = px(TEXT_SHADOW[1] * 2.);
+/// The room under a hero's list bar at rest.
+const BAR_FOOT: Rems = rems(1.);
+/// How much of a round Play button its glyph takes.
+const ROUND_GLYPH: f32 = 0.44;
 /// The space between the buttons in a row of hero actions.
 pub(crate) const ACTION_GAP: Rems = rems(0.5);
 /// The name a clickable hero cover is seen under, for the cover viewer to fly from and back to.
@@ -279,6 +285,10 @@ pub(crate) struct HeroPlayButton {
     listing: Listing,
     shuffled: bool,
     playback: Entity<Playback>,
+    /// How wide a round Play button without its label is, `None` for one that says it.
+    round: Option<Pixels>,
+    /// Whether Shuffle goes without its outline.
+    quiet: bool,
 }
 
 impl HeroPlayButton {
@@ -292,7 +302,21 @@ impl HeroPlayButton {
             listing: Listing::Owned(tracks),
             shuffled: false,
             playback,
+            round: None,
+            quiet: false,
         }
+    }
+
+    /// Draws Play as a round icon `side` across, with its label in the tooltip.
+    pub(crate) fn round(mut self, side: Pixels) -> Self {
+        self.round = Some(side);
+        self
+    }
+
+    /// Draws Shuffle without its outline, for a row of quiet buttons.
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
     }
 
     /// Fetches the whole collection on press instead of playing only the page's loaded rows.
@@ -336,6 +360,8 @@ impl HeroPlayButton {
             listing: Listing::Listed(table.clone()),
             shuffled: false,
             playback,
+            round: None,
+            quiet: false,
         }
     }
 
@@ -370,13 +396,17 @@ impl HeroPlayButton {
 
     fn shuffle_button(self, cx: &App) -> Button {
         let disabled = !self.listing.can_start(cx);
+        let quiet = self.quiet;
         let listing = self.listing;
         let playback = self.playback;
 
         Button::new(self.id)
             .icon("icons/shuffle.svg")
             .tooltip("player-shuffle")
-            .outline()
+            .map(|button| match quiet {
+                true => button.ghost(),
+                false => button.outline(),
+            })
             .disabled(disabled)
             .on_click(move |_, _, cx| {
                 playback.update(cx, |playback, cx| listing.start(playback, true, cx));
@@ -403,19 +433,36 @@ impl RenderOnce for HeroPlayButton {
         };
         let [play, pause] = Self::labels();
         let reserve = [play.clone(), pause.clone()];
-        let (label, icon) = match playing {
-            Some(true) => (pause, "icons/pause-filled.svg"),
-            Some(false) | None => (play, "icons/play-filled.svg"),
+        let (label, icon, tooltip) = match playing {
+            Some(true) => (pause, "icons/pause-filled.svg", "play-pause"),
+            Some(false) | None => (play, "icons/play-filled.svg", "common-play"),
         };
         let disabled = !self.listing.can_start(cx);
+        let theme = *cx.theme();
+        let ink = match disabled {
+            true => theme.muted_foreground,
+            false => theme.primary_foreground,
+        };
         let listing = self.listing;
         let playback = self.playback;
 
-        div().flex().child(
+        div().flex().flex_none().child(
             Button::new(self.id)
-                .label(label)
-                .reserve(reserve)
-                .icon(icon)
+                .map(|button| match self.round {
+                    Some(side) => button
+                        .tooltip(tooltip)
+                        .size(side)
+                        .px_0()
+                        .rounded(softened(side / 2., cx))
+                        .leading(
+                            svg()
+                                .path(icons::path(icon))
+                                .flex_none()
+                                .size(side * ROUND_GLYPH)
+                                .text_color(ink),
+                        ),
+                    None => button.label(label).reserve(reserve).icon(icon),
+                })
                 .primary()
                 .disabled(disabled)
                 .on_click(move |_, _, cx| {
@@ -459,6 +506,8 @@ pub(crate) struct PageHero {
     fold: Option<(f32, Pixels)>,
     /// How large the cover of an upright hero is, see [`PageHero::upright`].
     upright: Option<Pixels>,
+    /// The toolbar of the page's list, see [`PageHero::bar`].
+    bar: Option<ListBar>,
 }
 
 /// The heights a hero pinned over a page folds between.
@@ -522,7 +571,21 @@ impl PageHero {
             shadowed: false,
             fold: None,
             upright: None,
+            bar: None,
         }
+    }
+
+    /// Gives the hero the toolbar of the page's list in place of actions of its own. At rest it
+    /// stands under the cover, across the page. A folded hero keeps its buttons and the search
+    /// against the right edge, and an upright one stacks it under the text.
+    pub(crate) fn bar(mut self, bar: ListBar) -> Self {
+        self.bar = Some(bar);
+        self
+    }
+
+    /// Whether the hero carries the toolbar of the page's list.
+    pub(super) fn barred(&self) -> bool {
+        self.bar.is_some()
     }
 
     /// The width a hero `width` wide leaves beside its cover for the title and the actions.
@@ -678,9 +741,16 @@ impl PageHero {
         let lines = Lines {
             eyebrow: self.eyebrow.is_some(),
             meta: self.meta.is_some() || self.pending,
-            actions: !self.actions.is_empty() || self.pending,
+            actions: !self.barred() && (!self.actions.is_empty() || self.pending),
         };
-        Folding::of(lines, window, theme)
+        let bar = match self.barred() {
+            true => ListBar::height(theme) + BAR_FOOT.to_pixels(window.rem_size()),
+            false => Pixels::ZERO,
+        };
+        let mut folding = Folding::of(lines, window, theme);
+        // the bar stands on the hero's foot, and folds away with the room there
+        folding.foot += snapped(bar, window);
+        folding
     }
 }
 
@@ -693,6 +763,7 @@ impl RenderOnce for PageHero {
             .map(|(progress, above)| folding.at(progress, above));
 
         let upright = self.upright.is_some();
+        let barred = self.barred();
         let (art, radius, title_size, shade) = match (pose, self.upright) {
             (Some(pose), _) => (pose.cover, pose.radius, pose.title_size, pose.shade),
             (None, Some(cover)) => (
@@ -725,8 +796,35 @@ impl RenderOnce for PageHero {
             })
         });
 
+        // The bar draws once a frame, whichever way the hero stands, since its search field is one
+        // entity. Part of the way through the fold it draws nowhere.
+        let mut bar = self.bar;
+        let mut resting_bar = None;
+        let mut edge_bar = Vec::new();
+        let mut stacked_bar = None;
+        match pose {
+            Some(pose) if pose.below > 0. => {
+                resting_bar = bar.take().map(|bar| {
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(BAR_FOOT)
+                        .h(ListBar::height(&theme))
+                        .when(pose.below < 1., |this| this.opacity(pose.below))
+                        .child(bar.row(window, cx))
+                });
+            }
+            Some(pose) if pose.edge > 0. => {
+                edge_bar = bar.take().map_or_else(Vec::new, |bar| bar.edge(window, cx));
+            }
+            None if upright => stacked_bar = bar.take().map(|bar| bar.stacked(window, cx)),
+            _ => {}
+        }
+
         let row = div()
             .id(self.id.clone())
+            .relative()
             .flex()
             .flex_none()
             .map(|row| match pose {
@@ -770,16 +868,19 @@ impl RenderOnce for PageHero {
                     eyebrow,
                     title: skeleton_line(title_size).max_w_full().child(title),
                     meta: Some(skeleton_line(theme.text(Text::Small)).child(meta)),
-                    actions: Some(Actions::known(actions, ACTION_SKELETON)),
+                    actions: (!barred).then(|| Actions::known(actions, ACTION_SKELETON)),
                 }
                 .place(&pose, &folding, window),
                 None => column
                     .children(eyebrow)
                     .child(skeleton_line(title_size).child(title))
                     .child(skeleton_line(theme.text(Text::Small)).child(meta))
-                    .child(div().pt(ACTIONS_LIFT).child(actions)),
+                    .when(!barred, |column| {
+                        column.child(div().pt(ACTIONS_LIFT).child(actions))
+                    })
+                    .children(stacked_bar),
             };
-            return row.child(cover).child(placeholder);
+            return row.child(cover).child(placeholder).children(resting_bar);
         }
 
         row.when_some(self.pin, |hero, pin| hero.pin(pin))
@@ -916,6 +1017,15 @@ impl RenderOnce for PageHero {
                 };
                 match pose {
                     Some(pose) => {
+                        let edge = barred.then(|| {
+                            Actions::measured(
+                                edge_bar,
+                                (self.id.clone(), "hero-bar-width"),
+                                window,
+                                cx,
+                            )
+                            .edge_only()
+                        });
                         let actions = (!self.actions.is_empty()).then(|| {
                             Actions::measured(
                                 self.actions,
@@ -928,7 +1038,7 @@ impl RenderOnce for PageHero {
                             eyebrow,
                             title,
                             meta: self.meta.map(|strip| meta(strip.one_line(SHADOW_ROOM))),
-                            actions,
+                            actions: edge.or(actions),
                         }
                         .place(&pose, &folding, window)
                     }
@@ -938,9 +1048,11 @@ impl RenderOnce for PageHero {
                         .children(self.meta.map(meta))
                         .when(!self.actions.is_empty(), |column| {
                             column.child(div().pt(ACTIONS_LIFT).child(action_row(self.actions)))
-                        }),
+                        })
+                        .children(stacked_bar),
                 }
             })
+            .children(resting_bar)
     }
 }
 
@@ -1052,6 +1164,9 @@ struct Actions {
     width: Option<Pixels>,
     /// Where the row reports its width once laid out, when it is not known up front.
     measured: Option<Entity<Option<Pixels>>>,
+    /// Whether the row only ever stands at the right edge, as a list bar's does, whose buttons
+    /// have a row of their own at rest.
+    edge_only: bool,
 }
 
 impl Folding {
@@ -1305,7 +1420,14 @@ impl Actions {
             buttons,
             width: *measured.read(cx),
             measured: Some(measured),
+            edge_only: false,
         }
+    }
+
+    /// Keeps the row out of the hero at rest.
+    fn edge_only(mut self) -> Self {
+        self.edge_only = true;
+        self
     }
 
     /// One element `width` wide standing in for the buttons, as a skeleton does.
@@ -1314,6 +1436,7 @@ impl Actions {
             buttons: vec![element.into_any_element()],
             width: Some(width),
             measured: None,
+            edge_only: false,
         }
     }
 
@@ -1323,6 +1446,7 @@ impl Actions {
     /// made way for yet, since it was never measured, stands unseen for the frame it takes.
     fn place(self, pose: &Pose) -> Option<Div> {
         let (row, alpha) = match (pose.below > 0., pose.edge > 0.) {
+            (true, _) if self.edge_only => return None,
             (true, _) => (
                 div()
                     .absolute()

@@ -207,3 +207,5 @@ confirm-delete-comment = Zniknie spod utworu u wszystkich. Nie można tego cofn�
 confirm-open-website-title = Otworzyć stronę?
 confirm-open-website = { $url } otworzy się w przeglądarce.
 confirm-continue = Kontynuuj
+confirm-leave-playlist-title = Opuścić tę playlistę?
+confirm-leave-playlist = Przestaniesz współtworzyć „{ $name }”. Wrócisz tylko wtedy, gdy ktoś zaprosi cię ponownie.
