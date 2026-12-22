@@ -12,6 +12,7 @@ use gpui::{
 
 use crate::button::Button;
 use crate::form::{FORM_CONTEXT, Submit};
+use crate::glass::Glass as _;
 use crate::input::FocusAfterFrame as _;
 use crate::linger::Linger;
 use crate::menu::{ESCAPE_KEY, menu_open};
@@ -385,8 +386,8 @@ impl RenderOnce for Modal {
                     .flex_col()
                     .rounded(corners(theme.radius))
                     .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.popover)
+                    .border_color(theme.panel_edge())
+                    .popover_surface(cx)
                     .shadow_lg()
                     .overflow_hidden()
                     .child(

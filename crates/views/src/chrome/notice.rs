@@ -13,10 +13,13 @@ use i18n::t;
 use music::SoundServer;
 use state::{AppSettings, Requirement, Requirements, Sonora, UpdateState, Updates};
 use ui::{
-    ActiveTheme as _, ArrowRing, Button, Linger, Springs, Sprung, Text, Unfold, corners, spring,
+    ActiveTheme as _, ArrowRing, Button, Glass as _, Linger, Springs, Sprung, Text, Unfold,
+    corners, spring,
 };
 
 const ICON: Pixels = px(18.);
+/// How strongly the disc behind the mark takes the mark's own colour, as on a toast.
+const ICON_GROUND: f32 = 0.16;
 /// The title's line height as a multiple of its size, which the icon centres on.
 const LEADING: f32 = 1.4;
 const REACH: Pixels = px(420.);
@@ -370,11 +373,21 @@ fn card_element(card: Card, window: &mut Window, cx: &mut App) -> AnyElement {
     let pad = theme.metrics.pad * 2;
 
     let leading = match mark {
-        Mark::Icon(icon, tone) => svg()
-            .path(icons::path(icon))
-            .size(ICON)
+        Mark::Icon(icon, tone) => div()
+            .size(theme.metrics.control)
+            .flex()
             .flex_none()
-            .text_color(tone.color(cx))
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(tone.color(cx).opacity(ICON_GROUND))
+            .child(
+                svg()
+                    .path(icons::path(icon))
+                    .size(ICON)
+                    .flex_none()
+                    .text_color(tone.color(cx)),
+            )
             .into_any_element(),
         Mark::Ring(done) => ArrowRing::new(SharedString::from(format!("{id}-ring")), done)
             .color(theme.status_info)
@@ -503,12 +516,9 @@ fn card_element(card: Card, window: &mut Window, cx: &mut App) -> AnyElement {
         .relative()
         .w_full()
         .rounded(outer)
-        .border_1()
-        .border_color(theme.border)
+        .toast_surface(cx)
         .shadow_lg()
-        .bg(theme.popover)
         .text_size(theme.text(Text::Label))
-        .text_color(theme.popover_foreground)
         .child(content)
         .child(
             div()
@@ -539,7 +549,8 @@ fn card_element(card: Card, window: &mut Window, cx: &mut App) -> AnyElement {
 /// An outlined button that opens `url`, with the external-link arrow after its label.
 fn link(id: SharedString, label: SharedString, url: String) -> Button {
     Button::new(id)
-        .outline()
+        .secondary()
+        .rounded_full()
         .small()
         .label(label)
         .trailing("icons/external-link.svg")
