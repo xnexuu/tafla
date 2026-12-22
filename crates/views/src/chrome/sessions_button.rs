@@ -4,7 +4,7 @@ use gpui::{AnyElement, App, Context, Entity, Pixels, SharedString, Window, div, 
 use i18n::t;
 use input::ShowMembers;
 use music::connect::{DeviceKind, Elsewhere};
-use state::{Devices, Listening, Sonora};
+use state::{Devices, Item, Listening, Sonora};
 use ui::{
     ActiveTheme as _, Button, Menu, MenuItem, Picker, Popovers, Spin, Spinner, SubmenuState, Text,
 };
@@ -122,7 +122,14 @@ impl SessionsButton {
             true => state.away().is_some(),
             false => state.can_transfer_here(),
         };
-        let fitting = Strip::fitting(room, can_here);
+        // An icon alone would only repeat the button beside it, which shows the same device.
+        let doubled = Sonora::global(cx)
+            .settings
+            .read(cx)
+            .panels()
+            .holds(Item::Sessions);
+        let fitting =
+            Strip::fitting(room, can_here).filter(|strip| !(doubled && *strip == Strip::Icon));
         let Some(((name, kind), strip)) = shown.zip(fitting) else {
             self.strip_spin.stop();
             // a menu left open on a strip that went would reopen with the next one
