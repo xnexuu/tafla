@@ -17,8 +17,8 @@ use gpui::{
 use ui::TrafficLightControls;
 use ui::WindowControls;
 use ui::{
-    ActiveTheme as _, Badge, Button, Glass as _, Menu, MenuItem, Picker, Popovers, Popup, Room,
-    Slots, Spin, SubmenuState,
+    ActiveTheme as _, Badge, Button, Glass as _, Kbd, Menu, MenuItem, Picker, Popovers, Popup,
+    Room, Slots, Spin, SubmenuState,
 };
 
 use crate::chrome::downloads::DownloadsButton;
@@ -44,6 +44,8 @@ const SEGMENT_RULE: Pixels = px(1.);
 const HISTORY_GAP: Rems = Rems(panels::TITLE_SPACING);
 /// The widest the way to search in the middle of the bar gets, in controls of the bar.
 const SEARCH_SPAN: f32 = 9.5;
+/// The shortcut whose key the search field shows, as `input::shortcuts` names it.
+const QUICK_SEARCH: &str = "toggle-powerbar";
 /// How far the search field's icon stands in from its round end, in pads.
 const SEARCH_INSET: f32 = 2.25;
 /// The branch a debug build was compiled from, as `build.rs` found it, or `None` when it found none.
@@ -248,10 +250,11 @@ impl TitleBar {
                     Item::Refresh => self.refresh(slot, turn, window, cx),
                     Item::Search if panels::look(item, slot) != Look::Button => {
                         let width = panels::field_width(cx);
-                        Some(
-                            self.search
-                                .update(cx, |search, cx| search.title_field(width, window, cx)),
-                        )
+                        let quick = quick_search_key(&self.settings, cx);
+                        Some(self.search.update(cx, |search, cx| {
+                            search.set_quick_key(quick, cx);
+                            search.title_field(width, window, cx)
+                        }))
                     }
                     item => panels::control(item, slot, slot.variant(), window, cx),
                 };
@@ -313,12 +316,15 @@ impl TitleBar {
     /// The way to search in the middle of the bar, drawn as the field it leads to: a press opens
     /// the search page with its own field focused. `None` while the center slot holds the
     /// working field itself.
-    fn search_way(&self, cx: &App) -> Option<AnyElement> {
+    fn search_way(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         if panels::items(Slot::TitleCenter, cx).contains(&Item::Search) {
             return None;
         }
         let theme = *cx.theme();
         let side = theme.metrics.title_control;
+        // A narrow bar keeps what room the field has for its words.
+        let quick = quick_search_key(&self.settings, cx)
+            .filter(|_| Chrome::window_room(window).fits(Room::Roomy));
         let field = Button::new("title-search")
             .ghost()
             .icon("icons/search.svg")
@@ -332,6 +338,10 @@ impl TitleBar {
             .px(theme.metrics.pad * SEARCH_INSET)
             .rounded(crate::chrome::softened(side / 2., cx))
             .panel_surface(cx)
+            // the key opens the quick search, which finds things without leaving the page
+            .when_some(quick, |field, key| {
+                field.aside(Kbd::new(key).spoken("title-search-key"))
+            })
             .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSearch), cx));
         Some(
             Self::held(field)
@@ -653,7 +663,7 @@ impl Render for TitleBar {
         let end = self.items(Slot::TitleEnd, turn, window, cx);
         self.slots.settle();
         let home = Self::fixed(Item::Home, Slot::TitleCenter, window, cx);
-        let search = self.search_way(cx);
+        let search = self.search_way(window, cx);
         // The releases, the friends and the people listening along are the first to go in a
         // narrow window.
         let extra: Vec<AnyElement> = match Chrome::window_room(window).fits(Room::Wide) {
@@ -955,6 +965,11 @@ fn titlebar_double_click(window: &Window) {
     window.titlebar_double_click();
     #[cfg(not(target_os = "macos"))]
     window.zoom_window();
+}
+
+/// The key that opens the quick search as the listener has it, or `None` when it has none.
+fn quick_search_key(settings: &Entity<AppSettings>, cx: &App) -> Option<SharedString> {
+    input::shown(QUICK_SEARCH, settings.read(cx).keybinds()).map(SharedString::from)
 }
 
 /// The account menu row that switches to the account `slug`, and opens the start screen once the

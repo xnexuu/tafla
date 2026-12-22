@@ -4,7 +4,9 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem};
+use gpui::{
+    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem,
+};
 use ui::{FORM_CONTEXT, INPUT_CONTEXT, MENU_CONTEXT, TABLE_CONTEXT};
 
 use crate::{
@@ -41,10 +43,12 @@ pub enum Section {
     Playback,
     Navigation,
     View,
+    /// Shortcuts heard while another app has the keyboard.
+    System,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Playback, Self::Navigation, Self::View];
+    pub const ALL: [Self; 4] = [Self::Playback, Self::Navigation, Self::View, Self::System];
 
     /// The Fluent key of the group's heading.
     pub fn key(self) -> &'static str {
@@ -52,6 +56,7 @@ impl Section {
             Self::Playback => "keybinds-group-playback",
             Self::Navigation => "keybinds-group-navigation",
             Self::View => "keybinds-group-view",
+            Self::System => "keybinds-group-system",
         }
     }
 
@@ -61,6 +66,7 @@ impl Section {
             Self::Playback => "icons/play.svg",
             Self::Navigation => "icons/arrow-right-left.svg",
             Self::View => "icons/monitor.svg",
+            Self::System => "icons/keyboard.svg",
         }
     }
 }
@@ -75,6 +81,36 @@ enum Scope {
     /// Only where no text field, list, menu, form, search or powerbar has the keys, so the page
     /// keeps its own use of arrow keys. Keys a list takes for moving through rows stay with it.
     Browsing,
+    /// Everywhere on the desktop, whichever app is in front. The system listens for the key, so
+    /// it takes no binding in the app.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    System,
+}
+
+/// The id of the shortcut that brings the window forward with the quick search open. It has no
+/// key until the listener gives it one, and only Windows has it.
+pub const SUMMON: &str = "summon-powerbar";
+
+/// What became of the last key the system was asked to listen for, which settings show beside
+/// the shortcut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SystemKey {
+    /// No key is set.
+    #[default]
+    Off,
+    Heard,
+    /// Another app, or the system itself, already has the key.
+    Taken,
+    /// The system cannot listen for the key at all.
+    Refused,
+}
+
+impl Global for SystemKey {}
+
+impl SystemKey {
+    pub fn get(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
 }
 
 /// One action the user can bind to keys of their own.
@@ -117,6 +153,17 @@ impl Shortcut {
             .collect()
     }
 
+    /// Whether the system listens for the shortcut whichever app is in front.
+    pub fn system(&self) -> bool {
+        self.scope == Scope::System
+    }
+
+    /// Whether `keystroke` can be the shortcut's key. One the system listens for is taken from
+    /// every other app, so it needs Ctrl, Alt or the system's own key held.
+    pub fn accepts(&self, keystroke: &str) -> bool {
+        !self.system() || !plain(keystroke)
+    }
+
     /// Whether the user changed the shortcut's keys from its defaults.
     pub fn changed(&self, overrides: &BTreeMap<String, Vec<String>>) -> bool {
         overrides.contains_key(self.id)
@@ -125,10 +172,7 @@ impl Shortcut {
     /// The context `keystroke` is bound in. A key with no command modifier only works away from
     /// text whatever the shortcut's scope, so binding a letter never stops it from typing.
     fn context(&self, keystroke: &str) -> Option<String> {
-        let plain = !keystroke
-            .split('-')
-            .any(|part| COMMAND_MODIFIERS.contains(&part));
-        match (self.scope, plain) {
+        match (self.scope, plain(keystroke)) {
             (Scope::Anywhere, false) => None,
             (Scope::Browsing, _) => Some(browsing_context()),
             _ => Some(format!("{WORKSPACE_CONTEXT} && !{INPUT_CONTEXT}")),
@@ -416,6 +460,16 @@ const SHORTCUTS: &[Shortcut] = &[
         defaults: &["cmd-0", "ctrl-0"],
         mac: &[],
     },
+    #[cfg(windows)]
+    Shortcut {
+        id: SUMMON,
+        key: "keybind-summon-powerbar",
+        section: Section::System,
+        scope: Scope::System,
+        bind: bind::<TogglePowerbar>,
+        defaults: &[],
+        mac: &[],
+    },
 ];
 
 /// Every shortcut, in the order settings lists them.
@@ -449,6 +503,7 @@ pub fn shown(id: &str, overrides: &BTreeMap<String, Vec<String>>) -> Option<Stri
 /// not parse, from a hand edit of `settings.toml`, is skipped.
 pub(crate) fn bindings(overrides: &BTreeMap<String, Vec<String>>, cx: &App) -> Vec<KeyBinding> {
     shortcuts()
+        .filter(|shortcut| !shortcut.system())
         .flat_map(|shortcut| {
             shortcut
                 .keys(overrides)
@@ -544,6 +599,13 @@ fn same(left: &str, right: &str) -> bool {
         (Some(left), Some(right)) => left.modifiers == right.modifiers && left.key == right.key,
         _ => left == right,
     }
+}
+
+/// Whether `keystroke` holds no modifier that makes it a command, so it would type into a field.
+fn plain(keystroke: &str) -> bool {
+    !keystroke
+        .split('-')
+        .any(|part| COMMAND_MODIFIERS.contains(&part))
 }
 
 /// The keystroke `key` spells, or `None` when it is not one. A chord of several keystrokes is
@@ -696,6 +758,26 @@ mod tests {
         let sidebar = overrides.get("toggle-sidebar").cloned().unwrap_or_default();
         assert!(!sidebar.iter().any(|key| key == "ctrl-b"));
         assert_eq!(crate::shown("toggle-sidebar", &overrides), None);
+    }
+
+    #[cfg(windows)]
+    #[gpui::test]
+    fn a_key_the_system_listens_for_is_never_bound_in_the_app(cx: &mut TestAppContext) {
+        let summon = shortcut(SUMMON).expect("Windows has the shortcut");
+        assert!(summon.defaults().is_empty(), "it is off out of the box");
+        assert!(!summon.accepts("k") && !summon.accepts("shift-k"));
+        assert!(summon.accepts("ctrl-shift-k"));
+
+        let mut overrides = BTreeMap::new();
+        assign(&mut overrides, SUMMON, "ctrl-shift-k");
+        assert_eq!(shown(SUMMON, &overrides).as_deref(), Some("ctrl-shift-k"));
+        let count = |overrides: &BTreeMap<String, Vec<String>>, cx: &App| {
+            crate::bindings(overrides, cx)
+                .iter()
+                .filter(|binding| binding.action().as_any().is::<TogglePowerbar>())
+                .count()
+        };
+        cx.update(|cx| assert_eq!(count(&overrides, cx), count(&BTreeMap::new(), cx)));
     }
 
     #[gpui::test]

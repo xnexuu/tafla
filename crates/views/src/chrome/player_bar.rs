@@ -21,6 +21,7 @@ use ui::{
 };
 
 use crate::chrome::Chrome;
+use crate::chrome::NextPeek;
 use crate::chrome::panels;
 use crate::chrome::sessions_button::SessionsButton;
 use crate::chrome::timeline::{Released, Timeline};
@@ -129,6 +130,8 @@ pub(crate) struct PlayerBar {
     settings: Entity<AppSettings>,
     track_menu: ItemMenu,
     sessions: Entity<SessionsButton>,
+    /// The next button and the panel that opens over it.
+    next: Entity<NextPeek>,
     context_menu: Option<(music::Track, Point<Pixels>)>,
     /// The clocks and the seek bar, which follow the position without redrawing the bar.
     timeline: Entity<Timeline>,
@@ -198,6 +201,7 @@ impl PlayerBar {
         let me = cx.entity_id();
         let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(me));
         let sessions = cx.new(SessionsButton::new);
+        let next = cx.new(|cx| NextPeek::new(playback.clone(), queue.clone(), cx));
         let timeline = cx.new(|cx| Timeline::new(playback.clone(), cx));
         // Pointer hover is suspended during a drag, so where the pointer lets go is what says
         // whether it is still on the seek line.
@@ -212,6 +216,7 @@ impl PlayerBar {
             settings,
             track_menu: ItemMenu::new(playlist_scrollbar, cx),
             sessions,
+            next,
             context_menu: None,
             timeline,
             volume: ScrubberState::new("volume"),
@@ -1202,7 +1207,7 @@ impl Render for PlayerBar {
                         .items_center()
                         .gap_3()
                         .child(self.artwork(window, cx))
-                        .child(Transport::new(&self.playback)),
+                        .child(Transport::new(&self.playback).peek(&self.next)),
                 )
                 .child(
                     div()
@@ -1260,7 +1265,11 @@ impl Render for PlayerBar {
                 let shown = self.playback.read(cx).shown_track(cx);
                 base.items_center()
                     .gap(rems(MINIMAL_GAP))
-                    .child(div().flex_none().child(Transport::new(&self.playback)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(Transport::new(&self.playback).peek(&self.next)),
+                    )
                     .child(
                         // The seek bar runs under the cover and the title both. Opening
                         // it fades them out and puts its clocks in their place.
@@ -1316,7 +1325,7 @@ impl Render for PlayerBar {
                     transport: div()
                         .flex()
                         .items_center()
-                        .child(Transport::new(&self.playback))
+                        .child(Transport::new(&self.playback).peek(&self.next))
                         .into_any_element(),
                     seek: seek.into_any_element(),
                     tools: Some(buttons.into_any_element()),

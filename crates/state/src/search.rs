@@ -146,6 +146,35 @@ impl Hit {
         }
     }
 
+    /// Whether the hit is the listener's own: saved or listed on a shelf of the library, a file of
+    /// the music folder or one of their radio stations. An artist counts once a song of theirs is
+    /// in the library.
+    pub fn is_mine(&self, library: &Library) -> bool {
+        match self {
+            Hit::Song(track) => track.id.as_ref().is_some_and(|id| {
+                id.is_local() || library.track_in_library(id) || library.saved(id)
+            }),
+            Hit::Artist(artist) => {
+                artist.saved > 0
+                    || artist
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| id.is_local() || library.saved_artist(id))
+            }
+            Hit::Album(album) => {
+                album.id.is_local()
+                    || library.in_library(&album.id)
+                    || library.saved_album(&album.id)
+            }
+            Hit::Playlist(list) => {
+                let playlists = library.state(Shelf::of(&list.id)).playlists();
+                playlists.iter().any(|mine| mine.id == list.id)
+            }
+            Hit::Radio(_) => true,
+            Hit::Station(_) => false,
+        }
+    }
+
     /// Whether the hit has a page to open or something to play. Only an artist the provider gave
     /// no id has neither, as when it is a name credited on a song with no account behind it.
     pub fn opens(&self) -> bool {

@@ -9,6 +9,8 @@ mod console;
 mod dock;
 #[cfg(target_os = "macos")]
 mod gestures;
+#[cfg(windows)]
+mod hotkey;
 mod http;
 mod logging;
 mod memory;
@@ -228,6 +230,8 @@ fn main() -> ExitCode {
         memory::watch(cx);
 
         open_window(cx).detach();
+        #[cfg(windows)]
+        hotkey::install(cx);
         let session = Sonora::global(cx).session.clone();
         session.update(cx, |session, cx| session.restore(cx));
 
@@ -349,6 +353,12 @@ fn destination(linked: &Linked) -> Option<Destination> {
 }
 
 fn show_window(cx: &mut App) {
+    raise_window(cx).detach();
+}
+
+/// Brings the main window forward, opening it when it was closed into the tray, and resolves once
+/// it is there.
+fn raise_window(cx: &mut App) -> gpui::Task<()> {
     match cx
         .windows()
         .into_iter()
@@ -363,18 +373,18 @@ fn show_window(cx: &mut App) {
             dock::show(true);
             let opening = open_window(cx);
             // Closing the mini player first would leave no window, which quits Sonora.
-            cx.spawn(async move |cx| {
+            let opened = cx.spawn(async move |cx| {
                 opening.await;
                 cx.update(close_mini_player);
-            })
-            .detach();
+            });
             cx.activate(true);
-            return;
+            return opened;
         }
     }
     // The mini player may still be handling the expand click, so close it after its update.
     cx.defer(close_mini_player);
     cx.activate(true);
+    gpui::Task::ready(())
 }
 
 fn close_mini_player(cx: &mut App) {

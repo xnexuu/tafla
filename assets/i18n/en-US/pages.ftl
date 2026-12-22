@@ -177,8 +177,10 @@ home-collection-albums = Albums from your collection
 # powerbar (quick search)
 powerbar-title = Quick search
 powerbar-open = Open
-powerbar-queue = Queue
+powerbar-queue = Add to queue
 powerbar-song = Go to song
+powerbar-mine = In your library
+powerbar-others = On { $name }
 
 # search page
 search-placeholder = What do you want to listen to?

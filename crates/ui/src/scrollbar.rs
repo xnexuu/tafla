@@ -10,10 +10,12 @@ use gpui::{
     WeakEntity, Window, anchored, deferred, div, img, point, px,
 };
 
+use crate::flash::Flash;
 use crate::glide::Glide;
 use crate::motion::{Glowing as _, Sprung, paced, spring};
 use crate::theme::ActiveTheme as _;
 use crate::tooltip::{Perch, Tipped as _};
+use crate::way_back::{Toward, WayBack};
 
 const BAR: Pixels = px(6.);
 /// How wide the thumb swells while the pointer is on the bar, and how wide a strip along the edge
@@ -34,6 +36,10 @@ const TICK_GROUP: &str = "scrollbar-tick";
 /// How many screens long a region must be before it marks the playing row, since a shorter one
 /// reaches the row in a flick of the wheel.
 const TICK_SCREENS: f32 = 3.;
+/// How many screens long a region must be before a button leads back to the playing row.
+const WAY_BACK_SCREENS: f32 = 1.5;
+/// How far that button floats above whatever covers the region's foot.
+const WAY_BACK_LIFT: Pixels = px(12.);
 /// How far the bar's hit area reaches past the region's side edge.
 pub(crate) const REACH: Pixels = px(2.);
 const THUMB_INSET: Pixels = px(4.);
@@ -169,6 +175,20 @@ pub struct RowMarker {
     pub covered_top: Pixels,
     /// How much of the bottom of the region chrome such as a see-through player bar covers.
     pub covered_bottom: Pixels,
+    /// Whether a button floats over the region that leads back to the row while it is off screen.
+    pub way_back: bool,
+}
+
+impl RowMarker {
+    /// Which way the row lies from what a region scrolled to `offset` shows of itself in
+    /// `viewport`, or `None` while the row is in sight.
+    fn toward(&self, offset: Pixels, viewport: Pixels) -> Option<Toward> {
+        Toward::of(
+            self.center,
+            offset + self.covered_top,
+            offset + viewport - self.covered_bottom,
+        )
+    }
 }
 
 pub struct Scrollbar {
@@ -188,6 +208,8 @@ pub struct Scrollbar {
     passive: bool,
     /// The playing row a table asked to mark, if any.
     marker: Option<RowMarker>,
+    /// The light over the playing row once the region has been taken to it.
+    flash: Flash,
     track_inset: Pixels,
     /// How far the thumb stands in from the region's side edge.
     edge_inset: Pixels,
@@ -237,6 +259,7 @@ impl Scrollbar {
             always_visible: false,
             passive: false,
             marker: None,
+            flash: Flash::default(),
             track_inset: Pixels::ZERO,
             edge_inset: THUMB_INSET,
             track_top: Pixels::ZERO,
@@ -434,6 +457,27 @@ impl Scrollbar {
             None => self.glide.aim(&self.scroll, point(across, to), window),
         }
         self.following = true;
+    }
+
+    /// Takes the region to the playing row, `goal` down from its top, and flashes the row once it
+    /// is there. It glides, or lands at once under reduced motion.
+    pub fn go_to_playing(&mut self, goal: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        self.stirred();
+        match cx.reduce_motion() {
+            true => {
+                self.place(-goal);
+                window.refresh();
+            }
+            false => self.aim(-goal, window),
+        }
+        self.flash.call();
+        cx.notify();
+    }
+
+    /// How lit the playing row is after [`Self::go_to_playing`], or `None` while it is not. The
+    /// view that draws the row asks once a frame, and draws again while this answers a level.
+    pub fn flash(&mut self, cx: &App) -> Option<f32> {
+        self.flash.level(self.glide.gliding(), cx)
     }
 
     pub fn place(&mut self, at: Pixels) {
@@ -1017,16 +1061,27 @@ impl Render for Scrollbar {
         let current = self
             .marker
             .filter(|_| content >= viewport * TICK_SCREENS)
-            .filter(|marker| {
-                marker.center < offset + marker.covered_top
-                    || marker.center > offset + viewport - marker.covered_bottom
-            })
+            .filter(|marker| marker.toward(offset, viewport).is_some())
             .map(|marker| {
                 let centred = ((marker.center - viewport / 2.) / hidden).clamp(0., 1.);
                 let top = (travel * centred + thumb / 2. - TICK_HIT / 2.)
                     .clamp(Pixels::ZERO, (track - TICK_HIT).max(Pixels::ZERO));
                 (marker.center, top)
             });
+        let lost = self
+            .marker
+            .filter(|marker| marker.way_back && content >= viewport * WAY_BACK_SCREENS)
+            .and_then(|marker| Some((marker.center, marker.toward(offset, viewport)?)));
+        let way_back = lost.map(|(center, toward)| {
+            let goal = (center - viewport / 2.).clamp(Pixels::ZERO, hidden);
+            WayBack::new(
+                ("way-back", cx.entity_id()),
+                toward,
+                cx.listener(move |this, _, window, cx| this.go_to_playing(goal, window, cx)),
+            )
+            .right(HIT.max(theme.metrics.inset))
+            .bottom(self.track_bottom + WAY_BACK_LIFT)
+        });
         let jump = target.clone();
         let drag = target.clone();
         let started = target.clone();
@@ -1069,7 +1124,7 @@ impl Render for Scrollbar {
                 .into_any_element();
         }
 
-        div()
+        let strip = div()
             // The entity id keeps every bar distinct, since ids alone would
             // collide the moment two bars share a parent.
             .id(("scrollbar", cx.entity_id()))
@@ -1184,12 +1239,8 @@ impl Render for Scrollbar {
             .when_some(current, |this, (position, top)| {
                 let jump_to_marker =
                     move |bar: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-                        bar.stirred();
-                        bar.aim(
-                            -(position - viewport / 2.).clamp(Pixels::ZERO, hidden),
-                            window,
-                        );
-                        cx.notify();
+                        let goal = (position - viewport / 2.).clamp(Pixels::ZERO, hidden);
+                        bar.go_to_playing(goal, window, cx);
                     };
                 this.child(
                     div()
@@ -1235,8 +1286,20 @@ impl Render for Scrollbar {
                         }),
                 )
             })
-            .children(mark)
-            .into_any_element()
+            .children(mark);
+
+        match way_back {
+            // The button floats over the region the bar stands in, so the two share a box as
+            // large as the region, which takes no pointer of its own.
+            Some(way_back) => div()
+                .absolute()
+                .inset_0()
+                // Deferred so it stands over whatever a page fades out along its foot.
+                .child(deferred(way_back))
+                .child(strip)
+                .into_any_element(),
+            None => strip.into_any_element(),
+        }
     }
 }
 

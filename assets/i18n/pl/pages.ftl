@@ -203,8 +203,10 @@ home-collection-albums = Albumy z Twojej kolekcji
 # powerbar (quick search)
 powerbar-title = Szybkie wyszukiwanie
 powerbar-open = Otwórz
-powerbar-queue = Kolejka
+powerbar-queue = Dodaj do kolejki
 powerbar-song = Przejdź do utworu
+powerbar-mine = W twojej bibliotece
+powerbar-others = W serwisie { $name }
 
 # search page
 search-placeholder = Czego chcesz posłuchać?

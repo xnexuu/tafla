@@ -1086,6 +1086,12 @@ impl TableSource for TrackSource {
         Playing::One(self.current_row(cx).map(|(sole, _)| sole))
     }
 
+    /// An artist's page lists only a few songs above its albums, and the radio stations are not
+    /// tracks, so neither offers the way back to the one playing.
+    fn leads_back(&self) -> bool {
+        self.artist.is_none() && !self.stations
+    }
+
     fn is_loading(&self, cx: &App) -> bool {
         self.provider.is_loading(cx)
     }

@@ -665,6 +665,12 @@ impl SearchView {
             .into_any_element()
     }
 
+    /// Shows `key`, which opens the quick search, at the end of the empty field.
+    pub(crate) fn set_quick_key(&self, key: Option<SharedString>, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |input, cx| input.set_shortcut(key, cx));
+    }
+
     /// Draws the shared search input in the title bar with its keyboard controls and suggestions.
     pub(crate) fn title_field(
         &self,

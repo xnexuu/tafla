@@ -5,6 +5,7 @@ use i18n::t;
 use state::{Held, ListenMode, Playback, Repeat, Shuffle, Sonora};
 use ui::{ActiveTheme as _, Button, Side};
 
+use crate::chrome::NextPeek;
 use crate::shared::ambient;
 
 /// How large the play button of a player bar's transport stands, as a share of a control's height.
@@ -35,6 +36,7 @@ pub(crate) struct LikeButton {
 pub(crate) struct Transport {
     playback: Entity<Playback>,
     big: bool,
+    peek: Option<Entity<NextPeek>>,
 }
 
 impl LikeButton {
@@ -100,11 +102,18 @@ impl Transport {
         Self {
             playback: playback.clone(),
             big: false,
+            peek: None,
         }
     }
 
     pub(crate) fn big(mut self, big: bool) -> Self {
         self.big = big;
+        self
+    }
+
+    /// Stands `peek` in for the next button, which it draws with a look ahead at the queue.
+    pub(crate) fn peek(mut self, peek: &Entity<NextPeek>) -> Self {
+        self.peek = Some(peek.clone());
         self
     }
 }
@@ -115,6 +124,13 @@ impl Transport {
 pub(crate) struct Waiting {
     said: SharedString,
     moving_on: bool,
+}
+
+impl Waiting {
+    /// Whether moving on to the next song waits as well.
+    pub(crate) fn holds_next(&self) -> bool {
+        self.moving_on
+    }
 }
 
 impl RenderOnce for Transport {
@@ -130,7 +146,10 @@ impl RenderOnce for Transport {
             .child(shuffle(playback, frosted, cx))
             .child(previous(playback, frosted, waiting.as_ref(), cx))
             .child(toggle(playback, big, frosted, waiting.as_ref(), cx))
-            .child(next(playback, frosted, waiting.as_ref(), cx))
+            .map(|this| match self.peek {
+                Some(peek) => this.child(peek),
+                None => this.child(next(playback, frosted, waiting.as_ref(), cx)),
+            })
             .child(repeat(playback, frosted, cx))
     }
 }
