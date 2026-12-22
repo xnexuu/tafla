@@ -1,4 +1,4 @@
-#define AppName "Tafla"
+﻿#define AppName "Tafla"
 #define AppPublisher "xNexu"
 #define AppExeName "tafla.exe"
 #define AppVersion GetEnv("SONORA_VERSION")
@@ -23,6 +23,7 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
+DisableWelcomePage=no
 UninstallDisplayIcon={app}\{#AppExeName}
 OutputDir={#OutputDir}
 OutputBaseFilename={#SetupName}
@@ -32,12 +33,36 @@ SolidCompression=yes
 ArchitecturesAllowed={#Arch}
 ArchitecturesInstallIn64BitMode={#Arch}
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=commandline dialog
-WizardStyle=modern
+PrivilegesRequiredOverridesAllowed=commandline
+WizardStyle=modern dark windows11 hidebevels
+WizardSizePercent=115
+; The app's own colours behind every page, with its mark in the corner
+WizardBackColor=#0c1024
+WizardBackImageFile=setup-back.png
+WizardImageFile=
+WizardSmallImageFile=setup-mark.png
 ChangesAssociations=yes
 
+[Languages]
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+pl.WelcomeLabel1=Witaj w Tafli
+pl.WelcomeLabel2=Za chwilę zainstalujesz [name/ver].%n%nZajmie to mniej niż minutę. Logowanie i ustawienia z poprzedniej wersji zostaną zachowane.
+pl.FinishedHeadingLabel=Gotowe
+pl.FinishedLabel=Tafla jest zainstalowana. Włącz ją i połącz swoje konto Spotify.
+
+[CustomMessages]
+pl.Desktop=Utwórz skrót na pulpicie
+en.Desktop=Create a desktop shortcut
+pl.Shortcuts=Skróty:
+en.Shortcuts=Additional shortcuts:
+pl.Launch=Uruchom Taflę
+en.Launch=Launch Tafla
+
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+Name: "desktopicon"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Shortcuts}"
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
@@ -274,7 +299,7 @@ Root: HKA; Subkey: "Software\Classes\SonoraTidal\shell\open\command"; ValueType:
 ; entries default to runasoriginaluser, the relaunch after a silent update does not, and an
 ; elevated Sonora is out of reach for tools like FancyZones that manage windows unelevated.
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
 [Code]
