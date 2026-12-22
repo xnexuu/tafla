@@ -116,7 +116,13 @@ impl SessionsButton {
             .filter(|_| state.available())
             .map(|device| (device.name.clone(), device.kind));
         let connecting = connecting.is_some();
-        let fitting = Strip::fitting(room, state.can_transfer_here());
+        // Soloist is no transfer target, so there playback is fetched back rather than sent.
+        let fetches = state.observes();
+        let can_here = match fetches {
+            true => state.away().is_some(),
+            false => state.can_transfer_here(),
+        };
+        let fitting = Strip::fitting(room, can_here);
         let Some(((name, kind), strip)) = shown.zip(fitting) else {
             self.strip_spin.stop();
             // a menu left open on a strip that went would reopen with the next one
@@ -184,7 +190,12 @@ impl SessionsButton {
                 )
                 .when(here, |this| {
                     this.child(button("away-here").label(t!("player-away-here")).on_click(
-                        move |_, _, cx| devices.update(cx, |devices, cx| devices.transfer_here(cx)),
+                        move |_, _, cx| {
+                            devices.update(cx, |devices, cx| match fetches {
+                                true => devices.take_back(cx),
+                                false => devices.transfer_here(cx),
+                            })
+                        },
                     ))
                 })
                 .into_any_element(),
