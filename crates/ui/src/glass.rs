@@ -23,6 +23,8 @@ const BAR_SATURATION: f32 = 1.8;
 /// stays close to what lies there, since the panels cover most of the window.
 const PANEL_BLUR: Pixels = px(18.);
 const PANEL_SATURATION: f32 = 1.2;
+/// How much of the popover colour a toast keeps over what it blurs.
+const TOAST_FILL: f32 = 0.62;
 /// How much of the popover colour a panel keeps with the blur off, over an image or the desktop.
 const PANEL_FLAT_FILL: f32 = 0.72;
 /// How far glass floating above a plain page mixes what passes under it towards the popover
@@ -133,6 +135,24 @@ pub trait Glass: Styled + Sized {
                 .backdrop_saturate(PANEL_SATURATION),
             (false, true) => element.bg(theme.popover.opacity(PANEL_FLAT_FILL)),
             (false, false) => element.bg(theme.panel_fill()),
+        }
+    }
+
+    /// Styles a toast: the same glass as a panel, mixed far enough toward the popover colour that
+    /// its text reads over whatever page it lands on, also in the frames a toast moves as a layer
+    /// of its own, which draws no backdrop.
+    fn toast_surface(self, cx: &App) -> Self {
+        let theme = cx.theme();
+        let element = self
+            .border_1()
+            .border_color(theme.panel_edge())
+            .text_color(theme.popover_foreground);
+        match blurring(cx) {
+            true => element
+                .bg(theme.popover.opacity(TOAST_FILL))
+                .backdrop_blur(PANEL_BLUR)
+                .backdrop_saturate(BAR_SATURATION),
+            false => element.bg(theme.popover),
         }
     }
 

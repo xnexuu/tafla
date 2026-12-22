@@ -11,6 +11,7 @@ use gpui::{
 
 use crate::arrow_ring::ArrowRing;
 use crate::button::Button;
+use crate::glass::Glass as _;
 use crate::metrics::Text;
 use crate::modal::corners;
 use crate::motion::mix;
@@ -18,6 +19,10 @@ use crate::spinner::Spinner;
 use crate::theme::ActiveTheme as _;
 
 const ICON: Pixels = px(16.);
+/// How strongly the disc behind the icon takes the icon's own colour.
+const ICON_GROUND: f32 = 0.16;
+/// How much of the text's ink the line under a name keeps, so it hints at a link quietly.
+const LINK_UNDERLINE_INK: f32 = 0.35;
 /// The card's border width, which the height it reports has to count on both edges.
 const BORDER: Pixels = px(1.);
 /// How thick the line under a name that opens something is.
@@ -305,14 +310,27 @@ impl RenderOnce for Toast {
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
             ),
-            (None, false, Some(icon)) => Some(
-                svg()
-                    .path(icons::path(icon))
-                    .size(ICON)
-                    .flex_none()
-                    .text_color(tint.unwrap_or(theme.popover_foreground))
-                    .into_any_element(),
-            ),
+            (None, false, Some(icon)) => {
+                let color = tint.unwrap_or(theme.popover_foreground);
+                Some(
+                    div()
+                        .size(theme.metrics.control)
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(color.opacity(ICON_GROUND))
+                        .child(
+                            svg()
+                                .path(icons::path(icon))
+                                .size(ICON)
+                                .flex_none()
+                                .text_color(color),
+                        )
+                        .into_any_element(),
+                )
+            }
             (None, false, None) => None,
         };
 
@@ -369,7 +387,8 @@ impl RenderOnce for Toast {
                 }))
                 .children(action.map(|(label, press)| {
                     Button::new((id.clone(), "action"))
-                        .outline()
+                        .secondary()
+                        .rounded_full()
                         .small()
                         .label(label)
                         .when_some(action_icon, Button::trailing)
@@ -468,12 +487,10 @@ impl RenderOnce for Toast {
             .w_full()
             .overflow_hidden()
             .rounded(corners(theme.radius))
+            .toast_surface(cx)
             .border(BORDER)
-            .border_color(theme.border)
-            .bg(theme.popover)
             .shadow_lg()
             .text_size(theme.text(Text::Label))
-            .text_color(theme.popover_foreground)
             .child(contents);
         toast.style().refine(&overrides);
         toast
@@ -500,6 +517,7 @@ fn with_name_emphasised(
         color: Some(color),
         underline: open.is_some().then_some(UnderlineStyle {
             thickness: LINK_UNDERLINE,
+            color: Some(color.opacity(LINK_UNDERLINE_INK)),
             ..UnderlineStyle::default()
         }),
         ..HighlightStyle::default()
