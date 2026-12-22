@@ -1,10 +1,13 @@
+use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, SharedString, Window, div};
+use gpui::{AnyElement, App, Context, Entity, Pixels, SharedString, Window, div, px};
 use i18n::t;
 use input::ShowMembers;
 use music::connect::{DeviceKind, Elsewhere};
 use state::{Devices, Listening, Sonora};
-use ui::{ActiveTheme as _, Menu, MenuItem, Picker, Popovers, Spin, Spinner, SubmenuState, Text};
+use ui::{
+    ActiveTheme as _, Button, Menu, MenuItem, Picker, Popovers, Spin, Spinner, SubmenuState, Text,
+};
 
 use crate::chrome::jam;
 use crate::chrome::members::gathered;
@@ -14,6 +17,20 @@ const KEY: &str = "sessions";
 /// How many faces the Members item shows, and how much of a small control each one fills.
 const MEMBER_FACES: usize = 3;
 const MEMBER_FACE: f32 = 0.7;
+/// The key of the popover the away strip opens, beside the button's own.
+const AWAY_KEY: &str = "away";
+/// How tall the away strip stands. It fits between the classic bar's controls and its foot.
+pub(crate) const STRIP_HEIGHT: Pixels = px(22.);
+/// The room the strip needs for its icon alone, for the device's name beside it and for the
+/// button that plays here after the name. It grows no wider than `STRIP_MAX`.
+const STRIP_ICON: Pixels = px(32.);
+const STRIP_NAMED: Pixels = px(130.);
+const STRIP_WHOLE: Pixels = px(250.);
+const STRIP_MAX: Pixels = px(380.);
+/// What the button that plays here takes of the strip.
+const STRIP_HERE: Pixels = px(90.);
+/// How strongly the strip's ground takes the primary colour.
+const STRIP_GROUND: f32 = 0.12;
 
 /// The player bar's Sessions button, for listening elsewhere and together: the account's other
 /// devices and the Jam when the provider has a device network the listener keeps on, and Sonora
@@ -27,6 +44,35 @@ pub(crate) struct SessionsButton {
     jams: SubmenuState,
     /// Turns the button's icon while playback is being handed to another device.
     spin: Spin,
+    /// Turns the away strip's loader during the same handoff.
+    strip_spin: Spin,
+}
+
+/// How much of the away strip fits the room it is given.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strip {
+    /// The device's icon alone.
+    Icon,
+    /// The icon and the line naming the device, `width` at most, with the button that plays here
+    /// when `here`.
+    Named { width: Pixels, here: bool },
+}
+
+impl Strip {
+    /// What stands in `room`, or `None` when not even the icon does. `can_here` says whether
+    /// there is a button that plays here to make room for.
+    fn fitting(room: Pixels, can_here: bool) -> Option<Self> {
+        if room < STRIP_ICON {
+            return None;
+        }
+        if room < STRIP_NAMED {
+            return Some(Self::Icon);
+        }
+        Some(Self::Named {
+            width: room.min(STRIP_MAX),
+            here: can_here && room >= STRIP_WHOLE,
+        })
+    }
 }
 
 impl SessionsButton {
@@ -42,12 +88,133 @@ impl SessionsButton {
             popovers: Popovers::default(),
             jams: SubmenuState::default(),
             spin: Spin::default(),
+            strip_spin: Spin::default(),
         }
     }
 
     /// Whether the button's menu is open.
     pub fn open(&self) -> bool {
         self.popovers.shows(KEY)
+    }
+
+    /// The strip that says which other device plays, or is being handed playback, in `room` at
+    /// most. It opens the same menu as the button. `None` while music plays on this computer or
+    /// there is no room. A Soloist player is this computer, so it never raises the strip.
+    pub(crate) fn away_strip(
+        &mut self,
+        room: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let state = self.devices.read(cx);
+        let connecting = state.connecting();
+        let target = match connecting {
+            Some(id) => state.devices().iter().find(|device| device.id == id),
+            None => state.away().map(|elsewhere| &elsewhere.device),
+        };
+        let shown = target
+            .filter(|_| state.available())
+            .map(|device| (device.name.clone(), device.kind));
+        let connecting = connecting.is_some();
+        let fitting = Strip::fitting(room, state.can_transfer_here());
+        let Some(((name, kind), strip)) = shown.zip(fitting) else {
+            self.strip_spin.stop();
+            // a menu left open on a strip that went would reopen with the next one
+            if self.popovers.shows(AWAY_KEY) {
+                self.popovers.close();
+            }
+            return None;
+        };
+
+        match connecting {
+            true => self.strip_spin.start(),
+            false => self.strip_spin.stop(),
+        }
+        let turn = self.strip_spin.turn(window, cx);
+        let glyph = match connecting || turn != 0. {
+            true => "icons/loader-circle.svg",
+            false => icon(kind),
+        };
+        let line = match connecting {
+            true => t!("player-away-connecting", device = name.as_str()),
+            false => t!("player-away", device = name.as_str()),
+        };
+        let theme = *cx.theme();
+        let round = theme.radius > Pixels::ZERO;
+        let button = |id: &'static str| {
+            Button::new(id)
+                .ghost()
+                .h(STRIP_HEIGHT)
+                .text_size(theme.text(Text::Small))
+                .when(round, |button| button.rounded_full())
+        };
+        let face = button("away-picker").icon(glyph).tint(theme.primary);
+        let (face, here) = match strip {
+            Strip::Icon => (
+                face.name(line.clone()).tooltip_above("player-sessions"),
+                false,
+            ),
+            Strip::Named { width, here } => {
+                let taken = match here {
+                    true => STRIP_HERE,
+                    false => Pixels::ZERO,
+                };
+                (face.label(line.clone()).max_w(width - taken), here)
+            }
+        };
+        let items = self.menu_items(window, cx);
+        let devices = self.devices.clone();
+
+        Some(
+            div()
+                .id("away-strip")
+                .role(Role::Status)
+                .aria_label(line)
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(STRIP_HEIGHT)
+                .bg(theme.primary.opacity(STRIP_GROUND))
+                .when(round, |this| this.rounded_full())
+                .child(
+                    Picker::face(AWAY_KEY, &self.popovers, face)
+                        .turned(turn)
+                        .width(Picker::WIDE)
+                        .items(items),
+                )
+                .when(here, |this| {
+                    this.child(button("away-here").label(t!("player-away-here")).on_click(
+                        move |_, _, cx| devices.update(cx, |devices, cx| devices.transfer_here(cx)),
+                    ))
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// Everything the menu lists: the devices, the Jam, the people and the Sonora Session.
+    fn menu_items(&mut self, window: &Window, cx: &App) -> Vec<MenuItem> {
+        // An item of the submenu closes the whole menu with the pointer still over it, which
+        // the submenu never hears of, so it would come back open the next time.
+        if !self.popovers.shows(KEY) && !self.popovers.shows(AWAY_KEY) {
+            self.jams.reset();
+        }
+
+        let state = self.devices.read(cx);
+        let connect = state.available();
+        let elsewhere = state.away().filter(|_| connect);
+        let mut items = match connect {
+            true => self.connect_items(elsewhere, cx),
+            false => Vec::new(),
+        };
+        if !items.is_empty() {
+            items.push(MenuItem::separator("session-separator"));
+        }
+        if connect && state.jams() {
+            items.push(self.jam_item(cx));
+        }
+        items.extend(self.members_item(window, cx));
+        items.extend(self.session_items(cx));
+        items
     }
 
     /// The account's other devices, with the one that plays marked. The paired Soloist player is
@@ -248,34 +415,16 @@ impl SessionsButton {
 
 impl Render for SessionsButton {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.devices.read(cx);
-        let connect = state.available();
-        let listening = self.listening.read(cx);
-        if !connect && !listening.available(cx) {
+        let connect = self.devices.read(cx).available();
+        if !connect && !self.listening.read(cx).available(cx) {
             return div().into_any_element();
         }
 
-        // An item of the submenu closes the whole menu with the pointer still over it, which
-        // the submenu never hears of, so it would come back open the next time.
-        if !self.popovers.shows(KEY) {
-            self.jams.reset();
-        }
-
+        let items = self.menu_items(window, cx);
+        let state = self.devices.read(cx);
         let theme = *cx.theme();
         let elsewhere = state.away().cloned().filter(|_| connect);
-        let together = listening.room().is_some();
-        let mut items = match connect {
-            true => self.connect_items(elsewhere.as_ref(), cx),
-            false => Vec::new(),
-        };
-        if !items.is_empty() {
-            items.push(MenuItem::separator("session-separator"));
-        }
-        if connect && state.jams() {
-            items.push(self.jam_item(cx));
-        }
-        items.extend(self.members_item(window, cx));
-        items.extend(self.session_items(cx));
+        let together = self.listening.read(cx).room().is_some();
         // an accent dot over the icon says a session or a Jam is under way, or that playback is on
         // another device
         let busy = together || state.jam().is_some_and(|_| connect) || elsewhere.is_some();
@@ -320,5 +469,20 @@ fn icon(kind: DeviceKind) -> &'static str {
         DeviceKind::Speaker | DeviceKind::Console | DeviceKind::Car | DeviceKind::Other => {
             "icons/speaker.svg"
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_away_strip_gives_way_as_its_room_narrows() {
+        let named = |width, here| Some(Strip::Named { width, here });
+        assert_eq!(Strip::fitting(px(900.), true), named(STRIP_MAX, true));
+        assert_eq!(Strip::fitting(px(200.), true), named(px(200.), false));
+        assert_eq!(Strip::fitting(px(300.), false), named(px(300.), false));
+        assert_eq!(Strip::fitting(px(60.), true), Some(Strip::Icon));
+        assert_eq!(Strip::fitting(px(20.), true), None);
     }
 }
