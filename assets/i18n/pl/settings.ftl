@@ -266,6 +266,7 @@ settings-stream-quality = Jakość streamingu
 settings-stream-quality-detail = Wyższe poziomy brzmią lepiej i zużywają więcej danych. Gdy plan lub utwór nie oferuje danego poziomu, gra następny niższy
 settings-stream-quality-hi-res = Hi-res
 settings-stream-quality-lossless = Bezstratna
+settings-stream-quality-setup = Wymaga jednorazowej konfiguracji
 settings-stream-quality-high = Wysoka
 settings-stream-quality-normal = Normalna
 settings-stream-quality-low = Niska

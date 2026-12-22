@@ -37,10 +37,11 @@ const MAX_LINK_UTF16_UNITS: usize = 256;
 const MUSIC: &str = "Music";
 /// The key of Sonora's icon among the images uploaded to the Discord application, and its
 /// tooltip.
-const SONORA_KEY: &str = "sonora";
-const SONORA: &str = "Sonora";
+const SONORA_KEY: &str =
+    "https://raw.githubusercontent.com/xnexuu/tafla/main/assets/brand/tafla.png";
+const SONORA: &str = "Tafla";
 /// Where the Sonora button sends a friend who presses it.
-const SONORA_URL: &str = "https://sonorahq.org";
+const SONORA_URL: &str = "https://github.com/xnexuu/tafla";
 /// How long an uploaded cover is shown before it is uploaded again. The cover server keeps it for
 /// three hours, so a status that runs longer never points at a picture that has gone.
 const UPLOAD_FRESH: Duration = Duration::from_secs(150 * 60);
@@ -917,13 +918,13 @@ fn shareable(url: &str) -> bool {
 }
 
 /// What the status calls itself for `name`, or `None` to leave Discord's own name, which is
-/// Sonora. `provider` is what the provider the track came from calls listening to it, and is
+/// Sonora's, whose Discord application Tafla still connects through. `provider` is what the provider the track came from calls listening to it, and is
 /// `None` for a radio station, which no provider plays. A value the track leaves empty, such as
 /// an album artist the provider does not name, says Music rather than borrowing another field.
 fn listening(name: DiscordName, track: &Track, provider: Option<&str>) -> Option<String> {
     let music = || Some(MUSIC.to_owned());
     match name {
-        DiscordName::Sonora => None,
+        DiscordName::Sonora => Some(SONORA.to_owned()),
         DiscordName::Provider => provider.map(str::to_owned),
         DiscordName::Music => music(),
         DiscordName::Title => fit_text(&track.name).or_else(music),

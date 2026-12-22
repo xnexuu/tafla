@@ -16,7 +16,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, FontWeight, Hsla, Pixels, SharedString,
-    Subscription, Window, div, px, relative, rgb, rgba, svg,
+    Subscription, Window, div, img, px, relative, rgb, rgba, svg,
 };
 use i18n::t;
 use state::{DiscordBadge, DiscordName, Sonora};
@@ -48,10 +48,8 @@ const BAR_FILL: u32 = 0xdbdee1;
 const BUTTON: u32 = 0x4e5058;
 const BUTTON_HOVER: u32 = 0x6d6f78;
 const BUTTON_TEXT: u32 = 0xffffff;
-/// Sonora's application icon, which Discord shows in place of art the status leaves out: the
-/// mark in black on white.
-const APP_ICON: u32 = 0xffffff;
-const APP_MARK: u32 = 0x000000;
+/// The application icon, which Discord shows in place of art the status leaves out.
+const APP_ICON: &str = "brand/sonora.svg";
 /// The badge's disc is the provider's own colour with its mark in white on it.
 const BADGE_MARK: u32 = 0xffffff;
 /// How wide the card stands and how far its content sits from its edge.
@@ -68,11 +66,6 @@ const ART_GAP: Pixels = px(12.);
 const BADGE_SIZE: Pixels = px(32.);
 const BADGE_RING: Pixels = px(4.);
 const BADGE_OVERHANG: Pixels = px(4.);
-/// Sonora's mark on the application icon, as a share of the icon.
-const APP_MARK_SHARE: f32 = 0.56;
-/// Sonora's mark on the badge, as a share of the badge, the same share as in the `sonora` image
-/// uploaded to the Discord application.
-const SONORA_MARK_SHARE: f32 = 0.63;
 /// A provider's mark on the badge, as a share of the badge.
 const BADGE_MARK_SHARE: f32 = 0.5;
 /// Discord's type sizes: the header, the title, the artist and album lines, the times and the
@@ -94,7 +87,7 @@ const BUTTON_GAP: Pixels = px(8.);
 /// How far through the track the card starts, as a share of its length, before it counts on.
 const START_SHARE: f32 = 0.3;
 /// What the status calls itself when the setting names Sonora, Discord's name for the app.
-const SONORA: &str = "Sonora";
+const SONORA: &str = "Tafla";
 /// The dashed outline and the plus of a badge or button that is off, white at low strength
 /// over the card.
 const GHOST_EDGE: u32 = 0xffffff4d;
@@ -551,7 +544,7 @@ fn image(art: Option<String>, badge: Badge) -> Div {
             .size(ART)
             .corner_radius(ART_RADIUS)
             .into_any_element(),
-        None => app_icon(ART, ART_RADIUS, APP_MARK_SHARE),
+        None => app_icon(ART, ART_RADIUS),
     };
     let Badge { face, menu } = badge;
     let spoken = face.as_ref().map(|face| match face {
@@ -578,7 +571,7 @@ fn image(art: Option<String>, badge: Badge) -> Div {
             .size(BADGE_SIZE)
             .circle()
             .into_any_element(),
-        Some(Face::Sonora) => app_icon(BADGE_SIZE, BADGE_SIZE / 2., SONORA_MARK_SHARE),
+        Some(Face::Sonora) => app_icon(BADGE_SIZE, BADGE_SIZE / 2.),
         None if menu.is_some() => div()
             .size(BADGE_SIZE)
             .flex()
@@ -676,22 +669,12 @@ impl RenderOnce for Shaded {
     }
 }
 
-/// Sonora's application icon at `size`: the mark in black on white, rounded by `radius`, the
-/// mark taking `share` of the icon.
-fn app_icon(size: Pixels, radius: Pixels, share: f32) -> AnyElement {
-    div()
+/// Tafla's application icon at `size`, rounded by `radius`.
+fn app_icon(size: Pixels, radius: Pixels) -> AnyElement {
+    img(APP_ICON)
         .size(size)
-        .flex()
-        .items_center()
-        .justify_center()
         .rounded(radius)
-        .bg(rgb(APP_ICON))
-        .child(
-            svg()
-                .path(icons::path("icons/sonora.svg"))
-                .size(size * share)
-                .text_color(rgb(APP_MARK)),
-        )
+        .flex_none()
         .into_any_element()
 }
 

@@ -228,7 +228,20 @@ impl SettingsView {
         let current = self.playback.read(cx).quality().within(offers);
         let mut ladder = offers.to_vec();
         ladder.sort_by_key(|offer| offer.quality);
-        let steps = ladder.len();
+        // Sonora's own Spotify player stops short of lossless, which only Soloist streams. The
+        // level is offered all the same, and picking it opens Soloist's setup, or switches
+        // Soloist back on when it is set up already.
+        let soloist = self.soloist.read(cx);
+        let beyond = (soloist.shown(cx) && !soloist.in_use())
+            .then(|| {
+                soloist::QUALITIES.iter().find(|offer| {
+                    offer.quality == Quality::Lossless
+                        && ladder.iter().all(|have| have.quality < offer.quality)
+                })
+            })
+            .flatten();
+        let ready = matches!(soloist.state(), SoloistState::Ready(_));
+        let steps = ladder.len() + usize::from(beyond.is_some());
 
         // a short ladder keeps the width of a longer one rather than stretching across
         grid(steps.max(QUALITY_COLUMNS) as u16, window, cx)
@@ -249,6 +262,26 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.playback
                             .update(cx, |playback, cx| playback.set_quality(quality, cx));
+                        cx.notify();
+                    }))
+            }))
+            .children(beyond.map(|offer| {
+                let label = i18n::lookup(quality_key(offer.quality), None);
+                let detail = match ready {
+                    true => encoding_label(offer),
+                    false => t!("settings-stream-quality-setup"),
+                };
+                OptionCard::new(offer.quality.id())
+                    .choice(label.clone(), false, steps - 1, steps)
+                    .aria_description(detail.clone())
+                    .thumb(signal(steps - 1, steps, cx))
+                    .label(label)
+                    .detail(detail)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.playback.update(cx, |playback, cx| {
+                            playback.set_quality(Quality::Lossless, cx)
+                        });
+                        this.soloist.update(cx, |soloist, cx| soloist.begin(cx));
                         cx.notify();
                     }))
             }))

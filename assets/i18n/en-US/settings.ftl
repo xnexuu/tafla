@@ -294,6 +294,7 @@ settings-stream-quality = Streaming quality
 settings-stream-quality-detail = Higher levels sound better and use more data. When your plan or a track has less, the next level down plays
 settings-stream-quality-hi-res = Hi-res
 settings-stream-quality-lossless = Lossless
+settings-stream-quality-setup = Needs a one-time setup
 settings-stream-quality-high = High
 settings-stream-quality-normal = Normal
 settings-stream-quality-low = Low

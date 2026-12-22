@@ -543,7 +543,7 @@ impl SidebarLeft {
         div()
             .flex()
             .flex_wrap()
-            .gap_1p5()
+            .gap_1()
             .children(Narrow::ALL.into_iter().map(|narrow| {
                 let on = self.narrowed == Some(narrow);
                 let (fill, hover, ink) = match on {
@@ -556,6 +556,8 @@ impl SidebarLeft {
                     .tint(ink)
                     .toggled(on)
                     .rounded_full()
+                    .px_2()
+                    .text_size(theme.text(Text::Label))
                     .font_weight(FontWeight::SEMIBOLD)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.narrowed = match this.narrowed == Some(narrow) {

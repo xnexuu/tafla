@@ -40,9 +40,9 @@ const VIVID: Mood = Mood {
 /// How the field looks behind the workspace, where it is on screen all day: veiled halfway into
 /// the page colour and never glaring, reds least of all.
 const CALM: Mood = Mood {
-    veil: 0.5,
-    saturation: 0.45,
-    red: 0.32,
+    veil: 0.36,
+    saturation: 0.55,
+    red: 0.36,
     least: 0.,
 };
 /// `CALM` under a light theme, a stronger veil over colours lifted clear of grey.

@@ -46,8 +46,10 @@ const SEARCH_SPAN: f32 = 9.5;
 const SEARCH_INSET: f32 = 2.25;
 /// The branch a debug build was compiled from, as `build.rs` found it, or `None` when it found none.
 /// An empty `SONORA_BRANCH` set for the build reaches rustc as it is, so it counts as none.
-const BRANCH: Option<&str> = match option_env!("SONORA_BRANCH") {
-    Some(branch) if !branch.is_empty() => Some(branch),
+///
+/// Tafla shows the badge only when `TAFLA_BADGE` asks for it at build time.
+const BRANCH: Option<&str> = match (option_env!("TAFLA_BADGE"), option_env!("SONORA_BRANCH")) {
+    (Some(_), Some(branch)) if !branch.is_empty() => Some(branch),
     _ => None,
 };
 

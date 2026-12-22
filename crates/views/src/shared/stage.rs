@@ -112,7 +112,9 @@ impl Stage {
     /// Whether a stage given something to lay behind its hero draws it, which is when the hero
     /// should take `PageHero::shadowed`.
     pub(crate) fn shown(cx: &App) -> bool {
-        Sonora::global(cx).settings.read(cx).backdrops() && ui::effects()
+        // The cover's field already colours the whole window, so a page without a picture needs
+        // no wash of its own, nor the room above its hero that goes with one.
+        !cx.theme().field && Sonora::global(cx).settings.read(cx).backdrops() && ui::effects()
     }
 
     fn banner_shown(&self, cx: &App) -> bool {

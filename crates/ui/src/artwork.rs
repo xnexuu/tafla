@@ -1,7 +1,7 @@
 use crate::metrics::snapped;
 use crate::palette::{CoverPalette, of_image};
 use crate::skeleton::Skeleton;
-use crate::theme::{ActiveTheme as _, legible};
+use crate::theme::ActiveTheme as _;
 use fast_image_resize::images::CroppedImage;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeError, ResizeOptions, Resizer};
 use futures::AsyncReadExt as _;
@@ -11,7 +11,8 @@ use gpui::{
     AnyElement, App, Asset, AssetLogger, Bounds, Div, ElementId, Entity, Global, GlobalElementId,
     Hsla, ImageCache, ImageCacheError, ImageSource, InspectorElementId, Interactivity, LayoutId,
     ObjectFit, Pixels, Position, RenderImage, Resource, SharedString, SharedUri, Style,
-    StyleRefinement, Styled, Task, WeakEntity, Window, div, img, px, svg,
+    StyleRefinement, Styled, Task, WeakEntity, Window, div, img, linear_color_stop,
+    linear_gradient, px, rgb, svg,
 };
 use image::{
     AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, RgbaImage,
@@ -29,6 +30,10 @@ use std::time::{Duration, Instant};
 const FILE_PREFIX: &str = "file://";
 
 const FALLBACK_ICON: &str = "icons/music.svg";
+/// The tile that stands for the favorites, the one cover the app draws itself: its colours from
+/// corner to corner and the angle they run at.
+const ACCENT_TILE: [u32; 2] = [0xe3a6e6, 0x3f6ff0];
+const ACCENT_ANGLE: f32 = 145.;
 /// How much of a veiled cover its glyph spans, and the least it may be.
 const VEIL_GLYPH_RATIO: f32 = 0.34;
 const VEIL_GLYPH_MIN: Pixels = px(12.);
@@ -1479,7 +1484,7 @@ impl RenderOnce for Artwork {
         let theme = *cx.theme();
         let muted = theme.muted_foreground;
         let glyph = match accent {
-            true => legible(theme.primary, theme.background),
+            true => gpui::white(),
             false => muted.opacity(0.5),
         };
         let size = snapped(size, window);
@@ -1495,7 +1500,16 @@ impl RenderOnce for Artwork {
             move || match overlay {
                 true => div().w(size).h(tall).into_any_element(),
                 false => {
-                    blank(size, tall, rounded, muted, glyph, fallback.clone()).into_any_element()
+                    blank(size, tall, rounded, muted, glyph, fallback.clone())
+                        .when(accent, |this| {
+                            let [from, to] = ACCENT_TILE;
+                            this.bg(linear_gradient(
+                                ACCENT_ANGLE,
+                                linear_color_stop(rgb(from), 0.),
+                                linear_color_stop(rgb(to), 1.),
+                            ))
+                        })
+                        .into_any_element()
                 }
             }
         };
