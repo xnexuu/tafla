@@ -1,6 +1,7 @@
 mod greeting;
 mod quick;
 mod rails;
+mod showcase;
 
 use std::rc::Rc;
 
@@ -18,6 +19,7 @@ use state::{Home, Network, Playback, Sonora};
 use ui::{ActiveTheme as _, Lazy, Popup, Scrollbar, Steady};
 
 use self::quick::{QuickPicks, Tiling};
+use self::showcase::Showcase;
 use crate::shared::page::Page;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 use crate::shared::trouble;
@@ -142,6 +144,15 @@ impl HomeView {
             .into_any_element()
     }
 
+    /// The greeting over the first of Quick picks as posters, for a page that runs to the
+    /// window's edges. The rest of them follow in rails of their own.
+    fn showcase(&self, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let home = self.home.read(cx);
+        Showcase::new(home.quick_picks(), self.playback.clone(), width)
+            .loading(home.is_loading(cx))
+            .into_any_element()
+    }
+
     /// The page home shows in place of its shelves: the No connection state the moment the
     /// network is gone, since every row here comes from the provider, and the reason its feed
     /// failed otherwise. Asking for the feed again is the retry, and it starts the pauses
@@ -205,16 +216,31 @@ impl Render for HomeView {
             }))
         });
 
+        let flush = Chrome::flush(cx);
         let view = cx.entity();
         let picks = Lazy::new("home-quick-picks", move |_, cx| {
-            view.update(cx, |this, cx| this.quick_picks(available, cx))
-        });
+            view.update(cx, |this, cx| match flush {
+                true => this.showcase(available, cx),
+                false => this.quick_picks(available, cx),
+            })
+        })
+        // the two are not the same height, so a change of style measures it again
+        .revision(u64::from(flush));
         let sections = self.home.read(cx).sections();
         let feeding = self.home.read(cx).is_feeding();
         let width = self.width.get();
         let shelves = match sections.is_empty() && feeding {
             true => rails::pending(width, window, cx),
             false => rails::rails(sections, &self.playback, width, cx),
+        };
+        let leading = match flush {
+            true => {
+                let home = self.home.read(cx);
+                let (items, recents) = (home.quick_picks(), home.recents());
+                let from = showcase::posters(width).min(items.len());
+                showcase::rails(&items, from, recents, &self.playback, width, cx)
+            }
+            false => Vec::new(),
         };
 
         Page::new("home-page", &self.scrollbar)
@@ -228,6 +254,7 @@ impl Render for HomeView {
                     .flex_col()
                     .gap_8()
                     .child(ui::held("home-quick-picks", picks))
+                    .children(leading)
                     .children(shelves),
             )
             .when_some(context_menu, |this, menu| this.child(menu))

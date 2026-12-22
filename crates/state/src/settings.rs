@@ -528,6 +528,8 @@ struct Updates {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Appearance {
+    /// The shell the app wears, by its id. See `AppStyle`.
+    style: String,
     theme: String,
     adaptive_theme: bool,
     ambient: bool,
@@ -889,6 +891,46 @@ impl PlayerBarIsland {
     }
 }
 
+/// The whole shape of the app: its chrome, its ground and how its pages stand. Every screen and
+/// every setting is shared by the two, so a switch changes nothing but the look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppStyle {
+    /// Glass panels over the cover's field: the library down the left, the queue and the lyrics
+    /// down the right and the page between them.
+    #[default]
+    Panels,
+    /// A plain black or white page from edge to edge, under a floating capsule that navigates
+    /// and a floating pill that plays.
+    Capsule,
+}
+
+impl AppStyle {
+    pub const ALL: [Self; 2] = [Self::Panels, Self::Capsule];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Panels => "panels",
+            Self::Capsule => "capsule",
+        }
+    }
+
+    /// The label's Fluent key, resolved by the view when it renders the option cards.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Panels => "settings-style-panels",
+            Self::Capsule => "settings-style-capsule",
+        }
+    }
+
+    /// Reads a saved style id, keeping the panels for missing or unknown choices.
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "capsule" => Self::Capsule,
+            _ => Self::Panels,
+        }
+    }
+}
+
 /// How wide pages stretch on a wide window. `Centered` caps a page at `metrics.page` and stands
 /// it in the middle of the content area, `Wide` lets it fill the whole content area.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -973,7 +1015,7 @@ impl Default for General {
             adaptive_menu: false,
             stay_awake: true,
             now_playing_on_file_open: true,
-            taskbar_progress: true,
+            taskbar_progress: crate::taskbar::draws_quietly(),
             launch_at_login: false,
             close_to_tray: true,
             tray_icon: true,
@@ -994,6 +1036,7 @@ impl Default for Updates {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
+            style: AppStyle::default().id().to_owned(),
             theme: "dark".to_owned(),
             adaptive_theme: true,
             ambient: true,
@@ -1453,6 +1496,10 @@ pub struct AppSettings {
     /// Set once a save gives up after its retries, so the failure toast shows once until a
     /// save lands again.
     failing: bool,
+    /// Whether the right sidebar's panel is out as a sheet over the page under
+    /// `AppStyle::Capsule`. It is never saved, so the app always opens on a clear page, and it is
+    /// kept apart from `sidebar_right_open`, which stays as it was for `AppStyle::Panels`.
+    sheet_open: bool,
 }
 
 /// Emitted after settings reload or the selected custom palette changes.
@@ -1575,6 +1622,7 @@ impl AppSettings {
             watcher: None,
             reload: None,
             failing: false,
+            sheet_open: false,
         }
     }
 
@@ -1949,8 +1997,13 @@ impl AppSettings {
         self.state.sidebar_right_width
     }
 
+    /// Whether the right sidebar shows, or the sheet that stands in for it over the page under
+    /// `AppStyle::Capsule`.
     pub fn sidebar_right_open(&self) -> bool {
-        self.state.sidebar_right_open
+        match self.style() {
+            AppStyle::Panels => self.state.sidebar_right_open,
+            AppStyle::Capsule => self.sheet_open,
+        }
     }
 
     /// The queue stands in for the lyrics while they are turned off.
@@ -2023,6 +2076,11 @@ impl AppSettings {
         &self.values.general.startup
     }
 
+    /// The shell the app wears. An unknown saved id reads as the panels.
+    pub fn style(&self) -> AppStyle {
+        AppStyle::from_id(&self.values.appearance.style)
+    }
+
     pub fn theme(&self) -> &str {
         &self.values.appearance.theme
     }
@@ -2079,14 +2137,19 @@ impl AppSettings {
         }
     }
 
-    /// When the player bar floats as an island. Unknown saved ids keep the bar.
+    /// When the player bar floats as an island. Unknown saved ids keep the bar. The capsule style
+    /// has no other bar, so there it floats whatever was chosen for the panels.
     pub fn player_bar_island(&self) -> PlayerBarIsland {
-        PlayerBarIsland::from_id(&self.values.player_bar.island)
+        match self.style() {
+            AppStyle::Panels => PlayerBarIsland::from_id(&self.values.player_bar.island),
+            AppStyle::Capsule => PlayerBarIsland::Fits,
+        }
     }
 
-    /// Whether the island stands in the middle of the page rather than of the window.
+    /// Whether the island stands in the middle of the page rather than of the window. The capsule
+    /// style has no sidebars to stand between.
     pub fn player_bar_island_page(&self) -> bool {
-        self.values.player_bar.island_page
+        self.values.player_bar.island_page && self.style() == AppStyle::Panels
     }
 
     /// Whether the listener asked for a see-through player bar. What the bar does is
@@ -2113,9 +2176,13 @@ impl AppSettings {
     }
 
     /// Whether the ambient background lies under the whole window rather than behind fullscreen
-    /// alone. An image and a window that is see-through to the desktop each take its place.
+    /// alone. An image and a window that is see-through to the desktop each take its place, and
+    /// the capsule style keeps its page plain.
     pub fn live_field(&self) -> bool {
-        self.ambient() && self.background_image().is_none() && !self.values.window.transparent
+        self.style() == AppStyle::Panels
+            && self.ambient()
+            && self.background_image().is_none()
+            && !self.values.window.transparent
     }
 
     /// Whether the ambient background drifts. Off leaves it a still gradient, which is what
@@ -2230,9 +2297,11 @@ impl AppSettings {
             blur: self.blur(),
             blur_window: self.blur_window(),
             field: self.live_field(),
+            plain: self.style() == AppStyle::Capsule,
             tint: None,
             tint_secondary: None,
-            wash: self.adaptive_theme(),
+            // The capsule's page stays plain, so there the cover only colours what is lit.
+            wash: self.adaptive_theme() && self.style() == AppStyle::Panels,
         }
     }
 
@@ -2294,8 +2363,11 @@ impl AppSettings {
     }
 
     /// Whether the window's fills are thinned to show what is behind them: the background
-    /// image when there is one, the desktop otherwise.
+    /// image when there is one, the desktop otherwise. The capsule style's page is solid.
     pub fn transparent(&self) -> bool {
+        if self.style() == AppStyle::Capsule {
+            return false;
+        }
         match self.background_image() {
             Some(_) => self.transparency() > 0.,
             None => self.values.window.transparent,
@@ -2313,9 +2385,16 @@ impl AppSettings {
         .clamp(0., ui::MAX_TRANSPARENCY)
     }
 
-    /// The image laid behind the whole window, when the listener chose one.
+    /// The image the listener chose to lay behind the whole window, whether or not it shows now.
     pub fn background_image(&self) -> Option<&Path> {
         self.values.window.background_image.as_deref()
+    }
+
+    /// The image behind the window now: the chosen one, or none under the capsule style, whose
+    /// page is plain.
+    pub fn shown_background_image(&self) -> Option<&Path> {
+        self.background_image()
+            .filter(|_| self.style() == AppStyle::Panels)
     }
 
     /// The colours and sizes the selected theme file sets, none for a built-in theme.
@@ -2922,8 +3001,25 @@ impl AppSettings {
     }
 
     pub fn set_sidebar_right_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.style() == AppStyle::Capsule {
+            self.sheet_open = open;
+            cx.notify();
+            return;
+        }
         self.state.sidebar_right_open = open;
         self.schedule_state_save(cx);
+    }
+
+    /// Dresses the app in `style` and saves the choice. The sheet of the capsule style starts
+    /// put away, and the caller sets the theme, which each style draws in its own way.
+    pub fn set_style(&mut self, style: AppStyle, cx: &mut Context<Self>) {
+        if self.style() == style {
+            return;
+        }
+        self.values.appearance.style = style.id().to_owned();
+        self.sheet_open = false;
+        cx.refresh_windows();
+        self.schedule_save(cx);
     }
 
     pub fn set_sidebar_right_tab(&mut self, tab: SideTab, cx: &mut Context<Self>) {
@@ -4294,7 +4390,10 @@ mod tests {
     #[test]
     fn taskbar_progress_defaults_on_and_loads_off_from_settings_after_a_restart() {
         let values: Values = serde_json::from_str("{}").unwrap();
-        assert!(values.general.taskbar_progress);
+        assert_eq!(
+            values.general.taskbar_progress,
+            crate::taskbar::draws_quietly()
+        );
 
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("settings.toml");
@@ -4365,6 +4464,32 @@ mod tests {
         assert!(!loaded("[appearance]\nambient = false\n").live_field());
         assert!(!loaded("[window]\nbackground_image = \"cover.png\"\n").live_field());
         assert!(!loaded("[window]\ntransparent = true\n").live_field());
+    }
+
+    #[test]
+    fn the_capsule_style_keeps_a_plain_page_and_a_floating_bar() {
+        assert_eq!(loaded("").style(), AppStyle::Panels);
+        assert_eq!(
+            loaded("[appearance]\nstyle = \"bogus\"\n").style(),
+            AppStyle::Panels
+        );
+
+        let capsule = loaded(
+            "[appearance]\nstyle = \"capsule\"\n[window]\ntransparent = true\n\
+             background_image = \"cover.png\"\n[player_bar]\nisland = \"off\"\n",
+        );
+        assert_eq!(capsule.style(), AppStyle::Capsule);
+        assert!(!capsule.live_field());
+        assert!(!capsule.transparent());
+        assert!(capsule.shown_background_image().is_none());
+        assert!(capsule.background_image().is_some(), "the choice is kept");
+        assert_eq!(capsule.player_bar_island(), PlayerBarIsland::Fits);
+        let look = capsule.look();
+        assert!(look.plain && !look.field && !look.wash);
+        // the sheet starts put away, whatever the panels left open
+        assert!(capsule.state.sidebar_right_open);
+        assert!(!capsule.sidebar_right_open());
+        assert!(capsule.cover_tint(true), "fullscreen keeps its field");
     }
 
     #[test]

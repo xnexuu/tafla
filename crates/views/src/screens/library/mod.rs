@@ -1301,7 +1301,7 @@ impl Render for LibraryView {
                     .when(header || Page::framed(window, cx), |page| page.pt(inset))
                     .pb(inset)
                     .when(header, |page| {
-                        page.sticky_header(
+                        page.headed(
                             Stage::backdrop(&self.scrollbar).accent(),
                             self.header(cx),
                             window,

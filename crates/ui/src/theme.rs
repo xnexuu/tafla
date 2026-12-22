@@ -100,6 +100,9 @@ const PANEL_FILL_DARK: f32 = 0.12;
 const PANEL_FILL_LIGHT: f32 = 0.6;
 const PANEL_EDGE_DARK: f32 = 0.2;
 const PANEL_EDGE_LIGHT: f32 = 0.8;
+/// The white over glass that floats above a plain dark page, at the corner it runs from and the
+/// one it runs to. See `Theme::sheen`.
+const SHEEN_DARK: [f32; 2] = [0.16, 0.05];
 
 /// Whether the platform blurs the desktop behind a see-through window. A Linux or FreeBSD
 /// compositor may or may not, and may change its mind while Sonora runs, so the root keeps this
@@ -170,6 +173,9 @@ pub struct Look {
     /// Whether the ambient field lies under the whole window. The fills are then glass over it
     /// whatever `transparency` says, which is kept for the desktop and an image.
     pub field: bool,
+    /// Whether the page is plain black or white, under chrome that floats over it as glass. The
+    /// ground is then solid whatever the palette or a theme file says.
+    pub plain: bool,
     pub tint: Option<Hsla>,
     pub tint_secondary: Option<Hsla>,
     /// Whether `tint` washes through the palette. Off, the theme still carries the tint for the
@@ -462,6 +468,8 @@ pub struct Theme {
     pub blur_window: bool,
     /// Whether the ambient field lies under the whole window and the fills are glass over it.
     pub field: bool,
+    /// Whether the page is plain black or white and the chrome floats over it, see [`Look::plain`].
+    pub plain: bool,
     pub tint: Option<Hsla>,
     /// The cover's runner-up hue, carried beside the lead tint for two-colour
     /// surfaces like the fullscreen ambient background. The selection itself stays single.
@@ -522,6 +530,7 @@ impl Theme {
             blur: false,
             blur_window: false,
             field: false,
+            plain: false,
             tint: None,
             tint_secondary: None,
         }
@@ -571,6 +580,7 @@ impl Theme {
             blur: false,
             blur_window: false,
             field: false,
+            plain: false,
             tint: None,
             tint_secondary: None,
         }
@@ -927,12 +937,43 @@ impl Theme {
         })
     }
 
-    /// The hairline around a clear glass panel.
+    /// The hairline around a clear glass panel. A white one would vanish on a plain white page,
+    /// so there it is the border every control draws.
     pub fn panel_edge(&self) -> Hsla {
+        if self.plain && !self.is_dark() {
+            return self.border;
+        }
         white(match self.is_dark() {
             true => PANEL_EDGE_DARK,
             false => PANEL_EDGE_LIGHT,
         })
+    }
+
+    /// The white that runs corner to corner over glass floating above a plain page, where it
+    /// starts and where it ends. A light page has nothing for it to lift.
+    pub fn sheen(&self) -> [Hsla; 2] {
+        match self.is_dark() {
+            true => SHEEN_DARK.map(white),
+            false => [white(0.); 2],
+        }
+    }
+
+    /// The colour of what is lit on a plain page, such as the open page in its navigation: the
+    /// playing cover's hue while the theme carries one and blue otherwise, moved away from the
+    /// page until it reads as text on it.
+    pub fn highlight(&self) -> Hsla {
+        let step = match self.is_dark() {
+            true => LIFT_STEP,
+            false => -LIFT_STEP,
+        };
+        let mut color = self
+            .tint
+            .map_or(self.status_info, |tint| self.primary_of(tint));
+        while contrast(color, self.background) < READABLE && (0. ..=1.).contains(&(color.l + step))
+        {
+            color.l += step;
+        }
+        color
     }
 
     /// Swaps the greys of a built-in palette, tuned for a flat page, for shades that lift or dim
@@ -1004,6 +1045,22 @@ impl Theme {
         self.table_head.a = self.table_head.a.min(FIELD_HEAD);
     }
 
+    /// Makes the page and the chrome's ground plain black or white, whichever the palette is
+    /// nearer to. It runs after a theme file's overrides, whose other colours stay.
+    fn flatten(&mut self) {
+        let ground = Hsla {
+            h: 0.,
+            s: 0.,
+            l: match self.is_dark() {
+                true => 0.,
+                false => 1.,
+            },
+            a: 1.,
+        };
+        self.background = ground;
+        self.sidebar = ground;
+    }
+
     pub fn for_look(look: Look, overrides: &ThemeOverrides) -> Self {
         let base = px(overrides
             .font_size
@@ -1014,11 +1071,14 @@ impl Theme {
         if let Some(tint) = look.tint.filter(|_| look.wash) {
             theme = theme.tinted(tint);
         }
-        if look.field {
+        if look.field || look.plain {
             theme.glaze();
         }
         theme.radius = look.rounding.radius();
         theme = theme.with_overrides(overrides);
+        if look.plain {
+            theme.flatten();
+        }
         theme.opacity = match (look.field, look.transparent) {
             (true, _) => FIELD_OPACITY,
             (false, true) => 1. - look.transparency.clamp(0., MAX_TRANSPARENCY),
@@ -1033,6 +1093,7 @@ impl Theme {
         theme.metrics = Metrics::new(base, look.rows);
         theme.transparent = look.transparent || look.field;
         theme.field = look.field;
+        theme.plain = look.plain;
         theme.blur = look.blur;
         theme.blur_window = look.blur_window;
         theme.tint = look.tint;
@@ -1243,6 +1304,7 @@ mod tests {
             blur: false,
             blur_window: false,
             field: false,
+            plain: false,
             tint: Some(TINT),
             tint_secondary: None,
             wash: true,
@@ -1256,5 +1318,33 @@ mod tests {
 
         assert_eq!(theme.background, rgb(0x101010).into());
         assert_eq!(theme.tint, Some(TINT));
+
+        // a plain page keeps to black or white even then
+        let plain = Theme::for_look(
+            Look {
+                plain: true,
+                wash: false,
+                ..look
+            },
+            &overrides,
+        );
+        assert_eq!(plain.background, gpui::black());
+        assert_eq!(plain.tint, Some(TINT));
+        assert!(!plain.transparent);
+    }
+
+    #[test]
+    fn what_is_lit_reads_on_a_plain_page_whatever_the_cover() {
+        for mut theme in [Theme::dark(), Theme::light()] {
+            theme.flatten();
+            assert!(contrast(theme.highlight(), theme.background) >= READABLE);
+            for step in 0..36 {
+                theme.tint = Some(Hsla {
+                    h: step as f32 / 36.,
+                    ..TINT
+                });
+                assert!(contrast(theme.highlight(), theme.background) >= READABLE);
+            }
+        }
     }
 }

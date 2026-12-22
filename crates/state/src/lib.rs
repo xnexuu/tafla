@@ -34,6 +34,7 @@ mod overload;
 mod panels;
 mod pins;
 mod playback;
+mod playlist_members;
 mod playlist_pages;
 mod portraits;
 mod potoken;
@@ -59,6 +60,7 @@ mod sponsorblock;
 mod tags;
 mod tally;
 mod toast;
+mod taskbar;
 mod updates;
 mod usage;
 mod vault;
@@ -107,6 +109,7 @@ pub use pins::{PinSort, Pins, pinned_item, pinned_track, station_pin};
 pub use playback::{
     Origin, Playback, PlaybackState, PositionTick, Sleep, Unreachable, VOLUME_STEP, Whence,
 };
+pub use playlist_members::{LeaveSettled, PlaylistMembers};
 pub use portraits::Portraits;
 pub use profile::Profile;
 pub use queue::{
@@ -126,11 +129,11 @@ pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search};
 pub use session::{Failure, ProviderInfo, Session, SessionEvent, SessionState, Source};
 pub use settings::{
-    AppSettings, ConnectName, DiscordBadge, DiscordName, FilterValue, FullscreenControlsAutohide,
-    LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout, Reloaded, RomanizationScripts,
-    SYSTEM_FONT, SideTab, ThemeFamily, ThemeOffer, ThemeVariant, VisualizerScreens,
-    equalizer_profile_label, mini_player_placement, remember_mini_player, remember_window,
-    window_placement,
+    AppSettings, AppStyle, ConnectName, DiscordBadge, DiscordName, FilterValue,
+    FullscreenControlsAutohide, LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout,
+    Reloaded, RomanizationScripts, SYSTEM_FONT, SideTab, ThemeFamily, ThemeOffer, ThemeVariant,
+    VisualizerScreens, equalizer_profile_label, mini_player_placement, remember_mini_player,
+    remember_window, window_placement,
 };
 pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use smart::SmartShuffle;
@@ -329,6 +332,8 @@ pub struct Sonora {
     pub outputs: Entity<Outputs>,
     pub pins: Entity<Pins>,
     pub playback: Entity<Playback>,
+    /// Who takes part in the playlist a window asks about, and leaving one.
+    pub playlist_members: Entity<PlaylistMembers>,
     pub portraits: Entity<Portraits>,
     pub sponsorblock: Entity<SponsorBlock>,
     /// The looping clip the service keeps for a track.
@@ -516,6 +521,8 @@ pub fn init(
         cx.new(|cx| RadioStations::new(session.clone(), database.clone(), io.clone(), cx));
     let usage = cx.new(|cx| Usage::new(session.clone(), database, io.clone(), cx));
     let pins = cx.new(|cx| Pins::new(settings.clone(), library.clone(), session.clone(), cx));
+    let playlist_members =
+        cx.new(|cx| PlaylistMembers::new(session.clone(), library.clone(), io.clone(), cx));
     let potoken = potoken::attach(cx);
     let challenges = challenge::attach(cx);
     let signal = cx.new(|cx| Signal::new(playback.clone(), outputs.clone(), equalizer.clone(), cx));
@@ -605,6 +612,7 @@ pub fn init(
         outputs,
         pins,
         playback,
+        playlist_members,
         portraits,
         potoken,
         challenges,

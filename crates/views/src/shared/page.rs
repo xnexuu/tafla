@@ -9,10 +9,11 @@ use gpui::{
 
 use ui::ActiveTheme as _;
 use ui::{
-    Listing, Scrollbar, Scroller, Table, TableSource, TableState, Viewport, blurring, scrolled,
+    Listing, Room, Scrollbar, Scroller, Table, TableSource, TableState, Viewport, blurring,
+    scrolled,
 };
 
-use crate::chrome::Chrome;
+use crate::chrome::{Chrome, Sides};
 use crate::shared::hero::{FoldHeights, PageHero};
 use crate::shared::stage::{Fold, Stage, StickyHero};
 
@@ -23,6 +24,13 @@ pub(crate) const TABLE_BORDER: Pixels = px(1.);
 /// How long after the page last moved its glass still blurs the cheaper way, which outlasts
 /// the gap between two frames of a slow scroll.
 const SCROLL_HOLD: Duration = Duration::from_millis(120);
+
+/// How wide a hero standing beside its table is at most, and the space between the two.
+const COLUMN: Pixels = px(340.);
+const COLUMN_GAP: Pixels = px(52.);
+/// How much of the window's height such a hero keeps for the text and the buttons under its
+/// cover, in covers of the usual size. A low window shrinks the cover for them.
+const COLUMN_TEXT: f32 = 1.4;
 
 /// Draws the page's table once the page knows how it stands, see [`bleed`].
 type DrawTable = Box<dyn FnOnce(Frame, &App) -> AnyElement>;
@@ -40,6 +48,9 @@ type DrawTable = Box<dyn FnOnce(Frame, &App) -> AnyElement>;
 ///
 /// A page given a `sticky_header` pins its hero over the top of the page, where it folds into a
 /// compact header as the page scrolls under it, and a table's head then sticks below that.
+///
+/// Where chrome floats over the page's top, as `Chrome::top` says, the page starts that much
+/// lower and scrolls on under it, and whatever it pins stands at that chrome's foot.
 #[derive(IntoElement)]
 pub(crate) struct Page {
     id: ElementId,
@@ -54,6 +65,8 @@ pub(crate) struct Page {
     frame_table: bool,
     /// The hero pinned over the top of the page.
     sticky: Option<Sticky>,
+    /// The hero that stands still in a column beside the table, see [`Page::headed`].
+    beside: Option<PageHero>,
 }
 
 /// One child of a page, in order.
@@ -70,6 +83,9 @@ struct Frame {
     framed: bool,
     /// Whether a hero is pinned over the page.
     pinned: bool,
+    /// Whether the frame draws its border. On a page that runs to the window's edges it only
+    /// keeps its room, and the rows' own rules are all there is.
+    edged: bool,
     /// How round a framed table's top corners are.
     top: Pixels,
 }
@@ -113,6 +129,7 @@ impl Page {
             table: None,
             frame_table: false,
             sticky: None,
+            beside: None,
         }
     }
 
@@ -157,6 +174,36 @@ impl Page {
             heights,
         });
         self
+    }
+
+    /// Heads a page that is about its table. A page that runs to the window's edges and is wide
+    /// enough stands `hero` still in a column beside the table, its cover large, with no `stage`
+    /// behind it. Any other pins it over the top, as [`sticky_header`](Self::sticky_header) does.
+    pub(crate) fn headed(
+        mut self,
+        stage: Stage,
+        hero: PageHero,
+        window: &Window,
+        cx: &App,
+    ) -> Self {
+        match Self::column(window, cx) > Pixels::ZERO {
+            true => {
+                self.beside = Some(hero);
+                self
+            }
+            false => self.sticky_header(stage, hero, window, cx),
+        }
+    }
+
+    /// How much of its width a page headed with [`headed`](Self::headed) gives the hero beside
+    /// its table and the space after it, nothing while the hero is pinned over the page.
+    pub(crate) fn column(window: &Window, cx: &App) -> Pixels {
+        let taken = COLUMN + COLUMN_GAP;
+        let room = Room::of(Chrome::page(window, cx) - taken);
+        match Chrome::flush(cx) && room.fits(Room::Roomy) {
+            true => taken,
+            false => Pixels::ZERO,
+        }
     }
 
     /// Places the table that fills the page here among its children and keeps it in step with
@@ -265,9 +312,18 @@ impl Page {
         wanted
     }
 
-    /// Fits the table to the page and tells it which of its rows show below the `covered` top
-    /// of the viewport, which a pinned hero takes. Answers how far below that the table's top
-    /// stands, which goes negative once the table passes under the hero.
+    /// What the hero standing beside the table takes of the page's width, if there is one.
+    fn taken(&self, window: &Window, cx: &App) -> Pixels {
+        match self.beside.is_some() {
+            true => Self::column(window, cx),
+            false => Pixels::ZERO,
+        }
+    }
+
+    /// Fits the table to the page, less what a hero beside it takes, and tells it which of its
+    /// rows show below the `covered` top of the viewport, which floating chrome and a pinned hero
+    /// take. Answers how far below that the table's top stands, which goes negative once the
+    /// table passes under them.
     fn follow_table(
         &self,
         place: usize,
@@ -278,7 +334,8 @@ impl Page {
         cx: &mut App,
     ) -> Pixels {
         let framed = self.frame_table || Self::framed(window, cx);
-        table.set_width(Self::width_for(framed, window, cx), cx);
+        let width = Self::width_for(framed, window, cx) - self.taken(window, cx);
+        table.set_width(width, cx);
         table.claim(cx);
         let scroll = self.bar.read(cx).scroll();
         let above = scroll
@@ -333,6 +390,13 @@ impl RenderOnce for Page {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let framed = self.frame_table || Self::framed(window, cx);
         let lead = self.lead(window);
+        // The hero folds against the foot of the floating chrome rather than the window's top, so
+        // its fold is worked out below that and only drawn that much lower.
+        let floats = Chrome::top(cx);
+        if floats > Pixels::ZERO {
+            self.scroller.style().padding.top = Some((lead + floats).into());
+        }
+        let column = self.taken(window, cx);
         let sticky = self.sticky.take();
         if sticky.is_some() || self.table.is_some() {
             self.coarsen_while_scrolling(window, cx);
@@ -355,11 +419,12 @@ impl RenderOnce for Page {
         if fold.is_some() && self.bar.read(cx).presentation().y != Pixels::ZERO {
             window.request_animation_frame();
         }
-        let covered = fold.map_or(Pixels::ZERO, |(fold, _)| fold.covered);
+        let covered = floats + fold.map_or(Pixels::ZERO, |(fold, _)| fold.covered);
         let mut gap = Pixels::MAX;
         let head = match &self.table {
             Some((place, table)) => {
-                gap = self.follow_table(*place, table.as_ref(), lead, covered, window, cx);
+                let (table, lead) = (table.as_ref(), lead + floats);
+                gap = self.follow_table(*place, table, lead, covered, window, cx);
                 // The table is measured where last frame laid it out, so when a child that comes
                 // or goes above it moves it to another place, the next frame measures it again.
                 let laid = window.use_keyed_state((self.id.clone(), "table"), cx, |_, _| *place);
@@ -373,11 +438,12 @@ impl RenderOnce for Page {
         };
         // Under a pinned hero the scrollbar starts below the compact header, and below the
         // table's head that sticks under it, the same at every step of the fold.
-        let top = match (&sticky, head) {
-            (Some(sticky), head) => sticky.heights.compact + head.unwrap_or_default(),
-            (None, Some(head)) => head,
-            (None, None) => Chrome::sheet_corners(cx).top_right,
-        };
+        let top = floats
+            + match (&sticky, head) {
+                (Some(sticky), head) => sticky.heights.compact + head.unwrap_or_default(),
+                (None, Some(head)) => head,
+                (None, None) => Chrome::sheet_corners(cx).top_right,
+            };
         // Frosted or opaque, the header hides what passes under it. A see-through window
         // without blurs would let it show, so the content is cut off below the header there.
         // A see-through window also shows it past the curve of the sheet's top corners, whose
@@ -388,7 +454,7 @@ impl RenderOnce for Page {
             let band = corners.top_left.max(corners.top_right);
             let edge = match blurring(cx) {
                 true => band,
-                false => fold.covered.max(band),
+                false => (floats + fold.covered).max(band),
             };
             // The glide moves the content's drawing, its mask included, by its presentation,
             // so the cut is set that much the other way to stand at `edge` on screen.
@@ -408,8 +474,10 @@ impl RenderOnce for Page {
         let frame = Frame {
             framed,
             pinned: sticky.is_some(),
+            edged: !Chrome::flush(cx),
             top: rounding,
         };
+        let beside = self.beside.take();
         let parts = self.parts.into_iter().map(|part| {
             let child = match part {
                 Part::Stage(stage) => return stage,
@@ -427,8 +495,30 @@ impl RenderOnce for Page {
         };
         let hero = sticky.zip(fold).map(|(sticky, (fold, above))| {
             let pad = sticky.heights.pad;
-            StickyHero::new(sticky.hero, fold, above, &self.bar, sides, pad).centred(centred)
+            StickyHero::new(sticky.hero, fold, above, &self.bar, sides, pad)
+                .centred(centred)
+                .below(floats)
+                .into_any_element()
         });
+        let hero = hero.or_else(|| {
+            let metrics = cx.theme().metrics;
+            let start = lead + floats;
+            let room = window.viewport_size().height - start - Chrome::bottom(cx);
+            let cover = (room - metrics.cover * COLUMN_TEXT).clamp(metrics.cover, COLUMN);
+            Some(
+                div()
+                    .absolute()
+                    .top(start)
+                    .left(sides.left + metrics.inset)
+                    .w(COLUMN)
+                    .child(beside?.upright(ui::snapped(cover, window)))
+                    .into_any_element(),
+            )
+        });
+        let sides = Sides {
+            left: sides.left + column,
+            ..sides
+        };
         let scroller = self
             .scroller
             .bottom_inset(Chrome::track_bottom(cx))
@@ -452,7 +542,10 @@ fn bleed<S: TableSource>(table: Table<S>, frame: Frame, cx: &App) -> impl IntoEl
                 .rounded(theme.radius)
                 .rounded_t(frame.top)
                 .border_1()
-                .border_color(theme.border),
+                .border_color(match frame.edged {
+                    true => theme.border,
+                    false => gpui::transparent_black(),
+                }),
             // Unframed, the head sticks to the top of the page, so it rounds with the page.
             false => table.when(!frame.pinned, |table| {
                 table.stuck_corners(crate::chrome::inner_corners(cx))

@@ -12,8 +12,8 @@ use input::{OpenSearch, SEARCH_CONTEXT, SearchQueue};
 use music::{Album, Playlist, SavedArtist, Station, Track};
 use router::Destination;
 use state::{
-    AlbumHit, AppSettings, ArtistHit, Genres, Hit, Kind, Listed, Network, Playback, PlaylistHit,
-    Search, Slot, Sonora,
+    AlbumHit, AppSettings, AppStyle, ArtistHit, Genres, Hit, Kind, Listed, Network, Playback,
+    PlaylistHit, Search, Slot, Sonora,
 };
 use ui::ActiveTheme as _;
 use ui::Input;
@@ -37,6 +37,9 @@ use crate::shared::station_menu::station_menu;
 use crate::shared::trouble;
 
 const RAIL: Pixels = gpui::px(12.);
+/// How wide the search field and its button stand in the middle of a page that runs to the
+/// window's edges.
+const LANE: Pixels = gpui::px(720.);
 /// How tall the band is where results fade out as they scroll up under what sits above them.
 const FADE: Pixels = gpui::px(12.);
 /// How many entries of the search history the panel lists.
@@ -1561,6 +1564,19 @@ impl Render for SearchView {
         };
         let asked = !self.search.read(cx).query().trim().is_empty();
         let gutter = Chrome::sides(pad + inset, window, cx);
+        // On a page that runs to the window's edges the field stands in the middle, under the
+        // capsule that navigates.
+        let lane = match Chrome::flush(cx) {
+            true => {
+                let content = Chrome::content(window, cx);
+                let side = ((content - LANE) / 2.).max(gutter.left);
+                Sides {
+                    left: side,
+                    right: side,
+                }
+            }
+            false => gutter,
+        };
         let settings = Sonora::global(cx).settings.read(cx);
         let in_title_bar = search_in_bar(settings);
         let results = match self.failure(asked, gutter, cx) {
@@ -1587,10 +1603,10 @@ impl Render for SearchView {
             .flex_col()
             .size_full()
             .gap_6()
-            .pt(pad)
+            .pt(pad + Chrome::top(cx))
             .track_focus(&self.focus)
             .when(!in_title_bar, |this| {
-                this.child(self.field(Some(gutter), window, cx))
+                this.child(self.field(Some(lane), window, cx))
                     .children(self.hit_menu(cx))
             })
             .when(!stacked, |this| {
@@ -1604,12 +1620,14 @@ impl Render for SearchView {
 }
 
 /// Whether a bar holds Search where it draws as the search field, which then leaves the page.
+/// The capsule style's bar has a button for search and never the field.
 fn search_in_bar(settings: &AppSettings) -> bool {
     let held = settings.panels();
-    Slot::ALL.into_iter().any(|slot| {
-        held.slot(slot).contains(&state::Item::Search)
-            && panels::look(state::Item::Search, slot) != Look::Button
-    })
+    settings.style() == AppStyle::Panels
+        && Slot::ALL.into_iter().any(|slot| {
+            held.slot(slot).contains(&state::Item::Search)
+                && panels::look(state::Item::Search, slot) != Look::Button
+        })
 }
 
 fn on_search_page(cx: &App) -> bool {

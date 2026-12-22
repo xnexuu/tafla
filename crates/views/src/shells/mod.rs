@@ -1,3 +1,4 @@
+mod capsule;
 pub(crate) mod fullscreen;
 pub(crate) mod workspace;
 

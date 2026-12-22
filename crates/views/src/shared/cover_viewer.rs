@@ -117,7 +117,7 @@ struct Stage {
 impl Stage {
     fn measure(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
-        let top = snapped(metrics.title_bar, window);
+        let top = snapped(crate::chrome::title_band(cx), window);
         let viewport = window.viewport_size();
         let size = size(viewport.width, (viewport.height - top).max(Pixels::ZERO));
         let inset = metrics.inset;

@@ -301,6 +301,11 @@ impl Tool for Equalizer {
         Some(Destination::Equalizer)
     }
 
+    /// Hidden while nothing that plays can pass through the equalizer.
+    fn present(&self, _window: &Window, cx: &App) -> bool {
+        !Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx)
+    }
+
     /// Lit on the equalizer alone, since it counts as part of Settings for every other item.
     fn on(&self, cx: &App) -> Option<bool> {
         Some(router::trail(cx).read(cx).current() == Destination::Equalizer)

@@ -2,6 +2,7 @@ use gpui::prelude::*;
 use gpui::{Context, Corners, Entity, Pixels, Render, Window, div, px};
 use i18n::t;
 use router::{SettingsTab, navigate};
+use state::Sonora;
 use ui::{ActiveTheme as _, Button, Label, Room, TabBar, VeilEdge, VeilRamp, veil};
 
 use super::{Layout, SettingsView};
@@ -31,6 +32,8 @@ impl SettingsHeader {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        let soloist = Sonora::global(cx).soloist.clone();
+        cx.observe(&soloist, |_, _, cx| cx.notify()).detach();
         cx.observe(&router::trail(cx), |_, _, cx| cx.notify())
             .detach();
         Self {
@@ -57,15 +60,23 @@ impl Render for SettingsHeader {
         let calm = self.calm;
         // a narrow column keeps the icons and leaves the names to the tooltips
         let named = layout.room().fits(Room::Roomy);
-        let shown =
-            chosen.and_then(|chosen| SettingsTab::ALL.iter().position(|tab| *tab == chosen));
+        // the equalizer's tab stays away while nothing that plays can pass through it
+        let bypassed = Sonora::global(cx)
+            .soloist
+            .read(cx)
+            .bypasses_equalizer(cx);
+        let offered: Vec<SettingsTab> = SettingsTab::ALL
+            .into_iter()
+            .filter(|tab| *tab != SettingsTab::Equalizer || !bypassed || chosen == Some(*tab))
+            .collect();
+        let shown = chosen.and_then(|chosen| offered.iter().position(|tab| *tab == chosen));
 
         let tabs = TabBar::new("settings-tabs")
             .name(i18n::lookup("nav-settings", None))
             .max_w_full()
             .blurred()
             .reveal(shown)
-            .items(SettingsTab::ALL.map(|tab| {
+            .items(offered.into_iter().map(|tab| {
                 Button::new(tab.id())
                     .icon(tab.icon())
                     .map(|button| match named {

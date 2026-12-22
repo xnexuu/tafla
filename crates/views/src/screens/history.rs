@@ -195,7 +195,7 @@ impl Render for HistoryView {
         let page = Page::new("history-page", &self.scrollbar)
             .pt(inset)
             .pb(inset)
-            .sticky_header(
+            .headed(
                 Stage::backdrop(&self.scrollbar).accent(),
                 self.header(cx),
                 window,

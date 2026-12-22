@@ -1818,6 +1818,7 @@ impl Shell for FullscreenView {
             sheet: false,
             content: None,
             transparent: ambient::shown(cx),
+            floating: false,
         }
     }
 

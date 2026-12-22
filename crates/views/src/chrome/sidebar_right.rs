@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Pixels, Render, StyleRefinement, Window, div, px};
 use router::Destination;
-use state::{AppSettings, Playback, Queue, SideTab, Sonora};
+use state::{AppSettings, AppStyle, Playback, Queue, SideTab, Sonora};
 use ui::{ActiveTheme as _, Entrance, Glass as _, MIN_CONTENT, Panel, Room, Side, Veiled as _};
 
 use crate::chrome::aside::friends::FriendsPanel;
@@ -21,6 +21,9 @@ fn fills_content(width: Pixels) -> bool {
 /// The right sidebar: what is playing, the queue and the lyrics, which share one view, the
 /// members of the session or Jam the listener is in, the comments on the song playing, and what
 /// the listener's friends play.
+///
+/// Under the capsule style the same panel is a sheet that floats over the page. The app starts
+/// with it put away there, and whether it shows is kept apart from the sidebar's own state.
 pub(crate) struct SidebarRight {
     playing: Entity<PlayingPanel>,
     aside: Entity<Aside>,
@@ -39,6 +42,8 @@ pub(crate) struct SidebarRight {
     /// The entrance of the tab the open sidebar just switched to, the one a page makes as the
     /// listener moves to it, while it plays.
     entrance: Option<Entrance>,
+    /// The style the app wore when the settings last changed.
+    style: AppStyle,
 }
 
 impl SidebarRight {
@@ -81,6 +86,7 @@ impl SidebarRight {
         })
         .detach();
         cx.observe(&settings, |this, settings, cx| {
+            this.follow_style(cx);
             if this.tab != SideTab::Lyrics || settings.read(cx).lyrics_enabled() {
                 return;
             }
@@ -97,6 +103,7 @@ impl SidebarRight {
         })
         .detach();
 
+        let style = settings.read(cx).style();
         let sidebar = Self {
             playing,
             aside,
@@ -104,6 +111,7 @@ impl SidebarRight {
             comments,
             friends,
             settings,
+            style,
             width,
             open,
             tab,
@@ -114,6 +122,24 @@ impl SidebarRight {
         };
         sidebar.attend(cx);
         sidebar
+    }
+
+    /// Takes up the state the sidebar has in the style the app just put on: the sheet put away,
+    /// or the sidebar as the listener left it.
+    fn follow_style(&mut self, cx: &mut Context<Self>) {
+        let style = self.settings.read(cx).style();
+        if std::mem::replace(&mut self.style, style) == style {
+            return;
+        }
+        self.open = self.settings.read(cx).sidebar_right_open();
+        // The count of slides stays, so the change of width lands at once rather than sliding.
+        self.resize = super::SidebarResize {
+            slides: self.resize.slides,
+            ..Default::default()
+        };
+        self.entrance = None;
+        self.attend(cx);
+        cx.notify();
     }
 
     pub(crate) fn is_open(&self) -> bool {
@@ -193,13 +219,14 @@ impl SidebarRight {
     }
 
     /// Shows `tab`. Asking for the tab already on show puts it away again: any other tab gives way
-    /// to what is playing, which no button of its own opens, and that one closes the sidebar.
+    /// to what is playing, which no button of its own opens, and that one closes the sidebar. The
+    /// sheet over the page just closes.
     pub(crate) fn show(&mut self, tab: SideTab, cx: &mut Context<Self>) {
         if tab == SideTab::Lyrics && !self.settings.read(cx).lyrics_enabled() {
             return;
         }
         let tab = match self.open && self.tab == tab {
-            true if tab == SideTab::Playing => {
+            true if tab == SideTab::Playing || self.style == AppStyle::Capsule => {
                 self.close(cx);
                 return;
             }

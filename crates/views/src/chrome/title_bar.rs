@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui::{
     AnyView, Context, Div, Entity, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Rems, Render,
+    MouseUpEvent, Pixels, Point, Rems, Render, Stateful,
 };
 use ui::TrafficLightControls;
 use ui::WindowControls;
@@ -21,6 +21,7 @@ use ui::{
     Slots, Spin, SubmenuState,
 };
 
+use crate::chrome::capsule::{self, Capsule};
 use crate::chrome::downloads::DownloadsButton;
 use crate::chrome::panels::{self, Look};
 use crate::chrome::{Chrome, SidebarRight};
@@ -30,7 +31,7 @@ use crate::shared::marks::ProviderMark;
 use i18n::t;
 use input::{OpenSearch, Refresh, ToggleSidebar};
 use music::Identity;
-use router::{Destination, Navigation, Screen, SettingsPage, navigate, open_settings};
+use router::{Destination, LibraryTab, Navigation, Screen, SettingsPage, navigate, open_settings};
 use state::{
     AppSettings, Item, ProviderInfo, Session, Shelf, SideTab, Slot, Sonora, Source, Variant,
 };
@@ -89,6 +90,21 @@ pub(crate) struct TitleBarOptions {
     pub content: Option<AnyView>,
     /// Lets the fullscreen ambient background show through behind the controls.
     pub transparent: bool,
+    /// Has the bar float over the shell's page rather than take a strip above it, as the capsule
+    /// that navigates between quiet corner buttons, with the page's tabs and tools under it.
+    pub floating: bool,
+}
+
+impl TitleBarOptions {
+    /// How tall the bar stands with these options, which for a floating one is how far down the
+    /// page it reaches.
+    pub(crate) fn height(&self, window: &Window, cx: &App) -> Pixels {
+        let height = match self.floating {
+            true => capsule::reach(capsule::shelved(self.content.is_some(), cx), cx),
+            false => cx.theme().metrics.title_bar,
+        };
+        ui::snapped(height, window)
+    }
 }
 
 impl Default for TitleBarOptions {
@@ -101,6 +117,7 @@ impl Default for TitleBarOptions {
             sheet: false,
             content: None,
             transparent: false,
+            floating: false,
         }
     }
 }
@@ -131,6 +148,16 @@ pub(crate) struct TitleBar {
     providers: HashMap<&'static str, SubmenuState>,
     /// Where a right click on the bar opened its menu.
     context_menu: Option<Point<Pixels>>,
+    /// The library's tab last on show, which the capsule leads back to.
+    library: LibraryTab,
+}
+
+/// The window controls Sonora draws itself, at the end of the bar the settings put them, and how
+/// far past macOS's own the bar's content starts.
+struct Controls {
+    leading: Option<AnyElement>,
+    trailing: Option<AnyElement>,
+    inset: Option<Pixels>,
 }
 
 impl EventEmitter<TitleBarEvent> for TitleBar {}
@@ -140,11 +167,18 @@ impl TitleBar {
         let navigation = router::trail(cx);
         let settings = Sonora::global(cx).settings.clone();
 
-        cx.observe(&navigation, |this, _, cx| {
+        cx.observe(&navigation, |this, navigation, cx| {
             this.busy = None;
+            if let Destination::Library(tab) = navigation.read(cx).page() {
+                this.library = tab;
+            }
             cx.notify();
         })
         .detach();
+        let library = match navigation.read(cx).page() {
+            Destination::Library(tab) => tab,
+            _ => LibraryTab::Playlists,
+        };
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         cx.observe(&Sonora::global(cx).session.clone(), |_, _, cx| cx.notify())
@@ -157,6 +191,13 @@ impl TitleBar {
         // and Comments while a song can carry them
         cx.observe(&Sonora::global(cx).comments.clone(), |_, _, cx| cx.notify())
             .detach();
+        // The floating bar has a button for who listens along only while someone does.
+        cx.observe(&Sonora::global(cx).listening.clone(), |this, _, cx| {
+            if this.options.floating {
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             navigation,
             settings,
@@ -170,6 +211,7 @@ impl TitleBar {
             popovers: Popovers::default(),
             providers: HashMap::new(),
             context_menu: None,
+            library,
         }
     }
 
@@ -241,8 +283,11 @@ impl TitleBar {
                 .children(tiles)
                 .into_any_element();
         }
+        // The capsule has segments of its own for these.
+        let floating = self.options.floating;
         let drawn = panels::items(slot, cx)
             .into_iter()
+            .filter(|item| !(floating && matches!(item, Item::Home | Item::Search)))
             .map(|item| {
                 let element = match item {
                     Item::Refresh => self.refresh(slot, turn, window, cx),
@@ -378,11 +423,13 @@ impl TitleBar {
     fn menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<Popup> {
         let position = self.context_menu?;
         let mut items = Vec::new();
-        items.push(
-            MenuItem::new("toolbar-sidebar", t!("toolbar-sidebar"))
-                .checked(self.options.sidebar_open)
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx)),
-        );
+        if !self.options.floating {
+            items.push(
+                MenuItem::new("toolbar-sidebar", t!("toolbar-sidebar"))
+                    .checked(self.options.sidebar_open)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx)),
+            );
+        }
         if let Some(open) = self
             .options
             .sidebar_right
@@ -618,6 +665,198 @@ impl TitleBar {
             .bg(theme.border)
     }
 
+    /// The window controls for a bar `height` tall.
+    fn controls(&self, height: Pixels, window: &Window, cx: &App) -> Controls {
+        let caption = cx.theme().metrics.control;
+        let window_fullscreen = window.is_fullscreen();
+        let settings = self.settings.read(cx);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let controls =
+            matches!(window.window_decorations(), Decorations::Client { .. }) && !window_fullscreen;
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let controls = settings.window_controls() && !window_fullscreen;
+        // Fullscreen hides the traffic lights, so the toggle sits as far from the left edge as
+        // the right sidebar's toggle does from the right.
+        let inset =
+            traffic_lights_inset(settings, height, window.zoom()).filter(|_| !window_fullscreen);
+        let decorated = cfg!(not(target_os = "macos")) && controls;
+        let leading = decorated && settings.controls_on_left();
+        #[cfg(not(target_os = "macos"))]
+        let traffic_light = settings
+            .traffic_light_controls()
+            .then(|| settings.traffic_light_reversed());
+        #[cfg(target_os = "macos")]
+        let traffic_light = None;
+        Controls {
+            leading: leading.then(|| window_controls(true, traffic_light, caption)),
+            trailing: (decorated && !leading).then(|| {
+                div()
+                    .flex_none()
+                    .when(
+                        cfg!(target_os = "windows") && traffic_light.is_none(),
+                        |this| this.h_full().self_stretch(),
+                    )
+                    .when(
+                        !cfg!(target_os = "windows") || traffic_light.is_some(),
+                        |this| this.pr_2(),
+                    )
+                    .child(window_controls(false, traffic_light, caption))
+                    .into_any_element()
+            }),
+            inset,
+        }
+    }
+
+    /// Makes `bar` the grip that moves the window, zooms it on a double click and opens the
+    /// bar's menu on a right one.
+    fn grip(bar: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+        bar.window_control_area(gpui::WindowControlArea::Drag)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(
+                    |this, event: &MouseDownEvent, window, _| match event.click_count {
+                        1 => this.grabbed = true,
+                        2 if !SYSTEM_ZOOMS => titlebar_double_click(window),
+                        _ => {}
+                    },
+                ),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.grabbed = false),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.open_menu(event.position, cx);
+                }),
+            )
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, _| this.grabbed = false))
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, window, _| {
+                if this.grabbed {
+                    this.grabbed = false;
+                    window.start_window_move();
+                }
+            }))
+    }
+
+    /// The bar as it floats over the page: the capsule in the middle of the window, the bar's
+    /// own buttons quiet in the corners beside it, and under it the library's tabs and the tools
+    /// of the page on show. Only the band the capsule stands in takes the pointer from the page.
+    fn floating(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let room = Chrome::window_room(window);
+        let turn = self.turn(window, cx);
+        // The narrowest window has room for the way back alone beside the capsule.
+        let start = match room.fits(Room::Roomy) || panels::tiled(cx) {
+            true => self.items(Slot::TitleStart, turn, window, cx),
+            false => panels::control(Item::Back, Slot::TitleStart, Variant::Compact, window, cx)
+                .map(Self::held)
+                .unwrap_or_else(div)
+                .into_any_element(),
+        };
+        let center = self.items(Slot::TitleCenter, turn, window, cx);
+        let end = self.items(Slot::TitleEnd, turn, window, cx);
+        self.slots.settle();
+        let extra: Vec<AnyElement> = match room.fits(Room::Wide) {
+            true => {
+                let together = Sonora::global(cx).listening.read(cx).room().is_some();
+                [
+                    Self::fixed(Item::Releases, Slot::TitleEnd, window, cx),
+                    self.friends(window, cx),
+                    together
+                        .then(|| Self::fixed(Item::Members, Slot::TitleEnd, window, cx))
+                        .flatten(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect()
+            }
+            false => Vec::new(),
+        };
+        let menu = self.menu(window, cx);
+        let account = self.account(cx).into_any_element();
+        let height = ui::snapped(capsule::band(cx), window);
+        let Controls {
+            leading,
+            trailing,
+            inset,
+        } = self.controls(height, window, cx);
+        let metrics = cx.theme().metrics;
+        let between = window.pixel_snap(window.rem_size() * panels::TITLE_SPACING);
+        let tabs = capsule::library_tabs(window, cx);
+        let tools = self.options.content.clone();
+        let sides = Chrome::sides(metrics.inset, window, cx);
+        // Everything but the window controls, which hang from the window's top edge, stands level
+        // with the capsule.
+        let row = || div().flex().items_center().gap(between).mt(capsule::TOP);
+
+        let band = Self::grip(div().id("title-bar"), cx)
+            .role(Role::Banner)
+            .flex()
+            .flex_none()
+            .items_center()
+            .w_full()
+            .h(height)
+            .children(leading.map(|controls| div().flex_none().pl_2().child(controls)))
+            .child(
+                row()
+                    .flex_none()
+                    .pl(inset.unwrap_or(metrics.gutter))
+                    .child(start)
+                    .when(dev_badge_shown(), |this| this.child(dev_badge())),
+            )
+            .child(
+                row().flex_1().min_w_0().child(Centred {
+                    child: div()
+                        .flex()
+                        .items_center()
+                        .gap(between)
+                        .child(Capsule::new(self.library))
+                        .child(center)
+                        .into_any_element(),
+                }),
+            )
+            .child(
+                row()
+                    .flex_none()
+                    .pr(metrics.gutter)
+                    .child(Self::held(self.downloads.clone()))
+                    .child(end)
+                    .children(extra)
+                    .child(account),
+            )
+            .children(trailing);
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(band)
+            .when(tabs.is_some() || tools.is_some(), |this| {
+                this.child(
+                    sides
+                        .pad(div())
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_end()
+                        .justify_between()
+                        .gap(between)
+                        .children(tabs.map(|tabs| div().min_w_0().occlude().child(tabs)))
+                        .children(tools.map(|tools| {
+                            div()
+                                .flex()
+                                .flex_none()
+                                .ml_auto()
+                                .child(capsule::tools(tools, cx))
+                        })),
+                )
+            })
+            .h(self.options.height(window, cx))
+            .children(menu)
+            .into_any_element()
+    }
+
     fn toggle(&self) -> impl IntoElement {
         let icon = match self.options.sidebar_open {
             true => "icons/panel-left-close.svg",
@@ -647,6 +886,9 @@ impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_provider_menus(cx);
         panels::animate(window, cx);
+        if self.options.floating {
+            return self.floating(window, cx);
+        }
         let turn = self.turn(window, cx);
         let start = self.items(Slot::TitleStart, turn, window, cx);
         let center = self.items(Slot::TitleCenter, turn, window, cx);
@@ -671,7 +913,6 @@ impl Render for TitleBar {
         let theme = cx.theme();
         let height = ui::snapped(theme.metrics.title_bar, window);
         let gutter = theme.metrics.gutter;
-        let caption = theme.metrics.control;
         let between = window.pixel_snap(window.rem_size() * panels::TITLE_SPACING);
         let navigation = self.options.navigation;
         let sidebar_right = self
@@ -679,32 +920,17 @@ impl Render for TitleBar {
             .sidebar_right
             .filter(|_| SidebarRight::available(window));
         let content = self.options.content.clone();
-        let window_fullscreen = window.is_fullscreen();
-        let settings = self.settings.read(cx);
+        let Controls {
+            leading,
+            trailing,
+            inset,
+        } = self.controls(height, window, cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let controls =
-            matches!(window.window_decorations(), Decorations::Client { .. }) && !window_fullscreen;
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let controls = settings.window_controls() && !window_fullscreen;
-        // Fullscreen hides the traffic lights, so the toggle sits as far from the left edge as
-        // the right sidebar's toggle does from the right.
-        let inset =
-            traffic_lights_inset(settings, height, window.zoom()).filter(|_| !window_fullscreen);
-        let decorated = cfg!(not(target_os = "macos")) && controls;
-        let leading = decorated && settings.controls_on_left();
-        #[cfg(not(target_os = "macos"))]
-        let traffic_light = settings
-            .traffic_light_controls()
-            .then(|| settings.traffic_light_reversed());
-        #[cfg(target_os = "macos")]
-        let traffic_light = None;
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let radius = crate::chrome::window_radius(settings, cx, window);
+        let radius = crate::chrome::window_radius(self.settings.read(cx), cx, window);
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let radius: Option<Pixels> = None;
 
-        div()
-            .id("title-bar")
+        Self::grip(div().id("title-bar"), cx)
             .role(Role::Banner)
             .flex()
             .items_center()
@@ -726,49 +952,19 @@ impl Render for TitleBar {
                 true => theme.title_bar_border,
                 false => gpui::transparent_black(),
             })
-            .window_control_area(gpui::WindowControlArea::Drag)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(
-                    |this, event: &MouseDownEvent, window, _| match event.click_count {
-                        1 => this.grabbed = true,
-                        2 if !SYSTEM_ZOOMS => titlebar_double_click(window),
-                        _ => {}
-                    },
-                ),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, _| this.grabbed = false),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.open_menu(event.position, cx);
-                }),
-            )
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, _| this.grabbed = false))
-            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, window, _| {
-                if this.grabbed {
-                    this.grabbed = false;
-                    window.start_window_move();
-                }
-            }))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .items_center()
-                    .map(|this| match (leading, inset) {
+                    .map(|this| match (leading.is_some(), inset) {
                         (true, _) => this.pl_2(),
                         (false, Some(inset)) => this.pl(inset),
                         (false, None) => this.pl(gutter),
                     })
                     .when(!navigation, |this| this.pr_3())
                     .gap_1()
-                    .when(leading, |this| {
-                        this.child(window_controls(true, traffic_light, caption))
-                    }),
+                    .children(leading),
             )
             .child(
                 div()
@@ -836,22 +1032,9 @@ impl Render for TitleBar {
                         }),
                 )
             })
-            .when(decorated && !leading, |this| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .when(
-                            cfg!(target_os = "windows") && traffic_light.is_none(),
-                            |this| this.h_full().self_stretch(),
-                        )
-                        .when(
-                            !cfg!(target_os = "windows") || traffic_light.is_some(),
-                            |this| this.pr_2(),
-                        )
-                        .child(window_controls(false, traffic_light, caption)),
-                )
-            })
+            .children(trailing)
             .children(menu)
+            .into_any_element()
     }
 }
 

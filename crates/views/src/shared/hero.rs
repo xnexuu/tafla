@@ -30,6 +30,16 @@ const COVER_FOOT: Rems = rems(1.5);
 const LINE_GAP: Rems = rems(0.5);
 /// The room the actions keep above them at rest, on top of the space between the lines.
 const ACTIONS_LIFT: Rems = rems(0.25);
+/// How round the large cover of an upright hero is.
+const UPRIGHT_RADIUS: Pixels = px(36.);
+/// The title of an upright hero as a share of the display size, one short enough for a line of
+/// the column and one longer, how many letters still count as short, how tight the letters stand
+/// and how many lines a long title may take.
+const UPRIGHT_TITLE: f32 = 1.4;
+const UPRIGHT_TITLE_LONG: f32 = 1.;
+const UPRIGHT_SHORT: usize = 14;
+const UPRIGHT_TIGHT: f32 = -0.035;
+const UPRIGHT_LINES: usize = 3;
 /// How far the eyebrow drifts up as it fades out of a folding hero.
 const EYEBROW_DRIFT: Pixels = px(6.);
 /// The part of a hero's fold the eyebrow fades out over.
@@ -447,6 +457,8 @@ pub(crate) struct PageHero {
     /// How far the hero has folded into a page's compact header when it is pinned over one, and
     /// the room it keeps above its cover at rest.
     fold: Option<(f32, Pixels)>,
+    /// How large the cover of an upright hero is, see [`PageHero::upright`].
+    upright: Option<Pixels>,
 }
 
 /// The heights a hero pinned over a page folds between.
@@ -509,6 +521,7 @@ impl PageHero {
             pending: false,
             shadowed: false,
             fold: None,
+            upright: None,
         }
     }
 
@@ -654,6 +667,13 @@ impl PageHero {
         self
     }
 
+    /// Stands the hero upright in a column of its own: a cover `cover` across, and under it the
+    /// title, as many lines of it as it needs, the meta and the actions.
+    pub(super) fn upright(mut self, cover: Pixels) -> Self {
+        self.upright = Some(cover);
+        self
+    }
+
     fn folding(&self, window: &Window, theme: &Theme) -> Folding {
         let lines = Lines {
             eyebrow: self.eyebrow.is_some(),
@@ -672,9 +692,20 @@ impl RenderOnce for PageHero {
             .fold
             .map(|(progress, above)| folding.at(progress, above));
 
-        let (art, radius, title_size, shade) = match pose {
-            Some(pose) => (pose.cover, pose.radius, pose.title_size, pose.shade),
-            None => (
+        let upright = self.upright.is_some();
+        let (art, radius, title_size, shade) = match (pose, self.upright) {
+            (Some(pose), _) => (pose.cover, pose.radius, pose.title_size, pose.shade),
+            (None, Some(cover)) => (
+                cover,
+                crate::chrome::softened(UPRIGHT_RADIUS, cx),
+                theme.text(Text::Display)
+                    * match self.title.chars().count() <= UPRIGHT_SHORT {
+                        true => UPRIGHT_TITLE,
+                        false => UPRIGHT_TITLE_LONG,
+                    },
+                1.,
+            ),
+            (None, None) => (
                 theme.metrics.cover,
                 Self::cover_radius(&theme),
                 theme.text(Text::Display),
@@ -699,6 +730,7 @@ impl RenderOnce for PageHero {
             .flex()
             .flex_none()
             .map(|row| match pose {
+                None if upright => row.flex_col().gap(COVER_GAP),
                 None => row.items_end().gap(COVER_GAP).pb(COVER_FOOT),
                 Some(pose) => row
                     .items_start()
@@ -710,10 +742,11 @@ impl RenderOnce for PageHero {
         let column = div()
             .flex()
             .flex_col()
-            .flex_1()
             .min_w_0()
-            .min_h(art)
-            .justify_end()
+            .map(|this| match upright {
+                true => this.w_full(),
+                false => this.flex_1().min_h(art).justify_end(),
+            })
             .gap(LINE_GAP)
             .line_height(relative(LEADING));
         let eyebrow = self.eyebrow.map(|eyebrow| {
@@ -838,7 +871,14 @@ impl RenderOnce for PageHero {
                             .aria_level(1)
                             .aria_label(self.title.clone())
                             .min_w_0()
-                            .truncate()
+                            .map(|this| match upright {
+                                true => this
+                                    .line_clamp(UPRIGHT_LINES)
+                                    .text_ellipsis()
+                                    .letter_spacing(UPRIGHT_TIGHT)
+                                    .font_weight(FontWeight::EXTRA_BOLD),
+                                false => this.truncate(),
+                            })
                             .tails()
                             .when_some(shadow, |this, shadow| {
                                 // The title clips its line, so it takes room for the
@@ -854,7 +894,10 @@ impl RenderOnce for PageHero {
                                     drag_start(event, window, cx)
                                 })
                             })
-                            .child(ui::ClippedText::new("text", self.title)),
+                            .map(|this| match upright {
+                                true => this.child(self.title),
+                                false => this.child(ui::ClippedText::new("text", self.title)),
+                            }),
                     )
                     .when(self.explicit, |this| {
                         this.child(

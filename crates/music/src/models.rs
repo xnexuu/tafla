@@ -54,6 +54,57 @@ impl Contributor {
     }
 }
 
+/// What someone may do with a playlist they take part in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MemberRole {
+    Owner,
+    /// They can add and remove tracks.
+    Contributor,
+    /// They were let in but cannot change the tracks.
+    Viewer,
+    /// The provider does not say, as for someone who added tracks and is no longer listed.
+    #[default]
+    Unknown,
+}
+
+/// Someone who takes part in a playlist.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlaylistMember {
+    /// Their id names the page `Destination::User` opens.
+    pub person: Contributor,
+    pub role: MemberRole,
+    /// How many of the entries now in the playlist they added.
+    pub added: usize,
+    /// Whether this is the listener.
+    pub me: bool,
+}
+
+/// Who takes part in a playlist.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Participants {
+    /// The owner first, then everyone else by how much they added.
+    pub people: Vec<PlaylistMember>,
+    /// Whether everyone is listed. Otherwise the owner and everyone who added something are
+    /// there, while a member who added nothing may be missing.
+    pub complete: bool,
+    /// Whether the provider lets the listener leave the playlist now.
+    pub can_leave: bool,
+}
+
+/// How an attempt to leave a playlist ended, when the provider did not turn it down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Departure {
+    /// The provider confirmed that the listener no longer takes part.
+    Left,
+    /// The request went out, but its answer was lost or the provider still lists the listener.
+    /// They may or may not have left, and asking again is up to them.
+    Unconfirmed,
+    /// Nothing was sent, since the playlist is the listener's own.
+    Owned,
+    /// Nothing was sent, since the provider does not let the listener leave this playlist.
+    NotAllowed,
+}
+
 /// What someone the listener follows is playing, or what they last played.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FriendActivity {

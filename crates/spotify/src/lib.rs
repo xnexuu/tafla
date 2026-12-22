@@ -13,6 +13,7 @@ mod folders;
 mod friends;
 mod links;
 mod lyrics;
+mod members;
 mod playback;
 mod playlists;
 mod profiles;
@@ -31,8 +32,8 @@ use crate::playback::Factory;
 use music::features::{
     AccountPages, AiMarks, ArtistBios, Canvases, CollectionRadio, DownloadGap, Downloads,
     EditorsPicks, FolderEdits, FriendFeed, IsrcLookup, Keeps, NewReleases, Pins, Playcounts,
-    PlaylistCovers, PlaylistFolders, PlaylistOrder, PlaylistVisibility, PublicService, Qualities,
-    Radio, ServiceIds, SmartShuffle,
+    PlaylistCovers, PlaylistFolders, PlaylistLeaving, PlaylistMembers, PlaylistOrder,
+    PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds, SmartShuffle,
 };
 use music::{Features, MusicApi as _, MusicProvider, PlaybackFactory, ProviderSession, Shape};
 
@@ -82,6 +83,7 @@ impl SpotifyProvider {
         let recommendations = Arc::new(smart::Recommendations::new(session.clone()));
         let friends = Arc::new(friends::Friends::new(session.clone()));
         let canvases = Arc::new(canvas::Canvases::new(session.clone()));
+        let members = Arc::new(members::Members::new(session.clone()));
         let playback = Arc::new(Factory::new(session));
         let features = Features::default()
             .fact(ArtistBios)
@@ -94,6 +96,8 @@ impl SpotifyProvider {
             .with::<dyn PlaylistCovers>(client.clone())
             .with::<dyn PlaylistOrder>(client.clone())
             .with::<dyn PlaylistVisibility>(client.clone())
+            .with::<dyn PlaylistMembers>(members.clone())
+            .with::<dyn PlaylistLeaving>(members)
             .with::<dyn PlaylistFolders>(client.clone())
             .with::<dyn FolderEdits>(client.clone())
             .with::<dyn IsrcLookup>(client.clone())

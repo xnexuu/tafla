@@ -24,6 +24,7 @@ pub(crate) fn unconfigured(id: impl Into<ElementId>, cx: &App) -> Vacancy {
     let id: ElementId = id.into();
     Vacancy::new(t!("library-local-unconfigured"))
         .size_full()
+        .pt(Chrome::top(cx))
         .pb(Chrome::bottom(cx))
         .spoken((id.clone(), "caption"))
         .icon("icons/folder-plus.svg")

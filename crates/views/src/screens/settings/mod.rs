@@ -14,8 +14,8 @@ use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
-    AppSettings, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
-    SessionState, Sleep, Soloist, Sonora, Updates,
+    AppSettings, AppStyle, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling,
+    Session, SessionState, Sleep, Soloist, Sonora, Updates,
 };
 use ui::FocusAfterFrame as _;
 use ui::{
@@ -49,6 +49,7 @@ mod sessions;
 mod sound;
 mod stations;
 mod storage;
+mod style;
 mod themes;
 mod window;
 
@@ -93,6 +94,8 @@ enum Slot {
     Folders,
     /// The radio stations page's list with its add, import and export buttons.
     Stations,
+    /// The shell the app wears, panels or the capsule, as cards.
+    Style,
     Theme,
     Adaptive,
     CommunityThemes,
@@ -199,6 +202,20 @@ enum Slot {
     Log,
     License,
     Source,
+}
+
+impl Slot {
+    /// Whether the setting shapes only the panels, so the capsule style holds it as it is.
+    fn panels_only(self) -> bool {
+        matches!(
+            self,
+            Self::BackgroundImage
+                | Self::Opacity
+                | Self::PlayerBarIsland
+                | Self::PlayerBarIslandPage
+                | Self::PlayerBarTransparent
+        )
+    }
 }
 
 /// What a tab scrolls to once it is laid out.
@@ -1085,6 +1102,7 @@ impl SettingsView {
                 t!("settings-radio-stations-detail"),
             ),
             Slot::SubsonicLibrary => (t!("settings-subsonic-library"), SharedString::default()),
+            Slot::Style => (t!("settings-style"), t!("settings-style-detail")),
             Slot::Theme => (t!("settings-theme"), t!("settings-theme-detail")),
             Slot::Adaptive => (t!("settings-adaptive"), t!("settings-adaptive-detail")),
             Slot::CommunityThemes => (
@@ -1391,6 +1409,9 @@ impl SettingsView {
 
     /// Builds the slot's row or cards when its group is visible or needs measuring.
     fn slot_element(&self, slot: Slot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        if slot.panels_only() && self.settings.read(cx).style() == AppStyle::Capsule {
+            return self.held_row(slot, cx);
+        }
         match slot {
             Slot::Startup => self.startup_row(cx),
             Slot::LaunchAtLogin => self.launch_at_login_row(cx),
@@ -1409,7 +1430,7 @@ impl SettingsView {
             Slot::Folders => self.folders(cx),
             Slot::RadioLink => self.radio_link_row(cx),
             Slot::Stations => self.stations(cx),
-            Slot::Theme | Slot::Icons | Slot::Corners => div().into_any_element(),
+            Slot::Style | Slot::Theme | Slot::Icons | Slot::Corners => div().into_any_element(),
             Slot::Adaptive => self.adaptive_row(cx),
             Slot::CommunityThemes => self.community_themes_row(cx),
             Slot::Ambient => self.ambient_row(cx),
@@ -1501,6 +1522,7 @@ impl SettingsView {
         match slot {
             Slot::Accounts => self.accounts_cards(window, cx),
             Slot::Scrobbles => self.scrobble_cards(window, cx),
+            Slot::Style => self.style_cards(window, cx),
             Slot::Theme => self.theme_cards(cx),
             Slot::Icons => self.icon_cards(window, cx),
             Slot::Corners => self.corner_cards(window, cx),

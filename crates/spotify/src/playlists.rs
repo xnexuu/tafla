@@ -347,7 +347,7 @@ async fn hydrate_tracks(
                 })
                 .filter(|id| !id.is_empty()),
         );
-        show_contributors = ids.len() > 1 || playlist.blend;
+        show_contributors = credits_adders(playlist, ids.iter().copied());
         if !show_contributors {
             ids.clear();
         }
@@ -441,19 +441,30 @@ async fn hydrate_tracks(
             .ok();
         }
     }
-    if playlist.is_some_and(|playlist| !playlist.blend) && show_contributors {
-        let mut contributors = tracks
+    // the only entry someone else added may be one that cannot be shown
+    if let Some(playlist) = playlist
+        && show_contributors
+    {
+        let shown = tracks
             .iter()
-            .filter_map(|track| track.meta.added_by.as_ref());
-        if let Some(first) = contributors.next()
-            && contributors.all(|added| added.id == first.id)
-        {
+            .filter_map(|track| track.meta.added_by.as_ref())
+            .map(|added| added.id.as_str());
+        if !credits_adders(playlist, shown) {
             for track in &mut tracks {
                 track.meta.edit(|meta| meta.added_by = None);
             }
         }
     }
     Ok(tracks)
+}
+
+/// Whether a playlist's tracks say who added them: a blend, someone else's playlist the listener
+/// can add to, or one where anybody but the owner added something. `collaborative` is also set on
+/// every playlist the listener owns, so there it says nothing about sharing.
+fn credits_adders<'a>(playlist: &Playlist, mut adders: impl Iterator<Item = &'a str>) -> bool {
+    playlist.blend
+        || (playlist.collaborative && !playlist.owned)
+        || adders.any(|id| id != playlist.owner_id)
 }
 
 pub async fn playlist_tracks(session: &Session, playlist_id: &str) -> Result<Vec<Track>> {
@@ -578,7 +589,8 @@ fn track_items(content: &ListEntity) -> impl Iterator<Item = &Attributes> + Clon
         .filter(|item| item.uri.starts_with(TRACK_PREFIX))
 }
 
-async fn snapshot(
+/// Reads the fields `list` names and every entry with who added it.
+pub(super) async fn snapshot(
     session: &Session,
     playlist_id: &str,
     list: &[AttributeKind],
@@ -881,6 +893,25 @@ pub(super) fn playlist_card(id: &str, attributes: Attributes) -> Option<Playlist
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adders_show_only_where_a_playlist_is_shared() {
+        let playlist = |owned, collaborative| Playlist {
+            owner_id: "ann".to_owned(),
+            owned,
+            collaborative,
+            ..Default::default()
+        };
+        let credits =
+            |playlist: &Playlist, adders: &[&str]| credits_adders(playlist, adders.iter().copied());
+        // Spotify lets an owner edit, so every own playlist reads as collaborative
+        assert!(!credits(&playlist(true, true), &["ann"]));
+        assert!(!credits(&playlist(false, false), &["ann"]));
+        assert!(!credits(&playlist(false, false), &[]));
+        assert!(credits(&playlist(true, true), &["bob"]));
+        assert!(credits(&playlist(false, false), &["ann", "bob"]));
+        assert!(credits(&playlist(false, true), &["ann"]));
+    }
 
     #[test]
     fn playlist_edits_use_original_positions_and_revision() {

@@ -56,6 +56,10 @@ runtime-minutes = { $minutes } min { $seconds } s
 runtime-hours = { $hours } h { $minutes } min
 
 # navigation
+capsule-title = Nawigacja
+capsule-home = Start
+capsule-now-playing = Teraz gra
+capsule-library = Biblioteka
 nav-history = Ostatnie
 nav-releases = Nowe wydania
 nav-home = Strona główna

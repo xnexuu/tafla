@@ -113,8 +113,12 @@ impl Stage {
     /// should take `PageHero::shadowed`.
     pub(crate) fn shown(cx: &App) -> bool {
         // The cover's field already colours the whole window, so a page without a picture needs
-        // no wash of its own, nor the room above its hero that goes with one.
-        !cx.theme().field && Sonora::global(cx).settings.read(cx).backdrops() && ui::effects()
+        // no wash of its own, nor the room above its hero that goes with one. A plain page stays
+        // plain.
+        !cx.theme().field
+            && !cx.theme().plain
+            && Sonora::global(cx).settings.read(cx).backdrops()
+            && ui::effects()
     }
 
     fn banner_shown(&self, cx: &App) -> bool {
@@ -143,7 +147,9 @@ impl RenderOnce for Stage {
             return stage.children(self.hero);
         };
         let span = Chrome::content(window, cx);
-        let (height, hero) = (inset + rise + metrics.cover, inset + rise);
+        // The banner bleeds up to the page's own top, under whatever chrome floats over it.
+        let lead = inset + Chrome::top(cx);
+        let (height, hero) = (lead + rise + metrics.cover, lead + rise);
         let sides = Chrome::sides(Pixels::ZERO, window, cx);
         let bar = self.bar.read(cx);
         let scrolled = bar.offset();
@@ -177,7 +183,7 @@ impl RenderOnce for Stage {
         };
         let banner = div()
             .absolute()
-            .top(offset - inset)
+            .top(offset - lead)
             .left(-sides.left)
             .right(-sides.right)
             .when(clip, |this| {
@@ -274,6 +280,9 @@ pub(crate) struct StickyHero {
     pad: Pixels,
     /// Whether the page stands centred with its table framed.
     centred: bool,
+    /// How far down the page the chrome floating over its top reaches, below which the hero
+    /// stands and over which its ground runs on.
+    floats: Pixels,
 }
 
 impl StickyHero {
@@ -293,7 +302,15 @@ impl StickyHero {
             sides,
             pad,
             centred: false,
+            floats: Pixels::ZERO,
         }
+    }
+
+    /// Stands the hero below chrome that floats `floats` down over the page's top, with its
+    /// ground reaching up behind that chrome.
+    pub(crate) fn below(mut self, floats: Pixels) -> Self {
+        self.floats = floats;
+        self
     }
 
     /// Keeps the ground to the bounds of the framed table on a page that stands centred.
@@ -337,9 +354,16 @@ impl RenderOnce for StickyHero {
         let rest_left = self.sides.left + inset;
         let rest_right = self.sides.right + inset;
 
+        // A page that runs to the window's edges draws no frame around its table, so the ground
+        // has none to carry on.
+        let rule = match Chrome::flush(cx) {
+            true => gpui::transparent_black(),
+            false => theme.border,
+        };
+
         div()
             .absolute()
-            .top(fold.top)
+            .top(fold.top + self.floats)
             .left_0()
             .right_0()
             .h(fold.height)
@@ -351,19 +375,13 @@ impl RenderOnce for StickyHero {
                 this.child(
                     div()
                         .absolute()
-                        .top_0()
+                        .top(-self.floats)
                         .bottom_0()
                         .map(|this| match self.centred {
                             true => this
                                 .left(left - TABLE_BORDER)
                                 .right(right - TABLE_BORDER)
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .inset_0()
-                                        .border_x_1()
-                                        .border_color(theme.border),
-                                ),
+                                .child(div().absolute().inset_0().border_x_1().border_color(rule)),
                             false => this
                                 .left_0()
                                 .right_0()

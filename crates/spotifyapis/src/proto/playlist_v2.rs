@@ -367,8 +367,9 @@ pub struct Capabilities {
     // pub can_edit_metadata: Option<bool>,
     #[prost(bool, optional, tag = "5")]
     pub can_edit_items: Option<bool>,
-    // #[prost(bool, optional, tag = "6")]
-    // pub can_cancel_membership: Option<bool>,
+    /// Whether the account is a member of someone else's playlist and can leave it.
+    #[prost(bool, optional, tag = "6")]
+    pub can_cancel_membership: Option<bool>,
     // #[prost(message, optional, tag = "7")]
     // pub grantable_levels: Option<GrantableLevels>,
     // #[prost(message, optional, tag = "8")]

@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{App, ElementId, Hsla, Pixels, div, px};
+use gpui::{App, ElementId, Hsla, Pixels, div, linear_color_stop, linear_gradient, px};
 
 use crate::motion::Fading as _;
 use crate::theme::ActiveTheme as _;
@@ -25,6 +25,11 @@ const PANEL_BLUR: Pixels = px(18.);
 const PANEL_SATURATION: f32 = 1.2;
 /// How much of the popover colour a panel keeps with the blur off, over an image or the desktop.
 const PANEL_FLAT_FILL: f32 = 0.72;
+/// How far glass floating above a plain page mixes what passes under it towards the popover
+/// colour. Covers and text of any colour scroll there, and what stands on the glass has to read.
+const FLOAT_FILL: f32 = 0.72;
+/// The angle the sheen of that glass runs at, from its top left corner.
+const SHEEN_ANGLE: f32 = 160.;
 
 /// Whether a surface that only frosts for the look of it should frost at all. A backdrop blur
 /// is the priciest thing the renderer does per frame, so the setting turns those off and each
@@ -112,8 +117,14 @@ pub trait Glass: Styled + Sized {
     /// blur, edged with a light hairline. It sets no radius, so the caller rounds the panel.
     /// With the blur off the fill alone still reads over the ambient field, which has nothing
     /// sharp in it, and over an image or the desktop the panel takes a denser fill instead.
+    ///
+    /// On a plain page the panels float over whatever scrolls by, so there they take the denser
+    /// glass of [`float_surface`](Self::float_surface).
     fn panel_surface(self, cx: &App) -> Self {
         let theme = cx.theme();
+        if theme.plain {
+            return self.float_surface(cx);
+        }
         let element = self.border_1().border_color(theme.panel_edge());
         match (blurring(cx), theme.transparent && !theme.field) {
             (true, _) => element
@@ -122,6 +133,30 @@ pub trait Glass: Styled + Sized {
                 .backdrop_saturate(PANEL_SATURATION),
             (false, true) => element.bg(theme.popover.opacity(PANEL_FLAT_FILL)),
             (false, false) => element.bg(theme.panel_fill()),
+        }
+    }
+
+    /// Styles chrome that floats above a plain page: a strong saturated blur mixed most of the
+    /// way to the popover colour, under a sheen that runs from its top left corner, with a
+    /// hairline and a soft shadow, which is all that sets it off on a white page. With the blur
+    /// off it is solid. It sets no radius, so the caller rounds it.
+    fn float_surface(self, cx: &App) -> Self {
+        let theme = cx.theme();
+        let element = self.border_1().border_color(theme.panel_edge()).shadow_lg();
+        match blurring(cx) {
+            true => {
+                let [from, to] = theme.sheen();
+                element
+                    .bg(linear_gradient(
+                        SHEEN_ANGLE,
+                        linear_color_stop(from, 0.),
+                        linear_color_stop(to, 1.),
+                    ))
+                    .backdrop_blur(BAR_BLUR)
+                    .backdrop_saturate(BAR_SATURATION)
+                    .backdrop_tint(theme.popover, FLOAT_FILL)
+            }
+            false => element.bg(theme.popover),
         }
     }
 

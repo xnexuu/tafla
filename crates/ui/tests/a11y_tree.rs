@@ -682,6 +682,38 @@ async fn glance_card_keeps_its_title_as_name(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn poster_card_keeps_its_title_and_play_button(cx: &mut TestAppContext) {
+    let lines = open_probe(cx, |window, cx| {
+        let element = Card::new("song", "Come Together")
+            .poster(ui::Poster {
+                size: gpui::size(gpui::px(420.), gpui::px(288.)),
+                headline: "Abbey Road".into(),
+                caption: "The Beatles".into(),
+            })
+            .description("The Beatles")
+            .play(false, |_, _, _| {})
+            .press(|_, _, _| {})
+            .render(window, cx)
+            .into_element();
+        snapshot("poster-card", &element)
+    });
+    let lines = rendered(&lines, "poster-card");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("role=Button")
+                && line.contains("name=Some(\"Come Together\")")),
+        "a poster names itself by its headline rather than its title: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("description=Some(\"The Beatles\")")),
+        "a poster drops what its caption says: {lines:?}"
+    );
+}
+
+#[gpui::test]
 async fn scrubber_names_itself_and_steps(cx: &mut TestAppContext) {
     let state = ScrubberState::new("volume");
     let lines = open_probe(cx, move |window, cx| {

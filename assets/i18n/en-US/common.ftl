@@ -56,6 +56,10 @@ runtime-minutes = { $minutes }m { $seconds }s
 runtime-hours = { $hours }h { $minutes }m
 
 # navigation
+capsule-title = Navigation
+capsule-home = Home
+capsule-now-playing = Now playing
+capsule-library = Library
 nav-history = Recents
 nav-releases = New Releases
 nav-home = Home

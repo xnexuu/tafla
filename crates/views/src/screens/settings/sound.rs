@@ -25,10 +25,11 @@ impl SettingsView {
                 rows
             }
         };
-        vec![
-            Group::new("settings-group-output").rows(output),
-            Group::new("settings-equalizer").rows([Slot::Equalizer]),
-        ]
+        let mut groups = vec![Group::new("settings-group-output").rows(output)];
+        if !self.soloist.read(cx).bypasses_equalizer(cx) {
+            groups.push(Group::new("settings-equalizer").rows([Slot::Equalizer]));
+        }
+        groups
     }
 
     /// The device picker, whose "System default" follows whatever the system plays on. Soloist

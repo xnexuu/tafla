@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, Interactivity, MouseButton,
-    MouseDownEvent, Pixels, SharedString, Stateful, StyleRefinement, Window, div, px, relative,
-    rems, svg,
+    MouseDownEvent, Pixels, SharedString, Size, Stateful, StyleRefinement, Window, div,
+    linear_color_stop, linear_gradient, px, relative, rems, svg,
 };
 
 use crate::artwork::cover_palette;
@@ -39,6 +39,46 @@ const PLAYING_GLYPH: &str = "icons/audio-lines.svg";
 /// The room between a card's title and its caption in rems, the `gap_1p5` of a track row.
 const TEXT_GAP: f32 = 0.375;
 
+/// How round a poster and the strip of glass at its foot are, and how far the strip stands in
+/// from the poster's edges.
+const POSTER_RADIUS: Pixels = px(36.);
+const STRIP_RADIUS: Pixels = px(26.);
+const STRIP_INSET: Pixels = px(12.);
+/// How tall that strip stands, the padding before its text and the side of its play button.
+const STRIP: Pixels = px(68.);
+const STRIP_PAD: Pixels = px(20.);
+const STRIP_PLAY: Pixels = px(44.);
+const STRIP_GLYPH: Pixels = px(20.);
+/// Where a poster's headline stands, its size as a share of the poster's width between the least
+/// and the most, and how much of that a longer and a very long one keep.
+const HEADLINE_LEFT: Pixels = px(28.);
+const HEADLINE_TOP: Pixels = px(24.);
+const HEADLINE_SHARE: f32 = 0.125;
+const HEADLINE_LEAST: Pixels = px(30.);
+const HEADLINE_MOST: Pixels = px(54.);
+const HEADLINE_LONG: (usize, f32) = (16, 0.72);
+const HEADLINE_LONGER: (usize, f32) = (32, 0.55);
+const HEADLINE_LINES: usize = 2;
+const HEADLINE_TIGHT: f32 = -0.045;
+const HEADLINE_LEADING: f32 = 1.;
+/// How light the cover of a poster is on the whole before its words turn from white to black.
+const POSTER_LIGHT: f32 = 0.62;
+/// The veil over the headline of a poster, in the shade its words are not: how much of the cover
+/// it takes away, how far down the poster it holds and where it has faded out. Large text reads
+/// through it on a cover of any colour.
+const HEADLINE_VEIL: f32 = 0.45;
+const VEIL_HOLDS: f32 = 0.42;
+const VEIL_ENDS: f32 = 0.8;
+/// How much of that same shade the strip mixes into the cover it blurs, and how much it lays
+/// over it with the blur off, which small text reads on.
+const STRIP_FILL: f32 = 0.55;
+const STRIP_FLAT: f32 = 0.72;
+const STRIP_BLUR: Pixels = px(18.);
+const STRIP_SATURATION: f32 = 1.8;
+const STRIP_EDGE: f32 = 0.24;
+/// How much of itself a poster's play button keeps under the pointer.
+const STRIP_HOVER: f32 = 0.85;
+
 pub const CARD_GROUP: &str = "card";
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -47,11 +87,24 @@ type DragStart = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type Warm = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 type Ahead = Box<dyn Fn(bool, &mut App) + 'static>;
 
+/// What a card shows as a poster: its cover from edge to edge, a large headline over it and a
+/// strip of glass at its foot with a play button.
+pub struct Poster {
+    /// How large the poster stands.
+    pub size: Size<Pixels>,
+    /// The large words over the cover, such as the album a song is from.
+    pub headline: SharedString,
+    /// The line under the card's title in the strip. A title the headline already says is left
+    /// out, and this stands alone.
+    pub caption: SharedString,
+}
+
 #[derive(IntoElement)]
 pub struct Card {
     id: ElementId,
     base: Stateful<Div>,
     title: SharedString,
+    poster: Option<Poster>,
     eyebrow: Option<SharedString>,
     /// What a screen reader reads after the title, standing in for the meta line it cannot reach.
     description: Option<SharedString>,
@@ -109,6 +162,7 @@ impl Card {
             base: div().id(id.clone()),
             id,
             title: title.into(),
+            poster: None,
             eyebrow: None,
             description: None,
             size: None,
@@ -165,6 +219,13 @@ impl Card {
 
     pub fn tile(mut self, width: Pixels) -> Self {
         self.tile = Some(width);
+        self
+    }
+
+    /// Draws the card as a `poster`. It keeps the card's title, cover, press, play and menu, and
+    /// shows none of its other parts.
+    pub fn poster(mut self, poster: Poster) -> Self {
+        self.poster = Some(poster);
         self
     }
 
@@ -431,12 +492,228 @@ impl InteractiveElement for Card {
 
 impl StatefulInteractiveElement for Card {}
 
+impl Card {
+    /// The card as a poster. Its words are white or black, whichever the cover leaves readable,
+    /// and a veil of the other shade under them keeps them so where the cover turns against them.
+    fn draw_poster(self, poster: Poster, cx: &App) -> Stateful<Div> {
+        let Self {
+            mut base,
+            title,
+            description,
+            cover,
+            fallback,
+            accent,
+            press,
+            play,
+            playing,
+            stops,
+            warm,
+            ahead,
+            menu,
+            ..
+        } = self;
+        let Poster {
+            size,
+            headline,
+            caption,
+        } = poster;
+        let theme = *cx.theme();
+        let overrides = std::mem::take(base.style());
+        let light = cover
+            .as_deref()
+            .and_then(|cover| cover_palette(cover, cx))
+            .is_some_and(|palette| palette.lightness > POSTER_LIGHT);
+        let white = theme.overlay_foreground;
+        let black = Hsla {
+            a: 1.,
+            ..theme.overlay
+        };
+        let (ink, shade) = match light {
+            true => (black, white),
+            false => (white, black),
+        };
+        let round = |radius: Pixels| match theme.radius > Pixels::ZERO {
+            true => radius,
+            false => Pixels::ZERO,
+        };
+        let radius = round(POSTER_RADIUS);
+        // Like a card's meta line, the caption is drawn only, so it is read as the description.
+        let about = description.or_else(|| Some(caption.clone()).filter(|text| !text.is_empty()));
+
+        let letters = headline.chars().count();
+        let share = match letters {
+            letters if letters > HEADLINE_LONGER.0 => HEADLINE_LONGER.1,
+            letters if letters > HEADLINE_LONG.0 => HEADLINE_LONG.1,
+            _ => 1.,
+        };
+        let large = (size.width * HEADLINE_SHARE).clamp(HEADLINE_LEAST, HEADLINE_MOST) * share;
+        let named = title != headline;
+
+        let control = play.map(|play| {
+            let (glyph, hint) = match (playing, stops) {
+                (true, true) => ("icons/stop-filled.svg", "play-stop"),
+                (true, false) => ("icons/pause-filled.svg", "play-pause"),
+                (false, _) => ("icons/play-filled.svg", "common-play"),
+            };
+            div()
+                .id("poster-play")
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(i18n::lookup(hint, None))
+                .tip(hint, Perch::Above)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(STRIP_PLAY)
+                .rounded_full()
+                .bg(white)
+                .hover(move |style| style.bg(white.opacity(STRIP_HOVER)))
+                .cursor_pointer()
+                .child(
+                    svg()
+                        .path(icons::path(glyph))
+                        .size(STRIP_GLYPH)
+                        .text_color(black),
+                )
+                .when_some(warm, |this, warm| {
+                    this.on_hover(move |hovered, window, cx| {
+                        if *hovered {
+                            warm(window, cx);
+                        }
+                    })
+                })
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    play(event, window, cx);
+                })
+        });
+        let words = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .when(named, |this| {
+                this.child(
+                    div()
+                        .truncate()
+                        .tails()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(theme.text(Text::Heading))
+                        .child(ClippedText::new("poster-title", title.clone())),
+                )
+            })
+            .when(!caption.is_empty(), |this| {
+                this.child(
+                    div()
+                        .truncate()
+                        .tails()
+                        .when(!named, |this| this.font_weight(FontWeight::SEMIBOLD))
+                        .child(ClippedText::new("poster-caption", caption)),
+                )
+            });
+        let strip = div()
+            .absolute()
+            .left(STRIP_INSET)
+            .right(STRIP_INSET)
+            .bottom(STRIP_INSET)
+            .h(STRIP)
+            .flex()
+            .items_center()
+            .gap(STRIP_INSET)
+            .pl(STRIP_PAD)
+            .pr(STRIP_INSET)
+            .rounded(round(STRIP_RADIUS))
+            .border_1()
+            .border_color(white.opacity(STRIP_EDGE))
+            .map(|this| match blurring(cx) {
+                true => this
+                    .backdrop_blur(STRIP_BLUR)
+                    .backdrop_saturate(STRIP_SATURATION)
+                    .backdrop_tint(shade, STRIP_FILL),
+                false => this.bg(shade.opacity(STRIP_FLAT)),
+            })
+            .child(words)
+            .children(control);
+
+        let mut card = base
+            .role(match press.is_some() {
+                true => gpui::accesskit::Role::Button,
+                false => gpui::accesskit::Role::Group,
+            })
+            .aria_label(title)
+            .when_some(about, |this, about| this.aria_description(about))
+            .group(CARD_GROUP)
+            .relative()
+            .flex_none()
+            .w(size.width)
+            .h(size.height)
+            .rounded(radius)
+            .text_color(ink)
+            .child(
+                Artwork::new(cover)
+                    .size(size.width)
+                    .wide(size.height)
+                    .corner_radius(radius)
+                    .when_some(fallback, Artwork::fallback)
+                    .when(accent, Artwork::accent),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(radius)
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(shade.opacity(HEADLINE_VEIL), VEIL_HOLDS),
+                        linear_color_stop(shade.opacity(0.), VEIL_ENDS),
+                    )),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(HEADLINE_TOP)
+                    .left(HEADLINE_LEFT)
+                    .right(HEADLINE_LEFT)
+                    .text_size(large)
+                    .line_height(relative(HEADLINE_LEADING))
+                    .letter_spacing(HEADLINE_TIGHT)
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .line_clamp(HEADLINE_LINES)
+                    .text_ellipsis()
+                    .tails()
+                    .child(headline),
+            )
+            .child(strip)
+            .when_some(press, |this, press| {
+                this.cursor_pointer()
+                    .on_click(move |event, window, cx| press(event, window, cx))
+            })
+            .when_some(menu, |this, menu| {
+                this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    menu(event, window, cx);
+                })
+            })
+            .when_some(ahead, |this, ahead| {
+                this.on_hover(move |hovered, _, cx| ahead(*hovered, cx))
+            });
+        card.style().refine(&overrides);
+        card
+    }
+}
+
 impl RenderOnce for Card {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if let Some(poster) = self.poster.take() {
+            return self.draw_poster(poster, cx);
+        }
         let Self {
             id,
             mut base,
             title,
+            poster: _,
             eyebrow,
             description,
             size,
@@ -939,6 +1216,32 @@ impl RenderOnce for Card {
         match glow_fill(rest, fill, level) {
             Some(color) => card.bg(color),
             None => card,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::contrast;
+
+    /// What the shades of a poster's words and veil leave readable at the worst: the words over
+    /// a cover of their own colour, under `veil` of the other shade.
+    fn worst(ink: f32, veil: f32) -> f32 {
+        let grey = |l: f32| Hsla {
+            h: 0.,
+            s: 0.,
+            l,
+            a: 1.,
+        };
+        contrast(grey(ink), grey(ink * (1. - veil) + (1. - ink) * veil))
+    }
+
+    #[test]
+    fn a_poster_reads_over_a_cover_of_any_colour() {
+        for ink in [0., 1.] {
+            assert!(worst(ink, HEADLINE_VEIL) >= 3., "large text");
+            assert!(worst(ink, STRIP_FILL) >= 4.5, "small text");
         }
     }
 }

@@ -1,4 +1,5 @@
 mod aside;
+mod capsule;
 pub(crate) mod comments;
 mod downloads;
 pub(crate) mod jam;
@@ -68,6 +69,9 @@ const HAZE_PIECES: usize = 8;
 /// How many insets a page keeps beside it on its narrower side when it moves towards the
 /// window's centre. A page with less room than that around it stays where it is.
 const KEEP_INSETS: f32 = 6.;
+/// How far in from the window's sides a page that runs to them stands its content, on top of the
+/// inset every page keeps. A narrow window has no room to spare for it.
+const FLUSH_EDGE: Pixels = px(32.);
 
 /// The radius every element touching a corner of the window rounds that corner with, or `None`
 /// while the window is maximized, fullscreen or framed by the compositor, or under
@@ -122,6 +126,15 @@ pub(crate) fn softened(radius: Pixels, cx: &App) -> Pixels {
     match cx.theme().radius > Pixels::ZERO {
         true => radius,
         false => Pixels::ZERO,
+    }
+}
+
+/// How tall the band along the window's top stands that moves the window and holds the title
+/// bar's buttons, for what covers the page but leaves those in reach.
+pub(crate) fn title_band(cx: &App) -> Pixels {
+    match Chrome::flush(cx) {
+        true => capsule::band(cx),
+        false => cx.theme().metrics.title_bar,
     }
 }
 
@@ -276,7 +289,7 @@ fn sidebar_slot(width: Pixels, gutter: Pixels) -> Pixels {
     }
 }
 
-/// The page panel's width in a window `viewport` wide between the slots of two sidebars, with a
+/// The page's width in a window `viewport` wide between the slots of two sidebars, with a
 /// `gutter` on either side of it.
 fn content_beside(left: Pixels, right: Pixels, gutter: Pixels, viewport: Pixels) -> Pixels {
     (viewport - left - right - gutter * 2.).max(MIN_CONTENT)
@@ -286,7 +299,20 @@ fn content_beside(left: Pixels, right: Pixels, gutter: Pixels, viewport: Pixels)
 /// This is the one place the choice is read.
 fn page_of(content: Pixels, cx: &App) -> Pixels {
     let width = Sonora::global(cx).settings.read(cx).page_width();
-    page_fit(content, cx.theme().metrics.page, width)
+    let room = match Chrome::flush(cx) {
+        true => flush_room(content),
+        false => content,
+    };
+    page_fit(room, cx.theme().metrics.page, width)
+}
+
+/// What a page that runs to the window's sides lays its content out in, of the `content` it
+/// covers.
+fn flush_room(content: Pixels) -> Pixels {
+    match Room::of(content).fits(Room::Wide) {
+        true => content - FLUSH_EDGE * 2.,
+        false => content,
+    }
 }
 
 /// The width a page takes out of a content area of `content`. The centred layout stops at
@@ -329,6 +355,12 @@ pub(crate) struct Chrome {
     player_bottom: Pixels,
     /// Whether the bar is an island standing over the page clear of both sidebars.
     island_clear: bool,
+    /// Whether the page runs to the window's edges, with no panel under it, no gutter beside it
+    /// and no round corners, as it does in the capsule style.
+    flush: bool,
+    /// How far down the page the chrome floating over its top reaches, nothing where the title
+    /// bar has a strip of its own.
+    head: Pixels,
 }
 
 struct Installed(Entity<Chrome>);
@@ -380,9 +412,45 @@ impl Chrome {
     }
 
     /// How round each corner of the panel the page lies on is. GPUI does not clip a page to it, so
-    /// whatever a page paints up to its edges rounds itself with these.
+    /// whatever a page paints up to its edges rounds itself with these. A page with no panel has
+    /// square ones.
     pub fn sheet_corners(cx: &App) -> Corners<Pixels> {
-        Corners::all(panel_radius(cx))
+        match Self::flush(cx) {
+            true => Corners::default(),
+            false => Corners::all(panel_radius(cx)),
+        }
+    }
+
+    /// Whether the page runs to the window's edges under chrome that floats over it, rather than
+    /// lying on a panel between the sidebars.
+    pub fn flush(cx: &App) -> bool {
+        Self::get(cx).flush
+    }
+
+    /// How far down the page the chrome floating over its top reaches. A page starts its content
+    /// below it and lets it scroll on under it, and whatever a page pins stands at its foot.
+    pub fn top(cx: &App) -> Pixels {
+        Self::get(cx).head
+    }
+
+    /// The open space between the page and what stands beside it.
+    fn gutter(cx: &App) -> Pixels {
+        match Self::flush(cx) {
+            true => Pixels::ZERO,
+            false => cx.theme().metrics.gutter,
+        }
+    }
+
+    /// Publishes how the page stands in the window: whether it is `flush` with its edges, and how
+    /// far down it the floating chrome reaches. The root sets both before a shell draws.
+    pub(crate) fn set_frame(flush: bool, head: Pixels, cx: &mut App) {
+        Self::entity(cx).update(cx, |chrome, cx| {
+            if (chrome.flush, chrome.head) != (flush, head) {
+                (chrome.flush, chrome.head) = (flush, head);
+                cx.notify();
+                cx.refresh_windows();
+            }
+        });
     }
 
     /// The extra scroll space needed to bring a page's last item above the player bar.
@@ -448,7 +516,7 @@ impl Chrome {
         content_beside(
             chrome.sidebar_left,
             chrome.sidebar_right,
-            cx.theme().metrics.gutter,
+            Self::gutter(cx),
             window.viewport_size().width,
         )
     }
@@ -461,7 +529,7 @@ impl Chrome {
         let landed = content_beside(
             chrome.rest_left,
             chrome.rest_right,
-            cx.theme().metrics.gutter,
+            Self::gutter(cx),
             window.viewport_size().width,
         );
         page_of(landed, cx) - Self::page(window, cx)
@@ -539,7 +607,7 @@ mod tests {
     use gpui::px;
     use state::PageWidth;
 
-    use super::{SidebarResize, content_beside, page_fit, sidebar_slot};
+    use super::{SidebarResize, content_beside, flush_room, page_fit, sidebar_slot};
 
     #[test]
     fn the_grip_springs_across_each_midpoint_before_release() {
@@ -599,6 +667,12 @@ mod tests {
         assert_eq!(beside(292., 304.), px(796.));
         assert_eq!(beside(292., 0.), px(1112.));
         assert_eq!(beside(0., 0.), px(1416.));
+    }
+
+    #[test]
+    fn a_flush_page_keeps_its_edges_only_where_there_is_room() {
+        assert_eq!(flush_room(px(1440.)), px(1376.));
+        assert_eq!(flush_room(px(700.)), px(700.));
     }
 
     #[test]

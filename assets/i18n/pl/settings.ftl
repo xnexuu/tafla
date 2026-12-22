@@ -114,6 +114,13 @@ settings-local-folder-count = { $count ->
     }
 settings-local-folder-none = Brak folderów
 settings-license-short = GPL-3.0 lub nowsza
+settings-style = Styl
+settings-style-detail = Wybierz kształt całej aplikacji: panele boczne albo pływającą kapsułę
+settings-style-panels = Panele
+settings-style-panels-detail = Panele boczne na kolorach okładki
+settings-style-capsule = Kapsuła
+settings-style-capsule-detail = Gładka strona pod pływającym szkłem
+settings-style-panels-only = Tylko w stylu Panele
 settings-theme = Motyw
 settings-theme-detail = Paleta kolorów aplikacji
 settings-opacity = Krycie

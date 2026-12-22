@@ -17,10 +17,11 @@ use async_trait::async_trait;
 use jiff::civil::Date;
 
 use crate::{
-    Arrival, ArtistCatalogue, Canvas, Comment, Filed, FriendActivity, GenreDetail,
-    ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages, PinOutcome,
-    PinTarget, PinTargetKind, RadioSeed, RadioStation, RuleVocabulary, SkipSegment, SmartPlaylist,
-    SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
+    Arrival, ArtistCatalogue, Canvas, Comment, Departure, Filed, FriendActivity, GenreDetail,
+    ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages, Participants,
+    PinOutcome, PinTarget, PinTargetKind, RadioSeed, RadioStation, RuleVocabulary, SkipSegment,
+    SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId,
+    TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -217,6 +218,24 @@ pub trait PlaylistOrder: Send + Sync {
 #[async_trait]
 pub trait PlaylistVisibility: Send + Sync {
     async fn set_playlist_public(&self, playlist_id: &str, public: bool) -> Result<()>;
+}
+
+/// The provider tells who takes part in a playlist several people share.
+#[async_trait]
+pub trait PlaylistMembers: Send + Sync {
+    /// Who takes part in `playlist_id`. The owner and everyone who added something are always
+    /// there, and [`Participants::complete`] says whether anyone else could be missing.
+    async fn playlist_members(&self, playlist_id: &str) -> Result<Participants>;
+}
+
+/// The listener can leave a playlist of someone else's that they take part in. They cannot undo
+/// it alone, since coming back takes a new invitation.
+#[async_trait]
+pub trait PlaylistLeaving: Send + Sync {
+    /// Leaves `playlist_id`, which only ever follows the listener's own request for that one
+    /// playlist. The request is sent at most once and never for a playlist they own. An error
+    /// means the provider turned it down or was never asked, so nothing changed.
+    async fn leave_playlist(&self, playlist_id: &str) -> Result<Departure>;
 }
 
 /// The listener files playlists into folders, which may nest, as on Spotify.
@@ -555,6 +574,8 @@ impl Feature for dyn Pins {}
 impl Feature for dyn PlaylistCovers {}
 impl Feature for dyn PlaylistOrder {}
 impl Feature for dyn PlaylistVisibility {}
+impl Feature for dyn PlaylistMembers {}
+impl Feature for dyn PlaylistLeaving {}
 impl Feature for dyn PlaylistFolders {}
 impl Feature for dyn FolderEdits {}
 impl Feature for dyn SmartPlaylists {}

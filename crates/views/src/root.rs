@@ -23,8 +23,8 @@ use ui::{
 };
 
 use crate::chrome::{
-    Busy, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite, TitleBar,
-    TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
+    Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite,
+    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -769,7 +769,17 @@ impl Root {
             back(cx);
             return;
         }
-        match router::trail(cx).read(cx).current() {
+        let current = router::trail(cx).read(cx).current();
+        // The sheet lies over the page, so it goes before anything the page has to put away.
+        let sheet = !current.in_settings()
+            && self
+                .shells
+                .workspace
+                .update(cx, |workspace, cx| workspace.dismiss_sheet(cx));
+        if sheet {
+            return;
+        }
+        match current {
             Destination::Equalizer | Destination::Settings(_) => {
                 self.screens.settings.update(cx, |view, cx| view.escape(cx));
             }
@@ -1446,6 +1456,18 @@ impl Render for Root {
             },
             false => self.options(cx),
         };
+        // A floating bar lies over the workspace's page, which then starts at the window's top and
+        // keeps its content clear of the bar. Fullscreen has a bar in a strip of its own, and
+        // meanwhile the page behind it stays as it was laid out.
+        let floating = options.floating;
+        let bar_height = options.height(window, cx);
+        if matches!(self.view, RootView::Workspace) && !show_sign_in {
+            let head = match floating {
+                true => bar_height,
+                false => Pixels::ZERO,
+            };
+            Chrome::set_frame(floating, head, cx);
+        }
         self.title_bar
             .update(cx, |bar, cx| bar.set_options(options, cx));
 
@@ -1632,6 +1654,12 @@ impl Render for Root {
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
         let parted = self.parted.unwrap_or(theme);
         let bar = ui::snapped(theme.metrics.title_bar, window);
+        // The strip the workspace leaves over itself for the title bar, which a bar floating over
+        // its page needs none of.
+        let strip = match Chrome::flush(cx) {
+            true => Pixels::ZERO,
+            false => bar,
+        };
         // How much a shell's own ground covers of what the two shells stand on. Over a live field
         // neither brings one, so they simply cross-fade.
         let ground = |theme: &Theme| match live {
@@ -1655,7 +1683,7 @@ impl Render for Root {
                 })
                 .child(parting(
                     &parted,
-                    bar,
+                    strip,
                     radius,
                     Some(match parted.transparent {
                         true => Ground::Bar,
@@ -1735,7 +1763,7 @@ impl Render for Root {
                         .left_0()
                         .right_0()
                         .bottom_0()
-                        .top(-bar)
+                        .top(-strip)
                         .layer_opacity(
                             match grounded {
                                 true => hidden,
@@ -1775,6 +1803,29 @@ impl Render for Root {
         // Whether the page colour goes down under everything. The ambient field, the ground
         // fading in under an opening player and a see-through workspace each bring their own.
         let paged = !ambient && !opening && !grounded;
+        // The bar only changes when it is told to, so a frame drawn for the lyrics or the
+        // progress bar replays it rather than building it again.
+        let title_bar = div()
+            .w_full()
+            .flex_none()
+            // A see-through workspace's bar paints its own ground, so it fades in with
+            // the rest of the workspace rather than standing whole under the player
+            // leaving.
+            .when(hidden > 0. && grounded, |this| {
+                this.opacity(stacked(hidden, ground(&parted)))
+            })
+            .child(
+                self.title_bar.clone().cached(
+                    StyleRefinement::default()
+                        .w_full()
+                        .h(bar_height)
+                        .flex_none(),
+                ),
+            );
+        let (strip_bar, floating_bar) = match floating {
+            true => (None, Some(title_bar)),
+            false => (Some(title_bar), None),
+        };
         let root = div()
             .relative()
             .flex()
@@ -1893,28 +1944,11 @@ impl Render for Root {
             .when(show_sign_in, |this| {
                 this.child(div().absolute().inset_0().child(self.login.clone()))
             })
-            // The bar only changes when it is told to, so a frame drawn for the lyrics or the
-            // progress bar replays it rather than building it again.
-            .child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    // A see-through workspace's bar paints its own ground, so it fades in with
-                    // the rest of the workspace rather than standing whole under the player
-                    // leaving.
-                    .when(hidden > 0. && grounded, |this| {
-                        this.opacity(stacked(hidden, ground(&parted)))
-                    })
-                    .child(
-                        self.title_bar.clone().cached(
-                            StyleRefinement::default()
-                                .w_full()
-                                .h(ui::snapped(theme.metrics.title_bar, window))
-                                .flex_none(),
-                        ),
-                    ),
-            )
-            .when(!show_sign_in, |this| this.child(shell));
+            .children(strip_bar)
+            .when(!show_sign_in, |this| this.child(shell))
+            .children(
+                floating_bar.map(|bar| div().absolute().top_0().left_0().right_0().child(bar)),
+            );
         // A closed menu or dialog fades out here, over everything else in the window.
         let root = root.child(ui::lingers());
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]

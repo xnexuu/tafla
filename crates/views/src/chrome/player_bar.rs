@@ -440,7 +440,10 @@ impl PlayerBar {
             false => SharedString::from(track.album.clone()),
         });
         // The large cover curves with the panel it stands in. A thumbnail keeps the theme's own.
-        let rounded = (artwork > theme.metrics.row + theme.metrics.pad).then(|| row_radius(cx));
+        let rounded = match Self::round_cover(window, cx) {
+            true => Some(artwork / 2.),
+            false => (artwork > theme.metrics.row + theme.metrics.pad).then(|| row_radius(cx)),
+        };
         let stamp = members::picked_by(cx).filter(|_| !away).map(|added| {
             let ring = match self.settings.read(cx).player_bar_translucent() {
                 true => theme.popover,
@@ -867,9 +870,13 @@ impl PlayerBar {
     /// no height for more in any layout, and what [`cover_side`](Self::cover_side) says along
     /// the window's foot.
     fn cover(window: &Window, cx: &App) -> Pixels {
-        match Self::floating(window, cx) {
-            true => ui::snapped(cx.theme().metrics.thumb, window),
-            false => Self::cover_side(window, cx),
+        match (Self::floating(window, cx), Self::round_cover(window, cx)) {
+            (true, true) => {
+                let side = Self::slim_height(cx) - Self::round_inset(cx) * 2.;
+                ui::snapped(side, window)
+            }
+            (true, false) => ui::snapped(cx.theme().metrics.thumb, window),
+            (false, _) => Self::cover_side(window, cx),
         }
     }
 
@@ -898,6 +905,8 @@ impl PlayerBar {
     /// a child drawn before the bar's content and [`frame`](Self::frame) pads the content into
     /// it. A floating island is a raised pill instead, frosted or solid as the settings pick,
     /// edged all round and shadowed. Under square corners both are square too.
+    ///
+    /// On a plain page the pill is the same glass as the rest of the chrome that floats there.
     pub(crate) fn surface(base: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         let theme = *cx.theme();
         if !Self::floating(window, cx) {
@@ -917,20 +926,39 @@ impl PlayerBar {
             .settings
             .read(cx)
             .player_bar_translucent();
-        base.when_else(
-            translucent,
-            |this| this.bar_surface(cx),
-            |this| this.bg(theme.popover),
-        )
+        base.map(|this| match (theme.plain, translucent) {
+            (true, _) => this.float_surface(cx),
+            (false, translucent) => this
+                .when_else(
+                    translucent,
+                    |this| this.bar_surface(cx),
+                    |this| this.bg(theme.popover),
+                )
+                .border_1()
+                .border_color(theme.border)
+                .shadow_md(),
+        })
         .text_color(theme.popover_foreground)
         .when_else(
             theme.radius == px(0.),
             |this| this.rounded_none(),
             |this| this.rounded_full(),
         )
-        .border_1()
-        .border_color(theme.border)
-        .shadow_md()
+    }
+
+    /// Whether the island's cover stands round in the round end of the pill, nearly as tall as
+    /// the pill itself. It does on a page that runs to the window's edges, in every layout that
+    /// starts with the cover.
+    fn round_cover(window: &Window, cx: &App) -> bool {
+        Chrome::flush(cx)
+            && Self::floating(window, cx)
+            && Self::layout(cx) != PlayerBarLayout::Minimal
+            && cx.theme().radius > Pixels::ZERO
+    }
+
+    /// How far a round cover stands in from the pill's top, foot and end alike.
+    fn round_inset(cx: &App) -> Pixels {
+        cx.theme().metrics.pad * MINIMAL_INSET
     }
 
     /// How much room the cover takes beside the title right now, which [`ShellSwap`] sets.
@@ -1169,9 +1197,13 @@ impl Render for PlayerBar {
                 let pill = ui::snapped(Self::slim_height(cx), window);
                 let pad = ui::snapped(Self::island_pad(pill, cx), window);
                 // Every layout but the minimal row starts the pill with the cover.
-                let lead = match layout == PlayerBarLayout::Minimal {
-                    true => pad,
-                    false => ui::snapped(Self::island_lead(pill, cx), window),
+                let lead = match (
+                    layout == PlayerBarLayout::Minimal,
+                    Self::round_cover(window, cx),
+                ) {
+                    (true, _) => pad,
+                    (false, true) => ui::snapped(Self::round_inset(cx), window),
+                    (false, false) => ui::snapped(Self::island_lead(pill, cx), window),
                 };
                 let span = self.span.unwrap_or_else(|| window.viewport_size().width);
                 let base = base.flex().w_full().h(pill).flex_none().pl(lead).pr(pad);

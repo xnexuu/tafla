@@ -59,7 +59,10 @@ impl Wallpaper {
             .is_some_and(|picked| picked.0.is_some())
             .then(|| cx.global_mut::<Picked>().0.take())
             .flatten();
-        let wanted = Sonora::global(cx).settings.read(cx).background_image();
+        let wanted = Sonora::global(cx)
+            .settings
+            .read(cx)
+            .shown_background_image();
         if let Some((path, image)) = picked
             && wanted == Some(path.as_path())
         {

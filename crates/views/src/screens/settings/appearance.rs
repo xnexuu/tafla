@@ -37,10 +37,11 @@ const SEPARATOR: f32 = 0.7;
 const ROW_SIZE: &str = "row-size";
 
 impl SettingsView {
-    /// The Appearance page: the theme, the icons and corners as cards, then how the interface
-    /// reads and moves, and how the window looks on the desktop.
+    /// The Appearance page: the app's style, the theme, the icons and corners as cards, then how
+    /// the interface reads and moves, and how the window looks on the desktop.
     pub(super) fn appearance_groups(&self) -> Vec<Group> {
         vec![
+            Self::style_group(),
             Group::new("settings-theme")
                 .cards(Slot::Theme)
                 .rows([Slot::Adaptive, Slot::CommunityThemes]),

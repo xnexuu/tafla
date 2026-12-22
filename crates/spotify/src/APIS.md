@@ -46,6 +46,8 @@ commands it sends to other devices and reads the queue Spotify reports.
 | Playlists | `POST /playlist/v2/playlist/{id}/changes` | Applies edits. Appends batch tracks without reading a revision. Name and cover can change together. |
 | Playlist cover registration | `POST /playlist/v2/playlist/{id}/register-image` | Registers the uploaded image and returns its picture ID. |
 | Playlists | `POST /playlist/v2/user/{user}/rootlist/changes` | Updates the playlist library. Appends need no prior read. |
+| Playlist members | `GET /playlist-permission/v1/playlist/{id}/permission/members` | Reads the members of a playlist and what each may do. |
+| Playlist members | `DELETE /playlist-permission/v1/playlist/{id}/permission/member/user/{user}` | Takes the signed-in account out of a playlist it does not own. Sent once and never retried. |
 | Audio storage | `GET /storage-resolve/files/audio/interactive/{file-id}` | Finds signed CDN URLs for playback and downloads. |
 | Connect device state | `PUT /connect-state/v1/devices/{device}` | Publishes device state and receives the account cluster. |
 | Connect device state | `PUT /connect-state/v1/devices/{device}/inactive?notify=false` | Marks the device inactive. |

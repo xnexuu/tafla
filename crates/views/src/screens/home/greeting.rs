@@ -1,5 +1,10 @@
-use gpui::SharedString;
+use gpui::prelude::*;
+use gpui::{App, FontWeight, SharedString};
 use i18n::t;
+use ui::{ActiveTheme as _, Label, Text};
+
+/// How tight the letters of the greeting stand.
+const TIGHT: f32 = -0.035;
 
 /// The hours the morning, the afternoon and the evening greeting start at.
 const MORNING: i8 = 5;
@@ -37,6 +42,18 @@ impl Greeting {
             Self::Evening => t!("home-greeting-evening"),
         }
     }
+}
+
+/// The greeting for now as the page's heading, `share` times the display size.
+pub(super) fn heading(share: f32, cx: &App) -> impl IntoElement {
+    Label::new(Greeting::now().label())
+        .title()
+        .heading("home-greeting", 1)
+        .flex_shrink(1.)
+        .min_w_0()
+        .text_size(cx.theme().text(Text::Display) * share)
+        .letter_spacing(TIGHT)
+        .font_weight(FontWeight::EXTRA_BOLD)
 }
 
 #[cfg(test)]

@@ -2,13 +2,13 @@ use std::rc::Rc;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Empty, Entity, FontWeight, MouseDownEvent, Pixels, Window, div, px};
+use gpui::{App, ClickEvent, Empty, Entity, MouseDownEvent, Pixels, Window, div, px};
 use i18n::t;
 use music::GenreItem;
 use state::Playback;
-use ui::{ActiveTheme as _, Button, Card, Label, Text};
+use ui::{ActiveTheme as _, Button, Card, Label};
 
-use super::greeting::Greeting;
+use super::greeting;
 use crate::chrome::softened;
 use crate::shared::cards;
 use crate::shared::shelves::PagingClick;
@@ -24,9 +24,8 @@ const GAP: Pixels = px(12.);
 /// The least a tile narrows to before the row drops one, and the most a row holds.
 const LEAST: Pixels = px(210.);
 const MOST: usize = 4;
-/// The greeting's size as a share of the display size, and how tight its letters stand.
+/// The greeting's size as a share of the display size.
 const GREETING: f32 = 1.33;
-const TIGHT: f32 = -0.035;
 
 /// How the tiles fill the page: a few to a row, and fewer rows the more a row holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,14 +130,7 @@ impl RenderOnce for QuickPicks {
         let empty = count == 0;
         let barren = empty && !self.loading;
 
-        let greeting = Label::new(Greeting::now().label())
-            .title()
-            .heading("home-greeting", 1)
-            .flex_shrink(1.)
-            .min_w_0()
-            .text_size(theme.text(Text::Display) * GREETING)
-            .letter_spacing(TIGHT)
-            .font_weight(FontWeight::EXTRA_BOLD);
+        let greeting = greeting::heading(GREETING, cx);
         let arrows = (tiling.pages > 1).then(|| {
             div()
                 .flex()

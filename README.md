@@ -35,6 +35,10 @@ Klucz działa jak hasło, więc nikomu go nie pokazuj. Jeśli łączenie utknie,
 
 Przy Soloist korektor i wizualizator nie działają na muzykę ze Spotify, tylko na pliki z komputera.
 
+## Podwójny status na Discordzie
+
+Jeśli masz Spotify podłączone do Discorda, pokaże on dwa statusy: „Słucha Spotify” i „Słucha Tafla”. Pierwszy wyłączysz w Discordzie, w **Ustawienia użytkownika → Połączenia → Spotify**. Drugi wyłączysz w Tafli, w **Ustawienia → Integracje → Discord**.
+
 ## Czego nie ma
 
 Teledysków, AI DJ-a i podcastów. Aktywność znajomych jest eksperymentalna i może nie działać. Planem i płatnościami zarządzasz na stronie Spotify.

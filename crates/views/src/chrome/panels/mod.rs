@@ -1149,6 +1149,11 @@ pub(crate) fn label(item: Item) -> &'static str {
     tool(item).label()
 }
 
+/// The page `item` opens, if it opens one.
+pub(crate) fn route(item: Item) -> Option<Destination> {
+    tool(item).route()
+}
+
 /// The icon standing for `item`.
 fn icon(item: Item) -> &'static str {
     tool(item).icon()

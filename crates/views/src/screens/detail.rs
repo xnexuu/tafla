@@ -550,7 +550,10 @@ impl DetailView {
         let menu = self.menu(cx);
         // Buttons whose action the overflow menu also offers fold into it from the right when
         // the row runs out of room, Download first and Shuffle last. Play and More always show.
-        let mut spare = match menu.is_some() {
+        // A hero beside the table leaves the room it stands in out of `width`, and always has
+        // enough of its own for the whole row.
+        let folds = Page::column(window, cx) == Pixels::ZERO;
+        let mut spare = match menu.is_some() && folds {
             true => {
                 let gap = ACTION_GAP.to_pixels(window.rem_size());
                 let step = Button::width(std::iter::empty::<SharedString>(), window) + gap;
@@ -889,7 +892,7 @@ impl Render for DetailView {
         }
 
         let inset = cx.theme().metrics.inset;
-        self.width = Page::table_width(window, cx);
+        self.width = Page::table_width(window, cx) - Page::column(window, cx);
 
         let context_menu = self.context_menu.and_then(|position| {
             let menu = self.menu(cx)?;
@@ -923,9 +926,9 @@ impl Render for DetailView {
                     .hold()
                     .pt(inset)
                     .pb(inset)
-                    .sticky_header(stage, self.header(window, cx), window, cx)
-                    // The countdown keeps its place while it is away, so the table stays the
-                    // page's third child and its rows are measured from the same child each frame.
+                    .headed(stage, self.header(window, cx), window, cx)
+                    // The countdown keeps its place while it is away, so the table keeps its own
+                    // and its rows are measured from the same child each frame.
                     .child(div().when_some(countdown, |this, pill| {
                         this.flex().px(inset).pb_6().child(pill)
                     }))

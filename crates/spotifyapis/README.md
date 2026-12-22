@@ -11,7 +11,7 @@
 | Discovery | Read personalized Home shelves and the Browse directory. Read projected Browse section entries through GetLists. |
 | Friends | Read what followed people are playing (not yet checked against a live account). |
 | Collection | Page through saved items, write collection changes, and update pins. |
-| Playlists | Read snapshots, summaries, and library pages. Batch field projections with GetLists. Create playlists, apply revision-bound edits, update the library list, and upload and register covers. |
+| Playlists | Read snapshots, summaries, and library pages. Batch field projections with GetLists. Create playlists, apply revision-bound edits, update the library list, and upload and register covers. Read the members of a shared playlist and leave one (not yet checked against a live account). |
 | Connect | Publish device state, deactivate or unregister a device, set remote volume, transfer playback, and send playback or queue commands. |
 | Jam | Read the current session or an invitation, start or join a session, leave or end it, and remove a member. |
 | Dealer | Receive state updates, library changes, Jam notifications, and playback commands. Reply to commands on the connection that received them. |

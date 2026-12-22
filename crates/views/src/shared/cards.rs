@@ -421,7 +421,7 @@ fn tagged(kind: SharedString, rest: impl IntoElement, theme: &Theme) -> impl Int
 /// The line under a playlist on a shelf: who it is by, and how many songs when that is known,
 /// so a recap reads "Made for you · 50 songs" the way its provider lists it. A library card
 /// keeps the owner alone.
-fn playlist_meta(playlist: &Playlist) -> SharedString {
+pub(crate) fn playlist_meta(playlist: &Playlist) -> SharedString {
     let owner = playlist.owner.as_str();
     match (owner.is_empty(), playlist.track_count) {
         (_, 0) => SharedString::from(owner.to_owned()),

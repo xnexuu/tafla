@@ -612,7 +612,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
     let traffic_lights = gpui::point(px(9.), px(9.));
     let look = settings.look();
     // A background image or the ambient field covers the window, so it opens opaque to the desktop.
-    let backed = settings.background_image().is_some() || settings.live_field();
+    let backed = settings.shown_background_image().is_some() || settings.live_field();
     let background = ui::backdrop(look.blur_window, look.transparent && !backed);
 
     let opening = cx.open_window(
