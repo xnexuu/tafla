@@ -17,6 +17,8 @@ use music::cover::{self, CoverLimits};
 use music::order;
 use music::{Contributor, ItemId, Playlist, PlaylistDetail, PlaylistPreview, Track, TrackId};
 
+/// The account that owns the playlists Spotify puts together itself.
+const SPOTIFY_OWNER: &str = "spotify";
 const TRACK_PREFIX: &str = "spotify:track:";
 const PLAYLIST_PREFIX: &str = "spotify:playlist:";
 const COVER_SLACK: usize = 4;
@@ -347,7 +349,7 @@ async fn hydrate_tracks(
                 })
                 .filter(|id| !id.is_empty()),
         );
-        show_contributors = credits_adders(playlist, ids.iter().copied());
+        show_contributors = credits_adders(playlist);
         if !show_contributors {
             ids.clear();
         }
@@ -441,30 +443,13 @@ async fn hydrate_tracks(
             .ok();
         }
     }
-    // the only entry someone else added may be one that cannot be shown
-    if let Some(playlist) = playlist
-        && show_contributors
-    {
-        let shown = tracks
-            .iter()
-            .filter_map(|track| track.meta.added_by.as_ref())
-            .map(|added| added.id.as_str());
-        if !credits_adders(playlist, shown) {
-            for track in &mut tracks {
-                track.meta.edit(|meta| meta.added_by = None);
-            }
-        }
-    }
     Ok(tracks)
 }
 
-/// Whether a playlist's tracks say who added them: a blend, someone else's playlist the listener
-/// can add to, or one where anybody but the owner added something. `collaborative` is also set on
-/// every playlist the listener owns, so there it says nothing about sharing.
-fn credits_adders<'a>(playlist: &Playlist, mut adders: impl Iterator<Item = &'a str>) -> bool {
-    playlist.blend
-        || (playlist.collaborative && !playlist.owned)
-        || adders.any(|id| id != playlist.owner_id)
+/// Whether a playlist's tracks say who added them. Every playlist a person made does, one filled
+/// by its owner alone included. In Spotify's own there is nobody to name.
+fn credits_adders(playlist: &Playlist) -> bool {
+    playlist.blend || playlist.owner_id != SPOTIFY_OWNER
 }
 
 pub async fn playlist_tracks(session: &Session, playlist_id: &str) -> Result<Vec<Track>> {
@@ -895,22 +880,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adders_show_only_where_a_playlist_is_shared() {
-        let playlist = |owned, collaborative| Playlist {
-            owner_id: "ann".to_owned(),
-            owned,
-            collaborative,
+    fn every_playlist_a_person_made_names_who_added_its_tracks() {
+        let playlist = |owner: &str, blend| Playlist {
+            owner_id: owner.to_owned(),
+            blend,
             ..Default::default()
         };
-        let credits =
-            |playlist: &Playlist, adders: &[&str]| credits_adders(playlist, adders.iter().copied());
-        // Spotify lets an owner edit, so every own playlist reads as collaborative
-        assert!(!credits(&playlist(true, true), &["ann"]));
-        assert!(!credits(&playlist(false, false), &["ann"]));
-        assert!(!credits(&playlist(false, false), &[]));
-        assert!(credits(&playlist(true, true), &["bob"]));
-        assert!(credits(&playlist(false, false), &["ann", "bob"]));
-        assert!(credits(&playlist(false, true), &["ann"]));
+        assert!(credits_adders(&playlist("ann", false)));
+        assert!(credits_adders(&playlist(SPOTIFY_OWNER, true)));
+        assert!(!credits_adders(&playlist(SPOTIFY_OWNER, false)));
     }
 
     #[test]

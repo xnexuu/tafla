@@ -225,7 +225,7 @@ impl Ambient {
             a: 1.,
             ..theme.background
         };
-        if self.framed.is_some() || self.fullscreen || !live(cx) {
+        if !self.calm(cx) {
             return layered(Self::colors(theme), page)
                 .map(|color| veiled(color, Hsla::black(), &VIVID));
         }
@@ -249,6 +249,12 @@ impl Ambient {
             false => &CALM_LIGHT,
         };
         layered(colors, stage).map(|color| readable(veiled(color, page, mood), page, theme))
+    }
+
+    /// Whether the field lies behind the workspace, where it follows the theme, rather than under
+    /// the black of fullscreen or in a preview of it.
+    fn calm(&self, cx: &App) -> bool {
+        self.framed.is_none() && !self.fullscreen && live(cx)
     }
 
     /// Draws the field again when playback starts or stops, which starts or stops its drift.
@@ -444,6 +450,7 @@ impl Render for Ambient {
 
         let waves = ui::Waves::new([first, second, third, fourth, last])
             .stage(stage)
+            .pale(self.calm(cx) && !theme.is_dark())
             .time(elapsed);
 
         div()

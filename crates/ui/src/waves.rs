@@ -33,6 +33,7 @@ pub struct Waves {
     stage: Hsla,
     time: f32,
     radius: Pixels,
+    pale: bool,
 }
 
 impl Waves {
@@ -42,7 +43,15 @@ impl Waves {
             stage: Hsla::black(),
             time: 0.,
             radius: Pixels::ZERO,
+            pale: false,
         }
+    }
+
+    /// Whether the field lies under dark text. It then keeps its light: nothing is pressed back
+    /// below the ceiling and no corner darkens, either of which would turn a light field grey.
+    pub fn pale(mut self, pale: bool) -> Self {
+        self.pale = pale;
+        self
     }
 
     /// The colour the pools lie on, black unless set.
@@ -71,11 +80,15 @@ impl RenderOnce for Waves {
             let Rgba { r, g, b, a } = color.into();
             [r, g, b, a]
         };
+        let (vignette, ceiling) = match self.pale {
+            true => (0., 0.),
+            false => (VIGNETTE, CEILING),
+        };
         let instance = ShaderInstance::at(self.time)
             .params(0, &[SPEED, SWELL, MORPH, PEAK])
             .params(4, &channels(fifth))
             .params(8, &channels(self.stage))
-            .params(12, &[DENSITY, SOFTNESS, VIGNETTE, CEILING])
+            .params(12, &[DENSITY, SOFTNESS, vignette, ceiling])
             .color(0, first)
             .color(1, second)
             .color(2, third)
