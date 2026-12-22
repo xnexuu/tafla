@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, ReleaseDate, TrackId};
+use crate::{ItemId, MediaKind, ReleaseDate, TrackId};
 
 /// A size of the same cover that a provider can name without fetching anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +52,48 @@ impl Contributor {
             avatar: None,
         }
     }
+}
+
+/// What someone the listener follows is playing, or what they last played.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FriendActivity {
+    /// Their id names the page `Destination::User` opens.
+    pub who: Contributor,
+    /// The song. One the provider cannot play, such as a podcast episode, still carries its
+    /// name, credits and cover, but is not playable.
+    pub track: Track,
+    /// Where they play it from, when the provider names it.
+    pub context: Option<FriendContext>,
+    /// When the provider last heard of it, in Unix seconds. An old one means the friend is done
+    /// listening, which the provider does not say otherwise.
+    pub at: i64,
+}
+
+/// The album, playlist, artist or other collection a friend plays from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FriendContext {
+    pub name: String,
+    /// The page it opens, or `None` for one Sonora has no page for, such as a podcast.
+    pub page: Option<(MediaKind, ItemId)>,
+}
+
+/// The short looping clip or picture a provider shows behind a playing track. Its address needs
+/// no sign-in to fetch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Canvas {
+    pub url: String,
+    pub kind: CanvasKind,
+}
+
+/// What the address of a [`Canvas`] serves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasKind {
+    /// A still picture.
+    Image,
+    /// An animated picture.
+    Gif,
+    /// A silent looping MP4 clip, which takes a video decoder to draw.
+    Video,
 }
 
 /// How listeners took to a track: how many liked it, reposted it and commented on it. A count

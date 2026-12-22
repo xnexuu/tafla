@@ -18,11 +18,20 @@ pub struct Adaptive {
     /// The palette the theme is wearing, so a change that is not a track change can be put
     /// back on without sampling the cover again.
     painted: CoverPalette,
-    /// The kind last applied from here and whether the theme file's colours were left off,
-    /// since the theme itself carries neither.
-    worn: Option<(ThemeKind, bool)>,
+    /// What was last applied from here, since the theme itself does not carry all of it.
+    worn: Option<Worn>,
     ahead: Option<Ahead>,
     task: Option<Task<()>>,
+}
+
+/// What tells one dress of the theme from another when the cover stays the same.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Worn {
+    kind: ThemeKind,
+    /// Whether the theme file's colours were left off for the ambient background.
+    plain: bool,
+    field: bool,
+    wash: bool,
 }
 
 /// The cover of the track queued after the current one, with the palette once
@@ -119,8 +128,8 @@ impl Adaptive {
             None => {
                 // Fullscreen must not open in the workspace's theme while its cover is sampled,
                 // so a change of dress goes on at once and the cover's colours fade in after.
-                let (kind, _) = self.dress(cx);
-                let redress = instant && self.worn != Some((kind, self.plain(cx)));
+                let (_, _, worn) = self.dress(cx);
+                let redress = instant && self.worn != Some(worn);
                 if redress {
                     self.apply(self.painted, true, cx);
                 }
@@ -143,36 +152,48 @@ impl Adaptive {
         self.fullscreen && self.settings.read(cx).ambient()
     }
 
-    /// The kind and overrides to wear. Under the ambient background only the theme file's
-    /// radius and font size survive, so the layout does not shift on the way in.
-    fn dress(&self, cx: &App) -> (ThemeKind, ThemeOverrides) {
+    /// The look and overrides to wear, before any tint, and what tells them apart. Under the
+    /// ambient background of fullscreen only the theme file's radius and font size survive, so
+    /// the layout does not shift on the way in.
+    fn dress(&self, cx: &App) -> (Look, ThemeOverrides, Worn) {
         let settings = self.settings.read(cx);
-        let overrides = settings.theme_overrides();
-        match self.plain(cx) {
-            true => (ThemeKind::Dark, stripped(overrides)),
-            false => (settings.look().kind, overrides),
-        }
+        let plain = self.plain(cx);
+        let (look, overrides) = match plain {
+            true => (
+                staged(settings.look()),
+                stripped(settings.theme_overrides()),
+            ),
+            false => (settings.look(), settings.theme_overrides()),
+        };
+        let worn = Worn {
+            kind: look.kind,
+            plain,
+            field: look.field,
+            wash: look.wash,
+        };
+        (look, overrides, worn)
     }
 
     /// Puts the palette and the dress on the theme, as a fade or as a swap on the spot.
     fn apply(&mut self, palette: CoverPalette, instant: bool, cx: &mut App) {
-        let plain = self.plain(cx);
-        let (kind, overrides) = self.dress(cx);
+        let (look, overrides, worn) = self.dress(cx);
         let theme = *cx.theme();
-        if self.worn == Some((kind, plain))
+        if self.worn == Some(worn)
             && theme.tint == palette.primary
             && theme.tint_secondary == palette.secondary
         {
             return;
         }
-        self.worn = Some((kind, plain));
+        // The root lays the ambient field down or takes it away on its next frame, so a theme
+        // still fading its fills over would leave the window bare in between.
+        let instant = instant || self.worn.is_some_and(|was| was.field != worn.field);
+        self.worn = Some(worn);
         self.painted = palette;
 
         let look = Look {
-            kind,
             tint: palette.primary,
             tint_secondary: palette.secondary,
-            ..self.settings.read(cx).look()
+            ..look
         };
 
         match instant {
@@ -244,12 +265,23 @@ impl Adaptive {
 pub(crate) fn stage(palette: CoverPalette, cx: &App) -> Theme {
     let settings = Sonora::global(cx).settings.read(cx);
     let look = Look {
-        kind: ThemeKind::Dark,
         tint: palette.primary,
         tint_secondary: palette.secondary,
-        ..settings.look()
+        ..staged(settings.look())
     };
     Theme::for_look(look, &stripped(settings.theme_overrides()))
+}
+
+/// `look` as fullscreen wears it over the ambient background: dark, washed in the cover's colours
+/// whatever the adaptive theme says, and without the glass the workspace lays over the field,
+/// since fullscreen draws straight on it.
+fn staged(look: Look) -> Look {
+    Look {
+        kind: ThemeKind::Dark,
+        field: false,
+        wash: true,
+        ..look
+    }
 }
 
 /// The overrides with every colour taken out, leaving the radius and font size.

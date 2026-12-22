@@ -21,7 +21,7 @@ const APP_ICON: &str = "brand/sonora.svg";
 /// How large a team member's avatar draws, as a share of a list thumbnail.
 const AVATAR: f32 = 1.2;
 const LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
-const SOURCE_URL: &str = "https://github.com/sonorahq/sonora";
+const SOURCE_URL: &str = "https://github.com/xnexuu/tafla";
 const CONTRIBUTORS_URL: &str = "https://github.com/sonorahq/sonora/graphs/contributors";
 const AI_URL: &str = "https://sonorahq.org/docs/ai";
 /// How many faces stand for the contributors outside the team.

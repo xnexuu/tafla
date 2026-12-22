@@ -115,7 +115,8 @@ fn album(hit: Entity) -> Option<Album> {
         AlbumType::Single => ReleaseType::Single,
         AlbumType::Compilation => ReleaseType::Compilation,
         AlbumType::Ep => ReleaseType::Ep,
-        AlbumType::Audiobook | AlbumType::Podcast => return None,
+        AlbumType::Audiobook => ReleaseType::Audiobook,
+        AlbumType::Podcast => ReleaseType::Podcast,
     };
     let release_date = music::ReleaseDate::parse(&album.user_country_release_iso_time)
         .or_else(|| {
@@ -174,4 +175,26 @@ fn id(uri: &str, prefix: &str) -> Option<String> {
     uri.strip_prefix(prefix)
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spoken_word_albums_are_found_and_shows_are_not() {
+        let hit = |uri: &str, kind: AlbumType| Entity {
+            uri: uri.to_owned(),
+            name: "Tale".to_owned(),
+            album: Some(spotifyapis::proto::searchview::Album {
+                r#type: kind as i32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let found = album(hit("spotify:album:a1", AlbumType::Audiobook)).unwrap();
+        assert_eq!(found.id, ItemId::provider("a1"));
+        assert!(matches!(found.release_type, ReleaseType::Audiobook));
+        assert!(album(hit("spotify:show:s1", AlbumType::Podcast)).is_none());
+    }
 }

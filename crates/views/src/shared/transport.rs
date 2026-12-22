@@ -1,11 +1,18 @@
 use gpui::accesskit::Toggled;
 use gpui::prelude::*;
-use gpui::{App, Entity, SharedString, Window, div};
+use gpui::{App, Entity, SharedString, Window, div, svg};
 use i18n::t;
 use state::{Held, ListenMode, Playback, Repeat, Shuffle, Sonora};
 use ui::{ActiveTheme as _, Button, Side};
 
 use crate::shared::ambient;
+
+/// How large the play button of a player bar's transport stands, as a share of a control's height.
+pub(crate) const PLAY_SIDE: f32 = 1.25;
+/// How much of that button its glyph takes, so play stands out from the buttons around it.
+const PLAY_GLYPH: f32 = 0.65;
+/// How far that glyph fades while the button is off, as `ui::Button` fades its own.
+const PLAY_FADED: f32 = 0.55;
 
 /// The heart that shows whether `track` is saved. A click toggles the track shown at click time.
 #[derive(IntoElement)]
@@ -22,7 +29,8 @@ pub(crate) struct LikeButton {
 
 /// The shuffle, previous, play, next and repeat buttons of a player. `big` is only true in
 /// fullscreen, where these buttons float over the ambient background and so blur their hover
-/// fills. Without that background, and on the flat player bar, the blur would show nothing.
+/// fills. Without that background, and on the flat player bar, the blur would show nothing. In a
+/// player bar the play button stands larger than the rest, with a filled glyph.
 #[derive(IntoElement)]
 pub(crate) struct Transport {
     playback: Entity<Playback>,
@@ -168,18 +176,32 @@ pub(crate) fn toggle(
     let live = held.shown_listen_mode(cx).live();
     let playback = playback.clone();
 
-    let (icon, tooltip) = match (playing, live) {
-        (true, true) => ("icons/stop.svg", "play-stop"),
-        (true, false) => ("icons/pause.svg", "play-pause"),
-        (false, _) => ("icons/play.svg", "play-resume"),
+    let (icon, filled, tooltip) = match (playing, live) {
+        (true, true) => ("icons/stop.svg", "icons/stop-filled.svg", "play-stop"),
+        (true, false) => ("icons/pause.svg", "icons/pause-filled.svg", "play-pause"),
+        (false, _) => ("icons/play.svg", "icons/play-filled.svg", "play-resume"),
+    };
+    let theme = *cx.theme();
+    let side = theme.metrics.control * PLAY_SIDE;
+    let ink = match idle || waiting.is_some() {
+        true => theme.muted_foreground.opacity(PLAY_FADED),
+        false => theme.foreground,
     };
 
     // One id for both states, so the button keeps its press and swaps one icon for the other.
     let button = Button::new("play-pause")
         .ghost()
         .when(frosted, Button::frosted)
-        .when(!big, Button::small)
-        .icon(icon)
+        .map(|button| match big {
+            true => button.icon(icon),
+            false => button.size(side).px_0().rounded_full().leading(
+                svg()
+                    .path(icons::path(filled))
+                    .flex_none()
+                    .size(side * PLAY_GLYPH)
+                    .text_color(ink),
+            ),
+        })
         .tooltip_above(tooltip)
         .disabled(idle)
         .on_click(move |_, _, cx| {

@@ -19,6 +19,12 @@ const POPOVER_FILL: f32 = 0.82;
 pub const BAR_FILL: f32 = 0.7;
 const BAR_BLUR: Pixels = px(18.);
 const BAR_SATURATION: f32 = 1.8;
+/// How hard a workspace panel blurs what is behind it and how much it saturates it. The colour
+/// stays close to what lies there, since the panels cover most of the window.
+const PANEL_BLUR: Pixels = px(18.);
+const PANEL_SATURATION: f32 = 1.2;
+/// How much of the popover colour a panel keeps with the blur off, over an image or the desktop.
+const PANEL_FLAT_FILL: f32 = 0.72;
 
 /// Whether a surface that only frosts for the look of it should frost at all. A backdrop blur
 /// is the priciest thing the renderer does per frame, so the setting turns those off and each
@@ -99,6 +105,23 @@ pub trait Glass: Styled + Sized {
         match cx.theme().transparent {
             true => self.bar_surface(cx),
             false => self.popover_surface(cx),
+        }
+    }
+
+    /// Styles one of the workspace's big panels as clear glass: a thin white fill over a strong
+    /// blur, edged with a light hairline. It sets no radius, so the caller rounds the panel.
+    /// With the blur off the fill alone still reads over the ambient field, which has nothing
+    /// sharp in it, and over an image or the desktop the panel takes a denser fill instead.
+    fn panel_surface(self, cx: &App) -> Self {
+        let theme = cx.theme();
+        let element = self.border_1().border_color(theme.panel_edge());
+        match (blurring(cx), theme.transparent && !theme.field) {
+            (true, _) => element
+                .bg(theme.panel_fill())
+                .backdrop_blur(PANEL_BLUR)
+                .backdrop_saturate(PANEL_SATURATION),
+            (false, true) => element.bg(theme.popover.opacity(PANEL_FLAT_FILL)),
+            (false, false) => element.bg(theme.panel_fill()),
         }
     }
 

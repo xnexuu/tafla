@@ -1,3 +1,7 @@
+mod greeting;
+mod quick;
+mod rails;
+
 use std::rc::Rc;
 
 use crate::chrome::Chrome;
@@ -11,11 +15,10 @@ use gpui::{
 use i18n::t;
 use music::GenreItem;
 use state::{Home, Network, Playback, Sonora};
-use ui::{ActiveTheme as _, Lazy, Mode, Popup, Scrollbar, Steady};
+use ui::{ActiveTheme as _, Lazy, Popup, Scrollbar, Steady};
 
+use self::quick::{QuickPicks, Tiling};
 use crate::shared::page::Page;
-use crate::shared::picks::{Picks, Shape};
-use crate::shared::shelves::Shelves;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 use crate::shared::trouble;
 
@@ -23,7 +26,6 @@ pub(crate) struct HomeView {
     home: Entity<Home>,
     playback: Entity<Playback>,
     playback_status: PlaybackStatus,
-    shelves: Entity<Shelves>,
     width: Steady,
     quick_picks: Pager,
     scrollbar: Entity<Scrollbar>,
@@ -71,9 +73,6 @@ impl HomeView {
         let library = Sonora::global(cx).library.clone();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
 
-        let shelves = cx.new(|_| Shelves::new("home-shelf", playback.clone()));
-        cx.observe(&shelves, |_, _, cx| cx.notify()).detach();
-
         let current_playback = playback_status(&playback, cx);
         cx.observe(&playback, |this, playback, cx| {
             if this.playback_status.changed(&playback, cx) {
@@ -86,7 +85,6 @@ impl HomeView {
             home,
             playback,
             playback_status: current_playback,
-            shelves,
             width: Steady::default(),
             quick_picks: Pager::default(),
             scrollbar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
@@ -100,6 +98,10 @@ impl HomeView {
     pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.home
             .update(cx, |home, cx| home.set_visible(visible, cx));
+        // the greeting may have moved on to another part of the day since the page was last seen
+        if visible {
+            cx.notify();
+        }
     }
 
     /// Fetches the feed and the library it mixes from again.
@@ -113,19 +115,16 @@ impl HomeView {
         home.is_loading(cx) || home.is_feeding()
     }
 
-    /// The Quick picks deck, the one deck on the page: what the provider lists as played lately
-    /// and its picks after them, a skeleton while they are on their way.
+    /// The greeting over the Quick picks tiles: what the provider lists as played lately and its
+    /// picks after them, skeletons while they are on their way.
     fn quick_picks(&mut self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let items = self.home.read(cx).quick_picks();
-        let shape = Shape::new(width, items.len());
-        let pages = shape.pages;
-        let page = self.quick_picks.fit(shape.columns, shape.pages);
+        let Tiling { columns, pages, .. } = Tiling::new(width, items.len());
+        let page = self.quick_picks.fit(columns, pages);
         let opened = items.clone();
         let home = cx.entity().downgrade();
 
-        Picks::mixed("quick-picks", items, self.playback.clone(), width, page)
-            .title("home-quick-picks")
-            .vacancy("home-quick-picks-empty")
+        QuickPicks::new(items, self.playback.clone(), width, page)
             .loading(self.home.read(cx).is_loading(cx))
             .on_previous(cx.listener(|this, _, _, cx| {
                 this.quick_picks.page = this.quick_picks.page.saturating_sub(1);
@@ -213,12 +212,10 @@ impl Render for HomeView {
         let sections = self.home.read(cx).sections();
         let feeding = self.home.read(cx).is_feeding();
         let width = self.width.get();
-        let shelves = self
-            .shelves
-            .update(cx, |shelves, cx| match sections.is_empty() && feeding {
-                true => shelves.pending(width, window, cx),
-                false => vec![shelves.render(sections, Mode::Grid, width, window, cx)],
-            });
+        let shelves = match sections.is_empty() && feeding {
+            true => rails::pending(width, window, cx),
+            false => rails::rails(sections, &self.playback, width, cx),
+        };
 
         Page::new("home-page", &self.scrollbar)
             .hold()

@@ -5,7 +5,7 @@ use crate::{AppSettings, Io, Outcome, Toasts};
 
 /// The name Sonora's entry goes by in the Windows Run key.
 #[cfg(target_os = "windows")]
-const RUN_VALUE: &str = "Sonora";
+const RUN_VALUE: &str = "Tafla";
 /// Where Windows looks for the programs to start at login.
 #[cfg(target_os = "windows")]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";

@@ -24,7 +24,7 @@ use gpui::{
 use i18n::t;
 use router::Destination;
 use state::{Item, Slot, Sonora, Variant};
-use ui::{ActiveTheme as _, Button, Flight, Springs, Sprung, Text};
+use ui::{ActiveTheme as _, Button, Flight, Glass as _, Springs, Sprung, Text};
 
 pub(crate) use self::tools::Look;
 use self::tools::tool;
@@ -95,8 +95,10 @@ const CHIP: f32 = 1.5;
 const CHIP_HOLD: (f32, f32) = (0.5, 0.5);
 /// How wide a field in a bar is, in field heights.
 const FIELD_SPAN: f32 = 12.;
-/// The room every bar sets between its items, in rems.
+/// The room the sidebar and the player bar set between their items, in rems.
 const SPACING: f32 = 0.25;
+/// The room the title bar keeps between its round glass buttons, in rems.
+pub(crate) const TITLE_SPACING: f32 = 0.5;
 /// How long a held item keeps a stacking slot's row shape after leaving it, so passing across the
 /// library heading never flickers through the card.
 const LINGER: Duration = Duration::from_millis(120);
@@ -578,6 +580,18 @@ impl Shape {
         }
     }
 
+    /// [`pose`](Self::pose) as `slot` draws the shape, whose icons round as its buttons do.
+    fn pose_in(self, slot: Slot, size: Size<Pixels>, cx: &App) -> Pose {
+        let pose = self.pose(size, cx);
+        match self {
+            Self::Icon => Pose {
+                radius: corner(slot, cx),
+                ..pose
+            },
+            _ => pose,
+        }
+    }
+
     /// Where everything stands in a figure of this shape at `size`.
     pub(crate) fn pose(self, size: Size<Pixels>, cx: &App) -> Pose {
         let theme = cx.theme();
@@ -828,7 +842,9 @@ impl Lift {
                     },
                     ..match dragged.from {
                         Some((slot, _)) => {
-                            shape.pose(grabbed, cx).inked(ink(dragged.item, slot, cx))
+                            shape
+                                .pose_in(slot, grabbed, cx)
+                                .inked(ink(dragged.item, slot, cx))
                         }
                         None => shape.pose(grabbed, cx),
                     }
@@ -890,7 +906,7 @@ impl Lift {
                         },
                         ..gap
                             .shape
-                            .pose(held_size(gap, window, cx), cx)
+                            .pose_in(gap.slot, held_size(gap, window, cx), cx)
                             .inked(ink(self.item, gap.slot, cx))
                     },
                     Some(gap.slot),
@@ -1224,7 +1240,14 @@ pub(crate) fn face(item: Item, slot: Slot, variant: Variant, id: SharedString, c
             .label(i18n::lookup(key, None)),
         (false, Variant::Compact) => match slot.in_player_bar() {
             true => Button::new(id).ghost().small().icon(glyph),
-            false => Button::new(id).ghost().icon(glyph).size_8().px_0(),
+            // The title bar has no ground of its own, so each of its buttons brings one.
+            false => Button::new(id)
+                .ghost()
+                .icon(glyph)
+                .size(theme.metrics.title_control)
+                .px_0()
+                .rounded(corner(slot, cx))
+                .panel_surface(cx),
         },
     };
     let button = match (slot.in_player_bar(), variant) {
@@ -1296,7 +1319,12 @@ fn lit(item: Item, slot: Slot, button: Button, cx: &App) -> Button {
     };
     let button = match (slot.stacks(), tool.selects()) {
         (true, _) => button.lit(on, theme.sidebar_accent),
-        (false, true) => button.selected(on),
+        // A title bar button's own glass covers the selected fill, so a lit one trades it for that.
+        (false, true) => button
+            .selected(on)
+            .when(on && in_title_bar(slot), |button| {
+                button.bg(theme.secondary_active)
+            }),
         (false, false) => button,
     };
     button
@@ -1409,7 +1437,7 @@ pub(crate) fn frame(slot: Slot, base: Stateful<Div>, window: &Window, cx: &App) 
         spring.follow(target, FIELD_MOTION, MORPH_REST, window, cx)
     });
     let ring = field_ring(slot, window, cx) * ringed;
-    let radius = theme.radius + ring;
+    let radius = corner(slot, cx) + ring;
     let beside = ring * shown;
     // The ground and its outline lie over the slot rather than around it, so they never move
     // what they hold. The outline is a solid line, since dashes laid out afresh as the slot
@@ -1564,7 +1592,7 @@ pub(crate) fn tiles(slot: Slot, variant: Variant, window: &Window, cx: &App) -> 
         orders[slot as usize] = order;
         this.reordered.set(reordered);
     }
-    let room = spacing(window);
+    let room = spacing_in(slot, window);
     let alone = count == 1;
 
     // Step whichever single animated hole or post-drop opening `slot` currently holds so we know
@@ -1728,7 +1756,7 @@ fn tile(
     let name = i18n::lookup(label(item), None);
     let shape = shape_in(item, slot, variant);
     let measured = Rc::new(Cell::new(Bounds::default()));
-    let reach = spacing(window);
+    let reach = spacing_in(slot, window);
     // An item flying into its place hides its tile until it lands, without taking it out of
     // reach, so it can be picked up again mid-flight.
     let lands = landing_at(item, slot, index, cx);
@@ -1841,7 +1869,9 @@ fn tile(
                             Item::Separator => 0.,
                             _ => 1.,
                         },
-                        ..shape.pose(bounds.size, cx).inked(ink(item, slot, cx))
+                        ..shape
+                            .pose_in(slot, bounds.size, cx)
+                            .inked(ink(item, slot, cx))
                     },
                     Some(slot),
                     window,
@@ -2158,6 +2188,14 @@ fn expected_size(item: Item, slot: Slot, window: &Window, cx: &App) -> Size<Pixe
             size(field_width_in(slot, cx), theme.metrics.control_small)
         }
         _ => item_size(slot, window, cx),
+    }
+}
+
+/// The room `slot` sets between its items, as [`spacing`] gives it outside the title bar.
+pub(crate) fn spacing_in(slot: Slot, window: &Window) -> Pixels {
+    match in_title_bar(slot) {
+        true => window.pixel_snap(window.rem_size() * TITLE_SPACING),
+        false => spacing(window),
     }
 }
 
@@ -2494,6 +2532,21 @@ fn snap_icon_centre(mut pose: Pose, slot: Option<Slot>, window: &Window, cx: &Ap
     pose
 }
 
+/// Whether `slot` is one of the title bar's.
+fn in_title_bar(slot: Slot) -> bool {
+    matches!(slot, Slot::TitleStart | Slot::TitleCenter | Slot::TitleEnd)
+}
+
+/// How round the buttons of `slot` are: circles in the title bar, unless the listener squares every
+/// corner, and the theme's radius everywhere else.
+fn corner(slot: Slot, cx: &App) -> Pixels {
+    let theme = cx.theme();
+    match in_title_bar(slot) {
+        true => super::softened(theme.metrics.title_control / 2., cx),
+        false => theme.radius,
+    }
+}
+
 /// The size of the icon button `slot` draws, which an empty slot keeps so that the first item
 /// dropped in fills it without the slot changing size.
 fn item_size(slot: Slot, window: &Window, cx: &App) -> Size<Pixels> {
@@ -2502,7 +2555,7 @@ fn item_size(slot: Slot, window: &Window, cx: &App) -> Size<Pixels> {
         _ if slot.in_player_bar() => size(ui::SMALL_INSET * 2. + ICON, theme.metrics.control_small),
         _ if slot.stacks() => size(theme.metrics.control, theme.metrics.control),
         _ => {
-            let side = window.rem_size() * 2.;
+            let side = window.pixel_snap(theme.metrics.title_control);
             size(side, side)
         }
     }
@@ -2530,6 +2583,9 @@ fn tile_hover_card(cx: &App) -> Hsla {
 /// The opaque ground painted behind buttons in `slot`.
 fn slot_ground(slot: Slot, window: &Window, cx: &App) -> Hsla {
     let theme = cx.theme();
+    if in_title_bar(slot) {
+        return theme.background;
+    }
     if !slot.in_player_bar() {
         return theme.sidebar;
     }
@@ -2706,7 +2762,7 @@ pub(crate) fn flying(window: &Window, cx: &App) -> Option<AnyElement> {
                     // A field keeps its fill and edge at rest, where a button sheds them.
                     let keep_fill =
                         item != Item::Separator && (active || hovered || shape == Shape::Field);
-                    let base = shape.pose(bounds.size, cx);
+                    let base = shape.pose_in(target_slot, bounds.size, cx);
                     let base = bright.map_or(base, |bright| base.inked(bright));
                     (
                         snap_icon_centre(

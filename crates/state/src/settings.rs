@@ -234,13 +234,15 @@ impl FullscreenControlsAutohide {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SideTab {
-    #[default]
     Queue,
     Lyrics,
     /// The people in the Sonora Session or Spotify Jam the listener is in.
     Members,
     /// The listeners' comments on the song playing, on a provider that keeps them.
     Comments,
+    /// The song playing: its cover, its lyrics and its artist.
+    #[default]
+    Playing,
 }
 
 /// The writing systems lyrics romanization applies to. Only CJK are enabled by default.
@@ -309,13 +311,13 @@ pub struct VisualizerScreens {
 
 impl VisualizerScreens {
     /// Whether the visualizer is drawn while the fullscreen player shows `panel`, which is the
-    /// cover alone when there is none. The members and comments panels never show there.
+    /// cover alone when there is none. The members, comments and playing panels never show there.
     pub fn contains(self, panel: Option<SideTab>) -> bool {
         match panel {
             None => self.cover,
             Some(SideTab::Lyrics) => self.lyrics,
             Some(SideTab::Queue) => self.queue,
-            Some(SideTab::Members | SideTab::Comments) => false,
+            Some(SideTab::Members | SideTab::Comments | SideTab::Playing) => false,
         }
     }
 
@@ -324,7 +326,7 @@ impl VisualizerScreens {
             None => self.cover = shown,
             Some(SideTab::Lyrics) => self.lyrics = shown,
             Some(SideTab::Queue) => self.queue = shown,
-            Some(SideTab::Members | SideTab::Comments) => {}
+            Some(SideTab::Members | SideTab::Comments | SideTab::Playing) => {}
         }
     }
 }
@@ -410,8 +412,8 @@ const DEFAULT_VOLUME: f32 = 0.7;
 const MIN_FRAME_RATE: u32 = 15;
 /// How many chosen search results the history keeps, across every provider.
 const PICKS: usize = 40;
-const DEFAULT_SIDEBAR_WIDTH: f32 = 195.;
-const DEFAULT_SIDEBAR_RIGHT_WIDTH: f32 = 254.;
+const DEFAULT_SIDEBAR_WIDTH: f32 = 292.;
+const DEFAULT_SIDEBAR_RIGHT_WIDTH: f32 = 304.;
 const DEFAULT_FONT_SIZE: f32 = 14.;
 const DEFAULT_LYRICS_SCALE: f32 = 1.;
 const DEFAULT_STARTUP: &str = "home";
@@ -989,13 +991,13 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: "dark".to_owned(),
-            adaptive_theme: false,
+            adaptive_theme: true,
             ambient: true,
             ambient_motion: true,
             icons: icons::BASE.to_owned(),
-            rounding: Rounding::Rounded.id().to_owned(),
+            rounding: Rounding::Round.id().to_owned(),
             row_size: RowSize::default().id().to_owned(),
-            page_width: PageWidth::default().id().to_owned(),
+            page_width: PageWidth::Wide.id().to_owned(),
             font_size: DEFAULT_FONT_SIZE,
             interface_scale: 1.,
             blur: true,
@@ -1245,8 +1247,8 @@ impl Default for StateValues {
             sidebar_open: true,
             sidebar_rail: false,
             sidebar_right_width: DEFAULT_SIDEBAR_RIGHT_WIDTH,
-            sidebar_right_open: false,
-            sidebar_right_tab: SideTab::Queue,
+            sidebar_right_open: true,
+            sidebar_right_tab: SideTab::default(),
             fullscreen_tab: Some(SideTab::Lyrics),
             shuffle: false,
             smart_shuffle: false,
@@ -2046,8 +2048,10 @@ impl AppSettings {
             .or_else(|| family.variants.first())
     }
 
+    /// Whether the built-in theme takes its colours from the playing cover. A theme file brings
+    /// its own, so it answers no while one is selected.
     pub fn adaptive_theme(&self) -> bool {
-        self.values.appearance.adaptive_theme
+        self.values.appearance.adaptive_theme && self.theme_variant().is_none()
     }
 
     /// The arrangement of the workspace's playback controls. Unknown saved ids use Classic, and
@@ -2089,9 +2093,16 @@ impl AppSettings {
         self.values.player_bar.time_left
     }
 
-    /// Whether fullscreen paints the ambient background sampled from the cover.
+    /// Whether the ambient background is painted, behind fullscreen always and behind the
+    /// workspace while `live_field` holds.
     pub fn ambient(&self) -> bool {
         self.values.appearance.ambient
+    }
+
+    /// Whether the ambient background lies under the whole window rather than behind fullscreen
+    /// alone. An image and a window that is see-through to the desktop each take its place.
+    pub fn live_field(&self) -> bool {
+        self.ambient() && self.background_image().is_none() && !self.values.window.transparent
     }
 
     /// Whether the ambient background drifts. Off leaves it a still gradient, which is what
@@ -2100,11 +2111,15 @@ impl AppSettings {
         self.values.appearance.ambient_motion
     }
 
-    /// Whether the playing cover should colour the theme, given whether fullscreen is up. The
-    /// ambient background is painted out of the tint, so fullscreen tints whatever the adaptive
-    /// theme setting says.
+    /// Whether the playing cover should be sampled, given whether fullscreen is up. The ambient
+    /// background is painted out of the tint, so it samples the cover whatever the adaptive theme
+    /// setting says. Behind the workspace a theme file paints it from its own colours instead.
     pub fn cover_tint(&self, fullscreen: bool) -> bool {
-        self.adaptive_theme() || (fullscreen && self.ambient())
+        let field = match fullscreen {
+            true => self.ambient(),
+            false => self.live_field() && self.theme_variant().is_none(),
+        };
+        self.adaptive_theme() || field
     }
 
     /// The visualizer's style, `None` when it is off. The old `visualizer` switch is still the
@@ -2201,8 +2216,10 @@ impl AppSettings {
             transparency: self.transparency(),
             blur: self.blur(),
             blur_window: self.blur_window(),
+            field: self.live_field(),
             tint: None,
             tint_secondary: None,
+            wash: self.adaptive_theme(),
         }
     }
 
@@ -4035,7 +4052,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn settings_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("sonora")
+        .join("tafla")
         .join("settings.toml")
 }
 
@@ -4267,46 +4284,88 @@ mod tests {
     }
 
     #[test]
-    fn page_width_defaults_to_centered_when_no_setting_is_stored() {
+    fn page_width_defaults_to_wide_when_no_setting_is_stored() {
         let values: Values = serde_json::from_str("{}").unwrap();
         assert_eq!(
             PageWidth::from_id(&values.appearance.page_width),
-            PageWidth::Centered
+            PageWidth::Wide
         );
 
         let root = tempfile::tempdir().unwrap();
         let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
         let settings = AppSettings::load_from(root.path().join("settings.toml"), store);
-        assert_eq!(settings.page_width(), PageWidth::Centered);
+        assert_eq!(settings.page_width(), PageWidth::Wide);
     }
 
     #[test]
-    fn page_width_wide_loads_from_settings_and_unknown_ids_read_as_centered() {
+    fn page_width_centered_loads_from_settings_and_unknown_ids_read_as_centered() {
         assert_eq!(PageWidth::from_id("wide"), PageWidth::Wide);
         assert_eq!(PageWidth::from_id("bogus"), PageWidth::Centered);
 
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("settings.toml");
-        fs::write(&path, "[appearance]\npage_width = \"wide\"\n").unwrap();
+        fs::write(&path, "[appearance]\npage_width = \"centered\"\n").unwrap();
         let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
         let settings = AppSettings::load_from(path, store);
-        assert_eq!(settings.page_width(), PageWidth::Wide);
+        assert_eq!(settings.page_width(), PageWidth::Centered);
     }
 
     #[test]
     fn page_width_survives_a_restart() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("settings.toml");
-        fs::write(&path, "[appearance]\npage_width = \"wide\"\n").unwrap();
+        fs::write(&path, "[appearance]\npage_width = \"centered\"\n").unwrap();
         let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
         let before = AppSettings::load_from(path.clone(), store);
-        assert_eq!(before.page_width(), PageWidth::Wide);
+        assert_eq!(before.page_width(), PageWidth::Centered);
 
         // Write what a save would write, then load again as a fresh launch does.
         fs::write(&path, file::write(&before.values, "").unwrap()).unwrap();
         let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
         let after = AppSettings::load_from(path, store);
-        assert_eq!(after.page_width(), PageWidth::Wide);
+        assert_eq!(after.page_width(), PageWidth::Centered);
+    }
+
+    fn loaded(toml: &str) -> AppSettings {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.toml");
+        fs::write(&path, toml).unwrap();
+        let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
+        AppSettings::load_from(path, store)
+    }
+
+    #[test]
+    fn the_live_field_gives_way_to_an_image_and_to_the_desktop() {
+        let fresh = loaded("");
+        assert!(fresh.live_field());
+        assert!(fresh.look().field);
+        assert!(!fresh.transparent(), "the window stays opaque");
+
+        assert!(!loaded("[appearance]\nambient = false\n").live_field());
+        assert!(!loaded("[window]\nbackground_image = \"cover.png\"\n").live_field());
+        assert!(!loaded("[window]\ntransparent = true\n").live_field());
+    }
+
+    #[test]
+    fn the_live_field_samples_the_cover_without_washing_the_theme() {
+        let plain = loaded("[appearance]\nadaptive_theme = false\n");
+        assert!(plain.cover_tint(false));
+        assert!(!plain.look().wash);
+
+        let seen_through =
+            loaded("[appearance]\nadaptive_theme = false\n[window]\ntransparent = true\n");
+        assert!(!seen_through.cover_tint(false));
+        assert!(seen_through.cover_tint(true));
+    }
+
+    #[test]
+    fn a_theme_file_keeps_its_own_colours_over_the_live_field() {
+        let nord = loaded("[appearance]\ntheme = \"nord\"\n");
+        assert!(nord.theme_variant().is_some());
+        assert!(nord.live_field());
+        assert!(!nord.adaptive_theme());
+        assert!(!nord.cover_tint(false));
+        assert!(nord.cover_tint(true), "fullscreen follows the cover");
     }
 
     #[test]
@@ -4508,7 +4567,7 @@ mod tests {
         let state = StateValues {
             volume: 0.2,
             provider: Some("youtube".to_owned()),
-            sidebar_right_open: true,
+            sidebar_right_open: false,
             pinned: vec![held("spotify", "album")],
             ..StateValues::default()
         };
@@ -4518,7 +4577,7 @@ mod tests {
 
         assert_eq!(loaded.volume, 0.2);
         assert_eq!(loaded.provider.as_deref(), Some("youtube"));
-        assert!(loaded.sidebar_right_open);
+        assert!(!loaded.sidebar_right_open);
         assert_eq!(loaded.pinned.len(), 1);
     }
 

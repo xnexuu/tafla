@@ -1,20 +1,25 @@
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Pixels, Render, StyleRefinement, Window, div, px};
 use state::{AppSettings, Playback, Queue, SideTab, Sonora};
-use ui::{ActiveTheme as _, Entrance, MIN_CONTENT, Panel, Room, Side, Veiled as _};
+use ui::{ActiveTheme as _, Entrance, Glass as _, MIN_CONTENT, Panel, Room, Side, Veiled as _};
 
+use crate::chrome::aside::playing::PlayingPanel;
 use crate::chrome::{Aside, Comments, Members};
 
 const MIN_WIDTH: Pixels = px(240.);
 const MAX_WIDTH: Pixels = px(560.);
+/// How far a tab stands in from the panel's edges, in pads. GPUI does not clip it to the panel's
+/// round corners, and this far in its own square ones stay inside their curve.
+const TAB_INSET: f32 = 1.25;
 
 fn fills_content(width: Pixels) -> bool {
     !Room::of(width).fits(Room::Wide)
 }
 
-/// The right sidebar: the queue and the lyrics, which share one view, the members of the
-/// session or Jam the listener is in, and the comments on the song playing.
+/// The right sidebar: what is playing, the queue and the lyrics, which share one view, the
+/// members of the session or Jam the listener is in, and the comments on the song playing.
 pub(crate) struct SidebarRight {
+    playing: Entity<PlayingPanel>,
     aside: Entity<Aside>,
     members: Entity<Members>,
     comments: Entity<Comments>,
@@ -38,11 +43,12 @@ impl SidebarRight {
         let width = px(settings.read(cx).sidebar_right_width()).clamp(MIN_WIDTH, MAX_WIDTH);
         let open = settings.read(cx).sidebar_right_open();
         let tab = settings.read(cx).sidebar_right_tab();
-        // the shared view starts on the queue while the members or the comments are what shows
+        // the shared view starts on the queue while a tab of its own is what shows
         let shown = match tab {
-            SideTab::Members | SideTab::Comments => SideTab::Queue,
+            SideTab::Playing | SideTab::Members | SideTab::Comments => SideTab::Queue,
             tab => tab,
         };
+        let playing = cx.new(PlayingPanel::new);
         let aside = cx.new(|cx| Aside::new(queue, playback, shown, true, cx));
         let members = cx.new(Members::new);
         let comments = cx.new(Comments::new);
@@ -64,6 +70,7 @@ impl SidebarRight {
         .detach();
 
         let sidebar = Self {
+            playing,
             aside,
             members,
             comments,
@@ -92,9 +99,10 @@ impl SidebarRight {
     }
 
     /// Takes the width the workspace shows this frame, so the sidebar keeps drawing until a
-    /// slide or drag is over.
+    /// slide or drag is over. Both widths count the gutter beside the panel.
     pub(crate) fn present(&mut self, shown: Pixels, target: Pixels, cx: &mut Context<Self>) {
-        if self.resize.present(shown, target, MIN_WIDTH) {
+        let gutter = cx.theme().metrics.gutter;
+        if self.resize.present(shown, target, MIN_WIDTH, gutter) {
             cx.notify();
         }
     }
@@ -107,21 +115,23 @@ impl SidebarRight {
         false
     }
 
-    pub(crate) fn occupied_width(&self, window: &Window) -> Pixels {
+    /// How much of the window's width the sidebar takes, the gutter beside it included.
+    pub(crate) fn occupied_width(&self, window: &Window, cx: &App) -> Pixels {
         match Self::available(window) {
             false => Pixels::ZERO,
-            true => self.reserved_width(),
+            true => self.reserved_width(cx),
         }
     }
 
     /// The width the left sidebar has to leave free for this one. It counts an open sidebar
     /// even while the window is too narrow to show it, so the left sidebar collapses first and
     /// stays collapsed when this one hides in turn.
-    pub(crate) fn reserved_width(&self) -> Pixels {
-        match self.open {
+    pub(crate) fn reserved_width(&self, cx: &App) -> Pixels {
+        let width = match self.open {
             false => Pixels::ZERO,
             true => self.resize.drag.unwrap_or(self.width),
-        }
+        };
+        super::sidebar_slot(width, cx.theme().metrics.gutter)
     }
 
     /// Ends an edge drag. One let go of at zero closes the sidebar and keeps its saved width,
@@ -151,14 +161,20 @@ impl SidebarRight {
         cx.notify();
     }
 
+    /// Shows `tab`. Asking for the tab already on show puts it away again: any other tab gives way
+    /// to what is playing, which no button of its own opens, and that one closes the sidebar.
     pub(crate) fn show(&mut self, tab: SideTab, cx: &mut Context<Self>) {
         if tab == SideTab::Lyrics && !self.settings.read(cx).lyrics_enabled() {
             return;
         }
-        if self.open && self.tab == tab {
-            self.close(cx);
-            return;
-        }
+        let tab = match self.open && self.tab == tab {
+            true if tab == SideTab::Playing => {
+                self.close(cx);
+                return;
+            }
+            true => SideTab::Playing,
+            false => tab,
+        };
         if self.tab != tab {
             self.settings
                 .update(cx, |settings, cx| settings.set_sidebar_right_tab(tab, cx));
@@ -179,8 +195,8 @@ impl SidebarRight {
         cx.notify();
     }
 
-    /// Shows `tab`, and leaves the sidebar open when it already shows it, where `show` would
-    /// close it.
+    /// Shows `tab`, and leaves it be when the sidebar already shows it, where `show` would put it
+    /// away.
     pub(crate) fn reveal(&mut self, tab: SideTab, cx: &mut Context<Self>) {
         if self.open && self.tab == tab {
             return;
@@ -248,14 +264,20 @@ impl Render for SidebarRight {
         }
 
         let theme = *cx.theme();
-        let foot = super::foot_radius(window, cx);
-        // The tab switched to enters the way a page does: a scrim of the sidebar's own colour
+        let radius = super::panel_radius(cx);
+        // What is playing pads itself, since its pictures follow the panel's own corners.
+        let inset = match self.tab {
+            SideTab::Playing => Pixels::ZERO,
+            _ => theme.metrics.pad * TAB_INSET,
+        };
+        // The tab switched to enters the way a page does: a scrim of the ground's own colour
         // fades off it, so the queue and lyrics stay cached. A see-through window has no such
         // colour, so there the tab carries the fade itself and is drawn uncached while it runs,
         // since a cached view replays the opacity it was first painted with.
         let hidden = self.hidden(window, cx);
         let dissolving = theme.transparent && hidden > 0.;
         let tab = match self.tab {
+            SideTab::Playing => self.playing.clone().into_any_element(),
             SideTab::Members => self.members.clone().into_any_element(),
             SideTab::Comments => self.comments.clone().into_any_element(),
             _ if dissolving => self.aside.clone().into_any_element(),
@@ -271,20 +293,22 @@ impl Render for SidebarRight {
 
         Panel::new("sidebar-right", Side::Right, self.breadth())
             .limits(Pixels::ZERO, MAX_WIDTH)
-            .reach(super::cap(MIN_WIDTH, MAX_WIDTH, MIN_CONTENT, window))
+            // The page keeps a gutter on either side and the panel one beside the window's edge.
+            .reach(super::cap(
+                MIN_WIDTH,
+                MAX_WIDTH,
+                MIN_CONTENT + theme.metrics.gutter * 3.,
+                window,
+            ))
             .grip_above(super::Chrome::bottom(cx))
-            .clears_neighbour_scrollbar()
             .on_resize(cx.listener(|this, width: &Pixels, _, cx| {
                 this.resize
                     .drag_to(*width, this.width, Pixels::ZERO, MIN_WIDTH);
                 cx.notify();
             }))
-            // It lies on the chrome beside the page's sheet, which draws the only edge between
-            // them. Under a see-through window the workspace lays its fill before the sheet, so a
-            // blur at the sheet's edge finds the sidebar there rather than the desktop.
-            .when(!theme.transparent, |this| this.bg(theme.sidebar))
-            .rounded_br(foot)
-            .border_color(gpui::transparent_black())
+            .rounded(radius)
+            .panel_surface(cx)
+            .p(inset)
             .child(
                 div()
                     .relative()
@@ -307,8 +331,8 @@ impl Render for SidebarRight {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .rounded_br(foot)
-                                .bg(theme.sidebar)
+                                .rounded(radius)
+                                .bg(theme.background)
                                 .opacity(hidden),
                         )
                     }),

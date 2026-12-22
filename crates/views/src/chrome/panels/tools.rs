@@ -403,6 +403,7 @@ struct Side(SideTab);
 impl Tool for Side {
     fn label(&self) -> &'static str {
         match self.0 {
+            SideTab::Playing => "queue-now-playing",
             SideTab::Lyrics => "lyrics-title",
             SideTab::Queue => "queue-title",
             SideTab::Members => "members-title",
@@ -412,6 +413,7 @@ impl Tool for Side {
 
     fn icon(&self) -> &'static str {
         match self.0 {
+            SideTab::Playing => "icons/music.svg",
             SideTab::Lyrics => "icons/mic-vocal.svg",
             SideTab::Queue => "icons/list-music.svg",
             SideTab::Members => "icons/users-round-collaboration.svg",
@@ -427,7 +429,7 @@ impl Tool for Side {
             && match self.0 {
                 SideTab::Lyrics => sonora.settings.read(cx).lyrics_enabled(),
                 SideTab::Comments => sonora.comments.read(cx).available(cx),
-                SideTab::Queue | SideTab::Members => true,
+                SideTab::Playing | SideTab::Queue | SideTab::Members => true,
             }
     }
 
@@ -442,6 +444,8 @@ impl Tool for Side {
 
     fn press(&self, window: &mut Window, cx: &mut App) {
         match self.0 {
+            // no item stands for it: the panel falls back to it as another tab is put away
+            SideTab::Playing => {}
             SideTab::Lyrics => window.dispatch_action(Box::new(ToggleLyrics), cx),
             SideTab::Queue => window.dispatch_action(Box::new(ToggleQueue), cx),
             SideTab::Members => window.dispatch_action(Box::new(ShowMembers), cx),

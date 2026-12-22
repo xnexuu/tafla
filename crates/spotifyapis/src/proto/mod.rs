@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer};
 
 pub(super) mod access_point;
 pub mod browsita;
+pub mod canvaz;
 pub mod casita;
 pub mod collection;
 pub mod color_lyrics;
@@ -18,6 +19,7 @@ pub mod extended_metadata;
 pub mod list_read_service;
 pub(crate) mod login5;
 pub mod playlist_v2;
+pub mod presence_view;
 pub mod searchview;
 pub mod sequence_proxy;
 pub mod social_connect;

@@ -7,8 +7,9 @@
 | Area | Operations |
 | --- | --- |
 | Account | Browser sign-in with a loopback callback, saved grant validation, automatic token refresh, and regional service discovery |
-| Catalogue | Search tracks, albums, artists, and playlists. Fetch extended metadata in batches, read public profiles and their playlists, and fetch synced or unsynced lyrics. |
+| Catalogue | Search tracks, albums, artists, and playlists. Fetch extended metadata in batches, read public profiles and their playlists, and fetch synced or unsynced lyrics. Find a track's canvas (not yet checked against a live account). |
 | Discovery | Read personalized Home shelves and the Browse directory. Read projected Browse section entries through GetLists. |
+| Friends | Read what followed people are playing (not yet checked against a live account). |
 | Collection | Page through saved items, write collection changes, and update pins. |
 | Playlists | Read snapshots, summaries, and library pages. Batch field projections with GetLists. Create playlists, apply revision-bound edits, update the library list, and upload and register covers. |
 | Connect | Publish device state, deactivate or unregister a device, set remote volume, transfer playback, and send playback or queue commands. |

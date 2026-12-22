@@ -3,8 +3,7 @@ use std::time::Duration;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyView, App, Context, Corners, Div, Entity, FocusHandle, Pixels, Render, SpringConfig,
-    StyleRefinement, px,
+    AnyView, App, Context, Entity, FocusHandle, Pixels, Render, SpringConfig, StyleRefinement, px,
 };
 use gpui::{Window, deferred, div};
 use input::WORKSPACE_CONTEXT;
@@ -17,7 +16,7 @@ use ui::{
 
 use crate::chrome::{
     AppNotice, Chrome, Footing, Held, PlayerBar, SidebarLeft, SidebarRight, SwipeCue,
-    TitleBarOptions, foot_fade, sheet_cuts, sheet_edge,
+    TitleBarOptions, foot_fade, foot_radius, panel_radius,
 };
 use crate::shells::Shell;
 
@@ -28,9 +27,12 @@ const SLIDE: Duration = Duration::from_millis(200);
 /// How close the island's shift between the sheet's centre and the window's, or its glide on
 /// from where the pointer held it, has to come to its end to count as landed.
 const SHIFT_REST: f32 = 0.002;
-/// How tall the band the page fades out through under the island stands, as a multiple of the
-/// island's bar.
+/// How tall the band the page fades out through under the island stands, as a multiple of what
+/// the island covers of it.
 const ISLAND_FADE: f32 = 2.;
+/// How much of a sidebar's glass fill the page's panel keeps, so what lies on it stands on a
+/// fainter pane than the chrome around it.
+const PAGE_FILL: f32 = 0.4;
 
 pub(crate) struct Workspace {
     sidebar: Entity<SidebarLeft>,
@@ -251,7 +253,7 @@ impl Shell for Workspace {
             navigation: true,
             sidebar_open: self.sidebar.read(cx).is_open(),
             sidebar_right: Some(self.sidebar_right.read(cx).is_open()),
-            // The page lies on the chrome as a sheet with its own edge.
+            // The bar has no edge of its own: it stands on the ground the panels float over.
             border: false,
             sheet: true,
             content,
@@ -279,12 +281,12 @@ impl Render for Workspace {
             self.sidebar_right
                 .update(cx, |sidebar, cx| sidebar.settle(cx));
         }
-        let reserved = self.sidebar_right.read(cx).reserved_width();
+        let reserved = self.sidebar_right.read(cx).reserved_width(cx);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.adapt(reserved, window, cx));
         // Each sidebar beside the page slides out and back, and the page gives way as it goes.
-        let left_target = self.sidebar.read(cx).occupied_width();
-        let right_target = self.sidebar_right.read(cx).occupied_width(window);
+        let left_target = self.sidebar.read(cx).occupied_width(cx);
+        let right_target = self.sidebar_right.read(cx).occupied_width(window, cx);
         let left_slides = self.sidebar.read(cx).slides();
         let right_slides = self.sidebar_right.read(cx).slides();
         let left = self.left_slide.follow(left_target, left_slides, window, cx);
@@ -303,59 +305,32 @@ impl Render for Workspace {
         };
         let left_breadth = self.sidebar.read(cx).breadth();
         let right_breadth = self.sidebar_right.read(cx).breadth();
-        // While a sidebar slides the page fills the sheet on every frame and is laid out again
-        // at its width, as it is while the window is resized, so it never jumps or runs under a
-        // sidebar.
-        let place = move |this: Div| this.left(-overlay_width).right_0();
+        let theme = *cx.theme();
+        let gutter = theme.metrics.gutter;
 
+        // While a sidebar slides the page fills its panel on every frame and is laid out again at
+        // its width, as it is while the window is resized. Every width here counts the gutter
+        // between a sidebar and the window's edge, and `Chrome` takes off the page's own two.
         Chrome::publish((left, left_target), (right, right_target), reserved, cx);
         let covered = self.sidebar_right.read(cx).covers_content(window);
         let bar_height = PlayerBar::height(window, cx);
         let floating = PlayerBar::floating(window, cx);
-        // A floating island has no bar to stop the page at, so it runs under it too.
-        let underlap = self.settings.read(cx).player_bar_translucent() || floating;
-        let bottom = match underlap {
-            true => bar_height,
+        // The page and the sidebars stop above a bar along the window's foot. A floating island
+        // has none to stop them at, so they run on under it to a gutter off that foot, and the
+        // island covers all of its own height but that gutter.
+        let bottom = match floating {
+            true => bar_height - gutter,
             false => Pixels::ZERO,
         };
         Chrome::set_bottom(bottom, cx);
-        // The sheet meets the window's edge wherever no chrome lies beside it, rounding into a
-        // sidebar as it slides out, and its bottom runs under a translucent player bar to the
-        // window's foot. Pages pad against the corners the sheet lands with, and only the frame
-        // drawn here rounds along with a slide.
-        let beside = |shown: Pixels, breadth: Pixels| match breadth > Pixels::ZERO {
-            true => (shown / breadth).min(1.),
-            false => 0.,
-        };
-        // An overlaid sidebar floats over the page with an edge of its own and takes no room
-        // beside it, so the sheet stays square under it.
-        Chrome::set_sheet(
-            f32::from(left_target > Pixels::ZERO),
-            f32::from(right_target > Pixels::ZERO),
-            underlap,
-            cx,
-        );
-        let (corners, edges) = Chrome::sheet_shape(
-            beside(left, left_breadth),
-            beside(right, right_breadth),
-            underlap,
-            cx,
-        );
-        // Under a translucent bar the row, the sheet and the sidebars reach the window's bottom
-        // corners, so each rounds the corner it meets.
-        let foot = crate::chrome::foot_radius(window, cx);
-        let at_edge = |shown: Pixels| match shown == Pixels::ZERO {
-            true => foot,
-            false => Pixels::ZERO,
-        };
-        let sheet_left = corners.bottom_left.max(at_edge(left + overlay_width));
-        let sheet_right = corners.bottom_right.max(at_edge(right));
+        let corners = Chrome::sheet_corners(cx);
+        let round = panel_radius(cx);
         // A cached view is laid out from the style given here and its own root
         // style is never consulted, so it can only be cached while it is in the
         // flow at a width this knows: an overlaid sidebar places itself, and a
         // closed one hides itself and takes no space at all. A sliding one keeps its
-        // full width and shows only the part that has slid out, nothing on the frame a slide
-        // starts from, and is cached on either side so a slide never rebuilds what it moves.
+        // full width and moves in from past the window's edge, and is cached on either side so
+        // a slide never rebuilds what it moves.
         let sidebar = match overlay || (left == Pixels::ZERO && !self.sidebar.read(cx).is_open()) {
             true => self.sidebar.clone().into_any_element(),
             false => slid(
@@ -365,12 +340,13 @@ impl Render for Workspace {
                     .into_any_element(),
                 left,
                 left_breadth,
+                gutter,
                 true,
             ),
         };
         // The right one is cached out at rest too, laid out as its panel lays itself out, so
         // the page scrolling beside it or the lyrics sheet redrawing inside it leaves the rest of
-        // it be. Its render reads the player bar's overlap, whose change refreshes the window.
+        // it be. Its render reads what the island covers, whose change refreshes the window.
         let sidebar_right = match right == Pixels::ZERO && !self.sidebar_right.read(cx).is_open() {
             true => self.sidebar_right.clone().into_any_element(),
             false => slid(
@@ -385,6 +361,7 @@ impl Render for Workspace {
                     .into_any_element(),
                 right,
                 right_breadth,
+                gutter,
                 false,
             ),
         };
@@ -397,10 +374,10 @@ impl Render for Workspace {
                 .into_any_element(),
             false => header.into_any_element(),
         });
-        // An island centred on the page stands over the sheet as it is this frame, sliding with
-        // it as a sidebar comes and goes, and reaches over a sidebar only when the sheet is too
-        // narrow for it. One centred on the window takes the whole window for its sheet. A bar
-        // runs along the window's whole foot.
+        // An island centred on the page stands over it as it is this frame, sliding with it as a
+        // sidebar comes and goes, and reaches over a sidebar only when the page is too narrow for
+        // it. One centred on the window takes the whole window for its page. A bar runs along the
+        // window's whole foot.
         let viewport = window.viewport_size().width;
         let island = floating.then(|| {
             let page = self.settings.read(cx).player_bar_island_page();
@@ -431,7 +408,7 @@ impl Render for Workspace {
         }
         self.player_bar
             .update(cx, |bar, cx| bar.stand(island.map(|(_, width)| width), cx));
-        // While the island stands on the sheet clear of the sidebars, their floating buttons
+        // While the island stands over the page clear of the sidebars, their floating buttons
         // stand at their foot rather than above a bar that is not there.
         let (start, end) = (overlay_width + left, viewport - right);
         let over = island.is_some_and(|(at, width)| at < start || at + width > end);
@@ -450,7 +427,6 @@ impl Render for Workspace {
             true => 0.,
             false => hidden,
         };
-        let theme = *cx.theme();
         let backdrop = theme.background;
         // That price has to be paid for real, not merely accepted: opacity is baked
         // into a primitive as it is painted, and a cached view replays its primitives
@@ -502,32 +478,16 @@ impl Render for Workspace {
             .on_action(on_listing::<Deselect>(Listing::deselect))
             .on_action(on_listing::<Activate>(Listing::activate))
             .on_action(on_listing::<Remove>(Listing::remove))
+            // The ground the panels float over. The root lays none under a see-through workspace,
+            // and the title bar paints its own strip of it.
+            .bg(theme.background)
+            .rounded_b(foot_radius(window, cx))
             .child(
                 div()
                     .relative()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    // Under an opaque window the chrome backs the whole row. A see-through one
-                    // stacks the alpha of every fill laid over another, so there each sidebar and
-                    // the sheet paint only their own part of it.
-                    .when(!theme.transparent, |this| this.bg(theme.sidebar))
-                    .rounded_b(foot)
-                    // The right sidebar comes after the sheet, so a blur on the page would find
-                    // nothing painted beside its right edge yet and let the desktop through
-                    // there. Its fill is laid first instead.
-                    .when(theme.transparent && right > Pixels::ZERO, |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .right_0()
-                                .w(right)
-                                .rounded_br(foot)
-                                .bg(theme.sidebar),
-                        )
-                    })
                     .when(!overlay, |this| this.child(sidebar))
                     .child(
                         div()
@@ -537,16 +497,15 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .ml(overlay_width)
-                            // The page lies on the chrome as a sheet. Its fill stops at the
-                            // curve of each rounded corner, where the sheet's cuts lay the
-                            // chrome's colour instead.
-                            .bg(theme.background)
-                            .rounded_tl(corners.top_left)
-                            .rounded_tr(corners.top_right)
-                            .rounded_bl(sheet_left)
-                            .rounded_br(sheet_right)
-                            .when(overlay, |this| this.overflow_hidden())
+                            // The page keeps a gutter on either side whatever stands beside it, so
+                            // a sidebar only brings the one between it and the window's edge.
+                            .mx(gutter)
+                            .mb(gutter)
+                            // The page lies on a pane of its own. GPUI cannot clip it to the pane's
+                            // corners, so what a page paints up to its edges takes their curve from
+                            // `Chrome::sheet_corners`.
+                            .rounded(round)
+                            .bg(theme.panel_fill().opacity(PAGE_FILL))
                             .when(covered, |this| this.hidden())
                             // A two-finger swipe across the page steps through its history,
                             // as in a browser.
@@ -567,9 +526,7 @@ impl Render for Workspace {
                                     .child(
                                         div()
                                             .absolute()
-                                            .map(place)
-                                            .top_0()
-                                            .bottom_0()
+                                            .inset_0()
                                             .flex()
                                             .flex_col()
                                             .map(|this| match dissolving {
@@ -582,47 +539,48 @@ impl Render for Workspace {
                                         this.child(
                                             div()
                                                 .absolute()
-                                                .left_0()
-                                                .right_0()
-                                                .top_0()
-                                                .bottom_0()
+                                                .inset_0()
+                                                .rounded(round)
                                                 .bg(backdrop)
                                                 .opacity(scrim),
                                         )
                                     })
-                                    // The corners are cut before the header, whose veil blurs
-                                    // what lies under it and would read the window unpainted
-                                    // past their curve.
-                                    .child(sheet_cuts(corners, cx))
                                     // The header comes last, so it paints over the page and
-                                    // the scrim, and spans the same width the page does
-                                    // beneath an overlaid sidebar.
+                                    // the scrim.
                                     .when_some(header, |this, header| {
                                         this.child(
-                                            div().absolute().map(place).top_0().child(header),
+                                            div()
+                                                .absolute()
+                                                .top_0()
+                                                .left_0()
+                                                .right_0()
+                                                .child(header),
                                         )
                                     }),
                             )
                             .when(floating, |this| {
                                 // the page blurs and fades under the island, as it passes
                                 // behind it rather than through it
-                                let ground = cx.theme().background;
-                                let band = bar_height * ISLAND_FADE;
                                 this.child(foot_fade(
-                                    band,
-                                    bar_height,
-                                    ground,
-                                    Corners {
-                                        bottom_left: sheet_left,
-                                        bottom_right: sheet_right,
-                                        ..Corners::default()
-                                    },
+                                    bottom * ISLAND_FADE,
+                                    bottom,
+                                    backdrop,
+                                    corners,
                                     window,
                                     cx,
                                 ))
                             })
                             .child(self.swipe_cue.clone())
-                            .child(sheet_edge(corners, edges, cx)),
+                            // The pane's hairline is drawn over the page, so nothing a page paints
+                            // to its edge covers it, and takes no room from its layout.
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .rounded(round)
+                                    .border_1()
+                                    .border_color(theme.panel_edge()),
+                            ),
                     )
                     .child(sidebar_right)
                     .when(overlay, |this| this.child(self.sidebar.clone())),
@@ -630,10 +588,9 @@ impl Render for Workspace {
             .child(
                 div()
                     .relative()
-                    .map(|bar| match (island, underlap) {
-                        (Some((left, width)), _) => bar.absolute().bottom_0().left(left).w(width),
-                        (None, true) => bar.absolute().left_0().right_0().bottom_0(),
-                        (None, false) => bar,
+                    .map(|bar| match island {
+                        Some((left, width)) => bar.absolute().bottom_0().left(left).w(width),
+                        None => bar,
                     })
                     // The bar draws alone as its clocks tick. The workspace reads nothing of its
                     // state but whether the pointer holds the island, which the bar announces.
@@ -650,29 +607,27 @@ impl Render for Workspace {
     }
 }
 
-/// Shows `shown` of a sidebar `breadth` wide, cut along the side facing the page so it seems to
-/// slide in from the window's edge, `leading` for the left one. A sidebar all the way out is laid
-/// out as it is, so its edge grip can reach over the page.
+/// Stands a sidebar's panel, `breadth` wide, in the `shown` stretch of the row it has slid out
+/// to, `leading` for the left one. The stretch counts the `gutter` between the panel and the
+/// window's edge, and the panel holds to the end facing the page, so it slides in from past that
+/// edge and nothing has to cut it: a cut would square off its corners and its resize grip.
 fn slid(
     sidebar: gpui::AnyElement,
     shown: Pixels,
     breadth: Pixels,
+    gutter: Pixels,
     leading: bool,
 ) -> gpui::AnyElement {
-    if shown >= breadth {
-        return sidebar;
-    }
     div()
         .relative()
         .flex_none()
         .h_full()
         .w(shown)
-        .overflow_hidden()
         .child(
             div()
                 .absolute()
                 .top_0()
-                .bottom_0()
+                .bottom(gutter)
                 .w(breadth)
                 .map(|this| match leading {
                     true => this.right_0(),

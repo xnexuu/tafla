@@ -431,6 +431,7 @@ impl Root {
                 let settings = settings.read(cx);
                 let look = Look {
                     tint: cx.theme().tint,
+                    tint_secondary: cx.theme().tint_secondary,
                     ..settings.look()
                 };
                 let overrides = settings.theme_overrides();
@@ -687,7 +688,8 @@ impl Root {
 
     /// Tells the adaptive theme and the wake lock whether fullscreen is up. The ambient
     /// background is painted out of the cover's hues, so fullscreen samples the cover even with
-    /// the adaptive theme off, and leaving drops the tint again.
+    /// the adaptive theme off, and leaving drops the tint again unless the field stays on behind
+    /// the workspace.
     fn announce_fullscreen(&self, fullscreen: bool, cx: &mut Context<Self>) {
         self.adaptive
             .update(cx, |adaptive, cx| adaptive.set_fullscreen(fullscreen, cx));
@@ -1145,9 +1147,8 @@ impl Root {
             self.shells
                 .fullscreen
                 .update(cx, |fullscreen, cx| fullscreen.set_shown(opening, cx));
-            if opening {
-                self.ambient.update(cx, |ambient, _| ambient.enter());
-            }
+            self.ambient
+                .update(cx, |ambient, cx| ambient.set_fullscreen(opening, cx));
         }
         // Leaving settings is what clears the note about the last scan, so every move tells it.
         let settings = destination.in_settings();
@@ -1456,9 +1457,12 @@ impl Render for Root {
         let theme = *cx.theme();
         window.set_rem_size(theme.font_size);
         window.set_zoom(Sonora::global(cx).settings.read(cx).interface_scale(), cx);
-        // An image behind the window covers it whole, so the desktop never shows through and
-        // the window is opaque to it however thin its fills are.
-        let backed = self.wallpaper.follow(window, cx);
+        // An image or the ambient field behind the window covers it whole, so the desktop never
+        // shows through and the window is opaque to it however thin its fills are. A live field
+        // lies under both shells from the one place the image would, so a move between them
+        // leaves it where it is and only the shells trade places over it.
+        let live = Sonora::global(cx).settings.read(cx).live_field();
+        let backed = self.wallpaper.follow(window, cx) || live;
         ui::Backed::set(backed, cx);
         let appearance = ui::backdrop(theme.blur_window, theme.transparent && !backed);
         if self.background != Some(appearance) {
@@ -1536,7 +1540,7 @@ impl Render for Root {
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let radius: Option<gpui::Pixels> = None;
 
-        // The ambient field covers the window whole and carries the window's own opacity, so
+        // Behind fullscreen the ambient field covers the window whole and carries the window's own opacity, so
         // the page colour under it would only stack a second alpha beneath that and leave a
         // see-through fullscreen reading nearly solid.
         let ambient = matches!(self.view, RootView::Fullscreen) && ambient::shown(cx);
@@ -1633,6 +1637,12 @@ impl Render for Root {
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
         let parted = self.parted.unwrap_or(theme);
         let bar = ui::snapped(theme.metrics.title_bar, window);
+        // How much a shell's own ground covers of what the two shells stand on. Over a live field
+        // neither brings one, so they simply cross-fade.
+        let ground = |theme: &Theme| match live {
+            true => 0.,
+            false => theme.background.a,
+        };
         // While fullscreen opens, the workspace it leaves stays whole under the title bar and the
         // player's ground fades in over it. gpui fades each primitive on its own rather than a
         // subtree as one, so fading the workspace out instead would keep its stacked panels
@@ -1645,8 +1655,8 @@ impl Render for Root {
             div()
                 .absolute()
                 .inset_0()
-                .when(dissolving, |this| {
-                    this.opacity(stacked(1. - zooming, theme.background.a))
+                .when(dissolving || live, |this| {
+                    this.opacity(stacked(1. - zooming, ground(&theme)))
                 })
                 .child(parting(
                     &parted,
@@ -1659,7 +1669,7 @@ impl Render for Root {
                     self.shells.workspace.clone(),
                 ))
         });
-        let arriving = opening.then(|| {
+        let arriving = (opening && !live).then(|| {
             div()
                 .absolute()
                 .inset_0()
@@ -1684,7 +1694,7 @@ impl Render for Root {
                     .flex_1()
                     .min_h_0()
                     .when(hidden > 0. && dissolving, |this| {
-                        this.opacity(stacked(hidden, parted.background.a))
+                        this.opacity(stacked(hidden, ground(&parted)))
                     })
                     .when(zooming > 0., |this| {
                         this.layer_opacity(1. - zooming).occlude()
@@ -1731,11 +1741,13 @@ impl Render for Root {
                             &parted,
                             bar,
                             radius,
-                            match ambient::shown(cx) {
-                                true => Some(Ground::Field(self.ambient.clone())),
+                            match (live, ambient::shown(cx)) {
+                                // A live field is under both shells already.
+                                (true, _) => None,
+                                (false, true) => Some(Ground::Field(self.ambient.clone())),
                                 // The root lays no page colour under a see-through workspace,
                                 // so the player brings its own as it fades.
-                                false => grounded.then_some(Ground::Page),
+                                (false, false) => grounded.then_some(Ground::Page),
                             },
                             self.shells.fullscreen.clone(),
                         )),
@@ -1854,20 +1866,25 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ShowMembers, _, cx| this.reveal_side(SideTab::Members, cx)),
             )
-            // The background image lies under all of it and takes the page colour over itself.
+            // The background image or the live field lies under all of it and takes the page
+            // colour over itself. The sign-in screen covers the window with a field of its own.
             .when(backed, |this| {
-                this.child(
-                    self.wallpaper
-                        .layer(radius, paged.then_some(theme.background), cx),
-                )
+                this.child(self.wallpaper.layer(
+                    radius,
+                    (live && !show_sign_in).then(|| self.ambient.clone()),
+                    paged.then_some(theme.background),
+                    cx,
+                ))
             })
             .on_action(
                 cx.listener(|this, _: &ToggleComments, _, cx| {
                     this.show_side(SideTab::Comments, cx)
                 }),
             )
-            // The ambient background sits behind everything, title bar included.
-            .when(ambient && !opening, |this| this.child(self.ambient.clone()))
+            // Fullscreen's own ambient background sits behind everything, title bar included.
+            .when(ambient && !opening && !live, |this| {
+                this.child(self.ambient.clone())
+            })
             .children(leaving)
             .children(arriving)
             // The sign-in screen fills the whole window, under the bar.
@@ -1884,7 +1901,7 @@ impl Render for Root {
                     // the rest of the workspace rather than standing whole under the player
                     // leaving.
                     .when(hidden > 0. && grounded, |this| {
-                        this.opacity(stacked(hidden, parted.background.a))
+                        this.opacity(stacked(hidden, ground(&parted)))
                     })
                     .child(
                         self.title_bar.clone().cached(

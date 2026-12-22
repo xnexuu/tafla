@@ -22,12 +22,14 @@ common-copy = Kopiuj
 common-paste = Wklej
 common-show-all = Pokaż wszystkie
 common-show-less = Pokaż mniej
+common-open-named = Otwórz: { $name }
+shelf-earlier = Wcześniej
 common-local-files = Pliki lokalne
 common-server-address = Adres serwera
 common-api-key = Klucz API
 common-not-now = Nie teraz
 common-not-connected = Niepodłączone
-common-sonora = Sonora
+common-sonora = Tafla
 common-more-count = +{ $count }
 option-variants = Warianty: { $name }
 table-sorted-ascending = Posortowano rosnąco
@@ -54,17 +56,21 @@ runtime-hours = { $hours } h { $minutes } min
 
 # navigation
 nav-history = Ostatnie
+nav-releases = Nowe wydania
 nav-home = Strona główna
+nav-new = Wybór redakcji
 nav-search = Szukaj
 nav-library = Twoja biblioteka
 sidebar-library = Biblioteka
 nav-settings = Ustawienia
 account-manage = Zarządzaj kontami
+account-spotify-web = Zarządzaj kontem Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Utwory
 nav-albums = Albumy
 nav-playlists = Playlisty
 nav-artists = Wykonawcy
+nav-radio = Radio
 nav-local = Muzyka lokalna
 nav-back = Wstecz
 nav-forward = Dalej
@@ -112,7 +118,7 @@ downloads-cancel-all = Anuluj wszystkie pobierania
 app-sign-out = Wyloguj się
 app-quit = Zakończ
 app-settings = Ustawienia…
-app-hide = Ukryj Sonora
+app-hide = Ukryj Tafla
 app-hide-others = Ukryj pozostałe
 app-show-all = Pokaż wszystkie
 app-edit = Edycja
@@ -125,7 +131,7 @@ window-maximize = Maksymalizuj
 window-restore = Przywróć
 
 # tray menu
-tray-show = Pokaż Sonorę
+tray-show = Pokaż Taflę
 tray-play = Odtwarzaj
 tray-pause = Wstrzymaj
 
@@ -188,6 +194,9 @@ kind-song = Utwór
 kind-artist = Wykonawca
 kind-album = Album
 kind-playlist = Playlista
+kind-folder = Folder
+kind-station = Stacja radiowa
+kind-provider-station = Stacja
 
 # song languages
 language-ar = Arabski
@@ -218,6 +227,18 @@ count-tracks =
         [one] { $count } utwór
         [few] { $count } utwory
        *[other] { $count } utworów
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } playlista
+        [few] { $count } playlisty
+       *[other] { $count } playlist
+    }
+count-folders =
+    { $count ->
+        [one] { $count } folder
+        [few] { $count } foldery
+       *[other] { $count } folderów
     }
 
 # dates

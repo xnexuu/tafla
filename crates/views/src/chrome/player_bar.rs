@@ -25,25 +25,27 @@ use crate::chrome::panels;
 use crate::chrome::sessions_button::SessionsButton;
 use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{jam, members};
+use crate::chrome::{panel_radius, row_radius};
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::menus::ItemMenu;
 use crate::shared::now_playing::track_details;
 use crate::shared::pins::Pinned as _;
 use crate::shared::seek::moved;
 use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
-use crate::shared::transport::Transport;
+use crate::shared::transport::{PLAY_SIDE, Transport};
 use crate::shared::volume::{RisingVolume, VolumeHost, rising_volume, volume_slider};
 
-const SEEK_MAX: f32 = 560.;
+const SEEK_MAX: f32 = 520.;
 const VOLUME_WIDTH: f32 = 110.;
 /// The least a volume slider that gives way to the seek bar shrinks to.
 const VOLUME_TIGHT: f32 = 72.;
 /// How wide a small icon button draws: `SMALL_INSET` on each side of a 16 px icon. Every button
-/// on the classic bar's right side is one, the sessions picker included.
+/// on the classic bar's right side is one, the sessions picker included, and every one of the
+/// transport's but the larger play button.
 const ICON_BUTTON: f32 = 32.;
 /// The icon inside one of those buttons.
 const ICON_GLYPH: f32 = 16.;
-/// The classic bar's spacing in rems: its `px_5` at either end, its `gap_4` between the three
+/// The classic bar's spacing in rems: its inset at either end, its `gap_4` between the three
 /// columns, the right side's `gap_2` between its groups, the `gap_1` between the panel buttons
 /// and the volume group's `gap_1` between the mute button and the slider.
 const BAR_PAD: f32 = 1.25;
@@ -84,8 +86,8 @@ const ISLAND_CLEAR: f32 = 1.5;
 /// The widest the island grows in every layout, so it stays a pill on a wide sheet rather than a
 /// bar.
 const ISLAND_MAX: f32 = 800.;
-/// The width of the line drawn along the top of a see-through bar, which takes no room.
-const EDGE: Pixels = px(1.);
+/// How far the large cover stands in from the top and the foot of the bar's panel, in pads.
+const COVER_INSET: f32 = 1.5;
 /// How tall the seek bar's hit area stands, in pads, as `ui::Scrubber` lays it out. Its line
 /// sits in the middle of it.
 const SEEK_HIT: f32 = 3.;
@@ -437,6 +439,8 @@ impl PlayerBar {
             true => t!("song-view-album"),
             false => SharedString::from(track.album.clone()),
         });
+        // The large cover curves with the panel it stands in. A thumbnail keeps the theme's own.
+        let rounded = (artwork > theme.metrics.row + theme.metrics.pad).then(|| row_radius(cx));
         let stamp = members::picked_by(cx).filter(|_| !away).map(|added| {
             let ring = match self.settings.read(cx).player_bar_translucent() {
                 true => theme.popover,
@@ -467,9 +471,11 @@ impl PlayerBar {
                 // while that one is in the air.
                 Flight::new(
                     "now-playing-cover",
-                    div()
-                        .when(away, |this| this.invisible())
-                        .child(Artwork::new(cover).size(artwork)),
+                    div().when(away, |this| this.invisible()).child(
+                        Artwork::new(cover)
+                            .size(artwork)
+                            .when_some(rounded, Artwork::corner_radius),
+                    ),
                 )
                 .seen_as(COVER_FLIGHT)
                 // The island rides along with the sheet as a sidebar slides, and a cover that flew
@@ -541,7 +547,7 @@ impl PlayerBar {
             || (layout == PlayerBarLayout::Minimal && !Self::stacked(window, layout))
     }
 
-    /// How tall `layout` stands in one row along the window's foot.
+    /// How tall the panel of `layout` stands in one row along the window's foot.
     fn row_height(layout: PlayerBarLayout, cx: &App) -> Pixels {
         let metrics = cx.theme().metrics;
         match layout {
@@ -561,9 +567,25 @@ impl PlayerBar {
         metrics.thumb.max(lines) + metrics.pad * (LINE_DROP + MINIMAL_INSET) * 2.
     }
 
-    /// How wide the row of the bar along the window's foot is inside its padding.
-    fn strip_row(window: &Window) -> Pixels {
-        window.viewport_size().width - window.rem_size() * BAR_PAD * 2.
+    /// How wide the row of the bar along the window's foot is inside its panel's padding.
+    fn strip_row(window: &Window, cx: &App) -> Pixels {
+        window.viewport_size().width
+            - cx.theme().metrics.gutter * 2.
+            - Self::strip_lead(window, cx)
+            - window.rem_size() * BAR_PAD
+    }
+
+    /// The padding before what starts the bar along the window's foot: as far in as a large
+    /// cover stands from the panel's top and foot, so it sits evenly in the round corner, and
+    /// the inset of the other end before anything smaller.
+    fn strip_lead(window: &Window, cx: &App) -> Pixels {
+        let layout = Self::layout(cx);
+        let large = !Self::stacked(window, layout)
+            && matches!(layout, PlayerBarLayout::Classic | PlayerBarLayout::Centered);
+        match large {
+            true => cx.theme().metrics.pad * COVER_INSET,
+            false => window.rem_size() * BAR_PAD,
+        }
     }
 
     /// The clear space the island keeps around its pill, above and below as on the sheet's
@@ -584,7 +606,7 @@ impl PlayerBar {
         match layout {
             PlayerBarLayout::Minimal => {
                 Self::island_pad(pill, cx) * 2.
-                    + Self::transport_width(window)
+                    + Self::transport_width(window, cx)
                     + rem * MINIMAL_GAP * 2.
                     + cx.theme().metrics.cover * MINIMAL_MIDDLE
                     + Self::rising_side(window, cx)
@@ -594,16 +616,19 @@ impl PlayerBar {
                 let row = Self::island_lead(pill, cx)
                     + Self::island_pad(pill, cx)
                     + rem * COLUMN_GAP * 2.
-                    + Self::transport_width(window)
+                    + Self::transport_width(window, cx)
                     + Self::rising_side(window, cx) * 2.;
                 Self::one_row(layout).least().max(row)
             }
         }
     }
 
-    /// How wide the small transport stands: five icon buttons `TRANSPORT_GAP` apart.
-    fn transport_width(window: &Window) -> Pixels {
-        px(ICON_BUTTON) * 5. + window.rem_size() * TRANSPORT_GAP * 4.
+    /// How wide the transport stands: four icon buttons around the play button, all
+    /// `TRANSPORT_GAP` apart.
+    fn transport_width(window: &Window, cx: &App) -> Pixels {
+        px(ICON_BUTTON) * 4.
+            + cx.theme().metrics.control * PLAY_SIDE
+            + window.rem_size() * TRANSPORT_GAP * 4.
     }
 
     /// How wide the bar's right side stands with its volume folded into a button: the icon
@@ -673,19 +698,25 @@ impl PlayerBar {
         wanted && !Self::stacked(window, layout) && room >= Self::island_least(layout, window, cx)
     }
 
-    /// How far below its place in a full-height bar the fullscreen button sits, which is where
-    /// a stacked or compact bar puts it. The fullscreen player drops its own corner by as
-    /// much, so the button stays under the pointer when the player opens and closes.
+    /// How far below the middle of a full-height bar on the window's foot the fullscreen button
+    /// sits, negative where it sits higher, as it does in a panel standing a gutter off that foot.
+    /// The fullscreen player moves its own corner by as much, so the button stays under the
+    /// pointer when the player opens and closes.
     pub(crate) fn fullscreen_drop(window: &Window, cx: &gpui::App) -> Pixels {
         let theme = *cx.theme();
         let layout = Self::layout(cx);
-        let spare = theme.metrics.player_bar - Self::height(window, cx);
+        // The island counts its clear space on both sides, and the panel only the gutter under it.
+        let above = match Self::floating(window, cx) {
+            true => Pixels::ZERO,
+            false => theme.metrics.gutter,
+        };
+        let spare = theme.metrics.player_bar - Self::height(window, cx) - above;
         let drop = match Self::stacked(window, layout) {
             // The button's row is centred under the cover's row and the gap between the two.
             true => spare + theme.metrics.row + window.rem_size() * STACK_GAP,
             false => spare,
         };
-        ui::snapped((drop / 2.).max(Pixels::ZERO), window)
+        ui::snapped(drop / 2., window)
     }
 
     /// The padding inside the island's round ends, which centres a control's height on the curve
@@ -724,8 +755,9 @@ impl PlayerBar {
         }
     }
 
-    /// The height of a bar along the window's foot in the layout it has at this width, which the
-    /// narrow fullscreen player gives its own bar whether or not the workspace's floats.
+    /// The height of a bar along the window's foot in the layout it has at this width, with the
+    /// gutter under its panel. The narrow fullscreen player gives its own bar the same whether or
+    /// not the workspace's floats.
     pub(crate) fn strip_height(window: &Window, cx: &gpui::App) -> Pixels {
         let theme = *cx.theme();
         let layout = Self::layout(cx);
@@ -733,7 +765,7 @@ impl PlayerBar {
             true => theme.metrics.player_bar + theme.metrics.pad * 3.,
             false => Self::row_height(layout, cx),
         };
-        ui::snapped(height, window)
+        ui::snapped(height + theme.metrics.gutter, window)
     }
 
     /// How many icon buttons one of the bar's slots stands: its items that have something to
@@ -799,7 +831,7 @@ impl PlayerBar {
     /// How a bar along the window's foot draws its volume control at this width, in whatever
     /// layout it has. The narrow fullscreen player draws its own the same way.
     pub(crate) fn volume(window: &Window, cx: &App) -> Volume {
-        Self::volume_in(Self::strip_row(window), window, cx)
+        Self::volume_in(Self::strip_row(window, cx), window, cx)
     }
 
     /// How the bar draws its volume control with `row` across inside its padding.
@@ -817,15 +849,16 @@ impl PlayerBar {
     }
 
     /// How big the playing cover draws in a bar along the window's foot at this width: a
-    /// thumbnail in an unstacked compact or minimal bar, which leave no height for more, and a
-    /// row's height everywhere else.
+    /// thumbnail in an unstacked compact or minimal bar, which leave no height for more, a row's
+    /// height in a stacked one, and nearly the panel's own everywhere else.
     pub(crate) fn cover_side(window: &Window, cx: &App) -> Pixels {
         let theme = cx.theme();
         let layout = Self::layout(cx);
         let small = matches!(layout, PlayerBarLayout::Compact | PlayerBarLayout::Minimal);
-        let side = match small && !Self::stacked(window, layout) {
-            true => theme.metrics.thumb,
-            false => theme.metrics.row,
+        let side = match (Self::stacked(window, layout), small) {
+            (true, _) => theme.metrics.row,
+            (false, true) => theme.metrics.thumb,
+            (false, false) => theme.metrics.player_bar - theme.metrics.pad * COVER_INSET * 2.,
         };
         ui::snapped(side, window)
     }
@@ -860,62 +893,44 @@ impl PlayerBar {
         Chrome::window_room(window).fits(Room::Snug)
     }
 
-    /// Gives `base` the bar's ground: the frosted surface or the secondary colour the settings
-    /// pick, the border along its top and the window's bottom corners. The narrow fullscreen
-    /// player stands its own bar on the same ground, so the two draw alike to the pixel. A
-    /// floating island is a raised pill instead, edged all round, shadowed and clear of the
-    /// window's corners. Under square corners it keeps square corners too.
+    /// Gives `base` the bar's ground. Along the window's foot that is one of the workspace's glass
+    /// panels, a gutter in from the window's edges: `base` spans the whole foot, so the panel is
+    /// a child drawn before the bar's content and [`frame`](Self::frame) pads the content into
+    /// it. A floating island is a raised pill instead, frosted or solid as the settings pick,
+    /// edged all round and shadowed. Under square corners both are square too.
     pub(crate) fn surface(base: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         let theme = *cx.theme();
-        let transparent = Sonora::global(cx)
-            .settings
-            .read(cx)
-            .player_bar_translucent();
-        let island = Self::floating(window, cx);
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let radius = crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window);
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let radius: Option<Pixels> = {
-            let _ = window;
-            None
-        };
-        base.when_some(radius.filter(|_| !island), |this, radius| {
-            this.rounded_b(radius)
-        })
-        .when_else(
-            transparent,
-            |this| this.bar_surface(cx).text_color(theme.popover_foreground),
-            |this| match island {
-                true => this.bg(theme.popover).text_color(theme.popover_foreground),
-                false => this.bg(theme.sidebar),
-            },
-        )
-        // Glass over the page needs an edge, while an opaque bar is chrome that the sheet's own
-        // edge already parts from the page. The line is a child drawn before the bar's content
-        // rather than a border, since gpui paints a border over children and it would cut through
-        // the volume bubble that rises past the top of a compact bar. It takes no room, so the
-        // bar's content sits where it does on an opaque bar.
-        .when(transparent && !island, |this| {
-            this.child(
+        if !Self::floating(window, cx) {
+            let gutter = theme.metrics.gutter;
+            return base.child(
                 div()
                     .absolute()
                     .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(EDGE)
-                    .bg(theme.border),
-            )
-        })
-        .when(island, |this| {
-            this.when_else(
-                theme.radius == px(0.),
-                |this| this.rounded_none(),
-                |this| this.rounded_full(),
-            )
-            .border_1()
-            .border_color(theme.border)
-            .shadow_md()
-        })
+                    .left(gutter)
+                    .right(gutter)
+                    .bottom(gutter)
+                    .rounded(panel_radius(cx))
+                    .panel_surface(cx),
+            );
+        }
+        let translucent = Sonora::global(cx)
+            .settings
+            .read(cx)
+            .player_bar_translucent();
+        base.when_else(
+            translucent,
+            |this| this.bar_surface(cx),
+            |this| this.bg(theme.popover),
+        )
+        .text_color(theme.popover_foreground)
+        .when_else(
+            theme.radius == px(0.),
+            |this| this.rounded_none(),
+            |this| this.rounded_full(),
+        )
+        .border_1()
+        .border_color(theme.border)
+        .shadow_md()
     }
 
     /// How much room the cover takes beside the title right now, which [`ShellSwap`] sets.
@@ -943,15 +958,23 @@ impl PlayerBar {
     }
 
     /// Gives `base` the height and padding of a bar along the window's foot in the layout it has
-    /// at this width.
+    /// at this width. The padding counts the gutter around the panel [`surface`](Self::surface)
+    /// draws.
     fn frame(base: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         let layout = Self::layout(cx);
+        let metrics = cx.theme().metrics;
+        let inset = match Self::stacked(window, layout) {
+            true => metrics.pad,
+            false => Pixels::ZERO,
+        };
         base.flex()
             .w_full()
             .h(Self::strip_height(window, cx))
             .flex_none()
-            .px_5()
-            .when(Self::stacked(window, layout), |this| this.py_2())
+            .pl(metrics.gutter + Self::strip_lead(window, cx))
+            .pr(metrics.gutter + window.rem_size() * BAR_PAD)
+            .pt(inset)
+            .pb(metrics.gutter + inset)
     }
 
     /// Lays `parts` out in `base` as a bar along the window's foot is laid out at this width,
@@ -964,7 +987,7 @@ impl PlayerBar {
         cx: &App,
     ) -> Stateful<Div> {
         let base = Self::frame(base, window, cx);
-        Self::lay_out(base, parts, Self::strip_row(window), None, window, cx)
+        Self::lay_out(base, parts, Self::strip_row(window, cx), None, window, cx)
     }
 
     /// Lays `parts` out in `base`, already sized and padded with `row` across inside, the way
@@ -1091,7 +1114,7 @@ impl Render for PlayerBar {
             true => {
                 let left = Self::cover(window, cx)
                     + window.rem_size() * WING_GAP
-                    + Self::transport_width(window);
+                    + Self::transport_width(window, cx);
                 left.max(Self::rising_side(window, cx))
             }
             false => theme.metrics.control * 4. + px(VOLUME_WIDTH) + theme.metrics.pad * 3.,
@@ -1154,7 +1177,7 @@ impl Render for PlayerBar {
                 let base = base.flex().w_full().h(pill).flex_none().pl(lead).pr(pad);
                 (base, span - clear * 2. - pad - lead)
             }
-            false => (Self::frame(base, window, cx), Self::strip_row(window)),
+            false => (Self::frame(base, window, cx), Self::strip_row(window, cx)),
         };
 
         let context_menu = self.context_menu.clone().map(|(track, position)| {
@@ -1169,9 +1192,6 @@ impl Render for PlayerBar {
         let content = match (stacked, layout) {
             (false, PlayerBarLayout::Centered) => base
                 .items_center()
-                // The island's pill is only as tall as the slim line lets it be, with no room
-                // for a bar's padding.
-                .when(!floating, |this| this.py(theme.metrics.pad))
                 .gap_3()
                 .child(
                     div()

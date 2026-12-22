@@ -2,6 +2,7 @@
 queue-title = Kolejka
 queue-history = Historia
 queue-now-playing = Teraz odtwarzane
+playing-open-lyrics = Otwórz tekst
 queue-from = Z
 queue-from-radio = Radio { $name }
 queue-next-in-queue = Następne w kolejce
@@ -62,6 +63,8 @@ devices-jam-invite-detail = { $count ->
 }
 devices-jam-invite-join = Dołącz
 player-sessions = Sesje
+player-session-looking = Szukamy { $name } w twoim serwisie
+player-session-held = Czekamy, aż Sesja przejdzie dalej po { $name }
 devices-spotify-jams = Jamy Spotify
 devices-session-start = Rozpocznij Sesję
 devices-session-join = Dołącz do Sesji…
@@ -88,6 +91,7 @@ fullscreen-panels = Widoki Teraz odtwarzane
 
 # play button
 play-pause = Wstrzymaj
+play-stop = Zatrzymaj
 play-resume = Wznów
 signal-path-codec-alac = ALAC
 signal-path-codec-pcm = PCM

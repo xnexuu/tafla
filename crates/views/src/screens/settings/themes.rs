@@ -38,14 +38,13 @@ impl SettingsView {
     /// is gone keeps a card of its own, chosen and disabled, so the page says what became of it.
     pub(super) fn theme_cards(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
-        let (selected, chosen_family, adaptive, families) = {
+        let (selected, chosen_family, families) = {
             let settings = self.settings.read(cx);
             (
                 settings.theme().to_owned(),
                 settings
                     .theme_variant()
                     .map(|(family, _)| family.id.clone()),
-                settings.adaptive_theme(),
                 settings.theme_families().to_vec(),
             )
         };
@@ -63,7 +62,7 @@ impl SettingsView {
                     Entry::Kind(kind) => kind.id() == selected,
                     Entry::Family(family) => chosen_family.as_ref() == Some(&family.id),
                 };
-                self.theme_card(entry, chosen, adaptive, (place, count), cx)
+                self.theme_card(entry, chosen, (place, count), cx)
             })
             .collect::<Vec<_>>();
 
@@ -129,7 +128,6 @@ impl SettingsView {
         &self,
         entry: Entry,
         chosen: bool,
-        adaptive: bool,
         (place, count): (usize, usize),
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -190,11 +188,6 @@ impl SettingsView {
                         .thumb(sliced(&palettes, radius, 1.))
                         .label(label)
                         .selected(chosen)
-                        .disabled(adaptive)
-                        .when(adaptive, |card| {
-                            card.tooltip("settings-theme-unavailable")
-                                .aria_description(t!("settings-theme-unavailable"))
-                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let overrides = this.settings.update(cx, |settings, cx| {
                                 settings.set_theme_family(&id, cx);

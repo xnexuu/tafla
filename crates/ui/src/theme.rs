@@ -72,6 +72,31 @@ const HEADER_WEIGHT: f32 = 0.5;
 /// opaque; they ease in across this stretch instead.
 const CLEAR_RAMP: f32 = 0.1;
 
+/// What the page and the chrome keep of their own colour over the ambient field. The field is
+/// already veiled towards the theme, so anything more would only bury its colours.
+const FIELD_GROUND: f32 = 0.1;
+/// The `Theme::opacity` over the ambient field, for the few fills that have to hide what scrolls
+/// under them, such as the player bar's and a pinned table head's.
+const FIELD_OPACITY: f32 = 0.85;
+/// The most any surface keeps of itself over the ambient field, so the solid fills of a theme
+/// file do not stand on the glass as slabs.
+const FIELD_FILL: f32 = 0.45;
+/// The most a table's head tints the glass it rests on.
+const FIELD_HEAD: f32 = 0.12;
+/// How light secondary text is over the ambient field, on a dark theme and on a light one. The
+/// greys tuned for a flat page sink into a coloured one.
+const FIELD_TEXT_DARK: f32 = 0.8;
+const FIELD_TEXT_LIGHT: f32 = 0.28;
+/// How much weaker black shades a light field than white lifts a dark one.
+const FIELD_LIGHT_WEIGHT: f32 = 0.5;
+
+/// The white a clear glass panel lays over what is behind it, and its hairline edge, on a dark
+/// theme and on a light one.
+const PANEL_FILL_DARK: f32 = 0.12;
+const PANEL_FILL_LIGHT: f32 = 0.6;
+const PANEL_EDGE_DARK: f32 = 0.2;
+const PANEL_EDGE_LIGHT: f32 = 0.8;
+
 /// Whether the platform blurs the desktop behind a see-through window. A Linux or FreeBSD
 /// compositor may or may not, and may change its mind while Sonora runs, so the root keeps this
 /// current from the window and the blur setting is offered only while it holds.
@@ -138,8 +163,14 @@ pub struct Look {
     pub blur: bool,
     /// Whether a see-through window asks the platform to blur the desktop behind it.
     pub blur_window: bool,
+    /// Whether the ambient field lies under the whole window. The fills are then glass over it
+    /// whatever `transparency` says, which is kept for the desktop and an image.
+    pub field: bool,
     pub tint: Option<Hsla>,
     pub tint_secondary: Option<Hsla>,
+    /// Whether `tint` washes through the palette. Off, the theme still carries the tint for the
+    /// ambient field to paint with and keeps its own colours.
+    pub wash: bool,
 }
 
 /// The built-in neutral palettes. Every other theme is a theme file laid over `Dark`, and the
@@ -425,6 +456,8 @@ pub struct Theme {
     /// Whether a see-through window asks the platform to blur the desktop behind it. Only
     /// `ui::backdrop` reads it.
     pub blur_window: bool,
+    /// Whether the ambient field lies under the whole window and the fills are glass over it.
+    pub field: bool,
     pub tint: Option<Hsla>,
     /// The cover's runner-up hue, carried beside the lead tint for two-colour
     /// surfaces like the fullscreen ambient background. The selection itself stays single.
@@ -484,6 +517,7 @@ impl Theme {
             opacity: 1.,
             blur: false,
             blur_window: false,
+            field: false,
             tint: None,
             tint_secondary: None,
         }
@@ -532,6 +566,7 @@ impl Theme {
             opacity: 1.,
             blur: false,
             blur_window: false,
+            field: false,
             tint: None,
             tint_secondary: None,
         }
@@ -875,6 +910,82 @@ impl Theme {
         }
     }
 
+    /// Whether the theme is a dark one, going by the page colour.
+    pub fn is_dark(&self) -> bool {
+        self.background.l < 0.5
+    }
+
+    /// The fill of a clear glass panel. See `Glass::panel_surface`.
+    pub fn panel_fill(&self) -> Hsla {
+        white(match self.is_dark() {
+            true => PANEL_FILL_DARK,
+            false => PANEL_FILL_LIGHT,
+        })
+    }
+
+    /// The hairline around a clear glass panel.
+    pub fn panel_edge(&self) -> Hsla {
+        white(match self.is_dark() {
+            true => PANEL_EDGE_DARK,
+            false => PANEL_EDGE_LIGHT,
+        })
+    }
+
+    /// Swaps the greys of a built-in palette, tuned for a flat page, for shades that lift or dim
+    /// whatever colour the ambient field has under them, and moves secondary text far enough
+    /// from it to read. It runs before a theme file's overrides, whose own colours win.
+    fn glaze(&mut self) {
+        let dark = self.is_dark();
+        let shade = |alpha: f32| match dark {
+            true => white(alpha),
+            false => Hsla {
+                l: 0.,
+                ..white(alpha * FIELD_LIGHT_WEIGHT)
+            },
+        };
+
+        self.secondary = shade(0.14);
+        self.secondary_hover = shade(0.18);
+        self.secondary_active = shade(0.24);
+        self.muted = shade(0.24);
+        self.sidebar_accent = shade(0.17);
+        self.table_hover = shade(0.08);
+        self.table_active = shade(0.17);
+        self.table_head = shade(0.);
+        self.border = shade(0.2);
+        self.table_row_border = shade(0.1);
+        self.sidebar_border = shade(0.14);
+        self.title_bar_border = shade(0.14);
+
+        for text in [&mut self.muted_foreground, &mut self.table_head_foreground] {
+            text.l = match dark {
+                true => text.l.max(FIELD_TEXT_DARK),
+                false => text.l.min(FIELD_TEXT_LIGHT),
+            };
+        }
+    }
+
+    /// Thins the page and the chrome down to a trace over the ambient field and holds every
+    /// surface to `FIELD_FILL` of itself. A fill that is already glass stays as it is, so the
+    /// shades of `glaze` and of a theme file made for the field come through whole.
+    fn clear_field(&mut self) {
+        for ground in [&mut self.background, &mut self.sidebar] {
+            *ground = ground.opacity(FIELD_GROUND);
+        }
+        for surface in [
+            &mut self.sidebar_accent,
+            &mut self.secondary,
+            &mut self.secondary_hover,
+            &mut self.secondary_active,
+            &mut self.muted,
+            &mut self.table_hover,
+            &mut self.table_active,
+        ] {
+            surface.a = surface.a.min(FIELD_FILL);
+        }
+        self.table_head.a = self.table_head.a.min(FIELD_HEAD);
+    }
+
     pub fn for_look(look: Look, overrides: &ThemeOverrides) -> Self {
         let base = px(overrides
             .font_size
@@ -882,21 +993,28 @@ impl Theme {
             .clamp(MIN_FONT, MAX_FONT));
         let mut theme = Self::for_kind(look.kind);
 
-        if let Some(tint) = look.tint {
+        if let Some(tint) = look.tint.filter(|_| look.wash) {
             theme = theme.tinted(tint);
+        }
+        if look.field {
+            theme.glaze();
         }
         theme.radius = look.rounding.radius();
         theme = theme.with_overrides(overrides);
-        theme.opacity = match look.transparent {
-            true => 1. - look.transparency.clamp(0., MAX_TRANSPARENCY),
-            false => 1.,
+        theme.opacity = match (look.field, look.transparent) {
+            (true, _) => FIELD_OPACITY,
+            (false, true) => 1. - look.transparency.clamp(0., MAX_TRANSPARENCY),
+            (false, false) => 1.,
         };
-        if look.transparent {
-            theme.see_through(theme.opacity);
+        match (look.field, look.transparent) {
+            (true, _) => theme.clear_field(),
+            (false, true) => theme.see_through(theme.opacity),
+            (false, false) => {}
         }
         theme.font_size = base;
         theme.metrics = Metrics::new(base, look.rows);
-        theme.transparent = look.transparent;
+        theme.transparent = look.transparent || look.field;
+        theme.field = look.field;
         theme.blur = look.blur;
         theme.blur_window = look.blur_window;
         theme.tint = look.tint;
@@ -970,6 +1088,16 @@ fn veil(color: Hsla, opacity: f32, floor: f32) -> Hsla {
     Hsla {
         a: color.a * (opacity + (1. - opacity) * floor),
         ..color
+    }
+}
+
+/// White at `alpha`.
+fn white(alpha: f32) -> Hsla {
+    Hsla {
+        h: 0.,
+        s: 0.,
+        l: 1.,
+        a: alpha,
     }
 }
 
@@ -1096,8 +1224,10 @@ mod tests {
             transparency: 0.,
             blur: false,
             blur_window: false,
+            field: false,
             tint: Some(TINT),
             tint_secondary: None,
+            wash: true,
         };
         let overrides = ThemeOverrides {
             background: Some("#101010".to_owned()),

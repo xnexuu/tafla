@@ -11,33 +11,39 @@ use gpui::{
     relative,
 };
 use gpui::{
-    AnyView, Context, Entity, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyView, Context, Div, Entity, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, Rems, Render,
 };
 use ui::TrafficLightControls;
 use ui::WindowControls;
 use ui::{
-    ActiveTheme as _, Badge, Button, Menu, MenuItem, Picker, Popovers, Popup, Slots, Spin,
-    SubmenuState,
+    ActiveTheme as _, Badge, Button, Glass as _, Menu, MenuItem, Picker, Popovers, Popup, Room,
+    Slots, Spin, SubmenuState,
 };
 
-use crate::chrome::SidebarRight;
 use crate::chrome::downloads::DownloadsButton;
 use crate::chrome::panels::{self, Look};
+use crate::chrome::{Chrome, SidebarRight};
 use crate::screens::search::SearchView;
 use crate::shared::cells;
 use crate::shared::marks::ProviderMark;
 use i18n::t;
-use input::{Refresh, ToggleSidebar};
+use input::{OpenSearch, Refresh, ToggleSidebar};
 use music::Identity;
 use router::{Destination, Navigation, Screen, SettingsPage, navigate, open_settings};
-use state::{AppSettings, Item, ProviderInfo, Session, Shelf, Slot, Sonora, Source};
+use state::{AppSettings, Item, ProviderInfo, Session, Shelf, Slot, Sonora, Source, Variant};
 
+/// Where Spotify keeps the plan, the payments and the password of an account.
+const SPOTIFY_ACCOUNT: &str = "https://www.spotify.com/account/overview/";
 const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
 /// The rule between the current screen's controls and the account and sidebar segment.
 const SEGMENT_RULE: Pixels = px(1.);
 /// The room between the back, forward and refresh buttons.
-const HISTORY_GAP: Rems = Rems(0.25);
+const HISTORY_GAP: Rems = Rems(panels::TITLE_SPACING);
+/// The widest the way to search in the middle of the bar gets, in controls of the bar.
+const SEARCH_SPAN: f32 = 9.5;
+/// How far the search field's icon stands in from its round end, in pads.
+const SEARCH_INSET: f32 = 2.25;
 /// The branch a debug build was compiled from, as `build.rs` found it, or `None` when it found none.
 /// An empty `SONORA_BRANCH` set for the build reaches rustc as it is, so it counts as none.
 const BRANCH: Option<&str> = match option_env!("SONORA_BRANCH") {
@@ -73,7 +79,8 @@ pub(crate) struct TitleBarOptions {
     pub sidebar_open: bool,
     pub sidebar_right: Option<bool>,
     pub border: bool,
-    /// Gives the bar the chrome's colour, for a shell whose page lies on it as a sheet.
+    /// Has the bar paint its strip of the ground even in a see-through window, for a shell whose
+    /// panels float over a ground of its own.
     pub sheet: bool,
     pub content: Option<AnyView>,
     /// Lets the fullscreen ambient background show through behind the controls.
@@ -220,7 +227,7 @@ impl TitleBar {
             .when(slot == Slot::TitleCenter, |this| this.min_w_0())
             .when(slot != Slot::TitleCenter, |this| this.flex_none())
             .items_center()
-            .gap(panels::spacing(window))
+            .gap(panels::spacing_in(slot, window))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         if panels::tiled(cx) {
@@ -250,6 +257,72 @@ impl TitleBar {
             .aria_label(i18n::lookup(slot.key(), None))
             .children(panels::lay_out(slot, drawn, cx))
             .into_any_element()
+    }
+
+    /// A button the bar always has, whatever its slots hold: `item`'s own from `slot`, unless a
+    /// slot of the bar holds the item already or it has nothing to show.
+    fn fixed(item: Item, slot: Slot, window: &Window, cx: &App) -> Option<AnyElement> {
+        let placed = [Slot::TitleStart, Slot::TitleCenter, Slot::TitleEnd]
+            .into_iter()
+            .any(|slot| panels::items(slot, cx).contains(&item));
+        if placed {
+            return None;
+        }
+        let button = panels::control(item, slot, Variant::Compact, window, cx)?;
+        Some(Self::held(button).into_any_element())
+    }
+
+    /// The way to search in the middle of the bar, drawn as the field it leads to: a press opens
+    /// the search page with its own field focused. `None` while the center slot holds the
+    /// working field itself.
+    fn search_way(&self, cx: &App) -> Option<AnyElement> {
+        if panels::items(Slot::TitleCenter, cx).contains(&Item::Search) {
+            return None;
+        }
+        let theme = *cx.theme();
+        let side = theme.metrics.title_control;
+        let field = Button::new("title-search")
+            .ghost()
+            .icon("icons/search.svg")
+            .label(t!("search-placeholder"))
+            .name(t!("nav-search"))
+            .tint(theme.muted_foreground)
+            .justify_start()
+            .gap(theme.metrics.pad * 1.5)
+            .w_full()
+            .h(side)
+            .px(theme.metrics.pad * SEARCH_INSET)
+            .rounded(crate::chrome::softened(side / 2., cx))
+            .panel_surface(cx)
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSearch), cx));
+        Some(
+            Self::held(field)
+                .flex_initial()
+                .w(side * SEARCH_SPAN)
+                .min_w_0()
+                .into_any_element(),
+        )
+    }
+
+    /// Keeps a press on `control` from moving the window, which every other spot of the bar does.
+    fn held(control: impl IntoElement) -> Div {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(control)
+    }
+
+    /// Stands `control`, a menu's trigger, on a round pane of glass like the bar's own buttons.
+    fn pane(control: impl IntoElement, cx: &App) -> Div {
+        let side = cx.theme().metrics.title_control;
+        Self::held(control)
+            .size(side)
+            .justify_center()
+            .rounded(crate::chrome::softened(side / 2., cx))
+            .panel_surface(cx)
     }
 
     /// Opens the bar's menu at `position`. The bars have nothing to offer while they are being
@@ -455,37 +528,43 @@ impl TitleBar {
             .as_ref()
             .map(|_| MenuItem::separator("account-view-rule"));
 
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                Picker::icon("account", &self.popovers, "icons/circle-user-round.svg")
-                    .tooltip("tool-account")
-                    .name(t!("tool-account"))
-                    // a row that opens a submenu carries a tick and a chevron beside the
-                    // provider's name, so the menu widens just enough for them
-                    .fit()
-                    .items(own)
-                    .items(own_rule)
-                    .items(services)
-                    .item(MenuItem::separator("account-services"))
-                    .item(
-                        MenuItem::new("account-manage", t!("account-manage"))
-                            .icon("icons/user-round.svg")
-                            .on_click(|_, _, cx| {
-                                navigate(Destination::Settings(SettingsPage::Accounts), cx)
-                            }),
-                    )
-                    .item(MenuItem::separator("account-pages"))
-                    .item(
-                        MenuItem::new("account-settings", t!("nav-settings"))
-                            .icon("icons/settings.svg")
-                            .on_click(|_, _, cx| open_settings(cx)),
-                    ),
-            )
+        // The plan, payments and password live on Spotify's own site, never in here.
+        let spotify = infos
+            .iter()
+            .any(|info| info.stored && info.kind == "spotify")
+            .then(|| {
+                MenuItem::new("account-spotify-web", t!("account-spotify-web"))
+                    .icon("icons/external-link.svg")
+                    .on_click(|_, _, cx| cx.open_url(SPOTIFY_ACCOUNT))
+            });
+
+        Self::pane(
+            Picker::icon("account", &self.popovers, "icons/circle-user-round.svg")
+                .tooltip("tool-account")
+                .name(t!("tool-account"))
+                // a row that opens a submenu carries a tick and a chevron beside the
+                // provider's name, so the menu widens just enough for them
+                .fit()
+                .items(own)
+                .items(own_rule)
+                .items(services)
+                .item(MenuItem::separator("account-services"))
+                .item(
+                    MenuItem::new("account-manage", t!("account-manage"))
+                        .icon("icons/user-round.svg")
+                        .on_click(|_, _, cx| {
+                            navigate(Destination::Settings(SettingsPage::Accounts), cx)
+                        }),
+                )
+                .items(spotify)
+                .item(MenuItem::separator("account-pages"))
+                .item(
+                    MenuItem::new("account-settings", t!("nav-settings"))
+                        .icon("icons/settings.svg")
+                        .on_click(|_, _, cx| open_settings(cx)),
+                ),
+            cx,
+        )
     }
 
     /// The thin upright rule that sets the account and sidebar segment apart from the controls
@@ -535,9 +614,21 @@ impl Render for TitleBar {
         let center = self.items(Slot::TitleCenter, turn, window, cx);
         let end = self.items(Slot::TitleEnd, turn, window, cx);
         self.slots.settle();
+        let home = Self::fixed(Item::Home, Slot::TitleCenter, window, cx);
+        let search = self.search_way(cx);
+        // The releases and the people listening along are the first to go in a narrow window.
+        let roomy = Chrome::window_room(window).fits(Room::Wide);
+        let extra: Vec<AnyElement> = [Item::Releases, Item::Members]
+            .into_iter()
+            .filter(|_| roomy)
+            .filter_map(|item| Self::fixed(item, Slot::TitleEnd, window, cx))
+            .collect();
         let menu = self.menu(window, cx);
         let theme = cx.theme();
         let height = ui::snapped(theme.metrics.title_bar, window);
+        let gutter = theme.metrics.gutter;
+        let caption = theme.metrics.control;
+        let between = window.pixel_snap(window.rem_size() * panels::TITLE_SPACING);
         let navigation = self.options.navigation;
         let sidebar_right = self
             .options
@@ -577,16 +668,11 @@ impl Render for TitleBar {
             .h(height)
             .flex_none()
             .when_some(radius, |this, radius| this.rounded_t(radius))
-            // A sheet's bar is chrome, which paints its own part of any window. The page colour
-            // a see-through window gets from the root, under every shell without a sheet.
+            // The bar stands on the page colour. A see-through window gets it from the root under
+            // every shell but one that lays its own ground, where the bar paints its strip of it.
             .when(
                 !self.options.transparent && (self.options.sheet || !theme.transparent),
-                |this| {
-                    this.bg(match self.options.sheet {
-                        true => theme.sidebar,
-                        false => theme.background,
-                    })
-                },
+                |this| this.bg(theme.background),
             )
             // The height is a border box, so a bar that drops its border centres its controls
             // one pixel lower than one that keeps it. The edge is always an edge; only its
@@ -632,34 +718,42 @@ impl Render for TitleBar {
                     .map(|this| match (leading, inset) {
                         (true, _) => this.pl_2(),
                         (false, Some(inset)) => this.pl(inset),
-                        (false, None) => this.pl_3(),
+                        (false, None) => this.pl(gutter),
                     })
-                    // The sidebar toggle sits as close to the history buttons as they sit to
-                    // each other.
-                    .map(|this| match navigation {
-                        true => this.pr_1(),
-                        false => this.pr_3(),
-                    })
+                    .when(!navigation, |this| this.pr_3())
                     .gap_1()
                     .when(leading, |this| {
-                        this.child(window_controls(true, traffic_light))
-                    })
-                    .when(navigation, |this| this.child(self.toggle())),
+                        this.child(window_controls(true, traffic_light, caption))
+                    }),
             )
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(panels::spacing(window))
+                    .gap(between)
                     .items_center()
-                    .when(navigation, |this| this.child(start))
+                    // The sidebar toggle follows the history buttons, quieter than their glass.
+                    .when(navigation, |this| this.child(start).child(self.toggle()))
                     .when(dev_badge_shown(), |this| {
                         this.child(div().min_w_0().child(dev_badge()))
                     })
                     .when_else(
                         navigation,
-                        |this| this.child(Centred { child: center }),
+                        |this| {
+                            this.child(Centred {
+                                child: div()
+                                    .flex()
+                                    .items_center()
+                                    .min_w_0()
+                                    .max_w_full()
+                                    .gap(between)
+                                    .children(home)
+                                    .children(search)
+                                    .child(center)
+                                    .into_any_element(),
+                            })
+                        },
                         |this| this.child(div().flex_1()),
                     )
                     .when(navigation, |this| {
@@ -686,11 +780,13 @@ impl Render for TitleBar {
                         .flex()
                         .flex_none()
                         .items_center()
-                        .gap_1()
-                        .pr_3()
+                        .gap(between)
+                        .pr(gutter)
                         // The end slot stands right beside the account button, past the rule after
                         // the current screen's controls, so it stays put as they come and go.
-                        .when(navigation, |this| this.child(end).child(self.account(cx)))
+                        .when(navigation, |this| {
+                            this.child(end).children(extra).child(self.account(cx))
+                        })
                         .when_some(sidebar_right, |this, open| {
                             this.child(self.lyrics_toggle(open, cx))
                         }),
@@ -708,7 +804,7 @@ impl Render for TitleBar {
                             !cfg!(target_os = "windows") || traffic_light.is_some(),
                             |this| this.pr_2(),
                         )
-                        .child(window_controls(false, traffic_light)),
+                        .child(window_controls(false, traffic_light, caption)),
                 )
             })
             .children(menu)
@@ -793,13 +889,18 @@ fn open_startup(cx: &mut App) {
 }
 
 /// The window controls Sonora draws. `traffic_light` holds whether the dots are reversed when
-/// they are drawn as traffic lights, and is `None` for the plain controls.
-fn window_controls(leading: bool, traffic_light: Option<bool>) -> AnyElement {
+/// they are drawn as traffic lights, and is `None` for the plain controls. On Windows the plain ones
+/// hang from the window's top edge, `caption` tall, rather than filling a bar this tall.
+fn window_controls(leading: bool, traffic_light: Option<bool>, caption: Pixels) -> AnyElement {
     match traffic_light {
         Some(reversed) => TrafficLightControls::new(leading)
             .reversed(reversed)
             .into_any_element(),
-        None => WindowControls::new(leading).into_any_element(),
+        None => WindowControls::new(leading)
+            .when(cfg!(target_os = "windows"), |controls| {
+                controls.h(caption).self_start()
+            })
+            .into_any_element(),
     }
 }
 

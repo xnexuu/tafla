@@ -2,6 +2,7 @@ mod ahead;
 mod ai_filter;
 mod artist;
 mod autostart;
+mod canvas;
 mod catalog;
 mod challenge;
 mod comments;
@@ -15,6 +16,7 @@ mod downloads;
 mod drm;
 mod equalizer;
 mod folder;
+mod friends;
 mod genre;
 mod history;
 mod home;
@@ -67,6 +69,7 @@ pub use ahead::{Ahead, Peek, Spot};
 pub use ai_filter::AiFilter;
 pub use artist::{ArtistDetail, ArtistDetailEvent};
 pub use autostart::Autostart;
+pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};
 pub use contributors::{Contributor, Contributors};
 pub use control::Control;
@@ -79,6 +82,7 @@ pub use downloads::{
 pub use drm::{CdmState, Drm};
 pub use equalizer::{DeviceRule, Equalizer, RuleDevice, Sound};
 pub use folder::FolderShuffle;
+pub use friends::{Friends, FriendsWatch};
 pub use genre::{BrowsePage, GenreDetails, Genres};
 pub use history::{History, HistoryState};
 pub use home::Home;
@@ -317,6 +321,8 @@ pub struct Sonora {
     pub library: Entity<Library>,
     pub links: Entity<Links>,
     pub listening: Entity<Listening>,
+    /// What the friends the listener follows play, read while a view watches it.
+    pub friends: Entity<Friends>,
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
     pub network: Entity<Network>,
@@ -325,6 +331,8 @@ pub struct Sonora {
     pub playback: Entity<Playback>,
     pub portraits: Entity<Portraits>,
     pub sponsorblock: Entity<SponsorBlock>,
+    /// The looping clip the service keeps for a track.
+    pub track_canvas: Entity<TrackCanvas>,
     /// Takes songs marked as made by AI out of the queue. Nothing reads it; it is held so that
     /// it keeps watching the queue.
     pub ai_filter: Entity<AiFilter>,
@@ -559,6 +567,8 @@ pub fn init(
     let links = cx.new(|cx| Links::new(session.clone(), devices.clone(), settings.clone(), cx));
     let ahead = cx.new(|cx| Ahead::new(session.clone(), library.clone(), cx));
     let control = cx.new(|cx| Control::new(session.clone(), playback.clone(), library.clone(), cx));
+    let friends = cx.new(|cx| Friends::new(session.clone(), &network, io.clone(), cx));
+    let track_canvas = cx.new(|cx| TrackCanvas::new(session.clone(), io.clone(), cx));
     discord::attach(
         playback.clone(),
         settings.clone(),
@@ -587,7 +597,9 @@ pub fn init(
         library,
         links,
         listening,
+        friends,
         history,
+        track_canvas,
         lyrics,
         network,
         outputs,

@@ -484,8 +484,16 @@ impl Render for MiniPlayer {
         let me = cx.entity_id();
         window.set_rem_size(theme.font_size);
         // A see-through look thins the page colour, so the window has to let the desktop
-        // through rather than fill what the page leaves with the platform's own colour.
-        let appearance = ui::backdrop(theme.blur_window, theme.transparent);
+        // through rather than fill what the page leaves with the platform's own colour. The
+        // cover field lies only behind the main window, so here the page stays solid instead.
+        let appearance = ui::backdrop(theme.blur_window, theme.transparent && !theme.field);
+        let ground = match theme.field {
+            true => gpui::Hsla {
+                a: 1.,
+                ..theme.background
+            },
+            false => theme.background,
+        };
         if self.background != Some(appearance) {
             self.background = Some(appearance);
             window.set_background_appearance(appearance);
@@ -546,7 +554,7 @@ impl Render for MiniPlayer {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .bg(theme.background)
+            .bg(ground)
             .text_color(theme.foreground)
             .font(font)
             .text_size(theme.font_size)

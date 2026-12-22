@@ -19,7 +19,8 @@ const MAX_EDGE: u32 = 4096;
 /// and uploaded to the GPU once shown, so a long animation is kept at a lower resolution.
 const ANIMATION_BYTES: usize = 128 * 1024 * 1024;
 
-/// Whether an image is laid behind the window, which is then opaque to the desktop. A surface
+/// Whether an image or the ambient field lies behind the window, which is then opaque to the
+/// desktop. A surface
 /// that thins its own alpha to let the desktop through has nothing behind it there and would
 /// come out dark, so it asks here and lets the image through instead. The root keeps it current.
 #[derive(Clone, Copy)]
@@ -32,7 +33,7 @@ impl Backed {
         cx.try_global::<Self>().is_some_and(|backed| backed.0)
     }
 
-    /// Records whether the window has an image behind it, touching the global only when the
+    /// Records whether the window has something of its own behind it, touching the global only when the
     /// answer changed so its observers run once per change.
     pub fn set(backed: bool, cx: &mut App) {
         if !cx.has_global::<Self>() || Self::get(cx) != backed {

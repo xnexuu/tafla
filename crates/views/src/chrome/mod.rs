@@ -30,7 +30,7 @@ pub(crate) use output_picker::OutputPicker;
 pub(crate) use player_bar::{BarParts, COVER_GAP, Held, PlayerBar, Volume};
 pub(crate) use session::{SessionCode, SessionJoin};
 pub(crate) use sessions_button::SessionsButton;
-pub(crate) use sheet::{SHEET_EDGE, inner_corners, sheet_cuts, sheet_edge};
+pub(crate) use sheet::inner_corners;
 pub(crate) use sidebar_left::SidebarLeft;
 pub(crate) use sidebar_right::SidebarRight;
 pub(crate) use swipe_cue::SwipeCue;
@@ -49,13 +49,13 @@ use gpui::Decorations;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    App, Corners, Div, Edges, Entity, Global, Hsla, Pixels, SharedString, Window, div,
-    linear_color_stop, linear_gradient, px,
+    App, Corners, Div, Entity, Global, Hsla, Pixels, SharedString, Window, div, linear_color_stop,
+    linear_gradient, px,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use state::AppSettings;
 use state::{PageWidth, Sonora};
-use ui::{ActiveTheme as _, Label, MIN_CONTENT, Room, Rounding, VeilEdge, VeilRamp, veil};
+use ui::{ActiveTheme as _, Label, MIN_CONTENT, Room, VeilEdge, VeilRamp, veil};
 
 /// How far what passes under a floating control blurs at the foot it floats over.
 const FOOT_BLUR: Pixels = px(6.);
@@ -85,7 +85,7 @@ pub(crate) fn window_radius(settings: &AppSettings, cx: &App, window: &Window) -
         return None;
     }
     let rounding = match settings.server_side_decorations() {
-        true => Rounding::Rounded,
+        true => ui::Rounding::Rounded,
         false => settings.window_rounding(),
     };
     match rounding {
@@ -94,16 +94,35 @@ pub(crate) fn window_radius(settings: &AppSettings, cx: &App, window: &Window) -
     }
 }
 
-/// The radius each element running under the player bar to the window's foot rounds the bottom
-/// corner it reaches with. It is zero while the bar stands below the page, since the bar then
-/// rounds those corners itself.
+/// The radius the ground under the workspace's floating panels rounds the window's bottom corners
+/// with. The panels themselves never reach the window's edge.
 pub(crate) fn foot_radius(window: &Window, cx: &App) -> Pixels {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    if Chrome::bottom(cx) > Pixels::ZERO {
-        return window_radius(Sonora::global(cx).settings.read(cx), cx, window).unwrap_or_default();
+    let radius = window_radius(Sonora::global(cx).settings.read(cx), cx, window);
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    let radius: Option<Pixels> = {
+        let _ = (window, cx);
+        None
+    };
+    radius.unwrap_or_default()
+}
+
+/// How round the workspace's floating panels are: the sidebars, the page and the player bar.
+pub(crate) fn panel_radius(cx: &App) -> Pixels {
+    softened(cx.theme().metrics.panel_radius, cx)
+}
+
+/// How round the rows and the larger covers inside a floating panel are.
+pub(crate) fn row_radius(cx: &App) -> Pixels {
+    softened(cx.theme().metrics.row_radius, cx)
+}
+
+/// `radius`, or none at all under square corners.
+pub(crate) fn softened(radius: Pixels, cx: &App) -> Pixels {
+    match cx.theme().radius > Pixels::ZERO {
+        true => radius,
+        false => Pixels::ZERO,
     }
-    let _ = (window, cx);
-    Pixels::ZERO
 }
 
 pub(crate) fn section_label(key: &'static str, cx: &App) -> gpui::Stateful<Div> {
@@ -206,7 +225,7 @@ struct SidebarResize {
     /// The width the panel lays out at while a drag or slide moves it, never below the minimum,
     /// so its rows keep their layout while the workspace clips them. It is cleared at rest.
     panel: Option<Pixels>,
-    /// How wide the workspace showed the sidebar on the last frame.
+    /// How wide the workspace showed the sidebar on the last frame, its gutter included.
     shown: Pixels,
     /// How many slides a toggle or a snap has started. The workspace springs only when this
     /// moves.
@@ -231,11 +250,12 @@ impl SidebarResize {
     }
 
     /// Records the width the workspace shows this frame and answers whether the panel has to
-    /// redraw.
-    fn present(&mut self, shown: Pixels, target: Pixels, minimum: Pixels) -> bool {
+    /// redraw. `shown` and `target` count the `gutter` between the panel and the window's edge,
+    /// which the panel's own width leaves out.
+    fn present(&mut self, shown: Pixels, target: Pixels, minimum: Pixels, gutter: Pixels) -> bool {
         let previous = (self.panel, self.shown > Pixels::ZERO);
         let moving = self.drag.is_some() || (self.panel.is_some() && shown != target);
-        self.panel = moving.then(|| shown.max(minimum));
+        self.panel = moving.then(|| (shown - gutter).max(minimum));
         self.shown = shown;
         previous != (self.panel, shown > Pixels::ZERO)
     }
@@ -246,9 +266,20 @@ pub(crate) fn cap(min: Pixels, max: Pixels, keep: Pixels, window: &Window) -> Pi
     max.min(room.max(min))
 }
 
-/// The content area a window leaves between sidebars `left` and `right` wide.
-fn content_beside(left: Pixels, right: Pixels, window: &Window) -> Pixels {
-    (window.viewport_size().width - left - right).max(MIN_CONTENT)
+/// How much of the window's width a sidebar's panel `width` wide takes: the panel and the
+/// `gutter` between it and the window's edge, or nothing while it is closed. The gap on its other
+/// side belongs to the page, which keeps one on either side whatever stands beside it.
+fn sidebar_slot(width: Pixels, gutter: Pixels) -> Pixels {
+    match width > Pixels::ZERO {
+        true => width + gutter,
+        false => Pixels::ZERO,
+    }
+}
+
+/// The page panel's width in a window `viewport` wide between the slots of two sidebars, with a
+/// `gutter` on either side of it.
+fn content_beside(left: Pixels, right: Pixels, gutter: Pixels, viewport: Pixels) -> Pixels {
+    (viewport - left - right - gutter * 2.).max(MIN_CONTENT)
 }
 
 /// The width a page takes out of a content area of `content` under the chosen page width.
@@ -282,6 +313,8 @@ impl Sides {
     }
 }
 
+/// What the chrome leaves the page. Each sidebar's width counts the gutter between it and the
+/// window's edge, and the page's own gutters are taken off once, in `content_beside`.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct Chrome {
     sidebar_left: Pixels,
@@ -292,12 +325,10 @@ pub(crate) struct Chrome {
     /// The width the left sidebar leaves free for an open right sidebar, counted even while
     /// the window is too narrow to show it.
     reserved_right: Pixels,
-    /// The part of a page covered by the translucent player bar.
+    /// The part of the page panel's foot covered by the player bar while it floats as an island.
     player_bottom: Pixels,
-    /// Whether the bar is an island standing on the sheet clear of both sidebars.
+    /// Whether the bar is an island standing over the page clear of both sidebars.
     island_clear: bool,
-    /// How round each corner of the page's sheet is once every sidebar has landed.
-    sheet_corners: Corners<Pixels>,
 }
 
 struct Installed(Entity<Chrome>);
@@ -348,58 +379,10 @@ impl Chrome {
         Self::get(cx).reserved_right
     }
 
-    /// How round each corner of the sheet the page lies on is. A corner rounds where it meets
-    /// the chrome and stays square against the window's edge.
+    /// How round each corner of the panel the page lies on is. GPUI does not clip a page to it, so
+    /// whatever a page paints up to its edges rounds itself with these.
     pub fn sheet_corners(cx: &App) -> Corners<Pixels> {
-        Self::get(cx).sheet_corners
-    }
-
-    /// Publishes the corners of the sheet the page lies on once every sidebar has landed, which
-    /// pages pad against. The arguments are those of `sheet_shape`.
-    pub(crate) fn set_sheet(left: f32, right: f32, bottom: bool, cx: &mut App) {
-        let (corners, _) = Self::sheet_shape(left, right, bottom, cx);
-        Self::entity(cx).update(cx, |chrome, cx| {
-            if chrome.sheet_corners != corners {
-                chrome.sheet_corners = corners;
-                cx.notify();
-            }
-        });
-    }
-
-    /// The corners and edges of a sheet with `left` and `right` of a sidebar beside it, from 0
-    /// where the side meets the window's edge to 1 where the sidebar has slid all the way out,
-    /// and whose bottom runs to the window's foot when `bottom` holds. A corner rounds in step
-    /// with its side and a side with nothing beside it draws no edge. The corners stop growing at
-    /// the `Rounded` setting, since rounder ones cut into what the page lays along its top.
-    pub(crate) fn sheet_shape(
-        left: f32,
-        right: f32,
-        bottom: bool,
-        cx: &App,
-    ) -> (Corners<Pixels>, Edges<Pixels>) {
-        let radius = cx.theme().radius.min(Rounding::Rounded.radius()) * 1.5;
-        let round = |beside: f32| radius * beside.clamp(0., 1.);
-        let edge = |beside: f32| match beside > 0. {
-            true => SHEET_EDGE,
-            false => Pixels::ZERO,
-        };
-        let below = match bottom {
-            true => 0.,
-            false => 1.,
-        };
-        let corners = Corners {
-            top_left: round(left),
-            top_right: round(right),
-            bottom_left: round(left.min(below)),
-            bottom_right: round(right.min(below)),
-        };
-        let edges = Edges {
-            top: SHEET_EDGE,
-            left: edge(left),
-            right: edge(right),
-            bottom: edge(below),
-        };
-        (corners, edges)
+        Corners::all(panel_radius(cx))
     }
 
     /// The extra scroll space needed to bring a page's last item above the player bar.
@@ -417,11 +400,10 @@ impl Chrome {
         }
     }
 
-    /// How far above a page's foot its scrollbar ends: clear of a translucent player bar, or of
-    /// the sheet's rounded bottom corner where the page stops above an opaque one.
+    /// How far above a page's foot its scrollbar ends: clear of a floating island, or of the page
+    /// panel's rounded bottom corner.
     pub fn track_bottom(cx: &App) -> Pixels {
-        let chrome = Self::get(cx);
-        chrome.player_bottom.max(chrome.sheet_corners.bottom_right)
+        Self::bottom(cx).max(Self::sheet_corners(cx).bottom_right)
     }
 
     /// Places a button perched over a sidebar's rows. Beside an island standing clear of the
@@ -431,13 +413,16 @@ impl Chrome {
         let chrome = Self::get(cx);
         let metrics = cx.theme().metrics;
         match (chrome.island_clear, chrome.player_bottom > Pixels::ZERO) {
-            (true, _) => perch.bottom((chrome.player_bottom - metrics.control_small) / 2.),
+            (true, _) => {
+                let pill = chrome.player_bottom - PlayerBar::clear(cx);
+                perch.bottom((pill - metrics.control_small) / 2.)
+            }
             (false, true) => perch.bottom(chrome.player_bottom + metrics.pad * 1.5),
             (false, false) => perch,
         }
     }
 
-    /// Publishes whether the island stands on the sheet clear of both sidebars.
+    /// Publishes whether the island stands over the page clear of both sidebars.
     pub(crate) fn set_island_clear(clear: bool, cx: &mut App) {
         Self::entity(cx).update(cx, |chrome, cx| {
             if chrome.island_clear != clear {
@@ -460,7 +445,12 @@ impl Chrome {
 
     pub fn content(window: &Window, cx: &App) -> Pixels {
         let chrome = Self::get(cx);
-        content_beside(chrome.sidebar_left, chrome.sidebar_right, window)
+        content_beside(
+            chrome.sidebar_left,
+            chrome.sidebar_right,
+            cx.theme().metrics.gutter,
+            window.viewport_size().width,
+        )
     }
 
     /// How much wider the page will be once every sliding sidebar has landed, negative while one
@@ -468,7 +458,12 @@ impl Chrome {
     /// for where the page is going rather than again on every frame of the slide.
     pub fn landing(window: &Window, cx: &App) -> Pixels {
         let chrome = Self::get(cx);
-        let landed = content_beside(chrome.rest_left, chrome.rest_right, window);
+        let landed = content_beside(
+            chrome.rest_left,
+            chrome.rest_right,
+            cx.theme().metrics.gutter,
+            window.viewport_size().width,
+        );
         page_of(landed, cx) - Self::page(window, cx)
     }
 
@@ -544,7 +539,7 @@ mod tests {
     use gpui::px;
     use state::PageWidth;
 
-    use super::{SidebarResize, page_fit};
+    use super::{SidebarResize, content_beside, page_fit, sidebar_slot};
 
     #[test]
     fn the_grip_springs_across_each_midpoint_before_release() {
@@ -571,13 +566,39 @@ mod tests {
         let full = px(240.);
         resize.drag_to(px(119.), full, px(0.), full);
         assert_eq!(resize.drag, Some(px(0.)));
-        resize.present(px(90.), px(0.), full);
+        resize.present(px(90.), px(0.), full, px(12.));
         assert_eq!(resize.panel, Some(full));
         resize.drag = None;
-        resize.present(px(8.), px(0.), full);
+        resize.present(px(8.), px(0.), full, px(12.));
         assert_eq!(resize.panel, Some(full));
-        resize.present(px(0.), px(0.), full);
+        resize.present(px(0.), px(0.), full, px(12.));
         assert_eq!(resize.panel, None);
+    }
+
+    #[test]
+    fn a_dragged_panel_leaves_its_gutter_out_of_its_width() {
+        let mut resize = SidebarResize {
+            drag: Some(px(300.)),
+            ..Default::default()
+        };
+        let slot = sidebar_slot(px(300.), px(12.));
+        resize.present(slot, slot, px(240.), px(12.));
+        assert_eq!((resize.panel, resize.shown), (Some(px(300.)), px(312.)));
+    }
+
+    #[test]
+    fn the_page_counts_every_gutter_once() {
+        let gutter = px(12.);
+        let beside = |left: f32, right: f32| {
+            let (left, right) = (
+                sidebar_slot(px(left), gutter),
+                sidebar_slot(px(right), gutter),
+            );
+            content_beside(left, right, gutter, px(1440.))
+        };
+        assert_eq!(beside(292., 304.), px(796.));
+        assert_eq!(beside(292., 0.), px(1112.));
+        assert_eq!(beside(0., 0.), px(1416.));
     }
 
     #[test]

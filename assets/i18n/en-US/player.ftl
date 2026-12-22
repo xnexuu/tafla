@@ -2,6 +2,7 @@
 queue-title = Queue
 queue-history = History
 queue-now-playing = Now playing
+playing-open-lyrics = Open lyrics
 queue-from = From
 queue-from-radio = { $name } radio
 queue-next-in-queue = Next in queue
@@ -189,10 +190,10 @@ likers-more = Liked by { $first }, { $second } and { $others ->
    *[other] { $others } more you follow
 }
 
-mini-player-title = Sonora mini player
+mini-player-title = Tafla mini player
 mini-player-new = Open mini player
 mini-player-main = Show main window
 
 # the audio stream, as volume mixers list it
-output-stream-track = Sonora · { $title } - { $artists }
-output-stream-title = Sonora · { $title }
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }

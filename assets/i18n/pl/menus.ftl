@@ -1,8 +1,11 @@
 # track menu
 menu-new-playlist = Nowa playlista
+menu-new-folder = Nowy folder
 menu-import-playlist = Importuj playlistę…
+menu-playlist-from-folder = Playlista z folderu…
 menu-no-playlists = Brak playlist
 menu-search-playlists = Szukaj playlisty
+menu-search-folders = Szukaj folderu
 menu-save-library = Biblioteka
 menu-add-to-library = Dodaj do ulubionych
 menu-remove-from-library = Usuń z ulubionych
@@ -20,10 +23,18 @@ menu-download = Pobierz
 menu-remove-download = Usuń z pobranych
 menu-downloading = Pobieranie. Kliknij, aby zatrzymać
 menu-start-radio = Uruchom radio
+menu-repost = Udostępnij obserwującym
+menu-unrepost = Cofnij udostępnienie
 menu-go-to-album = Przejdź do albumu
 menu-go-to-artist = Przejdź do wykonawcy
+menu-go-to-folder = Przejdź do folderu
+menu-move-to-folder = Przenieś do folderu
+menu-folder-top = Bez folderu
 menu-view-details = Szczegóły
 menu-copy-link = Kopiuj link
+menu-copy-link-universal = Tafla
+menu-copy-link-universal-hint = Otwiera się w każdym serwisie przez sono.rs
+menu-copy-local-path = Ścieżka lokalna
 menu-select-all = Zaznacz wszystko
 menu-remove-from-queue = Usuń z kolejki
 menu-export-playlist = Eksportuj playlistę…
@@ -32,6 +43,9 @@ menu-remove-playlist-from-library = Usuń z biblioteki
 menu-make-playlist-public = Ustaw jako publiczną
 menu-make-playlist-private = Ustaw jako prywatną
 menu-play-artist = Odtwórz wykonawcę
+menu-play-album = Odtwórz album
+menu-play-playlist = Odtwórz playlistę
+menu-play-station = Odtwórz stację
 
 # playlist editor
 menu-copy-link-none = Brak linku do udostępnienia
@@ -115,12 +129,17 @@ playlist-create-shelf = Zapisz w
 playlist-edit-title = Edytuj playlistę
 playlist-cover-choose = Wybierz obraz
 playlist-cover-remove = Usuń okładkę
-playlist-cover-unopenable = Sonora nie może otworzyć tego pliku
+playlist-cover-unopenable = Tafla nie może otworzyć tego pliku
 playlist-cover-too-large = Ten obraz ma ponad 40 MB
 playlist-cover-not-a-picture = Ten plik nie jest obrazem JPEG, PNG ani WebP
 
 # cover viewer
 playlist-delete-title = Usuń playlistę
+folder-name-placeholder = Nazwa folderu
+folder-create-title = Utwórz folder
+folder-rename-title = Zmień nazwę folderu
+folder-delete-title = Usuń folder
+folder-delete-confirm = Usunąć „{ $name }”? Playlisty z tego folderu zostaną w bibliotece.
 playlist-again-title = Dodać ponownie?
 playlist-again-confirm = Ten utwór jest już w „{ $name }”. Dodać kopię?
 playlist-again-add = Dodaj ponownie
@@ -142,9 +161,9 @@ confirm-delete-track-files = { $count ->
    *[other] { $count } plików zostanie trwale usuniętych z dysku. Nie można tego cofnąć.
     }
 confirm-uninstall-widevine-title = Odinstalować moduł Widevine?
-confirm-uninstall-widevine = Sonora usunie kopię pobraną od Google. Utwory Apple Music przestaną grać, dopóki moduł nie zostanie pobrany ponownie.
+confirm-uninstall-widevine = Tafla usunie kopię pobraną od Google. Utwory Apple Music przestaną grać, dopóki moduł nie zostanie pobrany ponownie.
 confirm-remove-soloist-title = Usunąć Soloist?
-confirm-remove-soloist = Sonora usunie program Soloist, twój klucz API i jego logowanie. Spotify wróci do wbudowanego odtwarzacza.
+confirm-remove-soloist = Tafla usunie program Soloist, twój klucz API i jego logowanie. Spotify wróci do wbudowanego odtwarzacza.
 confirm-remove-downloads-title = Usunąć wszystkie pobrane?
 confirm-remove-downloads = Wszystkie pobrane utwory ze wszystkich serwisów zostaną usunięte z tego komputera. Będą znów streamowane, dopóki ich ponownie nie pobierzesz.
 confirm-delete-named = Usunąć „{ $name }”? Tej operacji nie można cofnąć.

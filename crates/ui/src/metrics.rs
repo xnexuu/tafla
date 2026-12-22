@@ -128,11 +128,21 @@ pub struct Metrics {
     pub title_bar: Pixels,
     pub player_bar: Pixels,
     pub list_row: Pixels,
+    /// A row of the sidebar's library, whose cover stands a pad in from its edges.
+    pub library_row: Pixels,
     pub thumb: Pixels,
     pub cover: Pixels,
     /// The widest a page grows, its side insets included. A wider content area centres the
     /// page and gives what is left to its side margins.
     pub page: Pixels,
+    /// The open space around the window's floating panels and between them.
+    pub gutter: Pixels,
+    /// How round the corners of the window's floating panels are.
+    pub panel_radius: Pixels,
+    /// How round the rows and the larger covers inside those panels are.
+    pub row_radius: Pixels,
+    /// A round button or the search field in the title bar.
+    pub title_control: Pixels,
 }
 
 impl Default for Metrics {
@@ -150,6 +160,8 @@ impl Metrics {
         let zoom = |design: f32| px((design * text / DESIGN).round());
         let roomy = |step: f32, lines: f32| px(step.max((text * lines).round()));
         let row = roomy(42., 2.4);
+        let gutter = px(12.);
+        let title_control = roomy(48., 3.4);
 
         Self {
             row,
@@ -163,12 +175,17 @@ impl Metrics {
             control: roomy(32., 2.),
             control_small: roomy(26., 1.7),
             field: roomy(36., 2.6),
-            title_bar: roomy(36., 2.4),
-            player_bar: roomy(76., 5.),
+            title_bar: title_control + gutter * 2.,
+            player_bar: roomy(84., 5.6),
             list_row: roomy(52., 3.2),
+            library_row: roomy(68., 4.4),
             thumb: px(34.),
             cover: px(140.),
             page: px(1280.),
+            gutter,
+            panel_radius: px(32.),
+            row_radius: px(20.),
+            title_control,
         }
     }
 }

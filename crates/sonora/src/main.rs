@@ -158,7 +158,7 @@ fn main() -> ExitCode {
         let local_provider: Arc<dyn music::MusicProvider> = Arc::new(local::LocalProvider::new(
             dirs::cache_dir()
                 .unwrap_or_else(std::env::temp_dir)
-                .join("sonora"),
+                .join("tafla"),
             database.clone(),
             storage::Cache::standard(),
         ));
@@ -510,7 +510,7 @@ fn open_mini_player(cx: &mut App) {
         WindowOptions {
             window_bounds: Some(placement),
             display_id,
-            window_background: ui::backdrop(theme.blur_window, theme.transparent),
+            window_background: ui::backdrop(theme.blur_window, theme.transparent && !theme.field),
             kind: WindowKind::Floating,
             titlebar: Some(TitlebarOptions {
                 title: Some(i18n::t!("mini-player-title")),
@@ -611,8 +611,8 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
     #[cfg(not(target_os = "macos"))]
     let traffic_lights = gpui::point(px(9.), px(9.));
     let look = settings.look();
-    // A background image covers the window, so it opens opaque to the desktop.
-    let backed = settings.background_image().is_some();
+    // A background image or the ambient field covers the window, so it opens opaque to the desktop.
+    let backed = settings.background_image().is_some() || settings.live_field();
     let background = ui::backdrop(look.blur_window, look.transparent && !backed);
 
     let opening = cx.open_window(
@@ -621,7 +621,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             display_id,
             window_background: background,
             titlebar: Some(TitlebarOptions {
-                title: Some("Sonora".into()),
+                title: Some("Tafla".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(traffic_lights),
             }),

@@ -241,7 +241,7 @@ impl SettingsView {
     pub(super) fn blur_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let look = self.look(cx);
         let overrides = self.settings.read(cx).theme_overrides();
-        let backed = self.settings.read(cx).background_image().is_some();
+        let backed = self.settings.read(cx).background_image().is_some() || look.field;
         let opaque = (!look.transparent || backed) && !ui::COMPOSITOR_OPACITY;
         let window = ui::WindowBlur::supported(cx).then(|| {
             let overrides = overrides.clone();
@@ -535,7 +535,7 @@ impl SettingsView {
     }
 
     /// Stores the background image and draws the theme again, since the window is thinned over
-    /// an image by the image's own transparency.
+    /// an image by the image's own transparency, and the image takes the ambient field's place.
     fn set_background_image(&mut self, image: Option<PathBuf>, cx: &mut Context<Self>) {
         let overrides = self.settings.update(cx, |settings, cx| {
             settings.set_background_image(image, cx);
@@ -574,14 +574,18 @@ impl SettingsView {
                             .on_move(cx.listener(move |this, fraction: &f32, _, cx| {
                                 let transparency = (1. - *fraction) * MAX_TRANSPARENCY;
                                 let transparent = transparency > 0.;
-                                this.settings.update(cx, |settings, cx| {
+                                // The ambient field leaves as the desktop starts to show and
+                                // comes back once the window is opaque again.
+                                let field = this.settings.update(cx, |settings, cx| {
                                     settings.set_transparent(transparent, cx);
                                     settings.set_transparency(transparency, cx);
+                                    settings.live_field()
                                 });
                                 Theme::set(
                                     Look {
                                         transparent,
                                         transparency,
+                                        field,
                                         ..look
                                     },
                                     &overrides,

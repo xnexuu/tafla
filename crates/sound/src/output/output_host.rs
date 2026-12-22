@@ -102,7 +102,7 @@ fn named_server() -> Option<cpal::Host> {
         return None;
     }
     let application = cpal::ApplicationInfo {
-        name: "Sonora".to_owned(),
+        name: "Tafla".to_owned(),
         icon_name: Some(icon_name().to_owned()),
     };
     let mut host = PulseAudioHost::with_application(application)

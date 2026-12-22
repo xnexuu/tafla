@@ -17,10 +17,10 @@ use async_trait::async_trait;
 use jiff::civil::Date;
 
 use crate::{
-    Arrival, ArtistCatalogue, Comment, Filed, GenreDetail, ImportedPlaylist, Isrc, ItemId,
-    MediaKind, MusicApi, Offer, OutlineEntry, Pages, PinOutcome, PinTarget, PinTargetKind,
-    RadioSeed, RadioStation, RuleVocabulary, SkipSegment, SmartPlaylist, SmartPlaylistUpdate,
-    SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
+    Arrival, ArtistCatalogue, Canvas, Comment, Filed, FriendActivity, GenreDetail,
+    ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages, PinOutcome,
+    PinTarget, PinTargetKind, RadioSeed, RadioStation, RuleVocabulary, SkipSegment, SmartPlaylist,
+    SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -432,6 +432,24 @@ pub trait SongPages: Send + Sync {
     async fn song_track(&self, track_id: &str) -> Result<Track>;
 }
 
+/// The provider tells what the people the listener follows are playing, as Spotify's Friend
+/// Activity does.
+#[async_trait]
+pub trait FriendFeed: Send + Sync {
+    /// What each of them is playing or last played, the most recent first. Only people who share
+    /// it are listed, so an empty answer is no error.
+    async fn friend_activity(&self) -> Result<Vec<FriendActivity>>;
+}
+
+/// The provider has a short looping clip or a picture to show behind a playing track, as
+/// Spotify's Canvas is.
+#[async_trait]
+pub trait Canvases: Send + Sync {
+    /// The canvas of the track `track_id`, or `None` for one without any. The provider remembers
+    /// its answers, so asking again for a track costs nothing.
+    async fn canvas(&self, track_id: &str) -> Result<Option<Canvas>>;
+}
+
 /// Tracks carry a play count worth a column of its own.
 pub struct Playcounts;
 
@@ -555,6 +573,8 @@ impl Feature for dyn CommentWriting {}
 impl Feature for dyn Reposts {}
 impl Feature for dyn Waveforms {}
 impl Feature for dyn SongPages {}
+impl Feature for dyn FriendFeed {}
+impl Feature for dyn Canvases {}
 impl Feature for Playcounts {}
 impl Feature for Transcodes {}
 impl Feature for Keeps {}

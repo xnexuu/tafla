@@ -3,12 +3,14 @@ pub mod auth;
 mod ai;
 mod albums;
 mod artists;
+mod canvas;
 mod client;
 mod collection;
 mod connect;
 mod credits;
 mod feeds;
 mod folders;
+mod friends;
 mod links;
 mod lyrics;
 mod playback;
@@ -27,9 +29,10 @@ use async_trait::async_trait;
 
 use crate::playback::Factory;
 use music::features::{
-    AccountPages, AiMarks, ArtistBios, CollectionRadio, DownloadGap, Downloads, EditorsPicks,
-    FolderEdits, IsrcLookup, Keeps, NewReleases, Pins, Playcounts, PlaylistCovers, PlaylistFolders,
-    PlaylistOrder, PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds, SmartShuffle,
+    AccountPages, AiMarks, ArtistBios, Canvases, CollectionRadio, DownloadGap, Downloads,
+    EditorsPicks, FolderEdits, FriendFeed, IsrcLookup, Keeps, NewReleases, Pins, Playcounts,
+    PlaylistCovers, PlaylistFolders, PlaylistOrder, PlaylistVisibility, PublicService, Qualities,
+    Radio, ServiceIds, SmartShuffle,
 };
 use music::{Features, MusicApi as _, MusicProvider, PlaybackFactory, ProviderSession, Shape};
 
@@ -77,6 +80,8 @@ impl SpotifyProvider {
         let profile = client.profile().await?;
         let marks = Arc::new(ai::Marks::new(session.clone()));
         let recommendations = Arc::new(smart::Recommendations::new(session.clone()));
+        let friends = Arc::new(friends::Friends::new(session.clone()));
+        let canvases = Arc::new(canvas::Canvases::new(session.clone()));
         let playback = Arc::new(Factory::new(session));
         let features = Features::default()
             .fact(ArtistBios)
@@ -93,6 +98,8 @@ impl SpotifyProvider {
             .with::<dyn FolderEdits>(client.clone())
             .with::<dyn IsrcLookup>(client.clone())
             .with::<dyn AiMarks>(marks)
+            .with::<dyn FriendFeed>(friends)
+            .with::<dyn Canvases>(canvases)
             .fact(AccountPages::Profiles)
             .fact(Playcounts)
             .fact(Keeps)

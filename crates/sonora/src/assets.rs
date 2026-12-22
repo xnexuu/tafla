@@ -82,6 +82,7 @@ impl AssetSource for Assets {
 pub fn app_id() -> &'static str {
     match cfg!(target_os = "linux") && std::path::Path::new("/.flatpak-info").exists() {
         true => "io.github.nolight132.sonora",
+        false if cfg!(windows) => "tafla",
         false => "sonora",
     }
 }

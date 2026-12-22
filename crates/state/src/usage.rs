@@ -113,7 +113,8 @@ impl Usage {
     }
 
     pub fn asking(&self) -> bool {
-        self.loaded && !self.settled && !self.logged_in
+        // Tafla is a fork, so it neither asks nor counts itself among Sonora's installs.
+        false
     }
 
     pub fn consented(&self) -> bool {

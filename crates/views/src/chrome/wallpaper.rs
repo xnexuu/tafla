@@ -3,13 +3,14 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Global, Hsla, ImageCacheError, ImageSource, ObjectFit, Pixels,
-    RenderImage, Task, Window, div, img,
+    AnyElement, App, Context, Entity, Global, Hsla, ImageCacheError, ImageSource, ObjectFit,
+    Pixels, RenderImage, Task, Window, div, img,
 };
 use state::{Outcome, Sonora, Toasts};
 use ui::ActiveTheme as _;
 
 use crate::root::Root;
+use crate::shared::ambient::Ambient;
 
 /// The largest file read as a background image.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -107,10 +108,17 @@ impl Wallpaper {
     }
 
     /// The layer under everything else the window draws. The page colour goes down at full
-    /// strength, since nothing of the desktop shows through, then the image once it is decoded,
-    /// then `veil`, the see-through page colour the root would otherwise have painted itself.
-    /// `radius` rounds the layer where the window's corners are the app's to draw.
-    pub(crate) fn layer(&self, radius: Option<Pixels>, veil: Option<Hsla>, cx: &App) -> AnyElement {
+    /// strength, since nothing of the desktop shows through, then the image once it is decoded or
+    /// the ambient `field` standing in for one, then `veil`, the see-through page colour the root
+    /// would otherwise have painted itself. `radius` rounds the layer where the window's corners
+    /// are the app's to draw.
+    pub(crate) fn layer(
+        &self,
+        radius: Option<Pixels>,
+        field: Option<Entity<Ambient>>,
+        veil: Option<Hsla>,
+        cx: &App,
+    ) -> AnyElement {
         let ground = Hsla {
             a: 1.,
             ..cx.theme().background
@@ -132,6 +140,7 @@ impl Wallpaper {
                         .when_some(radius, |this, radius| this.rounded(radius)),
                 )
             })
+            .children(field)
             .when_some(veil, |this, veil| {
                 this.child(rounded(div().absolute().inset_0().bg(veil)))
             })
