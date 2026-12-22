@@ -350,6 +350,57 @@ releases-unsupported = This service doesn't support New Releases yet.
 releases-guest = New Releases is unavailable in guest mode. Without a signed-in account, Tafla can't see which artists you follow.
 releases-offline = Reconnect to finish loading new releases.
 releases-incomplete = Some artists' releases could not be loaded.
+
+# Listening statistics
+statistics-title = Your statistics
+statistics-periods = Period
+statistics-period-week = Week
+statistics-period-month = Month
+statistics-period-year = Year
+statistics-period-all = All time
+statistics-listened-week = Time listened this week
+statistics-listened-month = Time listened this month
+statistics-listened-year = Time listened this year
+statistics-listened-all = Time listened in all
+statistics-hours = { $hours } h { $minutes } min
+statistics-minutes = { $minutes } min
+statistics-more = { $time } more than by this time last { $period ->
+    [week] week
+    [month] month
+   *[year] year
+}
+statistics-less = { $time } less than by this time last { $period ->
+    [week] week
+    [month] month
+   *[year] year
+}
+statistics-same = As much as by this time last { $period ->
+    [week] week
+    [month] month
+   *[year] year
+}
+statistics-plays = { $count ->
+    [one] play
+   *[other] plays
+}
+statistics-songs = { $count ->
+    [one] different song
+   *[other] different songs
+}
+statistics-peak = When you listen the most
+statistics-chart-days = Time listened day by day
+statistics-chart-months = Time listened month by month
+statistics-chart-hours = Time listened by hour of the day
+statistics-bar = { $when }: { $time }
+statistics-top-artists = Most played artists
+statistics-top-songs = Most played songs
+statistics-top-albums = Most played albums
+statistics-empty = Too little to add up yet
+statistics-empty-detail = Listen to a few songs, and your favourite artists, songs and albums will show up here.
+statistics-not-loaded = The statistics could not be loaded.
+statistics-note = This counts what you play in Tafla, and on other devices only while Tafla is open.
+statistics-note-since = { statistics-note } Counting since { $date }.
+statistics-estimated = Time listened up to { $date } is estimated from your play history.
 song-fans = Fans
 song-fans-boards = Fans board
 song-fans-top = Top

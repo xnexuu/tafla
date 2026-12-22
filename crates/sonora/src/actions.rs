@@ -77,6 +77,10 @@ pub fn register(lingers: bool, cx: &mut App) {
                 let history = Sonora::global(cx).history.clone();
                 history.update(cx, |history, cx| history.refresh(cx));
             }
+            Destination::Statistics => {
+                let statistics = Sonora::global(cx).statistics.clone();
+                statistics.update(cx, |statistics, cx| statistics.load(cx));
+            }
             Destination::Releases => {
                 let releases = Sonora::global(cx).releases.clone();
                 releases.update(cx, |releases, cx| {

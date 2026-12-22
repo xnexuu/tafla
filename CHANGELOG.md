@@ -29,6 +29,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Add the playing song to a playlist from the player bar, last used playlists first.
 - Save the queue as a playlist.
 - Filter a playlist to the songs it holds more than once.
+- See your listening statistics by week, month, year and all time.
 
 ### Changed
 

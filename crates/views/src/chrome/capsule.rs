@@ -27,13 +27,14 @@ const SEGMENT_GAP: Pixels = px(9.);
 const SHELF_GAP: Pixels = px(12.);
 const SHELF_PAD: Pixels = px(4.);
 /// The pages the library's tabs open, in order. One with nothing to show leaves the row.
-const TABS: [Item; 6] = [
+const TABS: [Item; 7] = [
     Item::Playlists,
     Item::Albums,
     Item::Artists,
     Item::Songs,
     Item::Radio,
     Item::History,
+    Item::Statistics,
 ];
 
 /// The parts of the app the capsule leads to. The fullscreen player is a shell of its own, so its
@@ -60,7 +61,8 @@ impl Part {
             | Destination::Folder(_)
             | Destination::Artist(_)
             | Destination::Radio
-            | Destination::History => Some(Self::Library),
+            | Destination::History
+            | Destination::Statistics => Some(Self::Library),
             Destination::Search
             | Destination::Genre(_)
             | Destination::Picks

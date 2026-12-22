@@ -61,6 +61,7 @@ capsule-home = Home
 capsule-now-playing = Now playing
 capsule-library = Library
 nav-history = Recents
+nav-statistics = Statistics
 nav-releases = New Releases
 nav-home = Home
 nav-new = Editors' Picks
@@ -283,6 +284,11 @@ count-folders =
         [one] { $count } folder
        *[other] { $count } folders
     }
+count-plays =
+    { $count ->
+        [one] { $count } play
+       *[other] { $count } plays
+    }
 
 # dates
 date-just-now = Just now
@@ -305,6 +311,15 @@ month-9 = Sep
 month-10 = Oct
 month-11 = Nov
 month-12 = Dec
+weekday-short = { $day ->
+    [1] Mon
+    [2] Tue
+    [3] Wed
+    [4] Thu
+    [5] Fri
+    [6] Sat
+   *[7] Sun
+}
 
 nav-pin = Pin
 nav-nothing-pinned = Nothing here

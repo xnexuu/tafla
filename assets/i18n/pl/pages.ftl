@@ -386,6 +386,61 @@ releases-unsupported = Ten serwis nie obsługuje jeszcze nowych wydań.
 releases-guest = Nowe wydania są niedostępne w trybie gościa. Bez zalogowanego konta Tafla nie wie, których wykonawców obserwujesz.
 releases-offline = Połącz się z internetem, aby dokończyć wczytywanie nowych wydań.
 releases-incomplete = Nie udało się wczytać wydawnictw części wykonawców.
+
+# Listening statistics
+statistics-title = Twoje statystyki
+statistics-periods = Okres
+statistics-period-week = Tydzień
+statistics-period-month = Miesiąc
+statistics-period-year = Rok
+statistics-period-all = Od początku
+statistics-listened-week = Czas słuchania w tym tygodniu
+statistics-listened-month = Czas słuchania w tym miesiącu
+statistics-listened-year = Czas słuchania w tym roku
+statistics-listened-all = Czas słuchania od początku
+statistics-hours = { $hours } godz. { $minutes } min
+statistics-minutes = { $minutes } min
+statistics-more = O { $time } więcej niż o tej porze { $period ->
+    [week] w zeszłym tygodniu
+    [month] w zeszłym miesiącu
+   *[year] w zeszłym roku
+}
+statistics-less = O { $time } mniej niż o tej porze { $period ->
+    [week] w zeszłym tygodniu
+    [month] w zeszłym miesiącu
+   *[year] w zeszłym roku
+}
+statistics-same = Tyle samo co o tej porze { $period ->
+    [week] w zeszłym tygodniu
+    [month] w zeszłym miesiącu
+   *[year] w zeszłym roku
+}
+statistics-plays = { $count ->
+    [one] odtworzenie
+    [few] odtworzenia
+    [many] odtworzeń
+   *[other] odtworzenia
+}
+statistics-songs = { $count ->
+    [one] różny utwór
+    [few] różne utwory
+    [many] różnych utworów
+   *[other] różnych utworów
+}
+statistics-peak = Wtedy słuchasz najwięcej
+statistics-chart-days = Czas słuchania dzień po dniu
+statistics-chart-months = Czas słuchania miesiąc po miesiącu
+statistics-chart-hours = Czas słuchania według godziny
+statistics-bar = { $when }: { $time }
+statistics-top-artists = Najczęściej słuchani wykonawcy
+statistics-top-songs = Najczęściej słuchane utwory
+statistics-top-albums = Najczęściej słuchane albumy
+statistics-empty = Jeszcze za mało, żeby coś policzyć
+statistics-empty-detail = Posłuchaj kilku utworów, a pojawią się tu Twoi ulubieni wykonawcy, utwory i albumy.
+statistics-not-loaded = Nie udało się wczytać statystyk.
+statistics-note = Liczy się to, czego słuchasz w aplikacji Tafla, a na innych urządzeniach tylko wtedy, gdy jest ona otwarta.
+statistics-note-since = { statistics-note } Dane od { $date }.
+statistics-estimated = Czas słuchania do { $date } oszacowano na podstawie historii odtwarzania.
 song-fans = Fani
 song-fans-boards = Ranking fanów
 song-fans-top = Najwięcej

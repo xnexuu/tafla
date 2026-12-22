@@ -30,6 +30,7 @@ use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsWindow;
+use crate::screens::statistics::StatisticsView;
 use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
@@ -68,6 +69,7 @@ struct Screens {
     home: Entity<HomeView>,
     history: Entity<HistoryView>,
     releases: Entity<ReleasesView>,
+    statistics: Entity<StatisticsView>,
     customize: Entity<CustomizeView>,
     library: Entity<LibraryView>,
     radio: Entity<RadioView>,
@@ -310,6 +312,8 @@ impl Root {
         let history = cx.new(|cx| HistoryView::new(history, playback.clone(), window, cx));
         let releases = Sonora::global(cx).releases.clone();
         let releases = cx.new(|cx| ReleasesView::new(releases, playback.clone(), cx));
+        let statistics = Sonora::global(cx).statistics.clone();
+        let statistics = cx.new(|cx| StatisticsView::new(statistics, playback.clone(), cx));
         let radio = cx.new(|cx| RadioView::new(playback.clone(), window, cx));
         let customize = cx.new(CustomizeView::new);
 
@@ -468,6 +472,7 @@ impl Root {
                 home,
                 history,
                 releases,
+                statistics,
                 customize,
                 library: library_view,
                 radio,
@@ -862,6 +867,10 @@ impl Root {
                 let history = Sonora::global(cx).history.clone();
                 Box::new(move |cx| matches!(history.read(cx).state(), HistoryState::Loading))
             }
+            Destination::Statistics => {
+                let statistics = Sonora::global(cx).statistics.clone();
+                Box::new(move |cx| statistics.read(cx).is_loading())
+            }
             Destination::Releases => {
                 let releases = Sonora::global(cx).releases.clone();
                 Box::new(move |cx| releases.read(cx).is_loading())
@@ -921,6 +930,10 @@ impl Root {
             Destination::History => {
                 let history = Sonora::global(cx).history.clone();
                 history.update(cx, |history, cx| history.reload(cx));
+            }
+            Destination::Statistics => {
+                let statistics = Sonora::global(cx).statistics.clone();
+                statistics.update(cx, |statistics, cx| statistics.load(cx));
             }
             Destination::Releases => {
                 let releases = Sonora::global(cx).releases.clone();
@@ -1216,6 +1229,7 @@ impl Root {
                 toolbar = Some(history.read(cx).toolbar());
                 history.into()
             }
+            Destination::Statistics => self.screens.statistics.clone().into(),
             Destination::Releases => {
                 let releases = self.screens.releases.clone();
                 releases.update(cx, |releases, cx| releases.refresh(cx));
