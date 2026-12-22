@@ -25,6 +25,8 @@ queue-similar = Podobne utwory
 queue-radio = Automatycznie odtwarzaj podobne utwory
 queue-recommended = Polecane przez inteligentne losowanie
 queue-return-playing = Do bieżącego utworu
+queue-peek-next = Następny
+queue-peek-open = Otwórz kolejkę
 
 # player bar
 player-nothing-playing = Nic nie jest odtwarzane

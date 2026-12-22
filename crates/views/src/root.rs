@@ -646,6 +646,14 @@ impl Root {
         self.open_search(cx);
     }
 
+    /// Opens the quick search from outside the window, as the system-wide shortcut does. The
+    /// sign-in screen has nothing to search.
+    pub fn summon_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.signing_in {
+            Powerbar::reveal(window, cx);
+        }
+    }
+
     /// Focuses the filter of the page on show. In settings that is the settings search, and a page
     /// with nothing to filter opens the search page instead, as the fullscreen player does.
     fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {

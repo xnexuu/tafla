@@ -25,6 +25,8 @@ queue-similar = Similar tracks
 queue-radio = Autoplay similar tracks
 queue-recommended = Recommended by smart shuffle
 queue-return-playing = Back to now playing
+queue-peek-next = Next
+queue-peek-open = Open queue
 
 # player bar
 player-nothing-playing = Nothing playing

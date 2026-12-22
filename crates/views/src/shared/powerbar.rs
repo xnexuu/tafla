@@ -7,7 +7,7 @@ use gpui::{
 };
 use i18n::t;
 use input::{POWERBAR_CONTEXT, PowerbarDetails, PowerbarQueue};
-use state::{Hit, Playback, Search};
+use state::{Hit, Playback, Search, Sonora};
 use ui::{
     ActiveTheme as _, Button, Card, Cascade, Dismiss, Input, Kbd, Label, Scrollbar, Scroller,
     SelectNext, SelectPrevious, Spinner, Sprung, Submit, Text, Unfold, blurring, corners, effects,
@@ -21,6 +21,9 @@ use crate::shared::trouble;
 
 /// How many results the powerbar lists, taken from the top of the ranked search.
 const MAX_HITS: usize = 8;
+/// How many of those the listener's own library takes at most while the provider has results to
+/// follow it with.
+const MINE_HITS: usize = 5;
 /// How far down the room under the title bar the panel hangs, as a share of that room.
 const PERCH: f32 = 0.14;
 /// How wide the panel is, in covers.
@@ -59,6 +62,9 @@ pub(crate) struct Powerbar {
     playback: Entity<Playback>,
     playback_status: PlaybackStatus,
     hits: Vec<Hit>,
+    /// How many of the hits at the top are the listener's own, or `None` while the list stands in
+    /// one piece, as the search history and the answer to a pasted link do.
+    mine: Option<usize>,
     cursor: Cursor,
     restore: Option<FocusHandle>,
     scroll: ScrollHandle,
@@ -167,6 +173,7 @@ impl Powerbar {
                     playback,
                     playback_status: current_status,
                     hits: Vec::new(),
+                    mine: None,
                     cursor: Cursor::First,
                     restore: None,
                     scroll,
@@ -179,6 +186,17 @@ impl Powerbar {
             cx.set_global(Installed(bar));
         }
         cx.global::<Installed>().0.clone()
+    }
+
+    /// Opens the panel, or hands the keyboard back to its field when it is open already.
+    pub fn reveal(window: &mut Window, cx: &mut App) {
+        let Some(bar) = cx.try_global::<Installed>().map(|i| i.0.clone()) else {
+            return;
+        };
+        bar.update(cx, |this, cx| match this.open {
+            true => this.input.update(cx, |input, cx| input.focus(window, cx)),
+            false => this.show(window, cx),
+        });
     }
 
     pub fn toggle(window: &mut Window, cx: &mut App) {
@@ -203,6 +221,7 @@ impl Powerbar {
         // Results from the last time stay only for the lift away. Search may have been reset
         // since, sign-outs included, and an empty query does not notify.
         self.hits = recent(cx);
+        self.mine = None;
         self.cascade.clear();
         self.unfold.reset();
         self.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
@@ -232,15 +251,19 @@ impl Powerbar {
             return;
         }
         let search = self.search.read(cx);
-        let hits: Vec<Hit> = match search.query().trim().is_empty() {
-            true => recent(cx),
-            false => search
-                .hits()
-                .iter()
-                .filter(|hit| hit.opens())
-                .take(MAX_HITS)
-                .cloned()
-                .collect(),
+        let found = search.hits().iter().filter(|hit| hit.opens());
+        let (hits, mine): (Vec<Hit>, _) = match search.query().trim().is_empty() {
+            true => (recent(cx), None),
+            // a pasted link stays ahead of whatever else goes by its name
+            false if search.linked_query().is_some() => {
+                (found.take(MAX_HITS).cloned().collect(), None)
+            }
+            false => {
+                let library = Sonora::global(cx).library.read(cx);
+                let (mine, others) = found.partition(|hit| hit.is_mine(library));
+                let (hits, mine) = gathered(mine, others);
+                (hits.into_iter().cloned().collect(), Some(mine))
+            }
         };
 
         // A result the arrow keys moved to keeps the cursor as a new answer reorders the list,
@@ -255,6 +278,7 @@ impl Powerbar {
             }
         }
         self.hits = hits;
+        self.mine = mine;
         cx.notify();
     }
 
@@ -450,9 +474,37 @@ impl Powerbar {
                             }),
                     )
                 });
-                Cascade::surface(card, shown).into_any_element()
+                let row = div()
+                    .children(self.heading(item_idx, cx).map(|label| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(heading_height(window, cx))
+                            .px(cx.theme().metrics.pad)
+                            .child(
+                                Label::new(label)
+                                    .eyebrow()
+                                    .heading(("powerbar-heading", item_idx), 2),
+                            )
+                    }))
+                    .child(card);
+                Cascade::surface(row, shown).into_any_element()
             })
             .collect()
+    }
+
+    /// What stands over the result at `at` when it starts a group: the listener's own library, or
+    /// the service the rest came from.
+    fn heading(&self, at: usize, cx: &App) -> Option<SharedString> {
+        let mine = self.mine?;
+        if at == 0 && mine > 0 {
+            return Some(t!("powerbar-mine"));
+        }
+        if at != mine {
+            return None;
+        }
+        let name = Sonora::global(cx).session.read(cx).provider_name()?;
+        Some(t!("powerbar-others", name = name))
     }
 
     /// What shows under the field while there is a query and nothing to list for it: a spinner
@@ -575,7 +627,11 @@ impl Render for Powerbar {
         let radius = corners(theme.radius);
         let reach = room * REACH;
         let tall = snapped(theme.metrics.list_row, window) * self.hits.len() as f32
-            + snapped(theme.metrics.pad, window) * 2.;
+            + snapped(theme.metrics.pad, window) * 2.
+            + heading_height(window, cx)
+                * (0..self.hits.len())
+                    .filter(|at| self.heading(*at, cx).is_some())
+                    .count() as f32;
 
         self.cascade
             .show(self.hits.iter().map(|hit| SharedString::from(hit.key())));
@@ -732,7 +788,45 @@ impl Render for Powerbar {
     }
 }
 
+/// How tall the heading over a group of results stands.
+fn heading_height(window: &Window, cx: &App) -> Pixels {
+    snapped(cx.theme().metrics.control_small, window)
+}
+
+/// The results the panel lists out of the listener's own and the `others`, each best first, and
+/// how many at the top are the listener's. Their library leads, and leaves the others the last
+/// rows as far as they have anything to put there.
+fn gathered<T>(mut mine: Vec<T>, others: Vec<T>) -> (Vec<T>, usize) {
+    mine.truncate(MAX_HITS - others.len().min(MAX_HITS - MINE_HITS));
+    let led = mine.len();
+    mine.extend(others.into_iter().take(MAX_HITS - led));
+    (mine, led)
+}
+
 /// The latest of the search history, as many as the panel lists.
 fn recent(cx: &App) -> Vec<Hit> {
     Hit::recent(cx).into_iter().take(MAX_HITS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_HITS, MINE_HITS, gathered};
+
+    #[test]
+    fn the_library_leads_and_leaves_the_service_some_rows() {
+        let (hits, mine) = gathered(vec!["mine"; 20], vec!["found"; 20]);
+        assert_eq!((hits.len(), mine), (MAX_HITS, MINE_HITS));
+        assert!(hits[..mine].iter().all(|hit| *hit == "mine"));
+        assert!(hits[mine..].iter().all(|hit| *hit == "found"));
+    }
+
+    #[test]
+    fn whichever_side_has_little_leaves_the_rest_to_the_other() {
+        let (hits, mine) = gathered(vec!["mine"; 20], vec!["found"]);
+        assert_eq!((hits.len(), mine), (MAX_HITS, MAX_HITS - 1));
+        let (hits, mine) = gathered(vec!["mine"], vec!["found"; 20]);
+        assert_eq!((hits.len(), mine), (MAX_HITS, 1));
+        let (hits, mine) = gathered::<&str>(Vec::new(), Vec::new());
+        assert_eq!((hits.len(), mine), (0, 0));
+    }
 }

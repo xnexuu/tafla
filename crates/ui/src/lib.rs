@@ -9,6 +9,7 @@ mod deck;
 mod drag;
 mod dropdown;
 mod filters;
+mod flash;
 mod flight;
 mod form;
 mod glass;
@@ -72,6 +73,7 @@ mod view;
 mod visualizer;
 mod wallpaper;
 mod waves;
+mod way_back;
 
 pub use arrow_ring::ArrowRing;
 pub use artwork::{
@@ -92,6 +94,7 @@ pub use dropdown::Dropdown;
 pub use filters::{
     Filter, FilterChange, FlagAxis, RangeAxis, RangeScrubber, RangeState, SortAxis, Unit,
 };
+pub use flash::{Flash, flash_fill};
 pub use flight::{Flight, Zoom};
 pub use form::{FORM_CONTEXT, Field, Form, NextField, PreviousField, Submit, step_focus};
 pub use glass::{BAR_FILL, GLASS_BLUR, GLASS_FILL, Glass, blurring, popover_fill};
@@ -179,3 +182,4 @@ pub use view::Mode;
 pub use visualizer::{Levels, Visualizer, VisualizerStyle};
 pub use wallpaper::{Backed, WALLPAPER_TRANSPARENCY, wallpaper};
 pub use waves::Waves;
+pub use way_back::{Toward, WayBack};

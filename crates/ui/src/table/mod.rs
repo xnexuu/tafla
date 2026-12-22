@@ -351,6 +351,12 @@ pub trait TableSource: 'static {
         Playing::Each
     }
 
+    /// Whether a button floats over the list that leads back to the playing row while that row
+    /// is off screen, for a list long enough to lose it in.
+    fn leads_back(&self) -> bool {
+        false
+    }
+
     fn is_loading(&self, _cx: &App) -> bool {
         false
     }
@@ -3109,6 +3115,23 @@ impl<S: TableSource> Render for TableState<S> {
                 .position(|row| self.delegate.source.playing(*row, cx)),
         }
         .map(|display| self.delegate.slot_of(display));
+        let way_back = self.delegate.source.leads_back();
+        // The light over the playing row the scrollbar just led to. It fades through the pulse,
+        // which draws the table again without building every row.
+        let flash = (self.bar.clone())
+            .and_then(|bar| bar.update(cx, |bar, cx| bar.flash(cx)))
+            .zip(playing_slot.filter(|_| placeholders == 0))
+            .map(|(level, slot)| {
+                let pulse = self.pulse.clone();
+                window.on_next_frame(move |_, cx| pulse.update(cx, |_, cx| cx.notify()));
+                div()
+                    .absolute()
+                    .top(head + row * slot as f32)
+                    .left_0()
+                    .w_full()
+                    .h(row)
+                    .bg(crate::flash_fill(level, cx))
+            });
         let context_menu = self.context_menu.clone().and_then(|open| {
             let visible = self.delegate.visible();
             self.delegate
@@ -3136,6 +3159,7 @@ impl<S: TableSource> Render for TableState<S> {
                                 center: top + head + row * (slot as f32 + 0.5),
                                 covered_top,
                                 covered_bottom,
+                                way_back,
                             }
                         })
                     });
@@ -3219,7 +3243,8 @@ impl<S: TableSource> Render for TableState<S> {
                             .children(match placeholders {
                                 0 => self.rows(head, row, playing, window, cx),
                                 count => self.skeletons(head, row, count, cx),
-                            }),
+                            })
+                            .children(flash),
                     ),
             )
             // The head blocks the pointer from the scroller behind it, so it starts the
@@ -3632,6 +3657,121 @@ mod tests {
             )
         });
         (view, scroll, cx, row, head)
+    }
+
+    /// The row of `Listed` that plays, an even one, which any search leaves out.
+    const PLAYING: usize = 700;
+
+    /// A list like `Rows` with one row playing and the way back to it.
+    struct Listed;
+
+    impl TableSource for Listed {
+        type Field = Name;
+
+        fn columns(&self) -> &'static [ColumnSpec<Self::Field>] {
+            COLUMNS
+        }
+
+        fn rows(&self, _cx: &App) -> usize {
+            1000
+        }
+
+        fn cell(&self, _cell: Cell<Self::Field>, _cx: &mut App) -> AnyElement {
+            div().into_any_element()
+        }
+
+        fn matches(&self, row: usize, query: &str, _cx: &App) -> bool {
+            query.is_empty() || row % 2 == 1
+        }
+
+        fn playing_rows(&self, _cx: &App) -> Playing {
+            Playing::One(Some(PLAYING))
+        }
+
+        fn leads_back(&self) -> bool {
+            true
+        }
+    }
+
+    /// A page that scrolls a table of `Listed` and nothing else.
+    struct ListPage {
+        table: Entity<TableState<Listed>>,
+        bar: Entity<Scrollbar>,
+    }
+
+    impl Render for ListPage {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let scroll = self.bar.read(cx).scroll().clone();
+            let height = scroll.bounds().size.height;
+            let viewport = Viewport::measured(crate::scrolled(&scroll), height, window);
+            self.table
+                .update(cx, |table, _| table.set_viewport(viewport));
+            div()
+                .size_full()
+                .child(crate::Scroller::new("page", &self.bar).child(super::table(&self.table)))
+        }
+    }
+
+    #[gpui::test]
+    async fn the_way_back_leads_to_the_playing_row(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Theme::dark());
+            cx.set_reduce_motion(true);
+        });
+        let (page, cx) = cx.add_window_view(|_, cx| {
+            let bar = cx.new(|_| Scrollbar::new(ScrollHandle::new()));
+            let table = cx.new(|cx| {
+                TableState::new(TableDelegate::new(Listed, px(800.), cx), cx).follow(&bar, cx)
+            });
+            ListPage { table, bar }
+        });
+        cx.run_until_parked();
+        let (scroll, table) = page.read_with(cx, |page, cx| {
+            (page.bar.read(cx).scroll().clone(), page.table.clone())
+        });
+        let (row, head, button) = table.update_in(cx, |table, window, cx| {
+            let metrics = cx.theme().metrics;
+            let room = window.viewport_size();
+            let half = metrics.control / 2.;
+            (
+                snapped(table.delegate.row_height(metrics), window),
+                snapped(metrics.header, window),
+                point(
+                    room.width - metrics.inset - half,
+                    room.height - px(12.) - half,
+                ),
+            )
+        });
+        let press = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            cx.simulate_click(button, gpui::Modifiers::default());
+            cx.run_until_parked();
+        };
+
+        // A search that leaves the row out leaves nothing to lead back to.
+        let search = |query: &str, cx: &mut VisualTestContext| {
+            table.update(cx, |table, cx| {
+                table.delegate.set_query(query, cx);
+                table.refresh(cx);
+            });
+        };
+        search("odd", cx);
+        press(cx);
+        assert_eq!(scroll.offset().y, px(0.));
+
+        search("", cx);
+        table.update(cx, |table, _| table.delegate.clear_selection());
+        press(cx);
+        let shown = -scroll.offset().y;
+        let top = head + row * PLAYING as f32;
+        assert!(
+            shown + head <= top && top + row <= shown + scroll.bounds().size.height,
+            "row {PLAYING} at {top:?} is out of sight at {shown:?}"
+        );
+
+        // In sight it needs no way back, so the button is gone.
+        press(cx);
+        assert_eq!(-scroll.offset().y, shown);
     }
 
     /// Searches, picks source row `pick` and clears the search, all before the next render.

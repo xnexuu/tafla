@@ -28,7 +28,8 @@
 //! handles of a `RangeScrubber`, the window control and rail arrow buttons, and
 //! the sort state and focused row of a `Table`. `InfoCard`, `Fact`, `Notice`,
 //! `Vacancy` and `Kbd` return an `AnyElement` once `spoken` gives them an id,
-//! so they are manual passes too.
+//! so they are manual passes too. `WayBack` fades out through a `Linger`, whose button is nested
+//! the same way, and a table test presses it.
 
 use std::{cell::RefCell, rc::Rc};
 

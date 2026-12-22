@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Keystroke, SharedString, Window, div};
 use i18n::t;
-use input::{Section, Shortcut};
+use input::{Section, Shortcut, SystemKey};
 use state::{Outcome, Toasts};
 use ui::{ActiveTheme as _, Button, Kbd};
 
@@ -72,6 +72,11 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _, _, cx| this.reset_keybind(id, cx)))
         });
 
+        let refusal = match SystemKey::get(cx) {
+            SystemKey::Taken => Some(t!("keybinds-system-taken")),
+            SystemKey::Refused => Some(t!("keybinds-system-refused")),
+            SystemKey::Off | SystemKey::Heard => None,
+        };
         Row::new(
             title,
             div()
@@ -81,6 +86,10 @@ impl SettingsView {
                 .children(reset)
                 .child(key),
         )
+        .when(shortcut.system(), |row| {
+            row.detail(t!("keybinds-system-detail"))
+                .when_some(refusal, Row::status)
+        })
         .into_any_element()
     }
 
@@ -151,6 +160,12 @@ impl SettingsView {
         let Some(spelled) = input::keystroke_of(keystroke) else {
             return;
         };
+        // a key the system listens for would be lost to every other app without a modifier, so
+        // the recording goes on until one is held
+        if input::shortcut(id).is_some_and(|shortcut| !shortcut.accepts(&spelled)) {
+            Toasts::show(Outcome::Info, "toast-keybind-needs-modifier", cx);
+            return;
+        }
         self.stop_recording(cx);
         self.change_keybinds(cx, |keybinds| input::assign(keybinds, id, &spelled));
     }

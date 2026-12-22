@@ -22,8 +22,8 @@ use state::{
 use ui::{
     ActiveTheme as _, Avatar, Button, Card, ClippedText, Deselect, Dismiss, DraggedPin, Edge,
     Glowing as _, Initials, Label, PREFETCH_REACH, Perch, Pin, PinKind, Pinnable as _, Popup,
-    Scrollbar, Scroller, Spot, Tails as _, Text, drop_gap, drop_marker, picked_gap_sits, prefetch,
-    snapped,
+    Scrollbar, Scroller, Spot, Tails as _, Text, Toward, WayBack, drop_gap, drop_marker,
+    flash_fill, picked_gap_sits, prefetch, snapped,
 };
 
 use crate::chrome::{Chrome, PlayerBar, section_label};
@@ -79,6 +79,8 @@ struct RowLook {
     recommended: bool,
     /// Whether the row is part of the picked selection, which a drag moves together.
     picked: bool,
+    /// How lit the row is after the way back led to it.
+    flash: Option<f32>,
 }
 
 /// The queue rows picked in the panel, by the occurrence identity of each song, so a pick stays
@@ -742,6 +744,15 @@ impl QueuePanel {
             .when_some(look.drop_line, |this, edge| {
                 this.child(drop_marker(edge, cx))
             })
+            .when_some(look.flash, |this, level| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(theme.radius)
+                        .bg(flash_fill(level, cx)),
+                )
+            })
     }
 
     fn menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -755,18 +766,42 @@ impl QueuePanel {
         )
     }
 
-    /// The trip back to the now-playing row, or to the top while nothing is playing, once the
-    /// queue has drifted far enough from it to want one.
+    /// The way back to the now-playing row while it is out of sight, or to the top while nothing
+    /// is playing, once the queue has drifted far enough from it to want one.
     pub(super) fn recall(&self, window: &Window, cx: &App) -> Option<Div> {
         let sections = self.playback.read(cx).shown_queue(cx).sections;
         let goal = self.resting_offset(&sections, window, cx)?;
-        let tooltip = match sections.current {
-            true => "queue-return-playing",
-            false => "nav-return-top",
+        let perch = match sections.current_index() {
+            Some(index) => {
+                let metrics = cx.theme().metrics;
+                let row = snapped(metrics.list_row, window);
+                let bar = self.scrollbar.read(cx);
+                let toward = Toward::of(
+                    metrics.pad + row * (index as f32 + 0.5),
+                    bar.offset(),
+                    bar.offset() + bar.viewport() - self.panel.bottom(cx),
+                )?;
+                let bar = self.scrollbar.clone();
+                let back = WayBack::new("queue-way-back", toward, move |_, window, cx| {
+                    bar.update(cx, |bar, cx| bar.go_to_playing(goal, window, cx));
+                });
+                div()
+                    .absolute()
+                    .right(metrics.inset)
+                    .bottom(metrics.pad * 1.5)
+                    .child(back.relative())
+            }
+            None => ui::return_top("queue-return-top", &self.scrollbar, cx)?,
         };
-        let perch = ui::return_to("queue-return-top", &self.scrollbar, goal, tooltip, cx)?;
 
-        Some(self.panel.raise_perch(perch, cx))
+        let perch = self.panel.raise_perch(perch, cx);
+        // At the panel's right edge the way back also stands clear of the fullscreen corner.
+        Some(match self.panel.bar_clearance {
+            clearance if sections.current && clearance > Pixels::ZERO => {
+                perch.bottom(clearance + cx.theme().metrics.pad * 1.5)
+            }
+            _ => perch,
+        })
     }
 
     fn pin(&mut self, sections: &Sections, window: &Window, cx: &Context<Self>) {
@@ -889,6 +924,7 @@ impl QueuePanel {
         &self,
         listing: QueueView,
         sections: Sections,
+        flash: Option<f32>,
         cx: &mut Context<Self>,
     ) -> gpui::UniformList {
         let remote = !listing.editable();
@@ -962,6 +998,7 @@ impl QueuePanel {
                                 QueuePosition::Past(_) => past_selection.holds(&uid),
                                 QueuePosition::Current => false,
                             }),
+                            flash: flash.filter(|_| position == QueuePosition::Current),
                         };
                         let place = track_place(&sections, position);
                         Self::row(
@@ -1021,6 +1058,11 @@ impl Render for QueuePanel {
         self.settle_pin(&sections, cx);
         if self.anchor {
             self.pin(&sections, window, cx);
+        }
+
+        let flash = self.scrollbar.update(cx, |bar, cx| bar.flash(cx));
+        if flash.is_some() {
+            window.request_animation_frame();
         }
 
         let controls = (!remote).then(|| self.controls(&sections, cx));
@@ -1133,7 +1175,7 @@ impl Render for QueuePanel {
                                         this.fade_edges(over, under)
                                     })
                                     .child(
-                                        self.rows(listing, sections.clone(), cx)
+                                        self.rows(listing, sections.clone(), flash, cx)
                                             .px_2()
                                             .pt(cx.theme().metrics.pad)
                                             .track_scroll(&self.scroll)

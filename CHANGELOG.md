@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edit a Jellyfin server's address or sign-in, and give it a name.
 - Windows media widgets can toggle shuffle and repeat.
 - Radio stations show unsynced lyrics for the song on air.
+- Rest on the Next button to see, reorder and skip to what follows.
+- A button in long lists leads back to the playing track.
+- Set a shortcut that opens quick search from anywhere in Windows.
 - Last.fm connects in the browser, with no API key or Pro account.
 - Start and join Spotify Jams while Soloist plays Spotify.
 - `sonora current` shows the codec, sample rate, transcoding and output device.
@@ -27,6 +30,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Plain lyrics you scroll yourself stay put until you press follow.
 - The mini player's heart sits beside its close button.
+- Quick search lists your library first, and the search field shows its key.
 - Settings open in a window over the page you were on.
 - The equalizer button sits in the player bar by default.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
