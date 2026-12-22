@@ -1,16 +1,16 @@
 //! The customize page, which stands in for the page while the bars are arranged.
 //!
 //! It holds every item no slot has, as captioned tiles to drag into the title bar, the sidebar
-//! or the player bar around it. An item dragged out of a bar and let go anywhere off the bars
-//! leaves its bar.
+//! or the player bar around it, or to click, which puts the item where it usually stands. An item
+//! dragged out of a bar and let go anywhere off the bars leaves its bar.
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Entity, Render, SharedString, Window, div};
 use i18n::t;
 use router::{Destination, navigate};
-use state::{AppSettings, Item, Sonora};
-use ui::{ActiveTheme as _, Button, Flight, Springs};
+use state::{AppSettings, Item, Slot, Sonora};
+use ui::{ActiveTheme as _, Button, Flight, Label, Springs, Text};
 
 use crate::chrome::Chrome;
 use crate::chrome::panels::{
@@ -26,22 +26,54 @@ const GAP: f32 = 1.5;
 
 pub(crate) struct CustomizeView {
     settings: Entity<AppSettings>,
+    /// The item a click added last and the slot it went to, which the line under the buttons
+    /// names until the arrangement changes some other way.
+    added: Option<(Item, Slot)>,
 }
 
 impl CustomizeView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         panels::install(cx);
         let settings = Sonora::global(cx).settings.clone();
-        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        cx.observe(&settings, |this, settings, cx| {
+            let panels = settings.read(cx).panels();
+            this.added = this
+                .added
+                .filter(|(item, slot)| panels.slot(*slot).contains(item));
+            cx.notify();
+        })
+        .detach();
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
-        Self { settings }
+        Self {
+            settings,
+            added: None,
+        }
+    }
+
+    /// The line that says how items are added, or where the one just clicked went.
+    fn hint(&self, cx: &App) -> impl IntoElement {
+        let theme = cx.theme();
+        let text = match self.added {
+            Some((item, slot)) => t!(
+                "panels-added",
+                name = i18n::lookup(panels::label(item), None).to_string(),
+                slot = i18n::lookup(slot.key(), None).to_string()
+            ),
+            None => t!("panels-hint"),
+        };
+        Label::new(text)
+            .spoken("customize-hint")
+            .flex_1()
+            .min_w_0()
+            .text_size(theme.text(Text::Label))
+            .text_color(theme.muted_foreground)
     }
 
     /// One item waiting on the page, captioned with its name, which a drag takes into the slot
-    /// and the place the listener picks. It hides while it is held, unless it is the separator,
+    /// and the place the listener picks and a click puts where it usually stands. It hides while it is held, unless it is the separator,
     /// which the page always offers.
-    fn tile(&self, item: Item, index: usize, count: usize, cx: &App) -> AnyElement {
+    fn tile(&self, item: Item, index: usize, count: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let name = i18n::lookup(panels::label(item), None);
         let size = tile_size(cx);
@@ -50,12 +82,16 @@ impl CustomizeView {
 
         let tile = figure(item, Shape::Tile.pose(size, cx), 1., cx)
             .id(SharedString::from(format!("customize-{}", item.id())))
-            .role(Role::ListItem)
-            .aria_label(name)
+            .role(Role::Button)
+            .aria_label(t!("panels-add", name = name.as_ref()))
             .aria_position_in_set(index + 1)
             .aria_size_of_set(count)
             .hover(|style| style.bg(theme.secondary_hover))
             .cursor_grab()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.added = panels::add(item, cx).map(|slot| (item, slot));
+                cx.notify();
+            }))
             .when(held, |this| this.invisible());
         let tile = offered(item, size, tile)
             .children(landing_spot(item, Shape::Tile, None, cx))
@@ -130,9 +166,11 @@ impl Render for CustomizeView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_end()
                             .gap_2()
+                            .child(self.hint(cx))
                             .child(
                                 Button::new("customize-restore")
                                     .ghost()

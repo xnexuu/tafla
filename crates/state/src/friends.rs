@@ -120,6 +120,19 @@ impl Friends {
         FriendsWatch { _held: held }
     }
 
+    /// Whether `friend` still plays their song at `now`, in Unix seconds. The provider only says
+    /// when it last heard of the song, so it counts as playing for as long as it lasts.
+    pub fn playing(friend: &FriendActivity, now: i64) -> bool {
+        let since = u64::try_from(now.saturating_sub(friend.at)).unwrap_or_default();
+        !friend.track.duration.is_zero() && since < friend.track.duration.as_secs()
+    }
+
+    /// Reads again at once, for a listener who asks after a read that failed.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        self.restart(cx);
+        cx.notify();
+    }
+
     /// Reads again without waiting, for an account or a network that just came back.
     fn restart(&mut self, cx: &mut Context<Self>) {
         self.stop();
@@ -198,4 +211,32 @@ impl Friends {
 /// How long to wait after a read, longer with every failure in a row.
 fn pause(failures: u32) -> Duration {
     (EVERY * 2u32.pow(failures.min(DOUBLINGS))).min(SLOWEST)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use music::Track;
+
+    #[test]
+    fn a_song_counts_as_playing_only_for_its_length() {
+        let friend = FriendActivity {
+            track: Track {
+                duration: Duration::from_secs(180),
+                ..Track::default()
+            },
+            at: 1_000,
+            ..FriendActivity::default()
+        };
+        assert!(Friends::playing(&friend, 1_179));
+        assert!(!Friends::playing(&friend, 1_180));
+        // the provider's clock may run ahead of this one
+        assert!(Friends::playing(&friend, 990));
+
+        let unknown = FriendActivity {
+            at: 1_000,
+            ..FriendActivity::default()
+        };
+        assert!(!Friends::playing(&unknown, 1_000));
+    }
 }

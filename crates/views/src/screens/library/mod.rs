@@ -895,7 +895,7 @@ impl LibraryView {
             self.stale[section.slot()] |= stale[section.slot()];
         }
         if matches!(
-            router::trail(cx).read(cx).current(),
+            router::trail(cx).read(cx).page(),
             Destination::Library(_)
         ) {
             self.freshen(cx);

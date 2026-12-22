@@ -11,6 +11,10 @@ toast-local-delete-failed = Nie udało się usunąć części plików utworów
 toast-playlist-added = Dodano playlistę do biblioteki
 toast-playlist-removed = Usunięto playlistę z biblioteki
 toast-playlist-visibility = Zmieniono widoczność playlisty
+toast-folder-created = Utworzono folder
+toast-folder-renamed = Zmieniono nazwę folderu
+toast-folder-deleted = Usunięto folder
+toast-folder-left = Przeniesiono poza folder
 toast-track-added = Dodano do { $name }
 toast-track-removed = Usunięto z { $name }
 toast-track-moved = Przeniesiono do { $name }
@@ -26,70 +30,88 @@ toast-playlist-imported-partly = Zaimportowano { $name } bez { $count ->
        *[other] { $count } utworów, których
     } nie ma w bibliotece
 toast-playlist-import-empty = Żadnego utworu z { $name } nie ma w bibliotece
+toast-playlist-folder-unscanned = { $name } nie należy do twoich folderów z muzyką
 toast-playlist-exported = Wyeksportowano playlistę
 toast-file-dialog-failed = Nie udało się otworzyć okna wyboru pliku
+toast-background-image-failed = Nie udało się ustawić tego obrazu jako tła
 toast-queued-track = { $name } dodano do kolejki
-toast-next-track = { $name } zabrzmi następny
-toast-last-track = { $name } zabrzmi na końcu
+toast-next-track = { $name } zagra jako następny
+toast-last-track = { $name } zagra na końcu
 toast-queued-album = Album dodano do kolejki
-toast-next-album = Album zabrzmi następny
-toast-last-album = Album zabrzmi na końcu
+toast-next-album = Album zagra jako następny
+toast-last-album = Album zagra na końcu
 toast-queued-playlist = Playlistę dodano do kolejki
-toast-next-playlist = Playlista zabrzmi następna
-toast-last-playlist = Playlista zabrzmi na końcu
+toast-next-playlist = Playlista zagra jako następna
+toast-last-playlist = Playlista zagra na końcu
 toast-queued-artist = Wykonawcę dodano do kolejki
-toast-next-artist = Wykonawca zabrzmi następny
-toast-last-artist = Wykonawca zabrzmi na końcu
+toast-next-artist = Wykonawca zagra jako następny
+toast-last-artist = Wykonawca zagra na końcu
 toast-queue-failed = Nie udało się dodać do kolejki
 toast-transfer-failed = Nie udało się odtworzyć na tym urządzeniu
 toast-queue-local-elsewhere = Lokalnych plików nie można dodać do kolejki na innym urządzeniu
 toast-queued-tracks = { $count ->
     [one] Dodano { $count } utwór do kolejki
     [few] Dodano { $count } utwory do kolejki
+    [many] Dodano { $count } utworów do kolejki
    *[other] Dodano { $count } utworów do kolejki
 }
 toast-next-tracks = { $count ->
-    [one] { $count } utwór zabrzmi jako następny
-    [few] { $count } utwory zabrzmią jako następne
-   *[other] { $count } utworów zabrzmi jako następne
+    [one] { $count } utwór zagra jako następny
+    [few] { $count } utwory zagrają jako następne
+    [many] { $count } utworów zagra jako następne
+   *[other] { $count } utworów zagra jako następne
 }
 toast-last-tracks = { $count ->
-    [one] { $count } utwór zabrzmi na końcu
-    [few] { $count } utwory zabrzmią na końcu
-   *[other] { $count } utworów zabrzmi na końcu
+    [one] { $count } utwór zagra na końcu
+    [few] { $count } utwory zagrają na końcu
+    [many] { $count } utworów zagra na końcu
+   *[other] { $count } utworów zagra na końcu
 }
 toast-queue-cleared = Wyczyszczono kolejkę
 toast-queue-removed-track = Usunięto { $name } z kolejki
 toast-queue-removed-tracks = { $count ->
     [one] Usunięto z kolejki { $count } utwór
     [few] Usunięto z kolejki { $count } utwory
+    [many] Usunięto z kolejki { $count } utworów
    *[other] Usunięto z kolejki { $count } utworów
 }
 toast-sleep-ended = Wyłącznik czasowy zadziałał
 toast-radio-failed = Nie udało się uruchomić radia dla { $name }
+toast-reposted = Udostępniono obserwującym
+toast-repost-removed = Cofnięto udostępnienie
+toast-repost-failed = Nie udało się zmienić udostępnienia
+toast-comment-delete-failed = Nie udało się usunąć komentarza
 toast-similar-failed = Nie znaleziono utworów podobnych do { $name }
 toast-open-failed = Nie udało się otworzyć { $name }
 toast-open-unsupported = { $name } to nie plik audio, który Tafla potrafi odtworzyć
 toast-open-all-failed = { $count ->
     [one] Nie udało się otworzyć { $count } pliku
     [few] Nie udało się otworzyć { $count } plików
+    [many] Nie udało się otworzyć { $count } plików
    *[other] Nie udało się otworzyć { $count } plików
 }
 toast-open-some-failed = Nie udało się otworzyć części plików
-toast-keys-error = Błąd klucza
+toast-keys-error = Błąd klucza odtwarzania
 toast-keys-refused = Spotify może nie grać
 toast-why = Dlaczego?
 toast-soloist-refused = Soloist nie może się już zalogować
 toast-soloist-ready = Spotify gra teraz przez Soloist
 toast-soloist-remove-failed = Nie udało się usunąć Soloist
 toast-sign-in-to-play = { $name } udostępnia muzykę tylko po zalogowaniu
+toast-plan-refused = { $name } odtwarza muzykę tylko w płatnym planie
+toast-plan-upgrade = Zobacz plany
 toast-restore-failed = Nie udało się ponownie zalogować do { $name }, więc Tafla działa dalej bez tego serwisu
 toast-session-invalidated = Twoja sesja { $name } została unieważniona
 toast-sign-in = Zaloguj się
 toast-track-unplayable = Nie udało się odtworzyć { $name }
+toast-track-unavailable = Nie można streamować: { $name }
+toast-nothing-available = Żadnego z tych utworów nie można streamować
 toast-playback-stopped = Odtwarzanie zatrzymane, bo kilku kolejnych utworów nie udało się odtworzyć
 toast-track-timed-out = Przekroczono czas oczekiwania na { $name }. Sprawdź połączenie
 toast-playback-timed-out = Odtwarzanie zatrzymane, bo kilku kolejnych utworów nie udało się odtworzyć. Ostatni przekroczył czas oczekiwania, więc sprawdź połączenie
+# Only SoundCloud turns Tafla down this way, and only on Windows and macOS
+toast-track-unverified = SoundCloud nie pozwala Tafli odtworzyć { $name } w systemach Windows i macOS
+toast-playback-unverified = Odtwarzanie zatrzymane. SoundCloud nie pozwala Tafli odtwarzać tych utworów w systemach Windows i macOS
 toast-widevine-failed = Odtwarzanie nie powiodło się
 toast-widevine-borrowed = Spróbuj zaktualizować Widevine
 toast-throttled = { $name } chwilowo ogranicza odtwarzanie. Ponowna próba za moment
@@ -103,42 +125,50 @@ toast-library-removed-one = Usunięto { $name } z biblioteki
 toast-library-songs-removed = Usunięto { $count ->
         [one] jeden utwór
         [few] { $count } utwory
+        [many] { $count } utworów
        *[other] { $count } utworów
     } z biblioteki
 toast-library-albums-removed = Usunięto { $count ->
         [one] jeden album
         [few] { $count } albumy
+        [many] { $count } albumów
        *[other] { $count } albumów
     } z biblioteki
 toast-playlists-removed = Usunięto { $count ->
         [one] jedną playlistę
         [few] { $count } playlisty
+        [many] { $count } playlist
        *[other] { $count } playlist
     } z biblioteki
-toast-favorite-removed = Usunięto { $name } z ulubionych
+toast-favorite-removed = Usunięto { $name } z polubionych
 toast-favorite-songs-removed = Usunięto { $count ->
         [one] jeden utwór
         [few] { $count } utwory
+        [many] { $count } utworów
        *[other] { $count } utworów
-    } z ulubionych
+    } z polubionych
 toast-favorite-albums-removed = Usunięto { $count ->
         [one] jeden album
         [few] { $count } albumy
+        [many] { $count } albumów
        *[other] { $count } albumów
-    } z ulubionych
+    } z polubionych
 toast-favorite-artists-removed = Usunięto { $count ->
         [one] jednego wykonawcę
         [few] { $count } wykonawców
+        [many] { $count } wykonawców
        *[other] { $count } wykonawców
-    } z ulubionych
+    } z polubionych
 toast-tracks-removed = Usunięto { $count ->
         [one] jeden utwór
         [few] { $count } utwory
+        [many] { $count } utworów
        *[other] { $count } utworów
     } z { $name }
 toast-tracks-removed-unnamed = Usunięto { $count ->
         [one] jeden utwór
         [few] { $count } utwory
+        [many] { $count } utworów
        *[other] { $count } utworów
     } z playlisty
 toast-unpinned = Odpięto { $name }
@@ -156,12 +186,18 @@ toast-jam-ended = Jam zakończony
 toast-jam-left = Opuszczono Jam
 toast-jam-leave-failed = Nie udało się zakończyć ani opuścić Jamu.
 toast-session-needs-provider = Zaloguj się do serwisu streamingowego, aby rozpocząć Sesję.
+toast-session-join-needs-provider = Zaloguj się do serwisu streamingowego, aby dołączyć do Sesji.
 toast-session-not-found = Nie ma Sesji o tym kodzie.
 toast-session-provider = Ta Sesja odtwarza z { $name }. Zaloguj się do { $name }, aby dołączyć.
+toast-session-not-here = W tym serwisie nie ma { $name }. Odtwarzanie poczeka, aż Sesja przejdzie dalej.
+toast-session-lookup-failed = Nie udało się wyszukać { $name } w tym serwisie. Odtwarzanie poczeka, aż Sesja przejdzie dalej.
+toast-session-clean-only = W tym serwisie jest tylko ocenzurowana wersja { $name }, więc to ona tu gra.
+toast-session-track-failed = Nie można tu odtworzyć { $name }. Sesja gra dalej, a odtwarzanie wróci od następnego utworu.
+toast-session-unsupported = Uczestnicy tej Sesji słuchają w różnych serwisach. Zaktualizuj Taflę, aby dołączyć.
 toast-session-full = Ta Sesja jest pełna.
 toast-session-rate-limited = Zbyt wiele błędnych kodów. Spróbuj ponownie za kilka minut.
 toast-session-too-many = Twoja sieć prowadzi już maksymalną liczbę Sesji. Zakończ jedną, aby rozpocząć kolejną.
-toast-session-unreachable = Nie udało się połączyć z Tafla Session. Spróbuj ponownie później.
+toast-session-unreachable = Nie udało się połączyć z serwerem Tafla Session. Spróbuj ponownie później.
 toast-session-failed = Nie udało się rozpocząć Sesji ani do niej dołączyć.
 toast-session-lost = Utracono połączenie z Sesją
 toast-session-ended = Sesja zakończona
@@ -171,6 +207,8 @@ toast-sessions-server-saved = Zapisano serwer Sesji
 toast-sessions-server-empty = Najpierw wpisz adres swojego serwera
 toast-sessions-server-malformed = To nie wygląda na adres serwera
 toast-sessions-server-silent = Pod tym adresem nie odpowiada żaden serwer Tafla Sessions, więc nie został zapisany
+toast-cover-server-saved = Zapisano serwer okładek
+toast-cover-server-empty = Najpierw wpisz adres swojego serwera okładek
 
 # trouble
 trouble-offline = Brak połączenia
@@ -199,11 +237,17 @@ toast-download-cancelled = Anulowano pobieranie { $name }
 toast-downloads-cancelled = { $count ->
     [one] Anulowano pobieranie { $count } utworu
     [few] Anulowano pobieranie { $count } utworów
+    [many] Anulowano pobieranie { $count } utworów
    *[other] Anulowano pobieranie { $count } utworów
 }
 toast-settings-broken = Popraw wiersz { $name } w settings.toml, aby zapisać zmiany
+toast-settings-unmoved = Popraw { $name } i uruchom Taflę ponownie, aby zachować ustawienia
 toast-tray-unavailable = Brak zasobnika systemowego, w którym można umieścić ikonę
+toast-autostart-failed = Nie udało się zmienić uruchamiania Tafli po zalogowaniu
 toast-link-copied = Skopiowano link
+toast-path-copied = Skopiowano ścieżkę
+toast-share-failed = Serwer nie mógł utworzyć linku do udostępnienia
+toast-universal-link-failed = sono.rs nie mógł tego znaleźć
 toast-lyrics-copied = Skopiowano tekst
 toast-link-sign-in = Zaloguj się do { $name }, aby otworzyć ten link
 toast-keybind-taken = { $name } nie ma już tego skrótu
@@ -220,6 +264,7 @@ toast-widevine-remove-failed = Nie udało się usunąć Widevine
 toast-library-scanned = { $count ->
     [one] Przeskanowano bibliotekę, znaleziono jeden utwór
     [few] Przeskanowano bibliotekę, znaleziono { $count } utwory
+    [many] Przeskanowano bibliotekę, znaleziono { $count } utworów
    *[other] Przeskanowano bibliotekę, znaleziono { $count } utworów
 }
 toast-scan-failed = Nie udało się przeskanować folderów z muzyką
@@ -231,9 +276,22 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Usunięto { $name }
 toast-folder-missing = Folderu { $name } nie ma już na dysku
+toast-station-not-saved = Nie udało się zapisać stacji radiowej
+toast-station-not-removed = Nie udało się usunąć stacji radiowej
+toast-stations-imported = { $count ->
+    [one] Zaimportowano { $count } stację radiową
+    [few] Zaimportowano { $count } stacje radiowe
+    [many] Zaimportowano { $count } stacji radiowych
+   *[other] Zaimportowano { $count } stacji radiowych
+}
+toast-stations-none-found = W tym pliku nie ma stacji radiowych
+toast-stations-not-imported = Nie udało się zaimportować stacji radiowych
+toast-stations-exported = Wyeksportowano stacje radiowe
+toast-stations-not-exported = Nie udało się wyeksportować stacji radiowych
 toast-history-removed = { $count ->
     [one] Usunięto z historii
     [few] Usunięto { $count } utwory z historii
+    [many] Usunięto { $count } utworów z historii
    *[other] Usunięto { $count } utworów z historii
 }
 toast-history-remove-failed = Nie udało się usunąć utworu z historii
@@ -261,3 +319,4 @@ toast-sample-save-failed-detail = Serwer odpowiedział 503 Service Unavailable
 toast-sample-lasting = To powiadomienie zostaje, dopóki go nie zamkniesz
 toast-sample-burst = Powiadomienie nr { $name }
 toast-scrobble-key-refused = { $name } odrzucił twój klucz API
+toast-scrobble-key-refused-note = Połącz ponownie w Ustawieniach albo użyj własnego klucza API.

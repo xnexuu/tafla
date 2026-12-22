@@ -7,16 +7,18 @@ menu-no-playlists = Brak playlist
 menu-search-playlists = Szukaj playlisty
 menu-search-folders = Szukaj folderu
 menu-save-library = Biblioteka
-menu-add-to-library = Dodaj do ulubionych
-menu-remove-from-library = Usuń z ulubionych
+menu-add-to-library = Dodaj do polubionych
+menu-remove-from-library = Usuń z polubionych
 menu-remove-tracks-from-playlist = { $count ->
     [one] Usuń { $count } utwór z playlisty
     [few] Usuń { $count } utwory z playlisty
+    [many] Usuń { $count } utworów z playlisty
    *[other] Usuń { $count } utworów z playlisty
 }
 menu-remove-tracks-from-history = { $count ->
     [one] Usuń { $count } utwór z historii
     [few] Usuń { $count } utwory z historii
+    [many] Usuń { $count } utworów z historii
    *[other] Usuń { $count } utworów z historii
 }
 menu-download = Pobierz
@@ -54,18 +56,21 @@ menu-play-next = { $count ->
     [1] Odtwórz jako następny
     [one] Odtwórz { $count } utwór jako następny
     [few] Odtwórz { $count } utwory jako następne
+    [many] Odtwórz { $count } utworów jako następne
    *[other] Odtwórz { $count } utworów jako następne
 }
 menu-add-to-queue = { $count ->
     [1] Dodaj do kolejki
     [one] Dodaj { $count } utwór do kolejki
     [few] Dodaj { $count } utwory do kolejki
+    [many] Dodaj { $count } utworów do kolejki
    *[other] Dodaj { $count } utworów do kolejki
 }
 menu-play-last = { $count ->
     [1] Odtwórz na końcu
     [one] Odtwórz { $count } utwór na końcu
     [few] Odtwórz { $count } utwory na końcu
+    [many] Odtwórz { $count } utworów na końcu
    *[other] Odtwórz { $count } utworów na końcu
 }
 menu-delete-track-files = { $count ->
@@ -96,6 +101,9 @@ smart-rules-remove-group = Usuń tę grupę
 smart-rules-remove-condition = Usuń tę regułę
 smart-rules-empty-group = Brak reguł w tej grupie
 smart-rules-field = Pole
+smart-rules-custom-field = Własne pole
+smart-rules-custom-field-pick = Własne pole…
+smart-rules-custom-field-placeholder = Nazwa tagu
 smart-rules-operator = Operator
 smart-rules-value-placeholder = Wartość
 smart-rules-range-and = i
@@ -144,6 +152,32 @@ playlist-again-title = Dodać ponownie?
 playlist-again-confirm = Ten utwór jest już w „{ $name }”. Dodać kopię?
 playlist-again-add = Dodaj ponownie
 
+# station editor
+station-create = Nowa stacja
+station-create-title = Nowa stacja radiowa
+station-edit-title = Edytuj stację radiową
+station-delete-title = Usuń stację radiową
+station-name = Nazwa
+station-name-placeholder = Nazwa stacji
+station-name-missing = Nadaj stacji nazwę
+station-address = Adres strumienia
+station-address-placeholder = https://example.com/stream.mp3
+station-address-wrong = Wpisz adres zaczynający się od http:// lub https://
+station-homepage = Strona internetowa
+station-homepage-placeholder = Opcjonalnie
+station-cover = Logo
+station-cover-placeholder = Adres obrazu, opcjonalnie
+station-cover-choose = Wybierz obraz
+station-play = Odtwórz
+station-website = Otwórz stronę
+station-copy-address = Kopiuj adres strumienia
+station-edit = Edytuj
+station-remove = Usuń
+stations-import = Importuj stacje
+stations-export = Eksportuj stacje
+menu-import-stations = Importuj stacje…
+menu-export-stations = Eksportuj stacje…
+
 # confirm
 
 # cover viewer
@@ -151,6 +185,7 @@ cover-view = Pokaż okładkę
 cover-zoom-in = Powiększ
 cover-zoom-out = Pomniejsz
 cover-zoom-fit = Dopasuj do okna
+cover-copy-address = Kopiuj adres obrazu
 
 # confirm
 confirm-delete-track-files-title = Usunąć pliki utworów?
@@ -161,12 +196,14 @@ confirm-delete-track-files = { $count ->
    *[other] { $count } plików zostanie trwale usuniętych z dysku. Nie można tego cofnąć.
     }
 confirm-uninstall-widevine-title = Odinstalować moduł Widevine?
-confirm-uninstall-widevine = Tafla usunie kopię pobraną od Google. Utwory Apple Music przestaną grać, dopóki moduł nie zostanie pobrany ponownie.
+confirm-uninstall-widevine = Tafla usunie kopię pobraną od Google. { -protected-tracks } przestaną grać, dopóki moduł nie zostanie pobrany ponownie.
 confirm-remove-soloist-title = Usunąć Soloist?
 confirm-remove-soloist = Tafla usunie program Soloist, twój klucz API i jego logowanie. Spotify wróci do wbudowanego odtwarzacza.
 confirm-remove-downloads-title = Usunąć wszystkie pobrane?
 confirm-remove-downloads = Wszystkie pobrane utwory ze wszystkich serwisów zostaną usunięte z tego komputera. Będą znów streamowane, dopóki ich ponownie nie pobierzesz.
 confirm-delete-named = Usunąć „{ $name }”? Tej operacji nie można cofnąć.
+confirm-delete-comment-title = Usunąć ten komentarz?
+confirm-delete-comment = Zniknie spod utworu u wszystkich. Nie można tego cofnąć.
 confirm-open-website-title = Otworzyć stronę?
 confirm-open-website = { $url } otworzy się w przeglądarce.
 confirm-continue = Kontynuuj

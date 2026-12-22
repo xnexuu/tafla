@@ -312,8 +312,14 @@ impl Scrollbar {
     }
 
     pub fn spring(mut self, spring: SpringConfig) -> Self {
-        self.glide.set_spring(spring);
+        self.set_spring(spring);
         self
+    }
+
+    /// Glides on `spring` from the next aim on, for a region whose glide follows the listener's
+    /// pace.
+    pub fn set_spring(&mut self, spring: SpringConfig) {
+        self.glide.set_spring(spring);
     }
 
     pub fn watching(mut self, view: EntityId) -> Self {

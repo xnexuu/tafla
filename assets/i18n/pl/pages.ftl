@@ -80,6 +80,10 @@ login-or = lub
 login-offline-title = Offline
 login-offline-use = Kontynuuj offline
 
+# playlist folder page
+folder-empty = Ten folder jest pusty
+folder-missing = Tego folderu nie ma już w bibliotece
+
 # album and playlist pages
 
 # artist page
@@ -87,6 +91,7 @@ artist-eyebrow = Wykonawca
 artist-monthly-listeners = { $count ->
     [one] { $value } słuchacz miesięcznie
     [few] { $value } słuchaczy miesięcznie
+    [many] { $value } słuchaczy miesięcznie
    *[other] { $value } słuchaczy miesięcznie
 }
 artist-followers = { $count ->
@@ -97,31 +102,85 @@ artist-followers = { $count ->
 }
 artist-popular = Popularne
 artist-popular-empty = Nie ma jeszcze czego odtworzyć u tego wykonawcy
-artist-favorite-songs = Twoje ulubione utwory
+artist-favorite-songs = Twoje polubione utwory
 artist-favorite-songs-count = { $count ->
-    [one] { $count } utwór w Ulubionych
-    [few] { $count } utwory w Ulubionych
-    [many] { $count } utworów w Ulubionych
-   *[other] { $count } utworów w Ulubionych
+    [one] { $count } utwór w Polubionych
+    [few] { $count } utwory w Polubionych
+    [many] { $count } utworów w Polubionych
+   *[other] { $count } utworów w Polubionych
 }
 artist-releases = Wydawnictwa
+release-countdown-heading = Odliczanie do premiery
+release-countdown-left = Premiera za { $days ->
+        [one] { $days } dzień
+        [few] { $days } dni
+        [many] { $days } dni
+       *[other] { $days } dni
+    }, { $hours ->
+        [one] { $hours } godzinę
+        [few] { $hours } godziny
+        [many] { $hours } godzin
+       *[other] { $hours } godzin
+    }, { $minutes ->
+        [one] { $minutes } minutę
+        [few] { $minutes } minuty
+        [many] { $minutes } minut
+       *[other] { $minutes } minut
+    } i { $seconds ->
+        [one] { $seconds } sekundę
+        [few] { $seconds } sekundy
+        [many] { $seconds } sekund
+       *[other] { $seconds } sekund
+    }
+release-countdown-days = { $count ->
+        [one] Dzień
+        [few] Dni
+        [many] Dni
+       *[other] Dni
+    }
+release-countdown-hours = { $count ->
+        [one] Godzina
+        [few] Godziny
+        [many] Godzin
+       *[other] Godzin
+    }
+release-countdown-minutes = { $count ->
+        [one] Minuta
+        [few] Minuty
+        [many] Minut
+       *[other] Minut
+    }
+release-countdown-seconds = { $count ->
+        [one] Sekunda
+        [few] Sekundy
+        [many] Sekund
+       *[other] Sekund
+    }
 artist-filter-all = Wszystkie
 artist-filter-singles = Single
 artist-filter-eps = EP
+artist-playlists = Playlisty
 artist-appears-on = Występuje w
 album-also-like = Może Ci się spodobać
+album-more-by = Więcej od: { $artist }
+album-similar-artists = Podobni wykonawcy
 album-label = ℗ { $label }
+album-disc = Płyta { $number }
+album-disc-work = Płyta { $number } · { $work }
+album-other-tracks = Pozostałe utwory
 
 # user profile page
 user-eyebrow = Profil
 user-followers = { $count ->
     [one] { $value } obserwujący
     [few] { $value } obserwujących
+    [many] { $value } obserwujących
    *[other] { $value } obserwujących
 }
 user-following = { $count ->
     [one] { $value } obserwowany
     [few] { $value } obserwowanych
+    [many] { $value } obserwowanych
    *[other] { $value } obserwowanych
 }
 user-playlists = Publiczne playlisty
@@ -137,13 +196,14 @@ home-recently-added = Ostatnio dodane
 home-newest-releases = Najnowsze wydania
 home-recently-played = Ostatnio odtwarzane
 home-most-played = Najczęściej odtwarzane
-home-favorite-albums = Ulubione albumy
+home-favorite-albums = Polubione albumy
 home-artists = Wykonawcy
 home-collection-albums = Albumy z Twojej kolekcji
 
 # powerbar (quick search)
 powerbar-title = Szybkie wyszukiwanie
 powerbar-open = Otwórz
+powerbar-queue = Kolejka
 powerbar-song = Przejdź do utworu
 
 # search page
@@ -154,27 +214,87 @@ search-open-link = Otwórz link w Tafli
 search-recent = Ostatnie wyszukiwania
 search-forget = Usuń z historii
 genre-empty = Nie ma tu jeszcze nic
+genre-featured = Wyróżnione
 search-best-match = Najlepszy wynik
 search-no-matches = Brak wyników
 search-results = Wyniki
 search-artists = Wykonawcy
 search-albums-playlists = Albumy i playlisty
+search-songs-stations = Utwory i stacje radiowe
 search-tag = { $kind } ·
 search-saved =
     { $count ->
         [one] { $count } utwór w bibliotece
         [few] { $count } utwory w bibliotece
+        [many] { $count } utworów w bibliotece
        *[other] { $count } utworów w bibliotece
     }
 
 # song page
 song-eyebrow = Utwór
 song-view-album = Zobacz album
+song-on-album = Na albumie { $album }
+song-similar = Coś podobnego
+song-waveform = Przebieg fali
+song-yours = U Ciebie
+song-yours-plays = { $count ->
+    [one] Odtworzono raz
+    [few] Odtworzono { $count } razy
+    [many] Odtworzono { $count } razy
+   *[other] Odtworzono { $count } razy
+}
+song-yours-liked = Polubiono { $date }
+song-yours-playlists = { $count ->
+    [one] W twojej playliście
+    [few] W twoich playlistach
+    [many] W twoich playlistach
+   *[other] W twoich playlistach
+}
+song-show-in-folder = Pokaż w folderze
 song-album-artist = Wykonawca albumu
+# a shortened count such as 2,7 tys. needs a noun form that $count cannot pick, so only one has a noun after it
+song-streams-count = { $count ->
+    [one] { $shown } odtworzenie
+    [few] Odtworzenia: { $shown }
+    [many] Odtworzenia: { $shown }
+   *[other] Odtworzenia: { $shown }
+}
+song-description = Opis
 song-position = Pozycja
 song-label = Wytwórnia
 song-credits = Twórcy
 song-performed-by = Wykonanie
+song-credits-performance = Wykonawcy
+song-credits-writing = Muzyka i tekst
+song-credits-production = Produkcja i realizacja
+song-credits-sources = Źródła
+song-role-main-artist = Główny wykonawca
+song-role-featured-artist = Gościnnie
+song-role-performer = Wykonawca
+song-role-remixer = Autor remiksu
+song-role-actor = Aktor
+song-role-conductor = Dyrygent
+song-role-orchestra = Orkiestra
+song-role-composer = Kompozytor
+song-role-lyricist = Autor tekstu
+song-role-writer = Autor
+song-role-arranger = Aranżer
+song-role-producer = Producent
+song-role-co-producer = Współproducent
+song-role-mixing-engineer = Realizator miksu
+song-role-mastering-engineer = Realizator masteringu
+song-role-recording-engineer = Realizator nagrania
+song-role-engineer = Realizator dźwięku
+song-role-publisher = Wydawca
+song-role-assistant-engineer = Asystent realizatora
+song-role-executive-producer = Producent wykonawczy
+song-role-vocalist = Wokal
+song-role-background-vocalist = Chórki
+song-role-programmer = Programowanie
+song-role-soloist = Solista
+song-role-choir = Chór
+song-role-chorus-master = Kierownik chóru
+song-role-concertmaster = Koncertmistrz
 song-tempo = Tempo
 song-language = Język
 song-explicit = Wulgaryzmy
@@ -201,6 +321,7 @@ tags-disc = Numer płyty
 tags-disc-total = Płyt w wydaniu
 tags-album = Album
 tags-album-artist = Wykonawca albumu
+tags-album-artists = Wykonawcy albumu
 tags-year = Rok
 tags-genre = Gatunek
 tags-composer = Kompozytor
@@ -208,3 +329,56 @@ tags-publisher = Wydawca
 tags-isrc = ISRC
 tags-comment = Komentarz
 tags-keep-dates = Zachowaj datę pliku
+
+# New releases
+releases-eyebrow = Od obserwowanych wykonawców
+releases-checking = Sprawdzanie wykonawców: { $done } z { $total }
+releases-filters = Typy wydawnictw
+releases-filter-albums = Albumy
+releases-filter-singles = Single i EP
+releases-filter-compilations = Kompilacje
+releases-filter-appears-on = Występy gościnne
+releases-empty = Obserwowani wykonawcy nie wydali nic w tym okresie.
+releases-no-artists = Obserwuj wykonawców, aby widzieć tu ich nowe wydania.
+releases-filtered = Brak wydawnictw tego typu.
+releases-not-loaded = Nie udało się wczytać nowych wydań.
+releases-load-more = Wczytaj więcej
+releases-this-week = W tym tygodniu
+releases-last-week = W zeszłym tygodniu
+releases-month = { $month ->
+    [1] Styczeń
+    [2] Luty
+    [3] Marzec
+    [4] Kwiecień
+    [5] Maj
+    [6] Czerwiec
+    [7] Lipiec
+    [8] Sierpień
+    [9] Wrzesień
+    [10] Październik
+    [11] Listopad
+   *[12] Grudzień
+}
+releases-month-year = { releases-month } { $year }
+releases-unsupported = Ten serwis nie obsługuje jeszcze nowych wydań.
+releases-guest = Nowe wydania są niedostępne w trybie gościa. Bez zalogowanego konta Tafla nie wie, których wykonawców obserwujesz.
+releases-offline = Połącz się z internetem, aby dokończyć wczytywanie nowych wydań.
+releases-incomplete = Nie udało się wczytać wydawnictw części wykonawców.
+song-fans = Fani
+song-fans-boards = Ranking fanów
+song-fans-top = Najwięcej
+song-fans-first = Pierwsi
+song-fans-top-caption = Słuchali najwięcej
+song-fans-first-caption = Słuchali najwięcej { $days ->
+    [one] pierwszego dnia
+    [few] w pierwszych { $days } dniach
+    [many] w pierwszych { $days } dniach
+   *[other] w pierwszych { $days } dniach
+}
+# a shortened count such as 2,7 tys. needs a noun form that $count cannot pick, so only one has a noun after it
+song-fan-plays = { $count ->
+    [one] { $shown } odtworzenie
+    [few] Odtworzenia: { $shown }
+    [many] Odtworzenia: { $shown }
+   *[other] Odtworzenia: { $shown }
+}

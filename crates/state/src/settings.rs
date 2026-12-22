@@ -240,6 +240,8 @@ pub enum SideTab {
     Members,
     /// The listeners' comments on the song playing, on a provider that keeps them.
     Comments,
+    /// What the people the listener follows are playing, on a provider that tells.
+    Friends,
     /// The song playing: its cover, its lyrics and its artist.
     #[default]
     Playing,
@@ -311,13 +313,15 @@ pub struct VisualizerScreens {
 
 impl VisualizerScreens {
     /// Whether the visualizer is drawn while the fullscreen player shows `panel`, which is the
-    /// cover alone when there is none. The members, comments and playing panels never show there.
+    /// cover alone when there is none. The panels of the workspace alone never show there.
     pub fn contains(self, panel: Option<SideTab>) -> bool {
         match panel {
             None => self.cover,
             Some(SideTab::Lyrics) => self.lyrics,
             Some(SideTab::Queue) => self.queue,
-            Some(SideTab::Members | SideTab::Comments | SideTab::Playing) => false,
+            Some(SideTab::Members | SideTab::Comments | SideTab::Friends | SideTab::Playing) => {
+                false
+            }
         }
     }
 
@@ -326,7 +330,7 @@ impl VisualizerScreens {
             None => self.cover = shown,
             Some(SideTab::Lyrics) => self.lyrics = shown,
             Some(SideTab::Queue) => self.queue = shown,
-            Some(SideTab::Members | SideTab::Comments | SideTab::Playing) => {}
+            Some(SideTab::Members | SideTab::Comments | SideTab::Friends | SideTab::Playing) => {}
         }
     }
 }
@@ -1144,7 +1148,7 @@ impl Default for Discord {
             presence: false,
             name: DiscordName::Sonora,
             show_paused: false,
-            badge: DiscordBadge::Off,
+            badge: DiscordBadge::Sonora,
             without_details: false,
             show_album: true,
             hide_on_connect: false,
@@ -1199,6 +1203,8 @@ struct StateValues {
     sidebar_right_open: bool,
     sidebar_right_tab: SideTab,
     fullscreen_tab: Option<SideTab>,
+    /// Whether the fullscreen lyrics stand alone in the middle rather than beside the cover.
+    fullscreen_centred: bool,
     /// How the queue shuffles, kept as two switches since an older build reads the first one as
     /// a plain on or off.
     shuffle: bool,
@@ -1250,6 +1256,7 @@ impl Default for StateValues {
             sidebar_right_open: true,
             sidebar_right_tab: SideTab::default(),
             fullscreen_tab: Some(SideTab::Lyrics),
+            fullscreen_centred: false,
             shuffle: false,
             smart_shuffle: false,
             repeat: Repeat::Off,
@@ -1960,6 +1967,12 @@ impl AppSettings {
         self.state
             .fullscreen_tab
             .filter(|tab| *tab != SideTab::Lyrics || self.lyrics_enabled())
+    }
+
+    /// Whether the fullscreen view shows its lyrics alone in the middle, as it last did, rather
+    /// than beside the cover. It says nothing about whether the lyrics are what it shows.
+    pub fn fullscreen_centred(&self) -> bool {
+        self.state.fullscreen_centred
     }
 
     pub fn shuffle(&self) -> Shuffle {
@@ -2926,6 +2939,14 @@ impl AppSettings {
             return;
         }
         self.state.fullscreen_tab = tab;
+        self.schedule_state_save(cx);
+    }
+
+    pub fn set_fullscreen_centred(&mut self, centred: bool, cx: &mut Context<Self>) {
+        if self.state.fullscreen_centred == centred {
+            return;
+        }
+        self.state.fullscreen_centred = centred;
         self.schedule_state_save(cx);
     }
 

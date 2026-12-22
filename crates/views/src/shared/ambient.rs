@@ -157,8 +157,8 @@ impl Ambient {
     }
 
     /// A field for a preview that fills a frame rather than the window. It takes its colours
-    /// from the cover `follow` hands it whatever the adaptive theme says, and leaves its corners
-    /// square for the frame to round.
+    /// from the cover `follow` hands it whatever the adaptive theme says, and rounds its corners
+    /// with the theme's radius, which is the frame's.
     pub(crate) fn framed(cx: &mut Context<Self>) -> Self {
         Self {
             framed: Some(Sampled::default()),
@@ -435,11 +435,11 @@ impl Render for Ambient {
             true => theme.background.a,
             false => 1.,
         };
-        // The field reaches into the corners the chrome rounds, so it takes that radius itself.
-        // A framed field leaves its corners to the frame.
+        // The field reaches into the corners the chrome or its frame rounds, and gpui clips to
+        // neither, so it takes that radius itself.
         let radius = match self.framed {
             None => window_radius(window, cx),
-            Some(_) => None,
+            Some(_) => Some(cx.theme().radius),
         };
 
         let waves = ui::Waves::new([first, second, third, fourth, last])
@@ -453,7 +453,7 @@ impl Render for Ambient {
             .opacity(clarity)
             .map(|this| match self.framed {
                 // A preview is small enough to draw at full size.
-                Some(_) => this.child(waves),
+                Some(_) => this.child(waves.when_some(radius, ui::Waves::corner_radius)),
                 None => {
                     let viewport = window.viewport_size();
                     let scale = window.scale_factor();

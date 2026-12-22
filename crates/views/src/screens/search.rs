@@ -1613,5 +1613,5 @@ fn search_in_bar(settings: &AppSettings) -> bool {
 }
 
 fn on_search_page(cx: &App) -> bool {
-    router::trail(cx).read(cx).current() == Destination::Search
+    router::trail(cx).read(cx).page() == Destination::Search
 }

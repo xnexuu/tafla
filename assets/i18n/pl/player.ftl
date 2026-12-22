@@ -3,7 +3,17 @@ queue-title = Kolejka
 queue-history = Historia
 queue-now-playing = Teraz odtwarzane
 playing-open-lyrics = Otwórz tekst
-queue-from = Z
+lyrics-centre = Tekst na środku
+lyrics-centre-leave = Wróć do okładki
+friends-title = Aktywność znajomych
+friends-now = Teraz
+friends-row = { $name }: { $title }, { $artists }
+friends-loading = Sprawdzamy, czego słuchają znajomi…
+friends-empty = Żaden znajomy nie jest teraz aktywny
+friends-empty-detail = Osoby, które obserwujesz, pojawią się tutaj, gdy udostępnią to, czego słuchają.
+friends-failed = Nie udało się wczytać aktywności znajomych
+friends-failed-detail = Twój serwis muzyczny udostępnia ją nieoficjalnie, więc może nie zawsze działać.
+queue-from = Źródło
 queue-from-radio = Radio { $name }
 queue-next-in-queue = Następne w kolejce
 queue-up-next = Następne
@@ -19,6 +29,8 @@ queue-return-playing = Do bieżącego utworu
 # player bar
 player-nothing-playing = Nic nie jest odtwarzane
 player-shuffle = Losowo
+player-shuffle-on = Losowanie włączone
+player-shuffle-smart = Inteligentne losowanie
 player-repeat = Powtarzaj
 player-repeat-all = Powtarzaj wszystko
 player-repeat-one = Powtarzaj utwór
@@ -26,6 +38,8 @@ player-mute = Wycisz
 player-unmute = Wyłącz wyciszenie
 player-previous = Poprzedni utwór
 player-next = Następny utwór
+player-previous-station = Poprzednia stacja
+player-next-station = Następna stacja
 player-fullscreen = Teraz odtwarzane
 player-fullscreen-leave = Zamknij Teraz odtwarzane
 player-time-left = -{ $time }
@@ -59,12 +73,13 @@ devices-jam-invite-title-anonymous = Dołączyć do tego Jamu?
 devices-jam-invite-detail = { $count ->
     [one] { $count } osoba jest już w tym Jamie.
     [few] { $count } osoby są już w tym Jamie.
+    [many] { $count } osób jest już w tym Jamie.
    *[other] { $count } osób jest już w tym Jamie.
 }
 devices-jam-invite-join = Dołącz
 player-sessions = Sesje
 player-session-looking = Szukamy { $name } w twoim serwisie
-player-session-held = Czekamy, aż Sesja przejdzie dalej po { $name }
+player-session-held = Czekamy, aż w Sesji skończy się { $name }
 devices-spotify-jams = Jamy Spotify
 devices-session-start = Rozpocznij Sesję
 devices-session-join = Dołącz do Sesji…
@@ -75,6 +90,7 @@ devices-session-code = Kod Sesji
 devices-session-code-menu = Pokaż kod Sesji
 devices-session-code-title = Twój kod Sesji
 devices-session-code-detail = Każdy zalogowany do { $provider } może dołączyć za pomocą tego kodu
+devices-session-code-detail-any = Każdy może dołączyć za pomocą tego kodu, w dowolnym serwisie
 devices-session-code-close = Gotowe
 devices-session-copy = Kopiuj kod
 devices-session-leave = Opuść Sesję
@@ -87,6 +103,7 @@ devices-session-people = { $count ->
    *[other] { $count } osób w tej Sesji
     }
 fullscreen-artwork = Okładka
+fullscreen-lyrics-beside = Okładka i tekst
 fullscreen-panels = Widoki Teraz odtwarzane
 
 # play button
@@ -96,6 +113,98 @@ play-resume = Wznów
 signal-path-codec-alac = ALAC
 signal-path-codec-pcm = PCM
 signal-path-codec-other = Inny kodek
+
+# comments
+comments-title = Komentarze
+comments-nothing = Włącz coś, aby przeczytać, co piszą słuchacze
+comments-unsupported = Serwis tego utworu nie ma komentarzy
+comments-failed = Nie udało się wczytać komentarzy
+comments-empty = Nikt jeszcze nie skomentował tego utworu
+comments-closed = Komentarze pod tym utworem są wyłączone
+comments-loading = Wczytywanie kolejnych komentarzy…
+comments-row = { $name }: { $text }
+comments-row-at = { $name }, { $time }: { $text }
+comments-play-from = Odtwórz od { $time }
+comments-reply = Odpowiedz
+comments-delete = Usuń
+comments-artist = Wykonawca
+comments-liked-by = Lubi to { $name }
+comments-replies = { $count ->
+    [one] { $count } odpowiedź
+    [few] { $count } odpowiedzi
+    [many] { $count } odpowiedzi
+   *[other] { $count } odpowiedzi
+}
+comments-replies-hide = Ukryj odpowiedzi
+comments-replies-more = Więcej odpowiedzi
+comments-read-more = Czytaj więcej
+comments-loading-replies = Wczytywanie odpowiedzi…
+comments-like = Polub
+comments-unlike = Cofnij polubienie
+comments-likes = { $count ->
+    [one] { $count } polubienie
+    [few] { $count } polubienia
+    [many] { $count } polubień
+   *[other] { $count } polubień
+}
+comments-count = { $count ->
+    [one] { $count } komentarz
+    [few] { $count } komentarze
+    [many] { $count } komentarzy
+   *[other] { $count } komentarzy
+}
+comments-reposts = { $count ->
+    [one] { $count } udostępnienie
+    [few] { $count } udostępnienia
+    [many] { $count } udostępnień
+   *[other] { $count } udostępnień
+}
+comments-repost = Udostępnij obserwującym
+comments-unrepost = Cofnij udostępnienie
+comments-count-thousands = { $value } tys.
+comments-count-millions = { $value } mln
+comments-write-hint = Napisz komentarz
+comments-reply-hint = Napisz odpowiedź
+comments-replying = Odpowiadasz: { $name }
+comments-reply-cancel = Anuluj odpowiedź
+comments-send = Wyślij
+comments-post-failed = Nie udało się dodać komentarza
+comments-age-minutes = { $count ->
+    [one] Minutę temu
+    [few] { $count } minuty temu
+    [many] { $count } minut temu
+   *[other] { $count } minut temu
+}
+comments-age-hours = { $count ->
+    [one] Godzinę temu
+    [few] { $count } godziny temu
+    [many] { $count } godzin temu
+   *[other] { $count } godzin temu
+}
+comments-age-days = { $count ->
+    [one] Dzień temu
+    [few] { $count } dni temu
+    [many] { $count } dni temu
+   *[other] { $count } dni temu
+}
+comments-age-weeks = { $count ->
+    [one] Tydzień temu
+    [few] { $count } tygodnie temu
+    [many] { $count } tygodni temu
+   *[other] { $count } tygodni temu
+}
+comments-age-months = { $count ->
+    [one] Miesiąc temu
+    [few] { $count } miesiące temu
+    [many] { $count } miesięcy temu
+   *[other] { $count } miesięcy temu
+}
+comments-age-years = { $count ->
+    [one] Rok temu
+    [few] { $count } lata temu
+    [many] { $count } lat temu
+   *[other] { $count } lat temu
+}
 
 # lyrics
 lyrics-title = Tekst
@@ -109,4 +218,20 @@ lyrics-copy = Kopiuj tekst
 lyrics-source = Tekst z { $source }
 lyrics-source-local = Tekst z lokalnego pliku
 lyrics-writers = Autorzy: { $writers }
+lyrics-submitter = Przesłane przez: { $name }
 lyrics-instrumental-break = Przerwa instrumentalna
+likers-one = Lubi to { $first }
+likers-two = Lubią to { $first } i { $second }
+likers-more = Lubią to { $first }, { $second } i { $others ->
+    [one] jeszcze jedna obserwowana osoba
+    [few] jeszcze { $others } obserwowane osoby
+    [many] jeszcze { $others } obserwowanych osób
+   *[other] jeszcze { $others } obserwowanych osób
+}
+mini-player-title = Miniodtwarzacz Tafli
+mini-player-new = Otwórz miniodtwarzacz
+mini-player-main = Pokaż główne okno
+
+# the audio stream, as volume mixers list it
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }

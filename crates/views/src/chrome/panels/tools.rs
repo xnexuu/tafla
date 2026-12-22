@@ -408,6 +408,7 @@ impl Tool for Side {
             SideTab::Queue => "queue-title",
             SideTab::Members => "members-title",
             SideTab::Comments => "comments-title",
+            SideTab::Friends => "friends-title",
         }
     }
 
@@ -418,6 +419,7 @@ impl Tool for Side {
             SideTab::Queue => "icons/list-music.svg",
             SideTab::Members => "icons/users-round-collaboration.svg",
             SideTab::Comments => "icons/message-circle.svg",
+            SideTab::Friends => "icons/user-round.svg",
         }
     }
 
@@ -429,6 +431,7 @@ impl Tool for Side {
             && match self.0 {
                 SideTab::Lyrics => sonora.settings.read(cx).lyrics_enabled(),
                 SideTab::Comments => sonora.comments.read(cx).available(cx),
+                SideTab::Friends => sonora.friends.read(cx).available(cx),
                 SideTab::Playing | SideTab::Queue | SideTab::Members => true,
             }
     }
@@ -446,6 +449,8 @@ impl Tool for Side {
         match self.0 {
             // no item stands for it: the panel falls back to it as another tab is put away
             SideTab::Playing => {}
+            // nor for the friends, which the title bar has a button of its own for
+            SideTab::Friends => {}
             SideTab::Lyrics => window.dispatch_action(Box::new(ToggleLyrics), cx),
             SideTab::Queue => window.dispatch_action(Box::new(ToggleQueue), cx),
             SideTab::Members => window.dispatch_action(Box::new(ShowMembers), cx),

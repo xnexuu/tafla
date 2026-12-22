@@ -6,8 +6,11 @@ use i18n::t;
 use music::equalizer::{Curve, Preset};
 use state::{AppSettings, Equalizer, Sound};
 use ui::{
-    ActiveTheme as _, MenuItem, Picker, Popovers, ResponseAxes, ResponsePoint, ResponseSketch,
+    ActiveTheme as _, Button, MenuItem, Picker, Popovers, ResponseAxes, ResponsePoint,
+    ResponseSketch,
 };
+
+use crate::shared::row_button::RowButton as _;
 
 /// How tall a sound menu grows before it scrolls, in cover sizes.
 pub(crate) const SOUND_MENU_HEIGHT: f32 = 2.4;
@@ -76,6 +79,61 @@ pub(crate) fn sound_picker(
         .scroll_after(height)
         .items(custom_item)
         .items(sounds)
+}
+
+/// Every sound the equalizer can play as a chip, the one playing lit: the built-in presets, the
+/// curve shaped from one while it is none of them, then the named profiles. Choosing one plays it
+/// the way the picker does.
+pub(crate) fn sound_chips(
+    equalizer: &Entity<Equalizer>,
+    settings: &Entity<AppSettings>,
+    cx: &App,
+) -> Vec<Button> {
+    let settings = settings.read(cx);
+    let playing = settings.equalizer_profile();
+    let scratch = settings.equalizer_scratch();
+    let shaped = scratch
+        .and_then(|index| settings.equalizer_profile_curve(index))
+        .map(|curve| Preset::matching(&curve));
+    let on_scratch = scratch == Some(playing);
+
+    let presets = Preset::ALL.map(|preset| {
+        let equalizer = equalizer.clone();
+        Button::new(SharedString::from(format!(
+            "equalizer-chip-{}",
+            preset.id()
+        )))
+        .chip(
+            i18n::lookup(preset_key(preset), None),
+            None,
+            on_scratch && shaped == Some(Some(preset)),
+            cx,
+        )
+        .on_click(move |_, _, cx| {
+            equalizer.update(cx, |equalizer, cx| equalizer.play_preset(preset, cx));
+        })
+    });
+    let custom = scratch.filter(|_| shaped == Some(None)).map(|index| {
+        let equalizer = equalizer.clone();
+        Button::new("equalizer-chip-custom")
+            .chip(t!("settings-equalizer-custom"), None, on_scratch, cx)
+            .on_click(move |_, _, cx| {
+                equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
+            })
+    });
+    let named = settings
+        .equalizer_profiles()
+        .enumerate()
+        .filter(|(_, name)| !name.is_empty())
+        .map(|(index, name)| {
+            let equalizer = equalizer.clone();
+            Button::new(("equalizer-chip-profile", index))
+                .chip(name.to_owned().into(), None, index == playing, cx)
+                .on_click(move |_, _, cx| {
+                    equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
+                })
+        });
+    presets.into_iter().chain(custom).chain(named).collect()
 }
 
 /// A menu item for each built-in preset, then one for each named profile after a divider, each

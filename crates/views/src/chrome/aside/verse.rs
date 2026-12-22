@@ -11,23 +11,26 @@ use gpui::prelude::*;
 use gpui::accesskit::Role;
 use gpui::{
     AnyElement, Bounds, Div, FontWeight, Pixels, ScrollHandle, SharedString, Size, SpringConfig,
-    Stateful, Window, div, ease_in_out, point, px, relative, size,
+    SpringState, Stateful, Window, div, ease_in_out, point, px, relative, size,
 };
 use music::{LyricsLane, LyricsLine, LyricsWord, Voice};
 use state::RomanizationScripts;
-use ui::{Motion, Motioned as _, Springs, Text, Vacancy, ease_out_expo, mix, snapped};
+use ui::{Motion, Motioned as _, Springs, Text, Vacancy, ease_out_expo, mix, motion, snapped};
 use unicode_bidi::{BidiClass, Direction};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::shared::{effects, quiet};
 
 use super::sheet::{
-    AHEAD, BLUR, INSTRUMENTAL_BREAK, PAST, PIN, Sung, VERSE_PADDING, VERSE_SIDE_PADDING, VerseLook,
+    AHEAD, BLUR, INSTRUMENTAL_BREAK, PAST, Sung, VERSE_PADDING, VERSE_SIDE_PADDING, VerseLook,
 };
 use super::words::{LetterLook, Lettering, Words};
 
-const HAZE: f32 = 0.45;
-const VEIL: f32 = 0.3;
+/// How a row falls out of focus with its distance from the line being sung. Above 1 the lines
+/// next to it stay close to sharp, and most of the haze lies towards the edges of the view.
+const HAZE: f32 = 1.3;
+/// How much of itself a row at an edge of the view loses to the haze.
+const VEIL: f32 = 0.45;
 /// How many steps the veil of a row takes from clear to opaque: one per level of a colour
 /// channel, finer than any colour can show. A row that glides keeps its colours from one frame to
 /// the next until its veil has moved a whole step, so the renderer can reuse its blurred layer.
@@ -37,7 +40,13 @@ const VEIL_STEPS: f32 = 255.;
 pub(super) const HAZE_LEAST: Pixels = px(0.3);
 /// How wide the soft edge of the karaoke fill is, relative to the verse size.
 const REVEAL: f32 = 1.2;
-const ACTIVE_VERSE_GROWTH: Pixels = px(2.);
+/// How much larger the line being sung is drawn, as a share of its resting size. Lines wrap at
+/// this size whether they are sung or not, so growing never moves a word to another row.
+const ACTIVE_VERSE_GROWTH: f32 = 0.04;
+/// How long a line takes to come into focus as it starts being sung, and to fall out of it once
+/// it is left, before the listener's pace stretches either.
+const ARRIVE: Duration = Duration::from_millis(400);
+const LEAVE: Duration = Duration::from_millis(320);
 const FULLSCREEN_VERSE_GROWTH: Pixels = px(3.);
 /// Space between phrases, relative to the resting verse size.
 const VERSE_GAP: f32 = 0.6;
@@ -55,6 +64,8 @@ const HAZE_STEP: Pixels = px(0.25);
 const LANDING: f32 = 0.2;
 /// How far a sung letter of a karaoke verse stands above its line, relative to the verse size.
 const LETTER_RISE: f32 = 0.07;
+/// The most it stands above it, however large the verse.
+const LETTER_RISE_MOST: f32 = 2.;
 /// The shortest time, in seconds, a word takes to rise. A word starts its rise the moment the
 /// sweep reaches it, and a syllable held longer than this stretches its rise to match.
 const RISE_LEAST: f32 = 1.1;
@@ -63,7 +74,7 @@ const RISE_LEAST: f32 = 1.1;
 const GLOW_SHORT: f32 = 0.6;
 const GLOW_LONG: f32 = 1.2;
 /// How strong the glow of a syllable held `GLOW_LONG` is.
-const GLOW: f32 = 0.25;
+const GLOW: f32 = 0.14;
 /// How soft that glow is, relative to the verse size.
 pub(super) const GLOW_BLUR: f32 = 0.14;
 /// The softest the glow gets however small the verse is, so the side panel's smaller text still
@@ -72,7 +83,7 @@ pub(super) const GLOW_BLUR_LEAST: Pixels = px(4.);
 /// A syllable held this long, in seconds, brightens over the first half of its hold up to
 /// `GLOW_MOST`.
 const GLOW_LONGEST: f32 = 2.2;
-pub(super) const GLOW_MOST: f32 = 0.35;
+pub(super) const GLOW_MOST: f32 = 0.22;
 /// How see-through a glowing letter turns at `GLOW_MOST`, so its glow shows through it the way
 /// it does in Apple Music while its outline stays sharp.
 pub(super) const GLOW_SEE: f32 = 0.12;
@@ -88,7 +99,7 @@ const GLOW_FADE: f32 = 0.4;
 const SWELL_SHORT: f32 = 1.5;
 const SWELL_LONG: f32 = 2.5;
 /// How much larger a fully swollen letter grows.
-const SWELL: f32 = 0.1;
+const SWELL: f32 = 0.03;
 /// How far, relative to the verse size, a swollen word inside its row may reach past either of
 /// its ends, so a long word grows less and never closes the space to its neighbours.
 const SWELL_ROOM: f32 = 0.1;
@@ -144,6 +155,93 @@ pub(super) trait Haze: Styled + Sized {
 
 impl<E: Styled> Haze for E {}
 
+/// Where a line of lyrics stands across its column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Lean {
+    Start,
+    Middle,
+    End,
+}
+
+/// Puts an element of the lyrics sheet where its line leans.
+pub(super) trait Leaning: Styled + Sized {
+    /// Aligns the text of an element that spans the column.
+    fn lean_text(self, lean: Lean) -> Self {
+        match lean {
+            Lean::Start => self,
+            Lean::Middle => self.text_center(),
+            Lean::End => self.text_right(),
+        }
+    }
+
+    /// Places what a flex row holds.
+    fn lean_row(self, lean: Lean) -> Self {
+        match lean {
+            Lean::Start => self,
+            Lean::Middle => self.justify_center(),
+            Lean::End => self.justify_end(),
+        }
+    }
+
+    /// Places what a flex column holds, and aligns its text with it.
+    fn lean_column(self, lean: Lean) -> Self {
+        match lean {
+            Lean::Start => self,
+            Lean::Middle => self.items_center().text_center(),
+            Lean::End => self.items_end().text_right(),
+        }
+    }
+}
+
+impl<E: Styled> Leaning for E {}
+
+impl Sung {
+    /// Where a line by `voice` leans on a sheet of these lyrics.
+    pub(super) fn lean(&self, voice: Voice) -> Lean {
+        match (self.centred, hugs_end(voice, self.mirrored)) {
+            (true, _) => Lean::Middle,
+            (false, true) => Lean::End,
+            (false, false) => Lean::Start,
+        }
+    }
+}
+
+/// Where in the view a sheet holds the line it follows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Pin {
+    /// How far down the view, as a share of its height.
+    share: f32,
+    /// How much of the line itself stands above that point, as a share of the line's height.
+    above: f32,
+}
+
+impl Pin {
+    /// The line starts in the upper part of the view, with more of what comes than of what went.
+    pub(super) const UPPER: Self = Self {
+        share: 0.3,
+        above: 0.,
+    };
+    /// The middle of the line stands in the middle of the view.
+    pub(super) const MIDDLE: Self = Self {
+        share: 0.5,
+        above: 0.5,
+    };
+
+    /// How far below the top of a view `height` tall a line `line` tall is held.
+    pub(super) fn drop(self, height: Pixels, line: Pixels) -> Pixels {
+        height * self.share - line * self.above
+    }
+
+    /// The room a view `height` tall needs above the first line and below one `last` tall, for
+    /// either to reach the pin.
+    pub(super) fn slack(self, height: Pixels, last: Pixels) -> (Pixels, Pixels) {
+        (
+            height * self.share,
+            height * (1. - self.share) - last * (1. - self.above),
+        )
+    }
+}
+
 /// Rows that `lyrics_wrap_rows` already broke, one line each. They never wrap again, because at
 /// some window sizes gpui finds a row that measured as fitting a hair too wide and would push its
 /// last word onto a line of its own.
@@ -157,7 +255,7 @@ pub(super) fn fixed_lyrics_lane(rows: &[SharedString], voice: Voice, sung: &Sung
                     .relative()
                     .w_full()
                     .whitespace_nowrap()
-                    .when(hugs_end(voice, sung.mirrored), |this| this.text_right())
+                    .lean_text(sung.lean(voice))
                     .child(row.clone()),
                 sung.rise,
                 sung.off_grid,
@@ -199,6 +297,7 @@ pub(crate) fn verse(
         glow: false,
         pace: f32::INFINITY,
         mirrored,
+        centred: false,
     };
     let primary = match (
         worded && primary_karaoke_visible(line, look.active, position),
@@ -215,7 +314,7 @@ pub(crate) fn verse(
         ),
         _ => div()
             .w_full()
-            .when(hugs_end(line.voice, mirrored), |this| this.text_right())
+            .lean_text(sung.lean(line.voice))
             .child(SharedString::from(line.text.clone())),
     };
     let active_size = active_verse_size(look.size);
@@ -240,9 +339,7 @@ pub(crate) fn verse(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .when(hugs_end(line.voice, mirrored), |this| {
-                    this.items_end().text_right()
-                })
+                .lean_column(sung.lean(line.voice))
                 .child(primary)
                 .when_some(
                     selected_romanization(&line.romanized, look.scripts),
@@ -290,7 +387,7 @@ pub(super) fn plain_lyrics(
         .text_size(size)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(sung.theme.foreground)
-        .when(sung.mirrored, |this| this.text_right())
+        .lean_text(sung.lean(Voice::Lead))
         .map(|this| match (&rows, romanized.is_some()) {
             (None, false) => this.child(SharedString::from(text.to_owned())),
             _ => this.children(text.lines().enumerate().map(|(index, line)| {
@@ -444,24 +541,21 @@ pub(super) fn karaoke_lane(
                     };
                     lit(plan.text[row].clone(), reveal)
                 };
-                div()
-                    .flex()
-                    .when(hugs_end(voice, sung.mirrored), |this| this.justify_end())
-                    .child(risen_row(
-                        plan,
-                        row,
-                        reveal,
-                        &paint,
-                        Letters {
-                            rise: &rise_of,
-                            glow: &glow_of,
-                            swell: &swell_of,
-                            swells: &swells_of,
-                            unit: &unit_of,
-                        },
-                        sung,
-                        views.as_deref_mut().map(|views| (views, line_start)),
-                    ))
+                div().flex().lean_row(sung.lean(voice)).child(risen_row(
+                    plan,
+                    row,
+                    reveal,
+                    &paint,
+                    Letters {
+                        rise: &rise_of,
+                        glow: &glow_of,
+                        swell: &swell_of,
+                        swells: &swells_of,
+                        unit: &unit_of,
+                    },
+                    sung,
+                    views.as_deref_mut().map(|views| (views, line_start)),
+                ))
             })),
         true => div()
             .flex()
@@ -470,8 +564,10 @@ pub(super) fn karaoke_lane(
             // the far end of a row is its left
             .when(rtl, |this| this.flex_row_reverse())
             .text_left()
-            .when(hugs_end(voice, sung.mirrored) != rtl, |this| {
-                this.justify_end()
+            .lean_row(match (sung.lean(voice), rtl) {
+                (Lean::Start, true) => Lean::End,
+                (Lean::End, true) => Lean::Start,
+                (lean, _) => lean,
             })
             .children((0..fragments.len()).map(|index| {
                 let share = sweep(spoken.get(index).copied().unwrap_or(index));
@@ -782,7 +878,8 @@ fn raised(word: Div, rise: Pixels, off_grid: bool) -> Div {
 /// How far a fully risen letter of a `verse` sized line stands above it, in whole device pixels
 /// at `scale` so a risen letter sits on the pixel grid.
 pub(super) fn letter_rise(verse: Pixels, scale: f32) -> Pixels {
-    px((verse.as_f32() * LETTER_RISE * scale).round().max(1.) / scale)
+    let rise = (verse.as_f32() * LETTER_RISE).min(LETTER_RISE_MOST);
+    px((rise * scale).round().max(1.) / scale)
 }
 
 /// The spoken unit of every fragment of `plan`, and when each unit is sung. A word written
@@ -1062,9 +1159,7 @@ pub(super) fn secondary_lyrics_lane(
     div()
         .flex()
         .flex_col()
-        .when(hugs_end(voice, sung.mirrored), |this| {
-            this.items_end().text_right()
-        })
+        .lean_column(sung.lean(voice))
         .child(lyrics)
         .when_some(
             selected_romanization(&lane.romanized, sung.scripts),
@@ -1252,6 +1347,49 @@ pub(super) fn ramp(at: Instant, window: &mut Window) -> f32 {
     ease_out_expo(elapsed(at, Motion::Base.span(), window))
 }
 
+/// How long a line takes to come into focus, and to fall out of it, at the listener's pace.
+pub(super) fn arrive_span() -> Duration {
+    motion::paced(ARRIVE)
+}
+
+pub(super) fn leave_span() -> Duration {
+    motion::paced(LEAVE)
+}
+
+/// How far a line that started being sung `at` has come into focus, from 0 to 1, asking for
+/// frames while it still does.
+pub(super) fn arrival(at: Instant, window: &mut Window) -> f32 {
+    settled(elapsed(at, arrive_span(), window))
+}
+
+/// How far a line left `at` has fallen out of focus, from 0 to 1, the same way.
+pub(super) fn departure(at: Instant, window: &mut Window) -> f32 {
+    settled(elapsed(at, leave_span(), window))
+}
+
+/// Where a soft spring with no bounce stands `progress` of the way through its run. What little
+/// it has left at the end is too small to see.
+fn settled(progress: f32) -> f32 {
+    match progress < 1. {
+        true => {
+            let spring = ui::spring(1., 0.);
+            let state = spring.step(SpringState::default(), 1., progress);
+            state.position.clamp(0., 1.)
+        }
+        false => 1.,
+    }
+}
+
+/// `spring` slowed down or hurried by the listener's pace, with the same bounce.
+pub(super) fn paced_spring(spring: SpringConfig) -> SpringConfig {
+    let scale = motion::paced(Duration::from_secs(1)).as_secs_f32();
+    SpringConfig::new(
+        spring.stiffness / (scale * scale),
+        spring.damping / scale,
+        spring.mass,
+    )
+}
+
 /// Rounds a font size, or the part of one a verse has grown by, to the nearest `SIZE_STEP`, so
 /// text that grows or shrinks through many sizes keeps few of them in the glyph atlas.
 pub(super) fn stepped_size(size: Pixels) -> Pixels {
@@ -1267,7 +1405,7 @@ pub(super) fn lyrics_frame_scale(viewport: Size<Pixels>) -> f32 {
 }
 
 pub(super) fn active_verse_size(verse: Pixels) -> Pixels {
-    verse + ACTIVE_VERSE_GROWTH
+    verse * (1. + ACTIVE_VERSE_GROWTH)
 }
 
 pub(super) fn lyrics_parts(line: &str, words: Option<&[LyricsWord]>) -> Vec<(String, usize)> {
@@ -1687,13 +1825,15 @@ fn wrap_fragment_widths(widths: &[Pixels], breaks: &[bool], width: Pixels) -> Ve
     rows
 }
 
+/// The scroll offset that holds the line at `item` as far below the top of the `view` as `drop`
+/// says, on a sheet that scrolls as far as `reach`.
 pub(super) fn anchored_lyrics_offset(
     view: Pixels,
     item: Pixels,
-    height: Pixels,
+    drop: Pixels,
     reach: Pixels,
 ) -> Pixels {
-    let delta = view - item + height * PIN;
+    let delta = view - item + drop;
     delta.clamp(-reach, px(0.))
 }
 
@@ -1819,6 +1959,7 @@ pub(super) struct LaidRows<'a> {
     scroll: &'a ScrollHandle,
     stale: bool,
     slots: &'a [RowSlot],
+    pin: Pin,
 }
 
 /// Where a row of the sheet stood among the scroller's children: the child it was drawn in, how
@@ -1836,7 +1977,14 @@ impl<'a> LaidRows<'a> {
             scroll,
             stale,
             slots,
+            pin: Pin::UPPER,
         }
+    }
+
+    /// Measures how far rows stand from `pin` rather than from the upper one.
+    pub(super) fn held_at(mut self, pin: Pin) -> Self {
+        self.pin = pin;
+        self
     }
 
     /// Where layout put `row` last frame, or `None` before this sheet's rows have been laid out.
@@ -1862,17 +2010,16 @@ impl<'a> LaidRows<'a> {
             return None;
         }
         let top = item.origin.y - view.origin.y + self.scroll.offset().y + shift;
-        let travel = top - height * PIN;
+        let travel = top - self.pin.drop(height, item.size.height);
         let reach = height
             * match travel >= px(0.) {
-                true => 1. - PIN,
-                false => PIN,
+                true => 1. - self.pin.share,
+                false => self.pin.share,
             };
         Some(Place {
             top,
             height: item.size.height,
             travel: (travel / reach.max(px(1.))).clamp(-1., 1.),
-            along: (top / height).clamp(0., 1.),
         })
     }
 
@@ -1898,14 +2045,16 @@ impl<'a> LaidRows<'a> {
         place.travel.abs().powf(HAZE)
     }
 
-    /// How far along `view` `row` rests, counted so the rows coming in move last.
+    /// How far `row` rests from the pin towards the edge of `view` that rows come in from, from 0
+    /// for the pinned line and all that went before it to 1 at that edge. The further along, the
+    /// later a row sets out as the sheet moves on.
     pub(super) fn along(&self, row: usize, view: Bounds<Pixels>, downward: bool) -> f32 {
         let Some(place) = self.place(row, view, px(0.)) else {
             return 0.;
         };
         match downward {
-            true => place.along,
-            false => 1. - place.along,
+            true => place.travel.max(0.),
+            false => (-place.travel).max(0.),
         }
     }
 }
@@ -1914,7 +2063,6 @@ pub(super) struct Place {
     pub(super) top: Pixels,
     pub(super) height: Pixels,
     pub(super) travel: f32,
-    pub(super) along: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1928,11 +2076,11 @@ pub(super) struct Drag {
 pub(super) fn lag_spring(along: f32) -> SpringConfig {
     let frequency = 1. - LAG_STAGGER * along.clamp(0., 1.);
     let spring = Springs::LYRICS_ROW;
-    SpringConfig::new(
+    paced_spring(SpringConfig::new(
         spring.stiffness * frequency * frequency,
         spring.damping * frequency,
         spring.mass,
-    )
+    ))
 }
 
 /// A row's blur rounded to the nearest `HAZE_STEP`.
@@ -2000,9 +2148,16 @@ pub(super) fn wordless(key: &'static str, icon: &'static str) -> gpui::AnyElemen
         .into_any_element()
 }
 
+/// Whether more than one voice sings `lines`, which then answer each other from either side.
+pub(super) fn duet(lines: &[LyricsLine]) -> bool {
+    lines
+        .first()
+        .is_some_and(|first| lines.iter().any(|line| line.voice != first.voice))
+}
+
 /// Whether a line by `voice` sits against the right edge. The lead voice starts on the side its
 /// script starts from, and a counter voice answers from the other.
-pub(super) fn hugs_end(voice: Voice, mirrored: bool) -> bool {
+fn hugs_end(voice: Voice, mirrored: bool) -> bool {
     voice.lead() == mirrored
 }
 
@@ -2093,7 +2248,7 @@ mod tests {
         spoken_units, word_pieces, wrap_rows,
     };
     use super::{
-        active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
+        Pin, active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
         karaoke_parts, karaoke_tail, karaoke_window, lag_spring, line_has_passed, line_row,
         lyric_row_count, plain_lyrics_fragments, primary_karaoke_fade, primary_karaoke_visible,
         wrap_fragment_widths,
@@ -2146,16 +2301,40 @@ mod tests {
 
     #[test]
     fn lyrics_follow_uses_unscrolled_item_bounds() {
-        let offset = anchored_lyrics_offset(px(0.), px(200.), px(100.), px(500.));
+        let offset = anchored_lyrics_offset(
+            px(0.),
+            px(200.),
+            Pin::UPPER.drop(px(100.), px(20.)),
+            px(500.),
+        );
 
         assert_eq!(offset, px(-170.));
     }
 
     #[test]
     fn lyrics_follow_preserves_a_subpixel_target() {
-        let offset = anchored_lyrics_offset(px(0.25), px(200.125), px(100.5), px(500.));
+        let offset = anchored_lyrics_offset(
+            px(0.25),
+            px(200.125),
+            Pin::UPPER.drop(px(100.5), px(20.)),
+            px(500.),
+        );
 
         assert!((offset.as_f32() - -169.725).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_line_held_in_the_middle_reaches_it_from_either_end() {
+        let (view, first, last) = (px(400.), px(40.), px(60.));
+        let (over, under) = Pin::MIDDLE.slack(view, last);
+        let rows = px(1000.);
+        let reach = over + rows + under - view;
+        let offset = anchored_lyrics_offset(px(0.), over, Pin::MIDDLE.drop(view, first), reach);
+        assert_eq!(over + offset + first / 2., view / 2.);
+        // the last line stands there with the sheet scrolled as far as it goes
+        let top = over + rows - last;
+        let offset = anchored_lyrics_offset(px(0.), top, Pin::MIDDLE.drop(view, last), reach);
+        assert_eq!(top + offset + last / 2., view / 2.);
     }
 
     #[test]
@@ -2233,6 +2412,7 @@ mod tests {
             size: px(16.),
             verse: px(16.),
             mirrored: false,
+            centred: false,
         };
         let letters = super::Letters {
             rise: &|_, _| 0.,
@@ -2403,6 +2583,30 @@ mod tests {
             first_ratio < 1.,
             "the lyrics settle should have a subtle overshoot"
         );
+    }
+
+    #[test]
+    fn the_last_row_sets_out_no_later_than_the_stagger_allows() {
+        // a row carried `LAG_TRAIL` of the way back trails a moving sheet by its spring's lag
+        let trail = |along: f32| {
+            let (frequency, ratio) = lag_spring(along).canonical();
+            super::super::sheet::LAG_TRAIL * along * 2. * ratio / frequency
+        };
+        assert_eq!(trail(0.), 0.);
+        assert!((0.03..0.08).contains(&trail(0.5)));
+        assert!((0.1..0.15).contains(&trail(1.)));
+    }
+
+    #[test]
+    fn a_line_comes_into_focus_without_a_bounce() {
+        let mut last = 0.;
+        for step in 1..=20 {
+            let at = super::settled(step as f32 / 20.);
+            assert!(at >= last && at <= 1.);
+            last = at;
+        }
+        assert_eq!(last, 1.);
+        assert!(super::settled(0.95) > 0.97);
     }
 
     #[test]

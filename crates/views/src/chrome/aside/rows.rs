@@ -83,7 +83,8 @@ impl PartialEq for RowLook {
             && a.fit == b.fit
             && a.size == b.size
             && a.verse == b.verse
-            && a.mirrored == b.mirrored;
+            && a.mirrored == b.mirrored
+            && a.centred == b.centred;
         sung && self.index == other.index
             && self.row == other.row
             && self.take == other.take

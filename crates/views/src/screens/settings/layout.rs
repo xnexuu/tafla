@@ -1,5 +1,5 @@
-//! Where settings put things inside the workspace's content area. The header with the search
-//! field and the page tabs floats over the top of the area, and one content column is centred
+//! Where settings put things inside the settings window. The header with the window's title, the
+//! search field and the page tabs floats over the top of it, and one content column is centred
 //! under it. The header measures itself and every page starts below what it measured, so the
 //! header, the pages and the equalizer all work the places out here from the same numbers.
 
@@ -8,7 +8,8 @@ use gpui::{AnyElement, App, Div, Entity, Global, Pixels, SharedString, Window, d
 use router::{Destination, SettingsPage};
 use ui::{ActiveTheme as _, Button, Label, Room, Scrollbar, Scroller, effects};
 
-use crate::chrome::Chrome;
+use super::window::extent;
+use crate::chrome::panel_radius;
 
 /// How wide the content column grows at most.
 const COLUMN: Pixels = px(640.);
@@ -16,16 +17,15 @@ const COLUMN: Pixels = px(640.);
 /// edge where sharp content comes out of the haze.
 const FADE_TAIL: Pixels = px(48.);
 
-/// The places of the settings parts in the content area.
+/// The places of the settings parts in the settings window.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Layout {
-    /// How far the content column and the header keep from the area's sides.
+    /// How far the content column and the header keep from the window's sides.
     pub(crate) margin: Pixels,
     /// How wide the content column is.
     pub(crate) width: Pixels,
-    /// How far right of the area's centre the header and the column stand, so on a wide window
-    /// they line up with a player bar centred on the window rather than on the page.
-    pub(crate) shift: Pixels,
+    /// How wide the header may lay out its tabs, the whole window between its margins.
+    pub(crate) span: Pixels,
     /// How tall the header measured last, which is where a page's title starts.
     pub(crate) top: Pixels,
     /// Whether the header has measured itself yet. Until it has, `top` is a guess.
@@ -39,24 +39,22 @@ struct HeaderHeight(Option<Pixels>);
 impl Global for HeaderHeight {}
 
 impl Layout {
-    /// The places for the content area as the workspace last published it. The column is as
-    /// wide as the area leaves after the margins, up to `COLUMN`, and shifts as `Chrome::shift`
-    /// moves it within the margins.
+    /// The places for the settings window as large as the app gives it. The column is as wide as
+    /// the window leaves after the margins, up to `COLUMN`.
     pub(crate) fn of(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
-        let margin = match Chrome::room(window, cx) {
+        let pane = extent(window, cx).width;
+        let margin = match Room::of(pane) {
             Room::Tight | Room::Snug => metrics.pad * 2.,
             Room::Roomy | Room::Wide | Room::Vast | Room::Grand => metrics.inset,
         };
-        let content = Chrome::content(window, cx);
-        let width = (content - margin * 2.).clamp(Pixels::ZERO, COLUMN);
+        let span = (pane - margin * 2.).max(Pixels::ZERO);
         let header = cx.try_global::<HeaderHeight>().and_then(|height| height.0);
-        let shift = Chrome::shift((content - width) / 2. - margin, window, cx);
 
         Self {
             margin,
-            width,
-            shift,
+            width: span.min(COLUMN),
+            span,
             top: header.unwrap_or(Pixels::ZERO),
             measured: header.is_some(),
         }
@@ -85,10 +83,12 @@ impl Layout {
     }
 
     /// Uses the original settings treatment across the full header and its tail. The scrolling
-    /// region starts at the content area's top so the fade stays aligned with the header blur.
-    pub(crate) fn fade<E: Styled>(&self, element: E) -> E {
+    /// region starts at the window's top so the fade stays aligned with the header blur. Along the
+    /// foot rows dissolve as well, over the height of the window's corners, which nothing clips
+    /// them to.
+    pub(crate) fn fade<E: Styled>(&self, element: E, cx: &App) -> E {
         match effects() {
-            true => element.fade_edges(self.clear(), Pixels::ZERO),
+            true => element.fade_edges(self.clear(), panel_radius(cx)),
             false => element,
         }
     }
@@ -105,10 +105,10 @@ fn title(
 ) -> Div {
     let theme = cx.theme();
     let (parent, page) = match destination {
-        Destination::Equalizer => (Some(SettingsPage::Sound), "settings-equalizer"),
+        Destination::Equalizer => (None, "settings-equalizer"),
         Destination::Settings(page) => match page.parent() {
             Some(parent) => (Some(parent), page.key()),
-            None => (None, page.tab().lead().key()),
+            None => (None, page.tab().lead().unwrap_or(*page).key()),
         },
         _ => (None, "nav-settings"),
     };
@@ -158,7 +158,7 @@ fn headline(label: SharedString, trailing: Option<AnyElement>, cx: &App) -> Div 
         .children(trailing)
 }
 
-/// A settings page laid out in its column, centred in the content area: the title, then the
+/// A settings page laid out in its column, centred in the settings window: the title, then the
 /// children, scrolling together from just under the floating header, into which they dissolve.
 /// The title is the page's own name unless `named` gives another. The page sits out the frames
 /// before the header has measured itself, so it never jumps.
@@ -221,16 +221,14 @@ impl RenderOnce for SettingsFrame {
             .child(
                 layout
                     .fade(
-                        Scroller::new(self.id, &self.scrollbar)
-                            .bottom_inset(crate::chrome::Chrome::track_bottom(cx)),
+                        Scroller::new(self.id, &self.scrollbar).bar_bottom(panel_radius(cx)),
+                        cx,
                     )
                     .flex()
                     .flex_col()
                     .items_center()
                     .child(
                         div()
-                            .relative()
-                            .left(layout.shift)
                             .flex()
                             .flex_col()
                             .flex_none()

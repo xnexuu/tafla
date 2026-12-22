@@ -240,7 +240,7 @@ impl Default for Panels {
                 Vec::new(),
                 vec![Home, Search, History],
                 vec![Songs, Albums, Artists, Playlists, Radio],
-                vec![Sessions, Comments, Lyrics, Queue],
+                vec![Sessions, Comments, Lyrics, Queue, Equalizer],
                 vec![Fullscreen],
             ],
         }
@@ -391,9 +391,15 @@ impl Panels {
     }
 
     /// Where `item` goes in `slot`: after the last of the items that come before it in the
-    /// order the default arrangement and the customize page give them.
+    /// default arrangement of the slot, or for an item the slot leaves out by default, in the
+    /// order the customize page gives them.
     fn usual_place(&self, item: Item, slot: Slot) -> usize {
-        let rank = |item: Item| Item::ALL.iter().position(|known| *known == item);
+        let standard = Self::default();
+        let order = match standard.slot(slot).contains(&item) {
+            true => standard.slot(slot),
+            false => &Item::ALL,
+        };
+        let rank = |item: Item| order.iter().position(|known| *known == item);
         let Some(own) = rank(item) else {
             return self.slot(slot).len();
         };
@@ -411,7 +417,7 @@ fn usual(item: Item) -> Slot {
     match Panels::default().find(item) {
         Some((slot, _)) => slot,
         None => match item {
-            Item::Picks | Item::Releases | Item::Settings | Item::Equalizer => Slot::Sidebar,
+            Item::Picks | Item::Releases | Item::Settings => Slot::Sidebar,
             Item::Members => Slot::Player,
             _ => Slot::TitleEnd,
         },
@@ -452,6 +458,22 @@ mod tests {
         let panels = Panels::read(&released);
         assert!(!panels.holds(Item::MiniPlayer));
         assert_eq!(panels.slot(Slot::PlayerEnd), [Item::Fullscreen]);
+    }
+
+    #[test]
+    fn an_item_added_back_stands_where_the_default_arrangement_has_it() {
+        let mut panels = Panels::default();
+        for item in [Item::Equalizer, Item::Lyrics, Item::Sessions] {
+            panels.hide(item);
+            assert_eq!(panels.show(item), Some(Slot::Player));
+            assert_eq!(panels, Panels::default());
+        }
+    }
+
+    #[test]
+    fn a_stored_arrangement_does_not_gain_the_equalizer() {
+        let kept = stored(&[(Slot::Player, &[Item::Lyrics, Item::Queue])]);
+        assert!(!Panels::read(&kept).holds(Item::Equalizer));
     }
 
     #[test]

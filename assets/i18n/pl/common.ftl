@@ -8,6 +8,7 @@ common-not-available = Brak danych
 common-unavailable = { $name } (niedostępny)
 common-cancel = Anuluj
 common-save = Zapisz
+common-required = Wymagane
 common-delete = Usuń
 common-play = Odtwórz
 common-more = Więcej
@@ -60,9 +61,10 @@ nav-releases = Nowe wydania
 nav-home = Strona główna
 nav-new = Wybór redakcji
 nav-search = Szukaj
-nav-library = Twoja biblioteka
+nav-library = Biblioteka
 sidebar-library = Biblioteka
 nav-settings = Ustawienia
+account-view = Zobacz konto
 account-manage = Zarządzaj kontami
 account-spotify-web = Zarządzaj kontem Spotify
 account-label-numbered = { $label } ({ $number })
@@ -80,11 +82,33 @@ nav-sidebar-right = Pokaż lub ukryj tekst i kolejkę
 nav-pinned = Przypięte
 nav-unpin = Odepnij
 nav-pin-hint = Upuść tutaj, aby przypiąć
-library-liked-songs = Ulubione
-library-no-songs = Brak ulubionych
+
+# customizing the bars
+panels-customize = Dostosuj panele
+panels-title = Dostosuj panele
+panels-offers = Elementy do dodania
+panels-hint = Przeciągnij kafelek na pasek albo kliknij go, aby dodać. Kliknij element na pasku, aby go usunąć.
+panels-add = Dodaj: { $name }
+panels-added = Dodano { $name } – { $slot }
+panels-remove = Usuń: { $name }
+panels-restore = Przywróć domyślne
+panels-done = Gotowe
+panels-separator = Separator
+toolbar-menu = Pasek narzędzi
+toolbar-sidebar = Panel boczny
+toolbar-sidebar-right = Tekst i kolejka
+panels-slot-title-start = Pasek tytułu, początek
+panels-slot-title-center = Pasek tytułu, środek
+panels-slot-title-end = Pasek tytułu, koniec
+panels-slot-sidebar = Panel boczny
+panels-slot-library = Biblioteka w panelu bocznym
+panels-slot-player = Pasek odtwarzacza
+panels-slot-player-end = Pasek odtwarzacza, koniec
+library-liked-songs = Polubione utwory
+library-no-songs = Brak polubionych utworów
 library-no-albums = Brak zapisanych albumów
 library-no-playlists = Brak playlist
-library-no-artists = Brak ulubionych wykonawców
+library-no-artists = Brak polubionych wykonawców
 library-no-local-songs = Nie znaleziono zaimportowanych utworów
 library-no-local-albums = Nie znaleziono zaimportowanych albumów
 library-no-local-artists = Nie znaleziono zaimportowanych wykonawców
@@ -118,7 +142,7 @@ downloads-cancel-all = Anuluj wszystkie pobierania
 app-sign-out = Wyloguj się
 app-quit = Zakończ
 app-settings = Ustawienia…
-app-hide = Ukryj Tafla
+app-hide = Ukryj Taflę
 app-hide-others = Ukryj pozostałe
 app-show-all = Pokaż wszystkie
 app-edit = Edycja
@@ -132,7 +156,7 @@ window-restore = Przywróć
 
 # tray menu
 tray-show = Pokaż Taflę
-tray-play = Odtwarzaj
+tray-play = Odtwórz
 tray-pause = Wstrzymaj
 
 # table columns
@@ -158,6 +182,9 @@ column-tracks = Utwory
 filter-history = Filtruj historię słuchania
 history-empty = Odtworzone utwory pojawią się tutaj.
 history-not-loaded = Nie udało się wczytać historii słuchania.
+filter-stations = Filtruj stacje radiowe
+stations-empty = Dodaj stację, podając adres strumienia, albo zaimportuj playlistę stacji.
+stations-not-loaded = Nie udało się wczytać stacji radiowych.
 history-clear = Wyczyść historię
 history-clear-title = Wyczyść historię słuchania
 history-clear-confirm = Wszystkie odtworzenia zostaną usunięte z tego urządzenia. Nie można tego cofnąć.
@@ -167,8 +194,8 @@ filter-reset = Wyczyść filtry
 filter-duration = Czas trwania
 filter-year = Rok
 filter-tracks = Utwory
-filter-hide-explicit = Ukryj z wulgaryzmami
-filter-favorites = Tylko ulubione
+filter-hide-explicit = Ukryj wulgarne
+filter-favorites = Tylko polubione
 filter-downloaded = Pobrane
 filter-owned = Moje
 filter-local-only = Tylko lokalne
@@ -220,24 +247,42 @@ count-songs =
     { $count ->
         [one] { $count } utwór
         [few] { $count } utwory
+        [many] { $count } utworów
        *[other] { $count } utworów
+    }
+count-releases =
+    { $count ->
+        [one] { $count } wydawnictwo
+        [few] { $count } wydawnictwa
+        [many] { $count } wydawnictw
+       *[other] { $count } wydawnictw
     }
 count-tracks =
     { $count ->
         [one] { $count } utwór
         [few] { $count } utwory
+        [many] { $count } utworów
        *[other] { $count } utworów
+    }
+count-stations =
+    { $count ->
+        [one] { $count } stacja
+        [few] { $count } stacje
+        [many] { $count } stacji
+       *[other] { $count } stacji
     }
 count-playlists =
     { $count ->
         [one] { $count } playlista
         [few] { $count } playlisty
+        [many] { $count } playlist
        *[other] { $count } playlist
     }
 count-folders =
     { $count ->
         [one] { $count } folder
         [few] { $count } foldery
+        [many] { $count } folderów
        *[other] { $count } folderów
     }
 
@@ -248,6 +293,7 @@ date-minutes-ago =
     { $count ->
         [one] { $count } minutę temu
         [few] { $count } minuty temu
+        [many] { $count } minut temu
        *[other] { $count } minut temu
     }
 date-today = Dzisiaj o { $time }
@@ -277,3 +323,4 @@ nav-return-top = Do góry
 
 # power
 wake-reason = Odtwarzana jest muzyka
+autostart-reason = Uruchamianie Tafli po zalogowaniu

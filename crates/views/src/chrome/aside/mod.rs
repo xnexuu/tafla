@@ -10,12 +10,14 @@ use gpui::prelude::*;
 use gpui::accesskit::Role;
 use gpui::{AnyElement, App, Context, Div, Entity, Pixels, Render, Window, canvas, div, px};
 use i18n::t;
-use state::{Playback, Queue, SideTab};
+use input::ToggleFullscreen;
+use state::{Playback, Queue, SideTab, Sonora};
 use ui::{ActiveTheme as _, Label, snapped};
 
 use crate::chrome::Chrome;
 
 mod body;
+pub(crate) mod friends;
 mod interlude;
 mod placed;
 pub(crate) mod playing;
@@ -132,6 +134,13 @@ impl Aside {
         self.reframe(cx, |frame, _| frame.set_bar_clearance(clearance));
     }
 
+    /// Stands the lyrics alone in the middle of the fullscreen player rather than in a panel
+    /// beside its cover. The queue is laid out the same either way.
+    pub(crate) fn set_centred(&mut self, centred: bool, cx: &mut Context<Self>) {
+        self.sheet
+            .update(cx, |sheet, cx| sheet.set_centred(centred, cx));
+    }
+
     /// Whether a track menu is open over the panel, which keeps the fullscreen chrome awake.
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
         self.queue.read(cx).menu_open()
@@ -142,8 +151,8 @@ impl Aside {
     pub(crate) fn scrollbar_active(&self, cx: &App) -> bool {
         match self.tab {
             SideTab::Lyrics => self.sheet.read(cx).scrollbar_active(cx),
-            // the others are never drawn here, but by `Members`, `Comments` and `PlayingPanel`
-            SideTab::Members | SideTab::Comments | SideTab::Playing => false,
+            // the others are never drawn here, but by panels of their own
+            SideTab::Members | SideTab::Comments | SideTab::Friends | SideTab::Playing => false,
             SideTab::Queue => self.queue.read(cx).scrollbar_active(cx),
         }
     }
@@ -169,7 +178,7 @@ impl Aside {
         match self.tab {
             SideTab::Queue => self.queue.read(cx).recall(window, cx),
             SideTab::Lyrics => self.sheet.update(cx, |sheet, cx| sheet.follow(cx)),
-            SideTab::Members | SideTab::Comments | SideTab::Playing => None,
+            SideTab::Members | SideTab::Comments | SideTab::Friends | SideTab::Playing => None,
         }
     }
 
@@ -352,6 +361,7 @@ impl Render for Aside {
                 SideTab::Lyrics => t!("lyrics-title"),
                 SideTab::Members => t!("members-title"),
                 SideTab::Comments => t!("comments-title"),
+                SideTab::Friends => t!("friends-title"),
                 SideTab::Playing => t!("queue-now-playing"),
             })
             .flex()
@@ -368,7 +378,21 @@ impl Render for Aside {
                 SideTab::Comments => this.when(self.titled, |this| {
                     this.child(PanelHeader::new("comments-title"))
                 }),
+                SideTab::Friends => this.when(self.titled, |this| {
+                    this.child(PanelHeader::new("friends-title"))
+                }),
                 SideTab::Playing => this,
             })
     }
+}
+
+/// Opens the fullscreen player with the lyrics alone in the middle of it. Leaving it comes back
+/// to the page and the panel the listener was on.
+pub(super) fn centre_lyrics(window: &mut Window, cx: &mut App) {
+    let settings = Sonora::global(cx).settings.clone();
+    settings.update(cx, |settings, cx| {
+        settings.set_fullscreen_tab(Some(SideTab::Lyrics), cx);
+        settings.set_fullscreen_centred(true, cx);
+    });
+    window.dispatch_action(Box::new(ToggleFullscreen), cx);
 }

@@ -1,17 +1,13 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, MouseButton, Pixels, SharedString, div, px, svg};
+use gpui::{AnyElement, App, Context, SharedString, div};
 use i18n::t;
 use router::{Destination, navigate};
-use ui::{ActiveTheme as _, Button, Glowing as _, Label, Picker, Switch, Text};
+use ui::{ActiveTheme as _, Button, Label, Switch, Text};
 
 use super::rows::Stepper;
 use super::{Group, Row, SettingsView, Slot};
-use crate::shared::equalizer::sound_picker;
-
-/// The chevron at the end of the equalizer row, as large as a button's icon.
-const CHEVRON: Pixels = px(16.);
-/// The key of the equalizer row's sound picker.
-const SOUND: &str = "settings-equalizer-sound";
+use crate::shared::equalizer::sound_name;
+use crate::shared::row_button::RowButton as _;
 
 impl SettingsView {
     pub(super) fn sound_groups(&self, cx: &App) -> Vec<Group> {
@@ -233,67 +229,21 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The way into the equalizer: its name, a picker of every sound it can play, its switch and
-    /// a chevron. The row opens the equalizer page, while the picker and the switch work in place.
-    /// While Soloist plays Spotify a line under the name says the equalizer reaches local files
-    /// only.
+    /// The way to the equalizer's tab, with the sound it plays while it is on. While Soloist plays
+    /// Spotify the row says the equalizer reaches local files only.
     pub(super) fn equalizer_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let on = self.equalizer.read(cx).enabled();
-        let note = self.local_only(cx);
-        let sound = sound_picker(SOUND, &self.popovers, &self.equalizer, &self.settings, cx)
-            .width(Picker::REGULAR)
-            .name(t!("equalizer-sound"));
-
-        div()
-            .id("open-equalizer")
-            .role(gpui::accesskit::Role::Button)
-            .aria_label(t!("settings-equalizer"))
-            .flex()
-            .items_center()
-            .gap_3()
-            .min_h(theme.metrics.list_row)
-            .mx_neg_3()
-            .px_3()
-            .rounded(theme.radius)
-            .cursor_pointer()
+        let sound = match self.equalizer.read(cx).enabled() {
+            true => sound_name(self.settings.read(cx)),
+            false => t!("settings-equalizer-off"),
+        };
+        Button::new("open-equalizer")
+            .label(t!("settings-equalizer"))
+            .detail(match self.local_only(cx) {
+                Some(note) => note,
+                None => sound,
+            })
+            .drill(cx)
             .on_click(|_, _, cx| navigate(Destination::Equalizer, cx))
-            .when_some(note.clone(), |row, note| row.aria_description(note))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(t!("settings-equalizer")),
-            )
-            .children(note.map(|note| ui::Hint::new("settings-equalizer-soloist", note).warning()))
-            .child(
-                div()
-                    .flex_none()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(sound),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        Switch::new("equalizer", on)
-                            .name(t!("settings-equalizer"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.equalizer
-                                    .update(cx, |equalizer, cx| equalizer.set_enabled(!on, cx));
-                            })),
-                    ),
-            )
-            .child(
-                svg()
-                    .path(icons::path("icons/chevron-right.svg"))
-                    .size(CHEVRON)
-                    .flex_none()
-                    .text_color(theme.muted_foreground),
-            )
-            .glowed(theme.secondary_hover)
             .into_any_element()
     }
 }

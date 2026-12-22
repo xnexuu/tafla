@@ -1,4 +1,5 @@
 # settings
+settings-close = Zamknij ustawienia
 settings-search = Szukaj w ustawieniach
 settings-search-results = Wyniki wyszukiwania
 
@@ -58,7 +59,14 @@ keybind-toggle-shuffle = Losowo
 keybind-toggle-repeat = Powtarzaj
 keybind-navigate-back = Wstecz
 keybind-navigate-forward = Dalej
+keybind-open-home = Przejdź do strony głównej
 keybind-open-search = Szukaj
+keybind-open-history = Przejdź do ostatnio odtwarzanych
+keybind-open-songs = Przejdź do utworów
+keybind-open-albums = Przejdź do albumów
+keybind-open-artists = Przejdź do wykonawców
+keybind-open-playlists = Przejdź do playlist
+keybind-open-radio = Przejdź do radia
 keybind-toggle-powerbar = Szybkie wyszukiwanie
 keybind-open-filter = Filtruj stronę
 keybind-open-settings = Otwórz ustawienia
@@ -66,6 +74,7 @@ keybind-refresh = Odśwież
 keybind-toggle-fullscreen = Teraz odtwarzane
 keybind-toggle-queue = Pokaż kolejkę
 keybind-toggle-lyrics = Pokaż tekst
+keybind-toggle-sidebar = Pokaż lub ukryj panel boczny
 keybind-toggle-window-fullscreen = Okno na pełnym ekranie
 keybind-increase-font-size = Większy tekst
 keybind-decrease-font-size = Mniejszy tekst
@@ -100,6 +109,7 @@ settings-lyrics-sources = Źródła tekstów
 settings-local-folder-count = { $count ->
     [one] { $count } folder
     [few] { $count } foldery
+    [many] { $count } folderów
    *[other] { $count } folderów
     }
 settings-local-folder-none = Brak folderów
@@ -108,6 +118,11 @@ settings-theme = Motyw
 settings-theme-detail = Paleta kolorów aplikacji
 settings-opacity = Krycie
 settings-opacity-detail = Dostosuj krycie tła aplikacji
+settings-background-image = Obraz w tle
+settings-background-image-detail = Pokazuj obraz lub GIF za całą aplikacją. Krycie określa, jak bardzo go widać
+settings-background-image-choose = Wybierz obraz
+settings-background-image-change = Zmień
+settings-background-image-remove = Usuń obraz w tle
 settings-theme-explore = Odkrywaj motywy społeczności
 settings-theme-explore-detail = Znajdź motywy stworzone przez innych i zainstaluj je jednym kliknięciem
 settings-theme-delete = Usuń motyw
@@ -164,16 +179,23 @@ settings-font = Rozmiar czcionki
 settings-font-detail = Bazowy rozmiar tekstu, reszta skaluje się razem z nim
 settings-font-smaller = Mniejszy tekst
 settings-font-larger = Większy tekst
+settings-scale = Skala interfejsu
+settings-scale-detail = Powiększa lub pomniejsza wszystko, razem z ikonami i odstępami, tak jak skalowanie ekranu
+settings-scale-smaller = Mniejszy interfejs
+settings-scale-larger = Większy interfejs
 settings-startup = Ekran startowy
 settings-startup-detail = Ekran otwierany przez Taflę po uruchomieniu
+settings-launch-at-login = Uruchamiaj po zalogowaniu
+settings-launch-at-login-detail = Uruchamiaj Taflę po zalogowaniu się na komputerze
 settings-provider = Serwis
 settings-provider-detail = Serwis otwierany przez Taflę po uruchomieniu
 settings-provider-last-used = Ostatnio używany
 settings-provider-account = { $provider } · { $account }
 settings-row-size = Wysokość wierszy
 settings-row-size-detail = Jak wysokie są wiersze list utworów
+settings-panels-detail = Ułóż elementy na pasku tytułu, panelu bocznym i pasku odtwarzacza
 settings-language = Język
-settings-language-detail = Język interfejsu Tafla
+settings-language-detail = Język interfejsu Tafli
 settings-language-system = Systemowy
 settings-language-search = Szukaj języka
 settings-language-none = Nie znaleziono języków
@@ -222,8 +244,15 @@ settings-discord-name-album-artist = Wykonawca albumu
 settings-discord-name-artist-title = Wykonawca - Tytuł
 settings-discord-show-paused = Pokazuj po wstrzymaniu
 settings-discord-show-paused-detail = Zostawia status na profilu Discord, gdy utwór jest wstrzymany
+settings-discord-badge = Plakietka
+settings-discord-badge-detail = Mały obrazek na okładce: serwis, z którego pochodzi utwór, wykonawca lub Tafla
+settings-discord-badge-provider = Serwis
+settings-discord-badge-artist = Zdjęcie wykonawcy
+settings-discord-badge-off = Brak
 settings-discord-anonymous = Ukryj szczegóły
 settings-discord-anonymous-detail = Informuje tylko, że muzyka gra, bez tytułu, wykonawcy i okładki
+settings-discord-show-album = Pokazuj album
+settings-discord-show-album-detail = Nazwa albumu w wierszu pod wykonawcą
 settings-discord-hide-on-connect = Ukryj podczas Spotify Connect
 settings-discord-hide-on-connect-detail = Zostaw status samemu Spotify, gdy Tafla gra jako urządzenie Spotify albo gra inne urządzenie
 settings-discord-buttons = Przyciski
@@ -248,6 +277,8 @@ settings-normalisation-detail = Utrzymuje stałą głośność utworów
 settings-gapless = Odtwarzanie bez przerw
 settings-sponsorblock = SponsorBlock
 settings-sponsorblock-detail = Używa SponsorBlock, aby w YouTube Music pomijać oznaczone przez społeczność fragmenty sponsorowane, autopromocję i części bez muzyki
+settings-skip-ai-music = Blokuj muzykę AI
+settings-skip-ai-music-detail = Usuwa z kolejki i radia utwory, które serwis streamingowy lub lista społeczności oznacza jako stworzone przez AI. Utwór włączony ręcznie i tak zagra
 settings-gapless-detail = Przechodzi z utworu do następnego bez pauzy, zgodnie z układem albumu
 settings-keep-tracks = Zachowuj odtworzone utwory
 settings-keep-tracks-detail = Zapisuje to, czego słuchasz, z dostępem tylko na tym komputerze, więc ponowne odtworzenie niczego nie pobiera. Wyłączenie usuwa te dane i nie rusza pobranych. Spotify uwzględni zmianę przy następnym uruchomieniu Tafli
@@ -327,12 +358,18 @@ settings-sleep = Wyłącznik czasowy
 settings-sleep-detail = Muzyka zatrzyma się sama po ustalonym czasie, żeby mogła ukołysać do snu
 settings-stay-awake = Nie usypiaj podczas odtwarzania
 settings-stay-awake-detail = Blokuj uśpienie podczas odtwarzania i nie wygaszaj ekranu, gdy otwarte jest Teraz odtwarzane
-settings-sleep-off = Wył
+settings-sleep-off = Wył.
 settings-sleep-end-of-track = Na końcu utworu
 settings-sleep-minutes = { $count } min
+# SoundCloud refuses Tafla on Windows and macOS even with the module
+-protected-tracks = { PLATFORM() ->
+    [windows] Utwory Apple Music
+    [macos] Utwory Apple Music
+   *[other] Utwory Apple Music i wydania wytwórni na SoundCloud
+}
 settings-widevine = Moduł Widevine
-settings-widevine-detail = Utwory Apple Music są zaszyfrowane i potrzebują modułu Widevine od Google. Tafla używa modułu pobranego od Google za Twoją zgodą, a gdy go nie ma, kopii, którą ma już przeglądarka na tym komputerze.
-settings-widevine-none = Utwory Apple Music są zaszyfrowane i potrzebują modułu Widevine od Google. Żadna przeglądarka tutaj go nie ma, więc Tafla może pobrać go od Google za Twoją zgodą.
+settings-widevine-detail = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Tafla używa modułu pobranego od Google za Twoją zgodą, a gdy go nie ma, kopii, którą ma już przeglądarka na tym komputerze.
+settings-widevine-none = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Żadna przeglądarka tutaj go nie ma, więc Tafla może pobrać go od Google za Twoją zgodą.
 settings-widevine-asking = Czekamy na Twoją odpowiedź
 settings-widevine-installed = Znaleziony w przeglądarce
 settings-widevine-fetched = Pobrany od Google
@@ -350,38 +387,44 @@ settings-soloist-unavailable = Niedostępne z Soloist
 settings-soloist-local-only = Dotyczy tylko lokalnych plików, gdy Soloist odtwarza Spotify
 settings-soloist-setup = Skonfiguruj
 settings-soloist-remove = Usuń
-soloist-setup-title = Konfiguracja Soloist
-soloist-offered = Spotify nie pozwala temu kontu odtwarzać przez wbudowany odtwarzacz. Soloist na nim zagra.
-soloist-step-download = Pobieranie
-soloist-step-pair = Parowanie
-soloist-terms = Tafla pobiera Soloist od Spotify. Korzystanie z niego oznacza akceptację warunków użytkowania Spotify.
+soloist-setup-title = Włącz granie ze Spotify
+soloist-offered = Na twoim koncie Spotify wymaga swojego odtwarzacza, Soloist. Ustawiasz go raz, zajmuje to około 3 minut.
+soloist-step-download = Pobierz
+soloist-step-pair = Połącz
+soloist-terms = Program pobierze się prosto ze Spotify. Klikając „Pobierz”, akceptujesz warunki Spotify.
 soloist-terms-open = Przeczytaj warunki
 soloist-download = Pobierz
 soloist-downloading = Pobieranie od Spotify…
-soloist-key-step-open = Otwórz stronę Soloist w panelu deweloperskim Spotify
-soloist-key-step-generate = Zaakceptuj tam warunki i wygeneruj klucz API
-soloist-key-step-paste = Wklej klucz poniżej
-soloist-key-open = Otwórz panel
+soloist-key-step-open = Kliknij „Otwórz stronę Spotify” i zaloguj się na to samo konto co w Tafli
+soloist-key-step-generate = Zaakceptuj warunki, utwórz klucz (na stronie: „API key”) i skopiuj go
+soloist-key-step-paste = Wróć tutaj i kliknij „Wklej klucz”. Reszta zrobi się sama
+soloist-key-open = Otwórz stronę Spotify
+soloist-step-key = Wklej klucz
+soloist-key-paste = Wklej klucz
+soloist-key-note = Klucz jest tylko twój. Nikomu go nie pokazuj, działa jak hasło.
 soloist-continue = Kontynuuj
-soloist-pair-step-open = Otwórz Spotify na telefonie lub komputerze w tej sieci
+soloist-signing-in = Łączenie z twoim kontem Spotify…
+soloist-pair-manual = Nie udało się połączyć automatycznie. Zrób to w zwykłej aplikacji Spotify:
+soloist-pair-step-open = Otwórz Spotify na telefonie lub komputerze w tej samej sieci
 soloist-pair-step-play = Włącz tam dowolny utwór
 soloist-pair-step-pick = Otwórz listę urządzeń i wybierz { $device }
 soloist-pair-firewall = Nie widać urządzenia albo utknęło na łączeniu? Na czas parowania wyłącz VPN na obu urządzeniach oraz sieci wirtualne, takie jak Docker czy OrbStack, na tym komputerze. Zapora tego komputera musi też przepuszczać UDP 5353 i TCP { $port }.
 soloist-problem-download = Nie udało się pobrać Soloist
-soloist-problem-key = Spotify nie przyjął tego klucza
-soloist-problem-key-detail = Sprawdź, czy został skopiowany w całości i nie został unieważniony, a potem spróbuj ponownie.
+soloist-problem-key = Ten klucz nie działa
+soloist-problem-key-detail = Skopiuj go jeszcze raz w całości albo utwórz nowy na stronie Spotify.
 soloist-problem-account = Sparowano z innym kontem
 soloist-problem-account-detail = Ta aplikacja Spotify jest zalogowana jako { $name }, a nie na konto, którego używa Tafla. Wybierz urządzenie w aplikacji na swoim koncie.
 soloist-problem-waited = Nikt nie wybrał urządzenia
 soloist-problem-waited-detail = Parowanie czeka dziesięć minut. Spróbuj ponownie z aplikacją Spotify pod ręką.
 soloist-problem-pairing = Parowanie nie powiodło się
-widevine-prompt-wanted = Utwory Apple Music są zaszyfrowane i potrzebują modułu Widevine od Google. Żadna przeglądarka na tym komputerze go nie ma. Tafla może pobrać go z serwerów Google, ten sam plik, który instaluje Chrome, i trzymać w swoim folderze.
-widevine-prompt-replace = Utwory Apple Music są zaszyfrowane i potrzebują modułu Widevine od Google. Przeglądarka na tym komputerze go ma, ale Tafla może zamiast tego pobrać kopię od Google, ten sam plik, który instaluje Chrome, i trzymać ją w swoim folderze.
+widevine-prompt-wanted = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Żadna przeglądarka na tym komputerze go nie ma. Tafla może pobrać go z serwerów Google, ten sam plik, który instaluje Chrome, i trzymać w swoim folderze.
+widevine-prompt-replace = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Przeglądarka na tym komputerze go ma, ale Tafla może zamiast tego pobrać kopię od Google, ten sam plik, który instaluje Chrome, i trzymać ją w swoim folderze.
 widevine-prompt-terms = Wersja { $version } jest pobrana. Instalacja oznacza akceptację warunków Google dla tego modułu:
 widevine-prompt-download = Pobierz
 widevine-prompt-accept = Zaakceptuj i zainstaluj
 widevine-prompt-decline = Odrzuć
 settings-equalizer = Korektor
+settings-equalizer-off = Wyłączony
 settings-equalizer-detail = Kształtuje dźwięk presetem lub własną krzywą
 settings-equalizer-preset-detail = Gotowe brzmienie lub jeden z Twoich profili
 settings-equalizer-custom = Własne
@@ -408,7 +451,9 @@ settings-lyrics-for-local-files-detail = Użyj metadanych lokalnych plików do p
 settings-artwork-for-local-files = Okładki dla lokalnych plików
 settings-artwork-for-local-files-detail = Użyj metadanych lokalnych plików, aby znaleźć okładkę w Deezer dla statusu na Discordzie
 settings-discord-upload-covers = Przesyłaj okładki
-settings-discord-upload-covers-detail = Przesyłaj okładkę z serwera lub lokalnych plików do covers.sonorahq.org na 3 godziny, aby status pokazywał dokładnie ten obraz zamiast znalezionego w internecie
+settings-discord-upload-covers-detail = Przesyłaj okładkę z serwera lub lokalnych plików na serwer okładek, aby status pokazywał dokładnie ten obraz zamiast znalezionego w internecie
+settings-discord-cover-official = Używaj oficjalnego serwera okładek
+settings-discord-cover-server-hint = https://covers.example.com
 settings-karaoke-lyrics = Karaoke
 settings-karaoke-lyrics-detail = Podświetlaj tekst słowo po słowie, gdy dostępne jest dopasowanie w czasie
 settings-blur-lyrics = Rozmyj nieaktywne wersy
@@ -432,6 +477,7 @@ settings-lyrics-providers-detail = Wybierz serwisy do wyszukiwania tekstów pios
 settings-lyrics-providers-selected = { $count ->
     [one] Wybrano { $count } źródło
     [few] Wybrano { $count } źródła
+    [many] Wybrano { $count } źródeł
    *[other] Wybrano { $count } źródeł
     }
 settings-lyrics-provider-subsonic = Subsonic
@@ -440,9 +486,11 @@ settings-lyrics-provider-plex = Plex
 settings-lyrics-provider-spotify = Spotify
 settings-lyrics-provider-youtube = YouTube Music
 settings-lyrics-provider-lrc-red = lrc.red
+settings-lyrics-provider-unison = Unison
 settings-lyrics-provider-lrclib = LRCLIB
 settings-lyrics-provider-kugou = Kugou
 settings-lyrics-provider-netease = NetEase
+settings-lyrics-provider-genius = Genius
 settings-romanization-cyrillic = Cyrylica
 settings-romanization-greek = Pismo greckie
 settings-romanization-other = Inne systemy pisma
@@ -462,6 +510,7 @@ settings-accounts = Serwisy streamingowe
 settings-accounts-detail = Serwisy, z których to urządzenie może odtwarzać muzykę
 settings-provider-current = W użyciu
 settings-provider-signed-in = Zalogowano
+settings-provider-plan-refused = W użyciu · Wymaga płatnego planu
 settings-provider-sign-in = Zaloguj się
 settings-provider-guest-sign-in = Gość / Zaloguj się
 settings-provider-add-server = Dodaj serwer
@@ -469,7 +518,9 @@ settings-provider-accounts = Konta
 settings-provider-status-account = { $status } · { $account }
 settings-profile-account = { $provider } · { $account }
 settings-sign-out = Wyloguj się
+settings-provider-edit = Edytuj serwer
 settings-lastfm = Last.fm
+settings-lastfm-detail = Połączenie działa bez własnego klucza. Jeśli wolisz użyć swojego, pamiętaj, że Last.fm wydaje nowe klucze tylko kontom Last.fm Pro.
 settings-librefm = Libre.fm
 settings-listenbrainz = ListenBrainz
 settings-listenbrainz-detail = Wklej token użytkownika ze strony ustawień ListenBrainz. Zostaw adres serwera pusty, chyba że masz własny ListenBrainz lub narzędzie takie jak multi-scrobbler.
@@ -483,8 +534,10 @@ settings-scrobble-on = Połączono
 settings-scrobble-waiting = Oczekiwanie na przeglądarkę…
 settings-scrobble-as = Scrobblowanie jako { $name }
 settings-scrobble-failed = Nie udało się połączyć
+settings-scrobble-key-refused = Klucz API odrzucony
 settings-scrobble-connect = Połącz
 settings-scrobble-disconnect = Rozłącz
+settings-scrobble-own-key = Użyj własnego klucza API
 settings-scrobble-title = Połącz { $service }
 settings-scrobble-request = Uzyskaj klucz API
 settings-scrobble-token-request = Uzyskaj token
@@ -499,11 +552,14 @@ settings-choose-folder = Wybierz folder…
 settings-add-folder = Dodaj folder
 settings-remove-folder = Usuń folder
 settings-open-folder = Otwórz folder
+settings-update-metadata = Aktualizuj metadane
+settings-update-metadata-tooltip = Aktualizuje tylko utwory, których data modyfikacji się zmieniła
 settings-rescan = Skanuj ponownie
+settings-rescan-tooltip = Pełne skanowanie biblioteki od nowa
 settings-scan-walking = Skanuję…
 settings-scan-done = Gotowe w { $seconds } s
 settings-version = Wersja
-settings-version-detail = Wydanie sonory, które jest teraz uruchomione
+settings-version-detail = Wersja Tafli, która jest teraz uruchomiona
 
 # A nightly's version followed by the shortened hash of the commit it was built from.
 settings-version-commit = { $version } ({ $commit })
@@ -515,6 +571,15 @@ settings-team = Zespół
 settings-role-lead-maintainer = Główny developer
 settings-role-maintainer = Developer
 settings-role-contributor = Współtwórca
+# Under the team, beside the faces of a few of them.
+settings-team-others = { $count ->
+    [one] i { $count } inny współtwórca
+    [few] i { $count } innych współtwórców
+    [many] i { $count } innych współtwórców
+   *[other] i { $count } innych współtwórców
+}
+# Under the team, a link to the page about how the project uses AI tools.
+settings-ai = Zobacz, jak używamy AI przy tworzeniu aplikacji
 settings-notice = Copyright © 2026 Tafla Contributors. Tafla jest dostarczana bez żadnej gwarancji. To wolne oprogramowanie, które możesz rozpowszechniać na warunkach GNU General Public License w wersji 3 lub nowszej. Tafla jest nieoficjalnym klientem.
 
 # themes
@@ -551,7 +616,7 @@ update-notes = Co nowego
 update-now = Aktualizuj
 update-failed = Nie udało się zainstalować aktualizacji. Spróbuj ze strony wydań.
 update-ready = Tafla { $version } jest gotowa
-update-ready-detail = Masz wersję { $running }. Nowa wersja zainstaluje się przy następnym uruchomieniu Tafli. Uruchom ją ponownie teraz, aby przełączyć od razu.
+update-ready-detail = Masz wersję { $running }. Nowa wersja zainstaluje się przy następnym uruchomieniu Tafli. Możesz też uruchomić ją ponownie i przełączyć się od razu.
 update-restart = Uruchom ponownie
 update-never = Nie sprawdzaj aktualizacji
 update-checking = Sprawdzanie aktualizacji…
@@ -569,7 +634,7 @@ requirement-audio-bridge = { $server ->
 requirement-audio-output-title = Brak wyjścia dźwięku
 requirement-audio-output = Tafla nie mogła otworzyć urządzenia audio, więc nic nie słychać. Sprawdź, czy urządzenie jest podłączone i nie zajmuje go inna aplikacja.
 requirement-web-engine-title = Logowanie w przeglądarce jest niedostępne
-requirement-web-engine = Zainstaluj webkit2gtk-4.1, aby logować się do YouTube Music, Deezer lub Apple Music w oknie przeglądarki. Do tego czasu wklej pliki cookie ręcznie.
+requirement-web-engine = Zainstaluj webkit2gtk-4.1, aby logować się do YouTube Music, Deezer, Apple Music lub SoundCloud w oknie przeglądarki. Do tego czasu wklej pliki cookie ręcznie.
 requirement-help = Co zainstalować
 settings-check-updates = Sprawdzaj aktualizacje
 settings-check-updates-detail = Pytaj GitHuba przy starcie i co kilka godzin, czy jest nowsza wersja. Tafla instaluje ją sama, chyba że aktualizuje ją menedżer pakietów, wtedy pokazuje, co się zmieniło
@@ -593,6 +658,9 @@ settings-log-detail = Co Tafla zapisała podczas działania. Dołącz go do zgł
 settings-log-open = Otwórz dziennik
 
 settings-music-folders = Foldery z muzyką
+settings-radio-stations = Stacje radiowe
+settings-radio-stations-detail = Radio internetowe, którego słuchasz, podając adres strumienia. Po dodaniu stacji Radio pojawi się w panelu bocznym
+settings-radio-stations-none = Nie ma jeszcze stacji
 settings-looking = Szukanie…
 settings-downloading = Pobieranie…
 settings-installing = Instalowanie…

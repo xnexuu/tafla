@@ -24,7 +24,7 @@ const AROUND: usize = 2;
 /// How far down the preview the line being sung starts, as a share of its height.
 const ANCHOR: f32 = 0.36;
 /// The haze curve of the sheet, from a line's distance to the one being sung.
-const HAZE: f32 = 0.45;
+const HAZE: f32 = 1.3;
 /// How long the sample's sung line takes, and how far into it the preview stands.
 const SUNG: Duration = Duration::from_millis(3200);
 const STILL: f32 = 0.55;
@@ -96,6 +96,7 @@ impl Render for LyricsPreview {
             .relative()
             .w_full()
             .h(height)
+            .rounded(PreviewFrame::radius(cx))
             .bg(theme.background)
             .children(field)
             .child(lines(look, sizes, height, &theme))

@@ -1,8 +1,10 @@
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Pixels, Render, StyleRefinement, Window, div, px};
+use router::Destination;
 use state::{AppSettings, Playback, Queue, SideTab, Sonora};
 use ui::{ActiveTheme as _, Entrance, Glass as _, MIN_CONTENT, Panel, Room, Side, Veiled as _};
 
+use crate::chrome::aside::friends::FriendsPanel;
 use crate::chrome::aside::playing::PlayingPanel;
 use crate::chrome::{Aside, Comments, Members};
 
@@ -17,17 +19,23 @@ fn fills_content(width: Pixels) -> bool {
 }
 
 /// The right sidebar: what is playing, the queue and the lyrics, which share one view, the
-/// members of the session or Jam the listener is in, and the comments on the song playing.
+/// members of the session or Jam the listener is in, the comments on the song playing, and what
+/// the listener's friends play.
 pub(crate) struct SidebarRight {
     playing: Entity<PlayingPanel>,
     aside: Entity<Aside>,
     members: Entity<Members>,
     comments: Entity<Comments>,
+    friends: Entity<FriendsPanel>,
     settings: Entity<AppSettings>,
     width: Pixels,
     open: bool,
     tab: SideTab,
     resize: super::SidebarResize,
+    /// Whether the window has room for the sidebar, as of the last frame.
+    roomy: bool,
+    /// Whether the workspace is on show, rather than the fullscreen player over it.
+    on_show: bool,
     /// The entrance of the tab the open sidebar just switched to, the one a page makes as the
     /// listener moves to it, while it plays.
     entrance: Option<Entrance>,
@@ -45,13 +53,33 @@ impl SidebarRight {
         let tab = settings.read(cx).sidebar_right_tab();
         // the shared view starts on the queue while a tab of its own is what shows
         let shown = match tab {
-            SideTab::Playing | SideTab::Members | SideTab::Comments => SideTab::Queue,
+            SideTab::Playing | SideTab::Members | SideTab::Comments | SideTab::Friends => {
+                SideTab::Queue
+            }
             tab => tab,
         };
         let playing = cx.new(PlayingPanel::new);
         let aside = cx.new(|cx| Aside::new(queue, playback, shown, true, cx));
         let members = cx.new(Members::new);
         let comments = cx.new(Comments::new);
+        let friends = cx.new(FriendsPanel::new);
+        let trail = router::trail(cx);
+        let on_show = !matches!(trail.read(cx).current(), Destination::Fullscreen);
+        cx.observe(&trail, |this, trail, cx| {
+            let on_show = !matches!(trail.read(cx).current(), Destination::Fullscreen);
+            if std::mem::replace(&mut this.on_show, on_show) != on_show {
+                this.attend(cx);
+            }
+        })
+        .detach();
+        // a provider that tells nothing about friends takes their tab off the sidebar
+        let session = Sonora::global(cx).session.clone();
+        cx.observe(&session, |this, _, cx| {
+            if this.tab == SideTab::Friends {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe(&settings, |this, settings, cx| {
             if this.tab != SideTab::Lyrics || settings.read(cx).lyrics_enabled() {
                 return;
@@ -74,11 +102,14 @@ impl SidebarRight {
             aside,
             members,
             comments,
+            friends,
             settings,
             width,
             open,
             tab,
             resize: Default::default(),
+            roomy: true,
+            on_show,
             entrance: None,
         };
         sidebar.attend(cx);
@@ -240,8 +271,23 @@ impl SidebarRight {
         self.attend(cx);
     }
 
-    /// Tells the comments whether their panel shows, so they load only while it does.
+    /// The tab the sidebar draws: the one chosen, or what is playing in place of the friends of
+    /// a provider that tells nothing about them.
+    fn drawn(&self, cx: &App) -> SideTab {
+        match self.tab {
+            SideTab::Friends if !Sonora::global(cx).friends.read(cx).available(cx) => {
+                SideTab::Playing
+            }
+            tab => tab,
+        }
+    }
+
+    /// Tells the comments and the friends whether their panels show, so they load only while
+    /// they do.
     fn attend(&self, cx: &mut App) {
+        let friends = self.open && self.roomy && self.on_show && self.tab == SideTab::Friends;
+        self.friends
+            .update(cx, |panel, cx| panel.set_shown(friends, cx));
         let shown = self.open && self.tab == SideTab::Comments;
         Sonora::global(cx)
             .comments
@@ -259,14 +305,19 @@ impl SidebarRight {
 
 impl Render for SidebarRight {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !(self.open && Self::available(window)) && self.resize.shown == Pixels::ZERO {
+        let roomy = Self::available(window);
+        if std::mem::replace(&mut self.roomy, roomy) != roomy {
+            self.attend(cx);
+        }
+        if !(self.open && roomy) && self.resize.shown == Pixels::ZERO {
             return div().into_any_element();
         }
 
         let theme = *cx.theme();
         let radius = super::panel_radius(cx);
+        let shown = self.drawn(cx);
         // What is playing pads itself, since its pictures follow the panel's own corners.
-        let inset = match self.tab {
+        let inset = match shown {
             SideTab::Playing => Pixels::ZERO,
             _ => theme.metrics.pad * TAB_INSET,
         };
@@ -276,10 +327,11 @@ impl Render for SidebarRight {
         // since a cached view replays the opacity it was first painted with.
         let hidden = self.hidden(window, cx);
         let dissolving = theme.transparent && hidden > 0.;
-        let tab = match self.tab {
+        let tab = match shown {
             SideTab::Playing => self.playing.clone().into_any_element(),
             SideTab::Members => self.members.clone().into_any_element(),
             SideTab::Comments => self.comments.clone().into_any_element(),
+            SideTab::Friends => self.friends.clone().into_any_element(),
             _ if dissolving => self.aside.clone().into_any_element(),
             // The lyrics sheet redraws on its own while a song plays, which leaves the sidebar
             // and the workspace around it be.

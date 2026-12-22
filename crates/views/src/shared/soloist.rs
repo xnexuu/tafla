@@ -75,6 +75,21 @@ impl SoloistSetup {
         }
     }
 
+    /// Takes the key off the clipboard and goes on with it at once, so nobody has to find the
+    /// field or the button after it. An empty clipboard changes nothing.
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        let copied = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+        let Some(copied) = copied else {
+            return;
+        };
+        self.key.update(cx, |key, cx| key.set_text(copied, cx));
+        self.proceed(cx);
+    }
+
     /// Follows the dialog to `step`: the key field takes focus on its step and the dialog
     /// itself on the others, and the body starts from the top again.
     fn enter(&mut self, step: SoloistStep, window: &mut Window, cx: &mut Context<Self>) {
@@ -97,7 +112,7 @@ impl SoloistSetup {
             progress(
                 [
                     t!("soloist-step-download"),
-                    t!("common-api-key"),
+                    t!("soloist-step-key"),
                     t!("soloist-step-pair"),
                 ],
                 match step {
@@ -156,12 +171,21 @@ impl SoloistSetup {
                 body.push(
                     div()
                         .flex()
+                        .flex_wrap()
+                        .gap_2()
                         .child(
                             Button::new("soloist-dashboard")
                                 .label(t!("soloist-key-open"))
                                 .icon("icons/external-link.svg")
                                 .outline()
                                 .on_click(|_, _, cx| cx.open_url(DASHBOARD)),
+                        )
+                        .child(
+                            Button::new("soloist-key-paste")
+                                .label(t!("soloist-key-paste"))
+                                .icon("icons/clipboard-paste.svg")
+                                .outline()
+                                .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
                         )
                         .into_any_element(),
                 );
@@ -170,6 +194,7 @@ impl SoloistSetup {
                         .field(Field::new(&self.key, cx))
                         .into_any_element(),
                 );
+                body.push(paragraph("soloist-key-note", t!("soloist-key-note"), cx));
             }
             SoloistStep::Pairing if !self.soloist.read(cx).manual() => {
                 body.push(waiting("soloist-signing-in", t!("soloist-signing-in"), cx));

@@ -10,10 +10,30 @@ equalizer-rename = Zmień nazwę profilu
 equalizer-delete = Usuń profil
 equalizer-bass = Bas
 equalizer-treble = Soprany
+equalizer-mids = Środek
+equalizer-bands = Pasma
+equalizer-band = Pasmo { $frequency }
+equalizer-bands-reset = Wyzeruj
+equalizer-bands-profile = { $name } (dziesięć pasm)
+equalizer-advanced-show = Pokaż
+equalizer-advanced-hide = Ukryj
+equalizer-preamp-note-auto = Przedwzmacniacz działa automatycznie: ścisza dźwięk tylko tyle, żeby podbicie nie powodowało przesterowania. Przeciągnij suwak, aby ustawić go ręcznie.
+equalizer-preamp-note-manual = Przedwzmacniacz jest ustawiony ręcznie. Kliknij dwukrotnie, aby wrócić do trybu automatycznego.
+equalizer-unfit-title = To brzmienie ma własne filtry
+equalizer-unfit-detail = Nie pasują do dziesięciu pasm, więc edytujesz je poniżej. Konwersja znajdzie najbliższe ustawienie pasm. Zapisany profil zostaje, a wynik trafia do nowego.
+equalizer-convert = Zamień na dziesięć pasm
+equalizer-tone-note = Wcześniejsza regulacja basu i sopranów nadal działa na każde brzmienie: bas { $bass } dB, soprany { $treble } dB.
+equalizer-tone-merge = Przenieś do pasm
+equalizer-tone-remove = Usuń
+equalizer-soloist-title = Korektor nie działa teraz na Spotify
+equalizer-soloist-detail = Soloist odtwarza Spotify z pominięciem Tafli, więc nic tutaj nie zmienia jego brzmienia. Pliki lokalne nadal przechodzą przez korektor.
+equalizer-soloist-switch = Przełącz na wysoką jakość
 equalizer-tone-reset = Przywróć 0 dB
 equalizer-preamp = Przedwzmacniacz
 equalizer-preamp-auto = Automatyczny
 equalizer-preamp-manual = Ręczny
+equalizer-limiter = Limiter
+equalizer-limiter-detail = Ścisza szczyty powyżej pełnej skali, zamiast je obcinać, więc podbicie działa bez obniżania przedwzmacniacza. Działa, gdy korektor jest włączony.
 equalizer-decibels = dB
 equalizer-hertz = Hz
 equalizer-q = Q
@@ -42,16 +62,18 @@ equalizer-imported = Zaimportowano { $name }
 equalizer-imported-skipped = Zaimportowano { $name } bez { $count ->
         [one] jednego wiersza
         [few] { $count } wierszy
+        [many] { $count } wierszy
        *[other] { $count } wierszy
     }
 equalizer-import-nothing = Nie znaleziono ustawień korektora do zaimportowania
 equalizer-import-too-many = Nie zaimportowano: { $count ->
         [one] włączony jest jeden filtr
         [few] włączone są { $count } filtry
+        [many] włączonych jest { $count } filtrów
        *[other] włączonych jest { $count } filtrów
     }, więcej niż mieści profil
 equalizer-import-too-large = Nie zaimportowano: tekst ma ponad 1 MB, za dużo jak na profil korektora
-equalizer-filter-limit =Profil mieści do { $max } filtrów.
+equalizer-filter-limit = Profil mieści do { $max } filtrów.
 equalizer-paste-empty = Schowek nie zawiera tekstu
 equalizer-copied = Skopiowano profil jako tekst Equalizer APO
 equalizer-exported = Wyeksportowano profil
@@ -62,6 +84,7 @@ equalizer-skipped-line = Wiersz { $line }: { $reason }
 equalizer-skipped-more = i { $count ->
         [one] jeszcze jeden
         [few] jeszcze { $count }
+        [many] jeszcze { $count }
        *[other] jeszcze { $count }
     }
 equalizer-skip-unknown-type = nieznany typ filtra { $name }

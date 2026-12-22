@@ -426,6 +426,7 @@ pub(in crate::screens::settings) fn preview(
             .items_center()
             .gap(CARD_PAD)
             .p(SURFACE_PAD)
+            .rounded(PreviewFrame::radius(cx))
             .bg(theme.background)
             .child(card.when(!on, |card| card.opacity(super::DIMMED)))
             .when(on, |surface| {

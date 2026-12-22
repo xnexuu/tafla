@@ -31,7 +31,9 @@ use i18n::t;
 use input::{OpenSearch, Refresh, ToggleSidebar};
 use music::Identity;
 use router::{Destination, Navigation, Screen, SettingsPage, navigate, open_settings};
-use state::{AppSettings, Item, ProviderInfo, Session, Shelf, Slot, Sonora, Source, Variant};
+use state::{
+    AppSettings, Item, ProviderInfo, Session, Shelf, SideTab, Slot, Sonora, Source, Variant,
+};
 
 /// Where Spotify keeps the plan, the payments and the password of an account.
 const SPOTIFY_ACCOUNT: &str = "https://www.spotify.com/account/overview/";
@@ -105,6 +107,7 @@ impl Default for TitleBarOptions {
 
 pub(crate) enum TitleBarEvent {
     ToggleSidebarRight,
+    ToggleFriends,
 }
 
 pub(crate) struct TitleBar {
@@ -271,6 +274,39 @@ impl TitleBar {
             return None;
         }
         let button = panels::control(item, slot, Variant::Compact, window, cx)?;
+        Some(Self::held(button).into_any_element())
+    }
+
+    /// The button that shows what the listener's friends play, on a provider that tells and in a
+    /// window with room for the right sidebar. It is lit while the sidebar shows them.
+    fn friends(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let available = Sonora::global(cx).friends.read(cx).available(cx);
+        if !available || !SidebarRight::available(window) {
+            return None;
+        }
+        let theme = *cx.theme();
+        let settings = self.settings.read(cx);
+        let on = settings.sidebar_right_open() && settings.sidebar_right_tab() == SideTab::Friends;
+        let accent = theme.sidebar_accent;
+        let button = Button::new("title-friends")
+            .ghost()
+            .icon("icons/user-round.svg")
+            .size(theme.metrics.title_control)
+            .px_0()
+            .rounded(crate::chrome::softened(
+                theme.metrics.title_control / 2.,
+                cx,
+            ))
+            .panel_surface(cx)
+            .tooltip("friends-title")
+            .tint(theme.foreground)
+            .hover(move |style| style.bg(accent))
+            .active(move |style| style.bg(accent))
+            .selected(on)
+            .when(on, |button| {
+                button.bg(theme.secondary_active).aria_selected(true)
+            })
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(TitleBarEvent::ToggleFriends)));
         Some(Self::held(button).into_any_element())
     }
 
@@ -618,13 +654,19 @@ impl Render for TitleBar {
         self.slots.settle();
         let home = Self::fixed(Item::Home, Slot::TitleCenter, window, cx);
         let search = self.search_way(cx);
-        // The releases and the people listening along are the first to go in a narrow window.
-        let roomy = Chrome::window_room(window).fits(Room::Wide);
-        let extra: Vec<AnyElement> = [Item::Releases, Item::Members]
+        // The releases, the friends and the people listening along are the first to go in a
+        // narrow window.
+        let extra: Vec<AnyElement> = match Chrome::window_room(window).fits(Room::Wide) {
+            true => [
+                Self::fixed(Item::Releases, Slot::TitleEnd, window, cx),
+                self.friends(window, cx),
+                Self::fixed(Item::Members, Slot::TitleEnd, window, cx),
+            ]
             .into_iter()
-            .filter(|_| roomy)
-            .filter_map(|item| Self::fixed(item, Slot::TitleEnd, window, cx))
-            .collect();
+            .flatten()
+            .collect(),
+            false => Vec::new(),
+        };
         let menu = self.menu(window, cx);
         let theme = cx.theme();
         let height = ui::snapped(theme.metrics.title_bar, window);

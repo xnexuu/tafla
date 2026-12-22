@@ -12,7 +12,6 @@ use gpui::{
     canvas, div, linear_color_stop, linear_gradient, px, relative,
 };
 use i18n::t;
-use input::ToggleLyrics;
 use music::{Artist, ItemId, Track};
 use router::{Destination, Link as _};
 use state::{ArtistDetail, Io, LyricsState, Playback, Sonora};
@@ -21,9 +20,11 @@ use ui::{
     Tails as _, Text, cover_palette, snapped,
 };
 
+use super::centre_lyrics;
 use crate::chrome::{Chrome, softened};
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::format;
 use crate::shared::now_playing::title_page;
 use crate::shared::transport::LikeButton;
 
@@ -37,7 +38,7 @@ const PORTRAIT: Pixels = px(48.);
 /// How many lines the title, a verse and the text about the artist run to.
 const TITLE_LINES: usize = 2;
 const VERSE_LINES: usize = 3;
-const ABOUT_LINES: usize = 4;
+const ABOUT_LINES: usize = 3;
 /// The line height of the bold text, and how tight its letters stand.
 const BOLD_LEADING: f32 = 1.15;
 const TIGHT: f32 = -0.025;
@@ -321,7 +322,8 @@ impl PlayingPanel {
             .into_any_element()
     }
 
-    /// The lines being sung, on the colours of the cover. A press opens the whole sheet.
+    /// The lines being sung, on the colours of the cover. A press opens the whole sheet in the
+    /// middle of the fullscreen player.
     fn verse(&self, track: &Track, cx: &App) -> Option<AnyElement> {
         let Verse { now, next } = self.verse.clone();
         if now.is_none() && next.is_none() {
@@ -365,7 +367,7 @@ impl PlayingPanel {
                 ))
                 .text_color(ink)
                 .cursor_pointer()
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleLyrics), cx))
+                .on_click(|_, window, cx| centre_lyrics(window, cx))
                 .child(
                     div()
                         .text_size(theme.text(Text::Label))
@@ -396,15 +398,26 @@ impl PlayingPanel {
             name,
             cover_large,
             biography,
+            monthly_listeners,
             ..
         } = about.artist()?;
         let text = biography
             .as_deref()
             .map(plain)
             .filter(|text| !text.is_empty());
-        if text.is_none() && cover_large.is_none() {
+        let listeners = monthly_listeners.map(|count| {
+            let value = format::count(count);
+            t!("artist-monthly-listeners", count = count, value = &value)
+        });
+        if text.is_none() && cover_large.is_none() && listeners.is_none() {
             return None;
         }
+        let said = [listeners.clone(), text.clone()]
+            .into_iter()
+            .flatten()
+            .map(|part| part.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
         let theme = *cx.theme();
         let name = SharedString::from(name.clone());
 
@@ -413,7 +426,7 @@ impl PlayingPanel {
                 .id("playing-about")
                 .link(Destination::Artist(id.text().into()))
                 .aria_label(t!("common-open-named", name = name.as_ref()))
-                .when_some(text.clone(), |this, text| this.aria_description(text))
+                .when(!said.is_empty(), |this| this.aria_description(said))
                 .flex()
                 .flex_col()
                 .flex_none()
@@ -447,7 +460,18 @@ impl PlayingPanel {
                                         .tails()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(name),
-                                ),
+                                )
+                                .when_some(listeners, |this, listeners| {
+                                    this.child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .tails()
+                                            .text_size(theme.text(Text::Small))
+                                            .text_color(theme.muted_foreground)
+                                            .child(listeners),
+                                    )
+                                }),
                         ),
                 )
                 .when_some(text, |this, text| {

@@ -1,20 +1,20 @@
 use gpui::prelude::*;
-use gpui::{Context, Entity, Pixels, Render, Window, div, px};
-use router::{Destination, SettingsPage, SettingsTab, navigate};
-use ui::{ActiveTheme as _, Button, Room, TabBar, VeilEdge, VeilRamp, effects, veil};
+use gpui::{Context, Corners, Entity, Pixels, Render, Window, div, px};
+use i18n::t;
+use router::{SettingsTab, navigate};
+use ui::{ActiveTheme as _, Button, Label, Room, TabBar, VeilEdge, VeilRamp, veil};
 
 use super::{Layout, SettingsView};
-use crate::chrome::Chrome;
+use crate::chrome::panel_radius;
 use crate::screens::equalizer::EqualizerView;
 
 /// How far the rows are blurred where they pass under the header. One blur pass serves every
 /// strip, so this is also the widest the haze gets.
 const BLUR: Pixels = px(1.);
 
-/// The search field, with its panel of suggested settings, and the pill bar of tabs that float
-/// over every settings page in the workspace. The workspace lays it over the content outside the
-/// page's transition, so a page change fades the rows and nothing else. It measures itself so the
-/// pages start below it.
+/// The window's title and close button, the search field with its panel of suggested settings, and
+/// the pill bar of tabs, all floating over every settings page in the settings window. It measures
+/// itself so the pages start below it.
 pub struct SettingsHeader {
     view: Entity<SettingsView>,
     /// The equalizer page, which starts below the header too and has to hear when it moves.
@@ -52,11 +52,7 @@ impl Render for SettingsHeader {
         // a search lights no tab, since its results come from all of them
         let chosen = match view.searching() {
             true => None,
-            false => router::trail(cx)
-                .read(cx)
-                .current()
-                .settings_page()
-                .map(SettingsPage::tab),
+            false => router::trail(cx).read(cx).current().settings_tab(),
         };
         let calm = self.calm;
         // a narrow column keeps the icons and leaves the names to the tooltips
@@ -89,7 +85,7 @@ impl Render for SettingsHeader {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.calm = Some(tab);
                         this.view.update(cx, |view, cx| view.clear_search(cx));
-                        navigate(Destination::Settings(tab.lead()), cx);
+                        navigate(tab.destination(), cx);
                     }))
             }));
 
@@ -113,31 +109,51 @@ impl Render for SettingsHeader {
                     equalizer.update(cx, |_, cx| cx.notify());
                 }
             })
-            // A see-through page has content of its own passing under the header and reads
-            // worse without the haze, so only the flat fallback is dropped there, since a solid
-            // band over a see-through page is a slab. The haze stops at the sheet's top corners,
-            // where a see-through window would show it through the chrome's colour.
-            .when(effects() || !theme.transparent, |header| {
-                header.child(veil(
-                    VeilEdge::Top,
-                    VeilRamp::Steep,
-                    layout.top,
-                    BLUR,
-                    theme.background,
-                    Chrome::sheet_corners(cx),
-                    window,
-                ))
-            })
+            // The haze stops at the window's top corners, past which it would blur the app under
+            // it.
+            .child(veil(
+                VeilEdge::Top,
+                VeilRamp::Steep,
+                layout.top,
+                BLUR,
+                theme.popover,
+                Corners::all(panel_radius(cx)),
+                window,
+            ))
             .child(
                 div()
                     .relative()
-                    .left(layout.shift)
                     .flex()
                     .flex_col()
                     .items_center()
                     .w_full()
                     .gap_2()
-                    .py(theme.metrics.inset)
+                    .pt(theme.metrics.pad * 2.)
+                    .pb(theme.metrics.inset)
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_4()
+                            .child(
+                                Label::new(t!("nav-settings"))
+                                    .title()
+                                    .min_w_0()
+                                    .truncate()
+                                    .heading("settings-window-title", 1),
+                            )
+                            .child(
+                                div().flex_none().block_mouse_except_scroll().child(
+                                    Button::new("settings-close")
+                                        .icon("icons/x.svg")
+                                        .ghost()
+                                        .tooltip("settings-close")
+                                        .on_click(|_, _, cx| router::close_settings(cx)),
+                                ),
+                            ),
+                    )
                     // The field and the pill keep the pointer from the rows passing under them,
                     // which still take the wheel. The block sits on wrappers, since a blocking
                     // hitbox also hides the listeners of the element's own ancestors.
@@ -148,7 +164,7 @@ impl Render for SettingsHeader {
                             .child(search),
                     )
                     .child(
-                        div().flex().justify_center().w(layout.width).child(
+                        div().flex().justify_center().w(layout.span).child(
                             div()
                                 .flex()
                                 .min_w_0()

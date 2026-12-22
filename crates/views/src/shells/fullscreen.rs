@@ -17,12 +17,13 @@ use input::{
 };
 use router::{Destination, navigate};
 use state::{
-    AppSettings, Cover, FullscreenControlsAutohide, Playback, PlaybackState, Queue, SideTab, Sonora,
+    AppSettings, Cover, FullscreenControlsAutohide, LyricsState, Network, Playback, PlaybackState,
+    Queue, SideTab, Sonora,
 };
 use ui::{
     ActiveTheme as _, Artwork, Badge, Button, Flight, Label, Motion, Motioned as _, Popup, Room,
-    Scrollbar, Scrubber, ScrubberState, Springs, Sprung, TabBar, Text, Veiled as _, Zoom, clock,
-    snapped,
+    Scrollbar, Scrubber, ScrubberState, Springs, Sprung, TabBar, Text, Vacancy, Veiled as _, Zoom,
+    clock, snapped,
 };
 
 use crate::chrome::{
@@ -119,6 +120,8 @@ const WAKE_DEBOUNCE: Duration = Duration::from_millis(400);
 /// How far the pointer has to travel, in pixels, before it wakes the controls, so the drift a
 /// resting hand gives a trackpad or a sensitive mouse leaves them asleep.
 const WAKE_TRAVEL: f64 = 3.;
+/// How much of the song named beside lyrics standing alone still shows while the controls sleep.
+const CREDIT_REST: f32 = 0.6;
 const SPRING_REST: f32 = 0.001;
 const SPRING_STALL: Duration = Duration::from_millis(64);
 
@@ -128,6 +131,9 @@ pub struct FullscreenView {
     settings: Entity<AppSettings>,
     aside: Entity<Aside>,
     panel: Option<SideTab>,
+    /// Whether the lyrics stand alone in the middle rather than beside the cover, whenever they
+    /// are what shows. It holds the last choice while something else does.
+    centred: bool,
     /// How much of the content the pill just switched to is still hidden, springing from 1 to 0
     /// at the pace the cover travels, so a panel fades in while the cover slides aside. A spring
     /// steps from the first frame the content draws, so a slow first layout cannot eat the
@@ -239,6 +245,14 @@ impl FullscreenView {
         let listening = Sonora::global(cx).listening.clone();
         cx.observe(&listening, |this, _, cx| this.redraw(cx))
             .detach();
+        // Lyrics standing alone give way to a note when the song has none.
+        let lyrics = Sonora::global(cx).lyrics.clone();
+        cx.observe(&lyrics, |this, _, cx| {
+            if this.alone() {
+                this.redraw(cx);
+            }
+        })
+        .detach();
         // Shuffle, repeat and who queued the playing song.
         cx.observe(&queue, |this, _, cx| this.redraw(cx)).detach();
         // The track menu over the title shows download progress and pins.
@@ -273,8 +287,12 @@ impl FullscreenView {
             false => SideTab::Queue,
         });
         let aside = cx.new(|cx| Aside::new(queue.clone(), playback.clone(), shown, false, cx));
+        let centred = settings.read(cx).fullscreen_centred();
         // The player opens hidden, and its panel with it.
-        aside.update(cx, |aside, cx| aside.set_shown(false, cx));
+        aside.update(cx, |aside, cx| {
+            aside.set_shown(false, cx);
+            aside.set_centred(centred, cx);
+        });
         // The sheet draws alone while a song plays, so the follow button drawn over it here
         // has to hear when it comes or goes.
         cx.subscribe(&aside, |_, _, _: &PerchMoved, cx| cx.notify())
@@ -291,6 +309,7 @@ impl FullscreenView {
             settings,
             aside,
             panel,
+            centred,
             switch: None,
             seek: ScrubberState::new("fullscreen-seek"),
             pending: None,
@@ -350,6 +369,7 @@ impl FullscreenView {
         self.on_show = shown;
         match shown {
             true => {
+                self.adopt(cx);
                 self.flip(true);
                 self.hidden = SpringState {
                     position: 0.,
@@ -363,6 +383,30 @@ impl FullscreenView {
         }
         self.sync_aside(cx);
         cx.notify();
+    }
+
+    /// Takes up what the player shows from the settings as it opens, since whatever opens it may
+    /// have asked for the lyrics there.
+    fn adopt(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx);
+        let (panel, centred) = (settings.fullscreen_tab(), settings.fullscreen_centred());
+        let moved = self.panel != panel;
+        self.panel = panel;
+        self.centred = centred;
+        self.switch = None;
+        self.leaving = None;
+        self.landing = false;
+        self.aside.update(cx, |aside, cx| {
+            aside.set_centred(centred, cx);
+            if let Some(tab) = panel.filter(|_| moved) {
+                aside.show(tab, cx);
+            }
+        });
+    }
+
+    /// Whether the lyrics stand alone in the middle, with no cover beside them.
+    fn alone(&self) -> bool {
+        self.centred && self.panel == Some(SideTab::Lyrics)
     }
 
     /// Tells the panel whether it is drawn, which it is while the player is on show with a panel
@@ -381,9 +425,18 @@ impl FullscreenView {
         }
     }
 
-    /// Selects the fullscreen panel and restarts the controls' idle timer.
+    /// Selects the fullscreen panel, with the lyrics arranged as they last were.
     fn show(&mut self, panel: Option<SideTab>, cx: &mut Context<Self>) {
-        if panel != self.panel && !cx.reduce_motion() {
+        self.arrange(panel, self.centred, cx);
+    }
+
+    /// Selects the fullscreen panel and whether its lyrics stand alone in the middle, and keeps
+    /// both for the next time the player opens.
+    fn arrange(&mut self, panel: Option<SideTab>, centred: bool, cx: &mut Context<Self>) {
+        let alone = self.alone();
+        self.centred = centred;
+        let moved = panel != self.panel || (panel == Some(SideTab::Lyrics) && alone != centred);
+        if moved && !cx.reduce_motion() {
             let visible = self
                 .switch
                 .as_ref()
@@ -396,8 +449,12 @@ impl FullscreenView {
         // The transport may move between the dock and the strip, and the row it leaves never
         // says the pointer left it.
         self.over_transport = false;
-        self.settings
-            .update(cx, |settings, cx| settings.set_fullscreen_tab(panel, cx));
+        self.settings.update(cx, |settings, cx| {
+            settings.set_fullscreen_tab(panel, cx);
+            settings.set_fullscreen_centred(centred, cx);
+        });
+        self.aside
+            .update(cx, |aside, cx| aside.set_centred(centred, cx));
         if let Some(tab) = panel {
             self.aside.update(cx, |aside, cx| aside.show(tab, cx));
         }
@@ -528,9 +585,12 @@ impl FullscreenView {
     /// Whether the player bar's cover flies to or from this player as it opens or closes, for the
     /// bar to leave its own undrawn meanwhile. Below `Room::Wide` a panel leaves the cover in the
     /// bar along the bottom where the player bar has it, so there the bar's only flies to and
-    /// from the artwork tab.
+    /// from the artwork tab. Lyrics standing alone have no big cover for it to fly to.
     pub(crate) fn cover_flies(&self, window: &Window) -> bool {
-        Room::of(window.viewport_size().width).fits(Room::Wide) || self.panel.is_none()
+        match Room::of(window.viewport_size().width).fits(Room::Wide) {
+            true => !self.alone(),
+            false => self.panel.is_none(),
+        }
     }
 
     /// Whether the bar along the bottom gives its cover's place to the title, which it does
@@ -930,6 +990,99 @@ impl FullscreenView {
             .children(self.adder(cx))
     }
 
+    /// The song named quietly in the bottom left corner from `Room::Wide` up, where lyrics
+    /// standing alone leave the big cover and its title out. It is centred on the same line as
+    /// the corner across from it and keeps clear of the `deck` between the two. It dims with
+    /// `hide` rather than leaving, since nothing else names the song, and comes in with the tab
+    /// that `switching` still hides.
+    fn credit(
+        &self,
+        deck: Pixels,
+        hide: f32,
+        switching: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = *cx.theme();
+        let shown = self.playback.read(cx).shown_track(cx);
+        let track = shown.as_ref();
+        let album = track.and_then(|track| track.album_id.clone());
+        let named = track.map(album_name).unwrap_or_default();
+        let beside =
+            (window.viewport_size().width - deck) / 2. - window.rem_size() * PAGE_SIDE * 2.;
+
+        div()
+            .id("fullscreen-credit")
+            .role(Role::Group)
+            .aria_label(t!("queue-now-playing"))
+            .occlude()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .absolute()
+            .bottom(-PlayerBar::fullscreen_drop(window, cx))
+            .left_8()
+            .h(snapped(theme.metrics.player_bar, window))
+            .max_w(beside.max(Pixels::ZERO))
+            .flex()
+            .items_center()
+            .gap(rems(COVER_GAP))
+            .veiled(switching)
+            .opacity((1. - (1. - CREDIT_REST) * hide) * (1. - switching))
+            .child(
+                div()
+                    .id("fullscreen-credit-cover")
+                    .flex_none()
+                    .when_some(album, |this, album| {
+                        this.role(Role::Link)
+                            .aria_label(named)
+                            .cursor_pointer()
+                            .on_click(move |_, _, cx| open_album(album.as_str(), cx))
+                    })
+                    .child(
+                        Artwork::new(track.and_then(|track| track.cover.clone()))
+                            .size(snapped(theme.metrics.row, window)),
+                    ),
+            )
+            .child(track_details(
+                track,
+                &self.playback,
+                false,
+                Self::menu_at,
+                cx,
+            ))
+    }
+
+    /// What stands in the middle in place of lyrics standing alone when the song has none, with
+    /// the way back to its cover. `None` while there are lyrics or they are still looked for.
+    fn wordless(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.alone() {
+            return None;
+        }
+        let lyrics = Sonora::global(cx).lyrics.read(cx);
+        let (key, icon) = match lyrics.state() {
+            LyricsState::Idle | LyricsState::Loading => return None,
+            LyricsState::Ready if lyrics.current().is_some() => return None,
+            LyricsState::Ready | LyricsState::Missing => ("lyrics-missing", "icons/mic-off.svg"),
+            LyricsState::Instrumental => ("lyrics-instrumental", "icons/audio-lines.svg"),
+            LyricsState::Failed(reason) if Network::lost(cx) || music::trouble::offline(reason) => {
+                ("trouble-offline", "icons/wifi-off.svg")
+            }
+            LyricsState::Failed(_) => ("lyrics-failed", "icons/circle-alert.svg"),
+        };
+        let back = Button::new("fullscreen-lyrics-back")
+            .label(t!("lyrics-centre-leave"))
+            .icon("icons/disc-3.svg")
+            .outline()
+            .on_click(cx.listener(|this, _, _, cx| this.show(None, cx)));
+        Some(
+            Vacancy::new(i18n::lookup(key, None))
+                .spoken("fullscreen-lyrics-none")
+                .icon(icon)
+                .action(back)
+                .size_full()
+                .into_any_element(),
+        )
+    }
+
     /// The button that names whoever queued the playing song in a Jam and opens their profile.
     fn adder(&self, cx: &mut Context<Self>) -> Option<Button> {
         let theme = *cx.theme();
@@ -1275,23 +1428,21 @@ impl FullscreenView {
             ))
     }
 
-    /// The transport controls under the cover or along the bottom. A dock that `collapses` gives
-    /// its height back to the page as it hides. One beside the cover keeps its footprint and
-    /// only fades, since the column around it settles by `glide` instead of through layout.
+    /// The transport controls under the cover or along the bottom. The dock keeps its footprint
+    /// as it hides and only fades, so the cover's column settles by `shift` instead of through
+    /// layout, and a line of lyrics standing alone stays put.
     fn dock(
         &self,
         cap: Pixels,
         hide: f32,
-        collapses: bool,
         deck: Pixels,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        // The clamp runs from the controls' own height once it is known. From a taller cap the
-        // dock would hold still through the start of the fade and catch up after. A dock that
-        // keeps its footprint reserves it only once the controls are gone, because the height is
-        // a frame old and a switch between the full and split layouts would stretch the column
-        // by the difference until something renders again.
+        // The footprint is the controls' own height once it is known. It is reserved only once
+        // the controls are gone, because the height is a frame old and a switch between the full
+        // and split layouts would stretch the column by the difference until something renders
+        // again.
         let natural = self.dock_natural.get();
         let cap = match natural > Pixels::ZERO {
             true => natural,
@@ -1305,12 +1456,7 @@ impl FullscreenView {
             .w_full()
             .items_start()
             .justify_center()
-            .map(|this| match collapses {
-                true => this.when(hide > 0., |this| {
-                    this.max_h(cap * (1. - hide)).overflow_hidden()
-                }),
-                false => this.when(hide >= 1., |this| this.min_h(cap)),
-            })
+            .when(hide >= 1., |this| this.min_h(cap))
             .when_some(drowse(hide), |this, blur| this.blur(blur))
             .when(hide < 1., |this| {
                 this.child(
@@ -1347,8 +1493,15 @@ impl FullscreenView {
             }
             cx.notify();
         });
-        let tab = move |id: &'static str, icon: &'static str, hint: &'static str, panel| {
-            let showing = self.panel == panel;
+        let (current, centred) = (self.panel, self.centred);
+        // `stands` is whether the tab stands the lyrics alone in the middle, `None` for a tab
+        // that shows no lyrics and leaves that choice as it is.
+        let tab = move |id: &'static str,
+                        icon: &'static str,
+                        hint: &'static str,
+                        panel,
+                        stands: Option<bool>| {
+            let showing = current == panel && stands.is_none_or(|stands| stands == centred);
 
             Button::new(id)
                 .ghost()
@@ -1362,7 +1515,9 @@ impl FullscreenView {
                     true => theme.foreground,
                     false => theme.muted_foreground,
                 })
-                .on_click(cx.listener(move |this, _, _, cx| this.show(panel, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.arrange(panel, stands.unwrap_or(this.centred), cx)
+                }))
         };
 
         div()
@@ -1381,13 +1536,24 @@ impl FullscreenView {
                                 "icons/disc-3.svg",
                                 "fullscreen-artwork",
                                 None,
+                                None,
                             )),
                             lyrics.then(|| {
                                 tab(
                                     "fullscreen-lyrics",
                                     "icons/mic-vocal.svg",
-                                    "lyrics-title",
+                                    "fullscreen-lyrics-beside",
                                     Some(SideTab::Lyrics),
+                                    Some(false),
+                                )
+                            }),
+                            lyrics.then(|| {
+                                tab(
+                                    "fullscreen-lyrics-centre",
+                                    "icons/maximize.svg",
+                                    "lyrics-centre",
+                                    Some(SideTab::Lyrics),
+                                    Some(true),
                                 )
                             }),
                             Some(tab(
@@ -1395,6 +1561,7 @@ impl FullscreenView {
                                 "icons/list-music.svg",
                                 "queue-title",
                                 Some(SideTab::Queue),
+                                None,
                             )),
                         ]
                         .into_iter()
@@ -1666,7 +1833,7 @@ impl Shell for FullscreenView {
                 PlayerBar::strip_height(window, cx) + px(PILL_LIFT) + Self::pill_height(cx),
             );
         }
-        if self.panel.is_none() {
+        if self.panel.is_none() || self.alone() {
             // The dock's band runs well above the controls in it, so the toasts stand on the
             // controls as measured once they have drawn.
             let natural = self.dock_natural.get();
@@ -1692,7 +1859,9 @@ impl Render for FullscreenView {
         let viewport = window.viewport_size();
         let room = Room::of(viewport.width);
         let narrow = !room.fits(Room::Wide);
-        let split = !narrow && self.panel.is_some();
+        // Lyrics standing alone take the whole width and leave the cover's column out.
+        let alone = self.alone();
+        let split = !narrow && self.panel.is_some() && !alone;
         self.watch(window, cx);
         // The zone along the bottom is gone from `Room::Wide` up and never says the pointer left.
         if !narrow {
@@ -1834,9 +2003,16 @@ impl Render for FullscreenView {
         let visualizer_presence = self.visualizer.presence();
         let bottom = |bounds: Bounds<Pixels>| bounds.origin.y + bounds.size.height;
         // The peaks stop an inset short of the artist line, so the glow never reaches the text.
-        let visualizer_max =
-            (bottom(self.root_bounds.get()) - bottom(self.meta_bounds.get()) - theme.metrics.inset)
-                .max(px(VISUALIZER_MIN));
+        // Lyrics standing alone have no such line, and there the peaks stay in the controls' band.
+        let visualizer_max = match alone {
+            true => viewport.height * VEIL,
+            false => {
+                bottom(self.root_bounds.get())
+                    - bottom(self.meta_bounds.get())
+                    - theme.metrics.inset
+            }
+        }
+        .max(px(VISUALIZER_MIN));
         let root_bounds = self.root_bounds.clone();
         // The visualizer and its veil sit flush with the window's bottom corners.
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1955,7 +2131,8 @@ impl Render for FullscreenView {
         self.aside
             .update(cx, |aside, cx| aside.set_bar_clearance(clearance, cx));
         let lyrics = self.panel == Some(SideTab::Lyrics);
-        let perch = match self.panel.is_some() {
+        let wordless = self.wordless(cx);
+        let perch = match self.panel.is_some() && wordless.is_none() {
             true => self.aside.update(cx, |aside, cx| aside.perch(window, cx)),
             false => None,
         };
@@ -2100,7 +2277,6 @@ impl Render for FullscreenView {
                             this.child(self.dock(
                                 theme.metrics.player_bar * DOCK,
                                 hide,
-                                false,
                                 deck,
                                 window,
                                 cx,
@@ -2134,11 +2310,12 @@ impl Render for FullscreenView {
                             div()
                                 .size_full()
                                 .min_h_0()
-                                .child(match switching > 0. {
-                                    true => self.aside.clone().into_any_element(),
+                                .child(match (wordless, switching > 0.) {
+                                    (Some(wordless), _) => wordless,
+                                    (None, true) => self.aside.clone().into_any_element(),
                                     // The lyrics sheet redraws on its own while a
                                     // song plays, which leaves the player around it be.
-                                    false => self
+                                    (None, false) => self
                                         .aside
                                         .clone()
                                         .cached(StyleRefinement::default().size_full())
@@ -2207,11 +2384,13 @@ impl Render for FullscreenView {
                         this.child(self.dock(
                             theme.metrics.player_bar * DOCK_FULL,
                             hide,
-                            !staged,
                             deck,
                             window,
                             cx,
                         ))
+                    })
+                    .when(alone, |this| {
+                        this.child(self.credit(deck, hide, switching, window, cx))
                     })
                     .when(idle < 1. || hide < 1., |this| {
                         this.child(self.corner(hide, idle, window, cx))

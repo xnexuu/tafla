@@ -42,13 +42,6 @@ pub(crate) struct Workspace {
     notice: Entity<AppNotice>,
     swipe_cue: Entity<SwipeCue>,
     content: AnyView,
-    /// A screen's own header, floated over the top of the page and outside its transition.
-    /// The page pads itself to start beneath it.
-    header: Option<AnyView>,
-    /// Whether the page is laid out cached. A page that redraws part of itself every frame is
-    /// not, since a cached view that redraws builds every view in it again, and it caches its
-    /// own parts instead.
-    cached: bool,
     transition: Option<Entrance>,
     focus: FocusHandle,
     left_slide: Slide,
@@ -116,8 +109,6 @@ impl Workspace {
             notice: cx.new(AppNotice::new),
             swipe_cue: cx.new(SwipeCue::new),
             content,
-            header: None,
-            cached: true,
             transition: None,
             focus: cx.focus_handle(),
             left_slide: Slide::default(),
@@ -199,18 +190,9 @@ impl Workspace {
             .update(cx, |panel, cx| panel.reveal(tab, cx));
     }
 
-    /// Shows a page, with the header it wants above it or none, and laid out `cached` or not.
-    /// The three arrive together so a header can never outlive its screen.
-    pub fn set_content(
-        &mut self,
-        content: AnyView,
-        header: Option<AnyView>,
-        cached: bool,
-        cx: &mut Context<Self>,
-    ) {
+    /// Shows a page.
+    pub fn set_content(&mut self, content: AnyView, cx: &mut Context<Self>) {
         self.content = content;
-        self.header = header;
-        self.cached = cached;
         cx.notify();
     }
 
@@ -365,15 +347,6 @@ impl Render for Workspace {
                 false,
             ),
         };
-        // The header is cached at the height it last measured, so a page that redraws every
-        // frame leaves it be. Until it has measured itself it is laid out as it is.
-        let top = crate::screens::settings::Layout::of(window, cx);
-        let header = self.header.clone().map(|header| match top.measured {
-            true => header
-                .cached(StyleRefinement::default().w_full().h(top.top))
-                .into_any_element(),
-            false => header.into_any_element(),
-        });
         // An island centred on the page stands over it as it is this frame, sliding with it as a
         // sidebar comes and goes, and reaches over a sidebar only when the page is too narrow for
         // it. One centred on the window takes the whole window for its page. A bar runs along the
@@ -440,17 +413,15 @@ impl Render for Workspace {
         // the width published above after this frame, and would be laid out again at the new
         // size with the widths it worked out for an earlier one.
         let sliding = left != left_target || right != right_target;
-        // A cached page without a header draws alone as it scrolls or changes, while the
-        // workspace around it replays. Nothing here reads the page's state, apart from the
-        // header's measured height, which the header tells the page of, so a page under a header
-        // still dirties the workspace.
-        let content = match (dissolving && hidden > 0.) || !self.cached || sliding {
+        // A cached page draws alone as it scrolls or changes, while the workspace around it
+        // replays, since nothing here reads the page's state.
+        let content = match (dissolving && hidden > 0.) || sliding {
             true => self.content.clone().into_any_element(),
             false => self
                 .content
                 .clone()
                 .cached(StyleRefinement::default().size_full())
-                .when(self.header.is_none(), |this| this.island())
+                .island()
                 .into_any_element(),
         };
 
@@ -543,18 +514,6 @@ impl Render for Workspace {
                                                 .rounded(round)
                                                 .bg(backdrop)
                                                 .opacity(scrim),
-                                        )
-                                    })
-                                    // The header comes last, so it paints over the page and
-                                    // the scrim.
-                                    .when_some(header, |this, header| {
-                                        this.child(
-                                            div()
-                                                .absolute()
-                                                .top_0()
-                                                .left_0()
-                                                .right_0()
-                                                .child(header),
                                         )
                                     }),
                             )

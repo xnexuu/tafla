@@ -59,12 +59,14 @@ const ROW_INSET: Pixels = px(12.);
 const ROW_GAP: f32 = 0.625;
 /// A tile on the customize page as shares of a control's height, its corner as a share of the
 /// theme's radius, and where its icon's centre and its caption's top stand as shares of its
-/// height.
-const TILE_WIDTH: f32 = 3.75;
-const TILE_HEIGHT: f32 = 2.75;
+/// height. The caption has the room for two lines clear of the corners.
+const TILE_WIDTH: f32 = 4.;
+const TILE_HEIGHT: f32 = 3.25;
 const TILE_RADIUS: f32 = 2.;
-const TILE_ICON: f32 = 0.38;
-const TILE_CAPTION: f32 = 0.62;
+const TILE_ICON: f32 = 0.31;
+const TILE_CAPTION: f32 = 0.53;
+/// How many lines a tile's caption wraps to before it is cut short.
+const CAPTION_LINES: usize = 2;
 /// The round badge that takes a tile out of its slot, its glyph and how far past the tile's top
 /// right corner it sits.
 const BADGE: Pixels = px(16.);
@@ -140,6 +142,8 @@ pub(crate) struct Arranging {
     aim: Option<(Slot, usize)>,
     /// The item being dragged and where it came from, `None` for one from the customize page.
     held: Option<(Item, Option<(Slot, usize)>)>,
+    /// The placed tile a click picked, which keeps the badge that takes it out on show.
+    picked: Option<(Slot, usize)>,
     /// The room each slot keeps for the held item, by slot.
     gaps: Gaps,
     /// A just-dropped tile whose gap was still opening on release, kept growing smoothly to 1 so
@@ -354,6 +358,7 @@ impl Arranging {
                 cx.observe(&router::trail(cx), |this: &mut Self, _, cx| {
                     if !arranging(cx) {
                         this.held = None;
+                        this.picked = None;
                         this.aim = None;
                         this.lift.borrow_mut().take();
                     }
@@ -362,6 +367,7 @@ impl Arranging {
                 Self {
                     aim: None,
                     held: None,
+                    picked: None,
                     gaps: Rc::default(),
                     opening: RefCell::default(),
                     drawn: Cell::new(None),
@@ -520,6 +526,22 @@ impl Arranging {
         }
     }
 
+    /// Whether the tile at `index` in `slot` is the one a click picked.
+    fn picked(slot: Slot, index: usize, cx: &App) -> bool {
+        Self::read(cx).is_some_and(|this| this.picked == Some((slot, index)))
+    }
+
+    /// Picks the tile at `place`, or none, and redraws the bars when that changed.
+    fn pick(place: Option<(Slot, usize)>, cx: &mut App) {
+        Self::entity(cx).update(cx, |this, cx| {
+            if this.picked != place {
+                this.picked = place;
+                cx.notify();
+                cx.refresh_windows();
+            }
+        });
+    }
+
     /// Starts drawing `lift` at the pointer.
     fn lift(lift: Lift, cx: &App) {
         if let Some(this) = Self::read(cx) {
@@ -623,9 +645,11 @@ impl Shape {
                 bright: 0.,
                 hint: 0.,
             },
+            // A tile rounds no further than the rows of the panels do, since a wider curve cuts
+            // into its caption.
             Self::Tile => Pose {
                 size,
-                radius: theme.radius * TILE_RADIUS,
+                radius: (theme.radius * TILE_RADIUS).min(theme.metrics.row_radius),
                 icon: theme.text(Text::Title).round(),
                 centre: point(size.width / 2., (size.height * TILE_ICON).round()),
                 beside: 0.,
@@ -1798,6 +1822,14 @@ fn tile(
         .child(look)
         .child(measure(measured.clone()))
         .children(landing_spot(item, shape, Some((slot, variant, index)), cx))
+        // A click picks the tile, which keeps its badge on show until another click, so taking an
+        // item out needs neither a drag nor a pointer resting on it.
+        .when(arranged, |this| {
+            this.on_click(move |_, _, cx| {
+                let place = (!Arranging::picked(slot, index, cx)).then_some((slot, index));
+                Arranging::pick(place, cx);
+            })
+        })
         .when(arranged, |this| {
             let measured = measured.clone();
             this.cursor_grab().on_drag(
@@ -1883,9 +1915,10 @@ fn tile(
             }
             remove(slot, index, cx);
         });
+    let picked = Arranging::picked(slot, index, cx) && !cx.has_active_drag();
     let corner = div()
         .absolute()
-        .invisible()
+        .when(!picked, |this| this.invisible())
         .when(!cx.has_active_drag(), |this| {
             this.group_hover(TILE_GROUP, |style| style.visible())
         })
@@ -2501,7 +2534,8 @@ fn figure_at(item: Item, pose: Pose, tint: Hsla, content: f32, cx: &App) -> Div 
                     .text_size(theme.text(Text::Label))
                     .text_color(theme.muted_foreground)
                     .opacity(below * content)
-                    .truncate()
+                    .line_clamp(CAPTION_LINES)
+                    .text_ellipsis()
                     .child(name),
             )
         })
@@ -2658,6 +2692,7 @@ pub(crate) fn offered(item: Item, size: Size<Pixels>, base: Stateful<Div>) -> St
         DraggedItem { item, from: None },
         move |dragged, grab, window, cx| {
             let bounds = measured.get();
+            Arranging::pick(None, cx);
             Arranging::hold(dragged.item, None, (bounds, Shape::Tile, Variant::Full), cx);
             Arranging::lift(
                 Lift::new(dragged, grab, bounds, Shape::Tile, window, cx),
@@ -2666,6 +2701,26 @@ pub(crate) fn offered(item: Item, size: Size<Pixels>, base: Stateful<Div>) -> St
             cx.new(|_| Lifted)
         },
     )
+}
+
+/// Puts `item` where it usually stands, for a click on its tile rather than a drag, and answers
+/// the slot it went to. A separator, which belongs nowhere of its own, goes to the end of the
+/// sidebar's rows.
+pub(crate) fn add(item: Item, cx: &mut App) -> Option<Slot> {
+    let mut slot = None;
+    edit(cx, |panels| {
+        slot = match item.repeats() {
+            true => {
+                let end = panels.slot(Slot::Sidebar).len();
+                panels
+                    .place(item, None, Slot::Sidebar, end)
+                    .then_some(Slot::Sidebar)
+            }
+            false => panels.show(item),
+        };
+        slot.is_some()
+    });
+    slot
 }
 
 /// How much of `item`'s tile shows while the item flies into its place: nothing until it lands,
@@ -3011,6 +3066,8 @@ pub(crate) fn restore(cx: &mut App) {
 /// Changes the arrangement with `change`, and keeps it when `change` answers that it moved
 /// anything.
 fn edit(cx: &mut App, change: impl FnOnce(&mut state::Panels) -> bool) {
+    // The picked tile is known by its place, which the change may give to another item.
+    Arranging::pick(None, cx);
     let settings = Sonora::global(cx).settings.clone();
     settings.update(cx, |settings, cx| {
         let mut panels = settings.panels();

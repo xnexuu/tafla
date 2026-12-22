@@ -16,11 +16,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Last.fm connects in the browser, with no API key or Pro account.
 - Start and join Spotify Jams while Soloist plays Spotify.
 - `sonora current` shows the codec, sample rate, transcoding and output device.
+- The equalizer has its own settings tab with a slider for every band.
+- Click a tile on the customize page to add it.
 
 ### Changed
 
 - Plain lyrics you scroll yourself stay put until you press follow.
 - The mini player's heart sits beside its close button.
+- Settings open in a window over the page you were on.
+- The equalizer button sits in the player bar by default.
 
 ### Fixed
 

@@ -194,6 +194,7 @@ impl Render for NowPlayingPreview {
             None => theme.primary,
         };
         let owner = cx.entity_id();
+        let radius = PreviewFrame::radius(cx);
 
         PreviewFrame::new(
             div()
@@ -201,6 +202,7 @@ impl Render for NowPlayingPreview {
                 .w_full()
                 .h(height)
                 .overflow_hidden()
+                .rounded(radius)
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .child(measure(self.frame.clone(), owner))
@@ -211,6 +213,7 @@ impl Render for NowPlayingPreview {
                             .style_kind(style)
                             .tint(tint)
                             .behind(theme.background)
+                            .corner_radius(radius)
                             .absolute()
                             .left_0()
                             .right_0()

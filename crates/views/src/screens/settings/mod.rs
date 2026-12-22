@@ -24,7 +24,7 @@ use ui::{
     Vacancy, ease_out_quad, paced, snapped,
 };
 
-use crate::chrome::{Chrome, OutputPicker};
+use crate::chrome::OutputPicker;
 use crate::shared::part::Part;
 use crate::shared::popups::{Credentials, SearchPopup};
 use crate::shared::text;
@@ -50,12 +50,14 @@ mod sound;
 mod stations;
 mod storage;
 mod themes;
+mod window;
 
 pub(crate) use accounts::add_server;
 pub use header::SettingsHeader;
 use layout::section_title;
 pub(crate) use layout::{Layout, SettingsFrame};
 pub(crate) use rows::Row;
+pub(crate) use window::SettingsWindow;
 
 /// The space between two groups of a page.
 pub(super) const GROUPS: Pixels = px(40.);
@@ -438,8 +440,6 @@ impl SettingsView {
         .detach();
         cx.observe(&Scan::global(cx), |this, _, cx| this.remeasure(cx))
             .detach();
-        let chrome = Chrome::entity(cx);
-        cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<ui::WindowBlur>(|this, cx| this.remeasure(cx))
             .detach();
         let me = cx.entity_id();
@@ -536,7 +536,7 @@ impl SettingsView {
             settings,
             outputs,
             output_picker,
-            page: SettingsTab::General.lead(),
+            page: SettingsPage::Providers,
             search,
             typed: String::new(),
             query: String::new(),
@@ -667,7 +667,7 @@ impl SettingsView {
                 {
                     Some(Reveal::Slot(slot))
                 }
-                _ => (back.is_none() && page.parent().is_none() && page != page.tab().lead())
+                _ => (back.is_none() && page.parent().is_none() && Some(page) != page.tab().lead())
                     .then_some(Reveal::Section(page)),
             };
         }
@@ -859,6 +859,12 @@ impl SettingsView {
                 }
             }
         }
+    }
+
+    /// Whether a menu or the panel under the search field is open, which a press anywhere else
+    /// puts away.
+    pub(crate) fn floats(&self) -> bool {
+        self.popovers.any() || (!self.dismissed && !self.typed.is_empty())
     }
 
     /// Takes one step back out of whatever is open on the page: a dialog first, then a menu,
@@ -1857,7 +1863,9 @@ impl SettingsView {
             .slot_meta(slot, cx)
             .map(|(title, _)| title)
             .unwrap_or_default();
-        let tab = page.tab();
+        let tab = opened(page, slot)
+            .settings_tab()
+            .unwrap_or_else(|| page.tab());
         let place = match page.parent() {
             Some(_) => t!(
                 "settings-result-place",
@@ -1885,14 +1893,18 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.reveal = Some(Reveal::Slot(slot));
-        self.marked = Some((slot, Instant::now()));
+        let destination = opened(page, slot);
+        // the equalizer's tab has no row to bring into view
+        if destination != Destination::Equalizer {
+            self.reveal = Some(Reveal::Slot(slot));
+            self.marked = Some((slot, Instant::now()));
+        }
         self.close_panel(cx);
         if self.typing(window, cx) {
             window.focus(&self.focus, cx);
         }
         self.clear_search(cx);
-        navigate(Destination::Settings(page), cx);
+        navigate(destination, cx);
         cx.notify();
     }
 
@@ -2025,7 +2037,11 @@ impl Render for SettingsView {
         let destination = Destination::Settings(self.page);
         let searching = self.searching();
         let trailing = match (searching, self.page.parent()) {
-            (false, None) => self.title_control(self.page.tab().lead(), cx),
+            (false, None) => self
+                .page
+                .tab()
+                .lead()
+                .and_then(|lead| self.title_control(lead, cx)),
             _ => None,
         };
         let frame = SettingsFrame::new("settings", &self.scrollbar, destination)
@@ -2044,7 +2060,7 @@ impl Render for SettingsView {
             .on_scroll(cx.listener(|this, _, _, _| this.reveal = None))
             .capture_any_mouse_down(cx.listener(|this, _, _, _| this.reveal = None))
             // an action stops where it is handled unless told to go on, so an escape with nothing
-            // to close here goes on to the workspace
+            // to close here goes on to the root, which closes the window
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
                 if !this.escape(cx) {
                     cx.propagate();
@@ -2082,6 +2098,15 @@ impl Render for SettingsView {
             .when(self.library_picker, |this| {
                 this.child(self.library_modal(cx).into_any_element())
             })
+    }
+}
+
+/// Where a search result for `slot` on `page` leads: the page, apart from the equalizer, whose row
+/// there is only a link to its own tab.
+fn opened(page: SettingsPage, slot: Slot) -> Destination {
+    match slot {
+        Slot::Equalizer => Destination::Equalizer,
+        _ => Destination::Settings(page),
     }
 }
 

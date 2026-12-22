@@ -9,7 +9,7 @@ use music::equalizer::{
     Curve, FREQUENCY_RANGE, Filter, GAIN_RANGE, Invalid, Kind, OCTAVES_RANGE, Q_RANGE, Response,
     Tone, Width,
 };
-use state::{AppSettings, Equalizer, Outputs, Signal};
+use state::{Equalizer, Outputs, Signal};
 use ui::{
     ActiveTheme as _, GraphEdit, ResponseAxes, ResponseGraph, ResponseGraphState, ResponseNode,
     ResponsePoint, Room, ease_out_cubic,
@@ -55,7 +55,6 @@ const HEADROOM: f32 = 1.5;
 /// edits made on it.
 pub(super) struct EqualizerGraph {
     equalizer: Entity<Equalizer>,
-    settings: Entity<AppSettings>,
     outputs: Entity<Outputs>,
     graph: Graph,
     /// What the graph last drew, so a notify that changed none of it draws nothing.
@@ -78,8 +77,6 @@ struct Drawn {
     on: bool,
     preamp: f64,
     rate: u32,
-    /// Whether advanced mode lets nodes be added, removed and widened on the graph.
-    advanced: bool,
 }
 
 /// What the graph keeps between renders: an id per filter of the playing curve, the selected
@@ -227,18 +224,14 @@ impl Graph {
 impl EqualizerGraph {
     pub(super) fn new(
         equalizer: Entity<Equalizer>,
-        settings: Entity<AppSettings>,
         outputs: Entity<Outputs>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&equalizer, |this, _, cx| this.redraw(cx))
             .detach();
         cx.observe(&outputs, |this, _, cx| this.redraw(cx)).detach();
-        cx.observe(&settings, |this, _, cx| this.redraw(cx))
-            .detach();
         let mut graph = Self {
             equalizer,
-            settings,
             outputs,
             graph: Graph::new(),
             drawn: None,
@@ -258,7 +251,6 @@ impl EqualizerGraph {
             on: equalizer.enabled(),
             preamp: equalizer.preamp_db(),
             rate: rate(&self.outputs, cx),
-            advanced: self.settings.read(cx).equalizer_advanced(),
         };
         if self.drawn.as_ref() == Some(&drawn) {
             return;
@@ -315,6 +307,13 @@ impl EqualizerGraph {
         self.graph.edited(&curve);
         self.equalizer
             .update(cx, |equalizer, cx| equalizer.set_curve(curve, cx));
+    }
+
+    /// Plays `curve`, a step of a drag made elsewhere on this screen, gliding to it.
+    pub(super) fn glide(&mut self, curve: Curve, cx: &mut Context<Self>) {
+        self.graph.edited(&curve);
+        self.equalizer
+            .update(cx, |equalizer, cx| equalizer.glide_curve(curve, cx));
     }
 
     /// Appends `filter` to the playing curve and selects it, unless the curve is full.
@@ -429,7 +428,6 @@ impl Render for EqualizerGraph {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let equalizer = self.equalizer.read(cx);
         let on = equalizer.enabled();
-        let advanced = self.settings.read(cx).equalizer_advanced();
         let curve = equalizer.curve().clone();
         let played = equalizer.played().clone();
         let rate = rate(&self.outputs, cx);
@@ -501,7 +499,7 @@ impl Render for EqualizerGraph {
                     .nodes(nodes)
                     .reference(preamp as f32, t!("unit-db", value = figure(preamp, 1)))
                     .bypassed(!on)
-                    .reshape(advanced)
+                    .reshape(true)
                     .on_edit(
                         cx.listener(|this, edit: &GraphEdit, _, cx| this.graph_edit(edit, cx)),
                     ),
@@ -650,7 +648,7 @@ pub(super) fn height(room: Room, cx: &App) -> Pixels {
 }
 
 /// The rate the output plays at, or the idle one while no stream is open.
-fn rate(outputs: &Entity<Outputs>, cx: &App) -> u32 {
+pub(super) fn rate(outputs: &Entity<Outputs>, cx: &App) -> u32 {
     outputs
         .read(cx)
         .current()

@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, Div, Hsla, Pixels, Window, div, linear_color_stop, linear_gradient,
-    relative,
+    px, relative,
 };
 use i18n::t;
 use state::{PlayerBarIsland, PlayerBarLayout};
@@ -13,6 +13,8 @@ use super::{Group, Row, SettingsView, Slot};
 /// How much of the page a transparent bar's miniature lets through. The real bar is far more
 /// solid, but at a thumbnail's size only a thin fill shows that the page runs on under it.
 const SEE_THROUGH: f32 = 0.55;
+/// The border an option card draws around its miniature.
+const CARD_EDGE: Pixels = px(1.);
 
 impl SettingsView {
     /// The Player bar page: the layout cards under the page's own title, then when the bar
@@ -342,9 +344,13 @@ fn sketch(
             ))
     });
 
+    // The card does not clip to its corners, and a bar this short could not round its own as far
+    // as the card does, so the whole miniature is cut to the curve inside the card's border.
     div()
         .relative()
         .size_full()
+        .rounded((theme.radius - CARD_EDGE).max(Pixels::ZERO))
+        .clip_corners()
         .bg(theme.background)
         .child(tile([0.05, 0.10, 0.35, 0.05], muted, radius))
         .children((0..4).map(|index| {

@@ -83,6 +83,10 @@ const FIELD_OPACITY: f32 = 0.85;
 const FIELD_FILL: f32 = 0.45;
 /// The most a table's head tints the glass it rests on.
 const FIELD_HEAD: f32 = 0.12;
+/// The most saturation the accent keeps over the ambient field, and the least lightness it takes
+/// in a dark theme.
+const FIELD_ACCENT_SATURATION: f32 = 0.42;
+const FIELD_ACCENT_LIGHT: f32 = 0.8;
 /// How light secondary text is over the ambient field, on a dark theme and on a light one. The
 /// greys tuned for a flat page sink into a coloured one.
 const FIELD_TEXT_DARK: f32 = 0.8;
@@ -956,6 +960,20 @@ impl Theme {
         self.table_row_border = shade(0.1);
         self.sidebar_border = shade(0.14);
         self.title_bar_border = shade(0.14);
+
+        // The field already wears the cover's colour, so the controls over it stay quiet: every
+        // slider is drawn in the text's own colour, and the accent keeps only a pastel of the hue,
+        // or a yellow or red cover would leave them glaring.
+        self.progress_bar = Hsla {
+            a: 1.,
+            ..self.foreground
+        };
+        for accent in [&mut self.primary, &mut self.primary_hover] {
+            accent.s = accent.s.min(FIELD_ACCENT_SATURATION);
+            if dark {
+                accent.l = accent.l.max(FIELD_ACCENT_LIGHT);
+            }
+        }
 
         for text in [&mut self.muted_foreground, &mut self.table_head_foreground] {
             text.l = match dark {

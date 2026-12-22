@@ -172,9 +172,9 @@ impl Screen {
     }
 }
 
-/// One page of settings. The first thirteen are sections of the six tabs, each tab showing its sections
-/// one after another on one scrolling page, and the last three are drill-ins that open from a row
-/// on their parent page.
+/// One page of settings. The first thirteen are sections of the tabs, each tab showing its sections
+/// one after another on one scrolling page, and the rest are drill-ins that open from a row
+/// on their parent page. The equalizer's tab has no pages here, since it draws a screen of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPage {
     Providers,
@@ -295,24 +295,26 @@ impl SettingsPage {
 }
 
 /// One tab of the settings header. A tab is one scrolling page of its sections, each a former
-/// page under its own title.
+/// page under its own title, apart from the equalizer, which is a screen of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
     Appearance,
     Lyrics,
     Playback,
+    Equalizer,
     Integrations,
     Keybinds,
 }
 
 impl SettingsTab {
     /// Every tab, in the order the header shows them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
         Self::Lyrics,
         Self::Playback,
+        Self::Equalizer,
         Self::Integrations,
         Self::Keybinds,
     ];
@@ -323,6 +325,7 @@ impl SettingsTab {
             Self::Appearance => "appearance",
             Self::Lyrics => "lyrics",
             Self::Playback => "playback",
+            Self::Equalizer => "equalizer",
             Self::Integrations => "integrations",
             Self::Keybinds => "keybinds",
         }
@@ -335,6 +338,7 @@ impl SettingsTab {
             Self::Appearance => "settings-page-appearance",
             Self::Lyrics => "settings-page-lyrics",
             Self::Playback => "settings-page-playback",
+            Self::Equalizer => "settings-equalizer",
             Self::Integrations => "settings-tab-integrations",
             Self::Keybinds => "settings-page-keybinds",
         }
@@ -347,12 +351,14 @@ impl SettingsTab {
             Self::Appearance => "icons/palette.svg",
             Self::Lyrics => "icons/mic-vocal.svg",
             Self::Playback => "icons/play.svg",
+            Self::Equalizer => "icons/sliders-horizontal.svg",
             Self::Integrations => "icons/link.svg",
             Self::Keybinds => "icons/keyboard.svg",
         }
     }
 
-    /// The pages the tab shows, top to bottom. The first is the one the tab opens on.
+    /// The pages the tab shows, top to bottom. The first is the one the tab opens on. The
+    /// equalizer's tab has none.
     pub fn sections(self) -> &'static [SettingsPage] {
         match self {
             Self::General => &[
@@ -371,14 +377,21 @@ impl SettingsTab {
                 SettingsPage::Sound,
                 SettingsPage::Storage,
             ],
+            Self::Equalizer => &[],
             Self::Integrations => &[SettingsPage::Discord, SettingsPage::Scrobbling],
             Self::Keybinds => &[SettingsPage::Keybinds],
         }
     }
 
-    /// The page the tab opens on, at its top.
-    pub fn lead(self) -> SettingsPage {
-        self.sections()[0]
+    /// The page the tab opens on, at its top, or `None` for the equalizer's.
+    pub fn lead(self) -> Option<SettingsPage> {
+        self.sections().first().copied()
+    }
+
+    /// Where choosing the tab goes.
+    pub fn destination(self) -> Destination {
+        self.lead()
+            .map_or(Destination::Equalizer, Destination::Settings)
     }
 }
 
@@ -405,7 +418,7 @@ pub enum Destination {
     Radio,
     Search,
     Settings(SettingsPage),
-    /// The equalizer's own settings page, opened from Sound.
+    /// The equalizer's tab of settings.
     Equalizer,
     Fullscreen,
     /// The page that arranges the title bar, the sidebar and the player bar. The bars stand
@@ -445,17 +458,17 @@ impl Destination {
     /// The settings page a drill-in's back button returns to. Only drill-ins have one.
     pub fn parent(&self) -> Option<Destination> {
         match self {
-            Destination::Equalizer => Some(Destination::Settings(SettingsPage::Sound)),
             Destination::Settings(page) => page.parent().map(Destination::Settings),
             _ => None,
         }
     }
 
-    /// The tabbed page this destination belongs to: the page itself, or a drill-in's parent.
-    pub fn settings_page(&self) -> Option<SettingsPage> {
+    /// The settings tab this destination shows in, a drill-in in its parent's. `None` for a page
+    /// outside settings.
+    pub fn settings_tab(&self) -> Option<SettingsTab> {
         match self {
-            Destination::Equalizer => Some(SettingsPage::Sound),
-            Destination::Settings(page) => Some(page.parent().unwrap_or(*page)),
+            Destination::Equalizer => Some(SettingsTab::Equalizer),
+            Destination::Settings(page) => Some(page.tab()),
             _ => None,
         }
     }
@@ -509,6 +522,11 @@ pub fn forward(cx: &mut App) {
 /// holds no loop, and replacing the drill-in otherwise.
 pub fn up(parent: Destination, cx: &mut App) {
     trail(cx).update(cx, |navigation, cx| navigation.up(parent, cx));
+}
+
+/// Closes settings and returns to the page they stand over.
+pub fn close_settings(cx: &mut App) {
+    trail(cx).update(cx, |navigation, cx| navigation.close_settings(cx));
 }
 
 /// Opens settings on the page they last showed, or on General the first time.

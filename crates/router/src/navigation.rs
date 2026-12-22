@@ -1,6 +1,6 @@
 use gpui::{Context, EventEmitter};
 
-use crate::{Destination, SettingsPage};
+use crate::Destination;
 
 pub enum NavigationEvent {
     Moved(Destination),
@@ -26,6 +26,44 @@ impl Navigation {
 
     pub fn current(&self) -> Destination {
         self.trail[self.at].clone()
+    }
+
+    /// Where in the trail the page settings stand over is: the last one before the current entry
+    /// that is neither a settings page nor the fullscreen player.
+    fn beneath(&self) -> Option<usize> {
+        self.trail[..self.at]
+            .iter()
+            .rposition(|entry| !entry.in_settings() && *entry != Destination::Fullscreen)
+    }
+
+    /// The page the workspace shows. Settings open in a window over it, so while they are the
+    /// current destination this is the page they were opened from, or Home when the app started
+    /// on them. Anywhere else it is the current destination itself.
+    pub fn page(&self) -> Destination {
+        let current = self.current();
+        match current.in_settings() {
+            true => self
+                .beneath()
+                .map_or(Destination::Home, |at| self.trail[at].clone()),
+            false => current,
+        }
+    }
+
+    /// Closes settings and returns to the page they stand over. The settings pages visited stay
+    /// ahead in the trail, so Forward opens them again. Settings the app started on have no page
+    /// under them, so Home goes in before them.
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.current().in_settings() {
+            return;
+        }
+        self.at = match self.beneath() {
+            Some(at) => at,
+            None => {
+                self.trail.insert(0, Destination::Home);
+                0
+            }
+        };
+        self.arrive(cx);
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -75,7 +113,7 @@ impl Navigation {
     /// puts that tab back where it was scrolled to. Anywhere else the drill-in is replaced so Back
     /// does not reopen it.
     pub fn up(&mut self, parent: Destination, cx: &mut Context<Self>) {
-        let tab = |destination: &Destination| destination.settings_page().map(SettingsPage::tab);
+        let tab = Destination::settings_tab;
         let before = self.at.checked_sub(1).map(|at| &self.trail[at]);
         match before.is_some_and(|before| {
             *before == parent || (tab(before).is_some() && tab(before) == tab(&parent))
@@ -90,7 +128,7 @@ impl Navigation {
         let destination = self
             .last_settings
             .clone()
-            .unwrap_or_else(|| Destination::Settings(crate::SettingsTab::General.lead()));
+            .unwrap_or_else(|| crate::SettingsTab::General.destination());
         self.go(destination, cx);
     }
 
@@ -108,5 +146,58 @@ impl Navigation {
         }
         cx.emit(NavigationEvent::Moved(self.current()));
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::Navigation;
+    use crate::{Destination, SettingsPage};
+
+    const GENERAL: Destination = Destination::Settings(SettingsPage::General);
+    const LYRICS: Destination = Destination::Settings(SettingsPage::Lyrics);
+
+    #[gpui::test]
+    fn closing_settings_returns_to_the_page_they_opened_from(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Destination::Home));
+        navigation.update(cx, |navigation, cx| {
+            navigation.go(Destination::Radio, cx);
+            navigation.go(GENERAL, cx);
+            navigation.go(LYRICS, cx);
+            navigation.go(Destination::Equalizer, cx);
+            assert_eq!(navigation.page(), Destination::Radio);
+            navigation.close_settings(cx);
+            assert_eq!(navigation.current(), Destination::Radio);
+            navigation.forward(cx);
+            assert_eq!(navigation.current(), GENERAL);
+            assert_eq!(navigation.page(), Destination::Radio);
+        });
+    }
+
+    #[gpui::test]
+    fn settings_the_app_started_on_stand_over_home(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(GENERAL));
+        navigation.update(cx, |navigation, cx| {
+            navigation.go(LYRICS, cx);
+            assert_eq!(navigation.page(), Destination::Home);
+            navigation.close_settings(cx);
+            assert_eq!(navigation.current(), Destination::Home);
+            assert!(!navigation.can_go_back());
+            assert!(navigation.can_go_forward());
+        });
+    }
+
+    #[gpui::test]
+    fn settings_opened_from_fullscreen_stand_over_the_page_before_it(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Destination::Radio));
+        navigation.update(cx, |navigation, cx| {
+            navigation.go(Destination::Fullscreen, cx);
+            navigation.go(GENERAL, cx);
+            assert_eq!(navigation.page(), Destination::Radio);
+            navigation.close_settings(cx);
+            assert_eq!(navigation.current(), Destination::Radio);
+        });
     }
 }

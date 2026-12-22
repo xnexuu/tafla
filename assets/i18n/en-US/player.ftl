@@ -3,6 +3,16 @@ queue-title = Queue
 queue-history = History
 queue-now-playing = Now playing
 playing-open-lyrics = Open lyrics
+lyrics-centre = Lyrics in the centre
+lyrics-centre-leave = Back to the cover
+friends-title = Friend activity
+friends-now = Now
+friends-row = { $name }: { $title }, { $artists }
+friends-loading = Looking up what your friends play…
+friends-empty = None of your friends are active
+friends-empty-detail = The people you follow show up here once they share what they play.
+friends-failed = Could not load friend activity
+friends-failed-detail = Your music service offers it unofficially, so it may not work every time.
 queue-from = From
 queue-from-radio = { $name } radio
 queue-next-in-queue = Next in queue
@@ -87,6 +97,7 @@ devices-session-people = { $count ->
    *[other] { $count } people in this Session
     }
 fullscreen-artwork = Artwork
+fullscreen-lyrics-beside = Cover and lyrics
 fullscreen-panels = Now playing views
 
 # play button

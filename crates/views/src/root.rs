@@ -29,7 +29,7 @@ use crate::chrome::{
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
-use crate::screens::settings::SettingsHeader;
+use crate::screens::settings::SettingsWindow;
 use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
@@ -47,8 +47,8 @@ use crate::shared::widevine::WidevinePrompt;
 use crate::shells::Shell;
 use crate::shells::workspace::Workspace;
 use crate::{
-    Adaptive, ArtistView, DetailView, EqualizerView, FolderView, FullscreenView, GenreView,
-    HistoryView, HomeView, LibraryView, LoginView, ReleasesView, SettingsView, SongView, UserView,
+    Adaptive, ArtistView, DetailView, FolderView, FullscreenView, GenreView, HistoryView, HomeView,
+    LibraryView, LoginView, ReleasesView, SongView, UserView,
 };
 
 /// How much smaller than its size the fullscreen player starts as it opens, zooming up to fill
@@ -85,14 +85,8 @@ struct Screens {
     genres: Entity<Genres>,
     genre: Option<Entity<GenreView>>,
     genre_detail: Option<Entity<GenreDetails>>,
-    /// The settings pages' view, whose search the settings header draws.
-    settings: Entity<SettingsView>,
-    /// The search field and page tabs floating over every settings page.
-    settings_header: Entity<SettingsHeader>,
-    equalizer: Entity<EqualizerView>,
-    /// Whether a settings destination was on show after the last move, so the settings view
-    /// hears when settings open and close.
-    settings_open: bool,
+    /// The window settings open in, over the page they were opened from.
+    settings: Entity<SettingsWindow>,
 }
 
 struct Shells {
@@ -174,6 +168,7 @@ impl RootView {
 enum Focus {
     Search,
     Workspace,
+    Settings,
     Fullscreen,
 }
 
@@ -209,6 +204,9 @@ pub struct Root {
     toasts: Entity<ToastStack>,
     shells: Shells,
     view: RootView,
+    /// The page the workspace holds, which a settings window or the fullscreen player over it
+    /// leaves as it is, `None` once it has to be shown afresh.
+    page: Option<Destination>,
     signing_in: bool,
     toolbar: Option<Entity<Toolbar>>,
     pending: Option<Focus>,
@@ -342,11 +340,8 @@ impl Root {
             )
         });
 
-        let settings = cx.new(|cx| SettingsView::new(session.clone(), playback.clone(), cx));
-        let equalizer = Sonora::global(cx).equalizer.clone();
-        let equalizer = cx.new(|cx| EqualizerView::new(equalizer, window, cx));
-        let settings_header =
-            cx.new(|cx| SettingsHeader::new(settings.clone(), equalizer.clone(), cx));
+        let settings =
+            cx.new(|cx| SettingsWindow::new(session.clone(), playback.clone(), window, cx));
 
         let song_detail = cx.new(|cx| SongDetail::new(session.clone(), io.clone(), cx));
         let song = cx.new(|cx| SongView::new(song_detail.clone(), playback.clone(), cx));
@@ -372,6 +367,7 @@ impl Root {
                 .shells
                 .workspace
                 .update(cx, |workspace, cx| workspace.toggle_sidebar_right(cx)),
+            TitleBarEvent::ToggleFriends => this.show_side(SideTab::Friends, cx),
         })
         .detach();
 
@@ -452,6 +448,7 @@ impl Root {
                 fullscreen,
             },
             view: RootView::Workspace,
+            page: None,
             signing_in: false,
             toolbar: None,
             pending: None,
@@ -486,9 +483,6 @@ impl Root {
                 folder: None,
                 genre_detail: None,
                 settings,
-                settings_header,
-                equalizer,
-                settings_open: false,
             },
             adaptive,
             ambient,
@@ -652,7 +646,7 @@ impl Root {
     fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = router::trail(cx).read(cx).current();
         if current.in_settings() {
-            let search = self.screens.settings.read(cx).search();
+            let search = self.screens.settings.read(cx).search(cx);
             search.update(cx, |search, cx| search.focus(window, cx));
             return;
         }
@@ -725,6 +719,9 @@ impl Root {
     fn follow_focus_fallback(&self, cx: &mut App) {
         let fallback = match (self.signing_in, &self.view) {
             (true, _) => None,
+            (false, RootView::Workspace) if self.settings_shown(cx) => {
+                Some(self.screens.settings.read(cx).focus_handle())
+            }
             (false, RootView::Workspace) => Some(self.shells.workspace.read(cx).focus_handle()),
             (false, RootView::Fullscreen) => Some(self.shells.fullscreen.read(cx).focus_handle()),
         };
@@ -738,9 +735,14 @@ impl Root {
         }
     }
 
+    /// Whether the settings window stands over the workspace.
+    fn settings_shown(&self, cx: &App) -> bool {
+        matches!(self.view, RootView::Workspace) && self.screens.settings.read(cx).is_open()
+    }
+
     /// Escape that nothing on the page took. A focused text field lets go of the keyboard first,
-    /// on any screen. Otherwise it leaves fullscreen, and on a settings page it closes an open
-    /// menu or dialog, then clears the search. It never leaves settings.
+    /// on any screen. Otherwise it leaves fullscreen, and in settings it closes an open menu or
+    /// dialog, then clears the search, then closes the window.
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typing = window
             .context_stack()
@@ -748,6 +750,10 @@ impl Root {
             .any(|context| context.contains(INPUT_CONTEXT));
         if typing {
             match self.view {
+                RootView::Workspace if self.settings_shown(cx) => self
+                    .screens
+                    .settings
+                    .update(cx, |settings, cx| settings.focus(window, cx)),
                 RootView::Workspace => self
                     .shells
                     .workspace
@@ -764,14 +770,7 @@ impl Root {
             return;
         }
         match router::trail(cx).read(cx).current() {
-            Destination::Equalizer => {
-                self.screens.equalizer.update(cx, |view, cx| {
-                    if view.escape() {
-                        cx.notify();
-                    }
-                });
-            }
-            Destination::Settings(_) => {
+            Destination::Equalizer | Destination::Settings(_) => {
                 self.screens.settings.update(cx, |view, cx| view.escape(cx));
             }
             Destination::Artist(_) => {
@@ -793,7 +792,7 @@ impl Root {
         }
     }
 
-    /// Opens settings on the page they last showed, inside the workspace.
+    /// Opens settings on the page they last showed, in their window over the workspace.
     fn open_settings(&mut self, cx: &mut Context<Self>) {
         router::open_settings(cx);
     }
@@ -954,9 +953,11 @@ impl Root {
 
     /// Moves to `destination`. Opening the fullscreen player zooms it in, a move back to the
     /// workspace plays the entrance over the whole window, a move within the workspace plays it
-    /// over the page, and reduced motion skips them all.
+    /// over the page, and reduced motion skips them all. Settings opening and closing leave the
+    /// page under them where it is, and their window brings an entrance of its own.
     fn transition_to(&mut self, destination: Destination, cx: &mut Context<Self>) {
-        if self.screens.song_detail.read(cx).lyrics_loading() {
+        let kept = self.keeps_page(&destination, cx);
+        if !kept && self.screens.song_detail.read(cx).lyrics_loading() {
             self.screens
                 .song_detail
                 .update(cx, SongDetail::cancel_lyrics);
@@ -969,7 +970,7 @@ impl Root {
 
         let next = RootView::of(&destination);
         let moving = next != self.view;
-        if moving || next == RootView::Fullscreen || cx.reduce_motion() {
+        if moving || kept || next == RootView::Fullscreen || cx.reduce_motion() {
             self.shells
                 .workspace
                 .update(cx, |workspace, cx| workspace.finish_transition(cx));
@@ -1111,35 +1112,24 @@ impl Root {
     fn reload(&mut self, cx: &mut Context<Self>) {
         let destination = router::trail(cx).read(cx).current();
         let pending = self.pending.take();
+        self.page = None;
         self.show(destination, cx);
         self.pending = pending;
     }
 
-    /// Tells the settings views about a move. The equalizer reads its meters only while it is
-    /// the page on show and the previews run only while settings are open, so every move tells
-    /// them, settings or not.
-    fn follow_settings(&mut self, destination: &Destination, cx: &mut Context<Self>) {
-        let equalizer = matches!(destination, Destination::Equalizer);
-        self.screens
-            .equalizer
-            .update(cx, |view, cx| view.set_visible(equalizer, cx));
-        let open = destination.in_settings();
-        if open != self.screens.settings_open {
-            self.screens.settings_open = open;
-            self.screens
-                .settings
-                .update(cx, |view, cx| view.set_open(open, cx));
-        }
-        if let Destination::Settings(page) = destination {
-            let page = *page;
-            self.screens
-                .settings
-                .update(cx, |view, cx| view.select(page, cx));
-        }
+    /// Whether a move to `destination` only opens or closes settings, or steps from one of their
+    /// pages to the next, over a page the workspace holds already. That page is left alone then,
+    /// so it keeps its scroll position and nothing in it loads again.
+    fn keeps_page(&self, destination: &Destination, cx: &App) -> bool {
+        let over = destination.in_settings() || self.screens.settings.read(cx).is_open();
+        over && *destination != Destination::Fullscreen
+            && self.page.as_ref() == Some(&router::trail(cx).read(cx).page())
     }
 
+    /// Moves to `destination`. A settings page shows in the settings window, over the page
+    /// settings were opened from, which goes into the workspace unless it is there already.
     fn show(&mut self, destination: Destination, cx: &mut Context<Self>) {
-        clear_listing(cx);
+        let kept = self.keeps_page(&destination, cx);
         let opening = matches!(destination, Destination::Fullscreen);
         if opening != matches!(self.view, RootView::Fullscreen) {
             self.os_follow = Some(opening);
@@ -1153,12 +1143,16 @@ impl Root {
         // Leaving settings is what clears the note about the last scan, so every move tells it.
         let settings = destination.in_settings();
         Scan::global(cx).update(cx, |scan, cx| scan.viewing_settings(settings, cx));
-        let home = matches!(destination, Destination::Home);
+        let page = router::trail(cx).read(cx).page();
+        self.screens
+            .settings
+            .update(cx, |window, cx| window.follow(&destination, cx));
+        let home = matches!(page, Destination::Home);
         self.screens
             .home
             .update(cx, |view, cx| view.set_visible(home, cx));
-        self.follow_settings(&destination, cx);
         if let Destination::Fullscreen = destination {
+            clear_listing(cx);
             self.view = RootView::Fullscreen;
             self.announce_fullscreen(true, cx);
             self.pending = Some(Focus::Fullscreen);
@@ -1171,15 +1165,20 @@ impl Root {
         // fullscreen or through history leaves the field alone.
         self.pending = Some(match (&destination, self.pending.take()) {
             (Destination::Search, Some(Focus::Search)) => Focus::Search,
+            _ if settings => Focus::Settings,
             _ => Focus::Workspace,
         });
+        if kept {
+            cx.notify();
+            return;
+        }
+        clear_listing(cx);
+        self.page = Some(page.clone());
 
         let mut toolbar = None;
-        let mut header = None;
-        let cached = destination != Destination::Equalizer;
-
-        let content: AnyView = match destination {
-            Destination::Fullscreen => return,
+        let content: AnyView = match page {
+            // `Navigation::page` never answers with either: settings stand over a page.
+            Destination::Fullscreen | Destination::Equalizer | Destination::Settings(_) => return,
             Destination::Home => self.screens.home.clone().into(),
             Destination::History => {
                 let history = self.screens.history.clone();
@@ -1264,14 +1263,6 @@ impl Root {
                 self.screens.genres.update(cx, |genres, cx| genres.load(cx));
                 self.screens.search.clone().into()
             }
-            Destination::Equalizer => {
-                header = Some(self.screens.settings_header.clone().into());
-                self.screens.equalizer.clone().into()
-            }
-            Destination::Settings(_) => {
-                header = Some(self.screens.settings_header.clone().into());
-                self.screens.settings.clone().into()
-            }
             Destination::Customize => self.screens.customize.clone().into(),
         };
 
@@ -1283,9 +1274,9 @@ impl Root {
         }
         self.toolbar = toolbar;
 
-        self.shells.workspace.update(cx, |workspace, cx| {
-            workspace.set_content(content, header, cached, cx)
-        });
+        self.shells
+            .workspace
+            .update(cx, |workspace, cx| workspace.set_content(content, cx));
         cx.notify();
     }
 }
@@ -1429,6 +1420,10 @@ impl Render for Root {
                 .screens
                 .search
                 .update(cx, |search, cx| search.focus(window, cx)),
+            Some(Focus::Settings) => self
+                .screens
+                .settings
+                .update(cx, |settings, cx| settings.focus(window, cx)),
             Some(Focus::Workspace) => self
                 .shells
                 .workspace
@@ -1681,6 +1676,17 @@ impl Render for Root {
                         .when_some(radius, |this, radius| this.rounded(radius)),
                 })
         });
+        let settings = self
+            .settings_shown(cx)
+            .then(|| self.screens.settings.clone());
+        // What is deferred inside the settings window, its own dialogs, takes the pointer over
+        // everything deferred beside the window. The toasts are deferred as deep while it is open,
+        // so one shown over such a dialog can still be pressed.
+        let toasts = deferred(self.toasts.clone()).with_priority(TOAST_LAYER);
+        let toasts = match settings.is_some() {
+            true => deferred(toasts),
+            false => toasts,
+        };
         let shell = div()
             .relative()
             .flex()
@@ -1753,16 +1759,12 @@ impl Render for Root {
                         )),
                 )
             })
+            // Deferred so it covers the title bar, the player bar and the sidebars' grips, and
+            // ahead of the dialogs, which are deferred too and so draw over it.
+            .children(settings.map(deferred))
             // Deferred above the dialogs, which are deferred too, so a toast raised while one is
             // open shows over it and its backdrop.
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .child(deferred(self.toasts.clone()).with_priority(TOAST_LAYER)),
-            )
+            .child(div().absolute().left_0().right_0().bottom_0().child(toasts))
             // Mounted over both shells, so a menu left open while they swap draws once.
             .children(self.overlays.mount(&CardMenu::entity(cx), window, cx))
             .children(self.dialogs.mount(&mut self.overlays, window, cx))
