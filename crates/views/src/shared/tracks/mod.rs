@@ -315,8 +315,6 @@ pub(crate) struct TrackSource {
     /// Whether the rows are the listener's radio stations, which they put in order by dragging.
     stations: bool,
     menu: ItemMenu,
-    /// What a click on whoever added a track does.
-    pick_adder: Option<PickPerson>,
     table: Option<WeakEntity<TableState<TrackSource>>>,
     sieve: TrackSieve,
     spread: RefCell<Option<Spread>>,
@@ -410,7 +408,6 @@ impl TrackSource {
             history: None,
             stations: false,
             menu: ItemMenu::new(playlist_scrollbar, cx),
-            pick_adder: None,
             table: None,
             sieve: TrackSieve::default(),
             spread: RefCell::new(None),
@@ -612,12 +609,6 @@ impl TrackSource {
 
     pub(crate) fn with_playlist(mut self, detail: Entity<Detail>) -> Self {
         self.playlist = Some(detail);
-        self
-    }
-
-    /// Runs `pick` with whoever added a track when their name on its row is clicked.
-    pub(crate) fn on_adder(mut self, pick: PickPerson) -> Self {
-        self.pick_adder = Some(pick);
         self
     }
 
@@ -1198,10 +1189,13 @@ impl TableSource for TrackSource {
                 .text_color(detail)
                 .into_any_element(),
             TrackField::AddedBy => match track.meta.added_by.clone() {
-                Some(added) => AdderCell::new(&cell, added)
-                    .text_color(detail)
-                    .when_some(self.pick_adder.clone(), AdderCell::on_pick)
-                    .into_any_element(),
+                Some(added) => {
+                    let shelf = track.id.as_ref().map_or(Shelf::Streaming, Shelf::of_track);
+                    let profile = crate::shared::cells::account(added.id.clone(), shelf, cx);
+                    AdderCell::new(&cell, added, profile)
+                        .text_color(detail)
+                        .into_any_element()
+                }
                 None => cell.frame().into_any_element(),
             },
             TrackField::PlayedAt => TextCell::new(&cell, format::relative_stamp(track.added_at))

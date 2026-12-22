@@ -13,7 +13,7 @@ use gpui::{
 use i18n::t;
 use music::features::AccountPages;
 use music::{ArtistRef, Contributor};
-use router::Destination;
+use router::{Destination, navigate};
 use state::{Origin, Playback, Shelf, Sonora};
 use ui::{
     ActiveTheme as _, Artwork, Avatar, Badge, Cell, ClippedText, InlineLinks, Perch, Pinnable,
@@ -24,7 +24,6 @@ use crate::chrome::jam;
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::menus::{CardMenu, Item};
-use crate::shared::tracks::PickPerson;
 
 const PLAY: &str = "icons/play-filled.svg";
 const PLAYING: &str = "icons/music-2.svg";
@@ -380,7 +379,7 @@ impl RenderOnce for LinkCell {
 }
 
 /// Whoever added a row, as their face and their name. A cell too narrow for the name shows the
-/// face alone and names them on hover.
+/// face alone and names them on hover. A click opens `to`, their profile.
 #[derive(IntoElement)]
 pub(crate) struct AdderCell {
     base: Div,
@@ -388,26 +387,19 @@ pub(crate) struct AdderCell {
     tipped: bool,
     named: bool,
     added: Arc<Contributor>,
-    pick: Option<PickPerson>,
+    to: Destination,
 }
 
 impl AdderCell {
-    pub(crate) fn new<F>(cell: &Cell<F>, added: Arc<Contributor>) -> Self {
+    pub(crate) fn new<F>(cell: &Cell<F>, added: Arc<Contributor>, to: Destination) -> Self {
         Self {
             base: cell.frame(),
             row: cell.row,
             tipped: cell.tipped,
             named: cell.width >= ADDER_NAMED,
             added,
-            pick: None,
+            to,
         }
-    }
-
-    /// Makes the face and the name a button that runs `pick`, which keeps the list to what they
-    /// added.
-    pub(crate) fn on_pick(mut self, pick: PickPerson) -> Self {
-        self.pick = Some(pick);
-        self
     }
 }
 
@@ -440,22 +432,20 @@ impl RenderOnce for AdderCell {
             .when(!self.named && !self.tipped, |this| {
                 this.tip_label(name.clone(), Perch::Above)
             });
-        match self.pick {
-            Some(pick) => base.child(
-                person
-                    .role(Role::Button)
-                    .aria_label(t!("list-person-only", name = name.as_ref()))
-                    .cursor_pointer()
-                    .hover(|style| style.underline())
-                    // the press picks a person, not the row under them
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        pick(added.clone(), cx);
-                    }),
-            ),
-            None => base.child(person.role(Role::Label).aria_value(name)),
-        }
+        let to = self.to;
+        base.child(
+            person
+                .role(Role::Link)
+                .aria_label(name)
+                .cursor_pointer()
+                .hover(|style| style.underline())
+                // the press opens a person, not the row under them
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    navigate(to.clone(), cx);
+                }),
+        )
     }
 }
 

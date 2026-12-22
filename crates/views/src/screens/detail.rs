@@ -161,7 +161,6 @@ impl DetailView {
 
         let id = cx.entity_id();
         let scrollbar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id));
-        let pick = Self::picks_person(cx.weak_entity());
         let table = cx.new(|cx| {
             let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(id));
             crate::shared::tracks::follow_downloads(cx);
@@ -177,7 +176,7 @@ impl DetailView {
                 false => source,
             };
             let source = match section == "playlist" {
-                true => source.with_playlist(detail.clone()).on_adder(pick),
+                true => source.with_playlist(detail.clone()),
                 false => source,
             };
             let source = match section == "album" {

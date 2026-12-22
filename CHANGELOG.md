@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Quick search lists your library first, and the search field shows its key.
 - Settings open in a window over the page you were on.
 - The equalizer button sits in the player bar by default.
+- Click who added a song to open their profile.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
 
 ### Fixed

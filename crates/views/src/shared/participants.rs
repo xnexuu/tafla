@@ -425,8 +425,10 @@ impl ParticipantsWindow {
         let Some(pick) = self.pick.clone().filter(|_| member.added > 0) else {
             return row.role(Role::ListItem).into_any_element();
         };
+        let only = t!("list-person-only", name = person.name.as_str());
         row.role(Role::Button)
             .cursor_pointer()
+            .tip_label(only, Perch::Above)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.close(window, cx);
                 pick(person.clone(), cx);
