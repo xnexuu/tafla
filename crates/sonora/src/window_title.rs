@@ -93,13 +93,13 @@ mod tests {
     #[test]
     fn a_playing_song_shows_its_title_and_artist_before_the_app_name() {
         let track = track("Blue Monday", "New Order");
-        assert_eq!(title(Some(&track)), "Blue Monday - New Order - Sonora");
+        assert_eq!(title(Some(&track)), "Blue Monday - New Order - Tafla");
     }
 
     #[test]
     fn a_song_without_an_artist_shows_its_title_and_the_app_name() {
         let track = track("Blue Monday", "");
-        assert_eq!(title(Some(&track)), "Blue Monday - Sonora");
+        assert_eq!(title(Some(&track)), "Blue Monday - Tafla");
     }
 
     #[test]
@@ -115,12 +115,12 @@ mod tests {
 
         assert_eq!(
             last.change(Some(&first)).as_deref(),
-            Some("Blue Monday - New Order - Sonora"),
+            Some("Blue Monday - New Order - Tafla"),
         );
         assert_eq!(last.change(Some(&first)), None);
         assert_eq!(
             last.change(Some(&second)).as_deref(),
-            Some("Dreams - Fleetwood Mac - Sonora"),
+            Some("Dreams - Fleetwood Mac - Tafla"),
         );
     }
 
@@ -143,7 +143,7 @@ mod tests {
         last.forget();
         assert_eq!(
             last.change(Some(&song)).as_deref(),
-            Some("Blue Monday - New Order - Sonora"),
+            Some("Blue Monday - New Order - Tafla"),
         );
     }
 }
