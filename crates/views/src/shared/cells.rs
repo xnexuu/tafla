@@ -24,9 +24,9 @@ use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::menus::{CardMenu, Item};
 
-const PLAY: &str = "icons/play.svg";
+const PLAY: &str = "icons/play-filled.svg";
 const PLAYING: &str = "icons/music-2.svg";
-const PAUSE: &str = "icons/pause.svg";
+const PAUSE: &str = "icons/pause-filled.svg";
 const UNAVAILABLE: &str = "icons/play-off.svg";
 const HOVER_PRELOAD_DELAY: Duration = Duration::from_millis(200);
 const PERSON: &str = "icons/user.svg";

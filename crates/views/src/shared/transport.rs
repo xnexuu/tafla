@@ -176,10 +176,10 @@ pub(crate) fn toggle(
     let live = held.shown_listen_mode(cx).live();
     let playback = playback.clone();
 
-    let (icon, filled, tooltip) = match (playing, live) {
-        (true, true) => ("icons/stop.svg", "icons/stop-filled.svg", "play-stop"),
-        (true, false) => ("icons/pause.svg", "icons/pause-filled.svg", "play-pause"),
-        (false, _) => ("icons/play.svg", "icons/play-filled.svg", "play-resume"),
+    let (icon, tooltip) = match (playing, live) {
+        (true, true) => ("icons/stop-filled.svg", "play-stop"),
+        (true, false) => ("icons/pause-filled.svg", "play-pause"),
+        (false, _) => ("icons/play-filled.svg", "play-resume"),
     };
     let theme = *cx.theme();
     let side = theme.metrics.control * PLAY_SIDE;
@@ -196,7 +196,7 @@ pub(crate) fn toggle(
             true => button.icon(icon),
             false => button.size(side).px_0().rounded_full().leading(
                 svg()
-                    .path(icons::path(filled))
+                    .path(icons::path(icon))
                     .flex_none()
                     .size(side * PLAY_GLYPH)
                     .text_color(ink),

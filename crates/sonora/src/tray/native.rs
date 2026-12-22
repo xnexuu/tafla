@@ -17,6 +17,9 @@ const TEMPLATES: [&[u8]; 2] = [
     artwork!("tray/template-36.png"),
 ];
 const MENU_ON_CLICK: bool = cfg!(target_os = "macos");
+/// Whether the system opens this menu on a right click. Windows opens a window of our own there
+/// and keeps this menu for when that one cannot open.
+const MENU_ON_RIGHT_CLICK: bool = cfg!(not(windows));
 #[cfg(target_os = "macos")]
 const TEMPLATE_POINTS: f64 = 18.;
 
@@ -82,6 +85,11 @@ impl Icon {
             }
         })));
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+            #[cfg(windows)]
+            if let Some(anchor) = super::popup::Anchor::asked(&event) {
+                sender.send(Event::Menu(anchor)).ok();
+                return;
+            }
             let TrayIconEvent::Click {
                 button,
                 button_state,
@@ -129,6 +137,13 @@ impl Icon {
         Ok(())
     }
 
+    /// The status item itself, `None` until it first goes into the tray, for opening its menu
+    /// while the tray is not borrowed.
+    #[cfg(windows)]
+    pub fn handle(&self) -> Option<TrayIcon> {
+        self.icon.clone()
+    }
+
     /// Builds the status item, which puts it in the tray.
     fn build(&self) -> Result<TrayIcon> {
         let builder = TrayIconBuilder::new();
@@ -140,6 +155,7 @@ impl Icon {
             .with_tooltip(&self.tooltip)
             .with_menu(Box::new(self.menu.clone()))
             .with_menu_on_left_click(MENU_ON_CLICK)
+            .with_menu_on_right_click(MENU_ON_RIGHT_CLICK)
             .build()
             .context("cannot build the status item")?;
         #[cfg(target_os = "macos")]
@@ -268,7 +284,8 @@ fn keep_cover(icon: &TrayIcon) {
 }
 
 /// What a click on the icon asks for. A left button release toggles the window, except where the
-/// icon opens its menu on a left click, and every other click is left to the system.
+/// icon opens its menu on a left click, and every other click is left to the system. On Windows
+/// a right click never gets here, see `Anchor::asked`.
 fn click(button: MouseButton, state: MouseButtonState) -> Option<Event> {
     match (button, state, MENU_ON_CLICK) {
         (MouseButton::Left, MouseButtonState::Up, false) => Some(Event::Window),

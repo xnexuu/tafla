@@ -4,6 +4,8 @@ mod root;
 mod screens;
 mod shared;
 mod shells;
+#[cfg(windows)]
+mod tray_menu;
 
 pub use chrome::ToastStack;
 #[cfg(target_os = "macos")]
@@ -24,3 +26,5 @@ use screens::song::SongView;
 use screens::user::UserView;
 use shared::adaptive::Adaptive;
 use shells::fullscreen::FullscreenView;
+#[cfg(windows)]
+pub use tray_menu::{TrayChoice, TrayMenu};

@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "macos", windows))]
 mod native;
+#[cfg(windows)]
+mod popup;
 #[cfg(target_os = "linux")]
 mod sni;
 
@@ -12,6 +14,8 @@ use gpui::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
 use i18n::t;
 use router::Destination;
 use state::{Io, Outcome, PlaybackState, Repeat, Sonora, Toasts};
+#[cfg(windows)]
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 #[cfg(any(target_os = "macos", windows))]
@@ -36,6 +40,11 @@ pub enum Event {
     Next,
     Shuffle,
     Repeat,
+    /// Open the menu of our own by the icon, which Windows has in place of the native one.
+    #[cfg(windows)]
+    Menu(popup::Anchor),
+    #[cfg(windows)]
+    Settings,
     Quit,
 }
 
@@ -95,10 +104,22 @@ pub fn install(
     cx: &mut App,
 ) -> bool {
     let (sender, receiver) = mpsc::unbounded_channel();
+    #[cfg(windows)]
+    let menus = sender.clone();
     let Some(icon) = Icon::new(sender) else {
         return false;
     };
-    let tray = cx.new(|cx| Tray::new(icon, receiver, show, toggle, cx));
+    let tray = cx.new(|cx| {
+        Tray::new(
+            icon,
+            receiver,
+            #[cfg(windows)]
+            menus,
+            show,
+            toggle,
+            cx,
+        )
+    });
     cx.set_global(Installed { _tray: tray });
     Icon::hosted()
 }
@@ -119,14 +140,40 @@ impl Tray {
     fn new(
         mut icon: Icon,
         mut receiver: UnboundedReceiver<Event>,
+        #[cfg(windows)] menus: UnboundedSender<Event>,
         show: impl Fn(&mut App) + 'static,
         toggle: impl Fn(&mut App) + 'static,
         cx: &mut Context<Self>,
     ) -> Self {
         let _events = cx.spawn(async move |this, cx| {
+            #[cfg(windows)]
+            let mut menu: Option<popup::Popup> = None;
             while let Some(event) = receiver.recv().await {
                 if this.upgrade().is_none() {
                     break;
+                }
+                // Every event is a click on the icon or a choice made in the menu, and either
+                // one puts the menu away. A second right click then opens it afresh by the
+                // pointer.
+                #[cfg(windows)]
+                if let Some(menu) = menu.take() {
+                    menu.close(cx);
+                }
+                #[cfg(windows)]
+                if let Event::Menu(anchor) = event {
+                    match popup::Popup::open(anchor, menus.clone(), cx).await {
+                        Ok(opened) => menu = Some(opened),
+                        Err(error) => {
+                            log::warn!("tray: cannot open the tray menu: {error:#}");
+                            let icon = this.update(cx, |this, _| this.icon.handle());
+                            // The native menu holds this thread until it closes, so it opens
+                            // while nothing here is borrowed.
+                            if let Ok(Some(icon)) = icon {
+                                icon.show_menu();
+                            }
+                        }
+                    }
+                    continue;
                 }
                 cx.update(|cx| match event {
                     Event::Show => show(cx),
@@ -135,6 +182,13 @@ impl Tray {
                         show(cx);
                         open(cx);
                     }
+                    #[cfg(windows)]
+                    Event::Settings => {
+                        show(cx);
+                        router::open_settings(cx);
+                    }
+                    #[cfg(windows)]
+                    Event::Menu(_) => {}
                     Event::Quit => cx.quit(),
                     Event::Toggle
                     | Event::Previous

@@ -16,6 +16,12 @@ use crate::theme::ActiveTheme as _;
 use crate::tooltip::{Perch, Tipped as _};
 
 const BAR: Pixels = px(6.);
+/// How wide the thumb swells while the pointer is on the bar, and how wide a strip along the edge
+/// answers it, so a bar this thin is easy to catch.
+const BAR_HELD: Pixels = px(11.);
+const HIT: Pixels = px(16.);
+/// How long the swell takes.
+const SWELL: Duration = Duration::from_millis(180);
 /// The thickness of the tick that marks the playing row.
 const TICK: Pixels = px(2.);
 /// How far the tick reaches past the bar on each side.
@@ -197,6 +203,8 @@ pub struct Scrollbar {
     woken: Instant,
     /// How far the bar has faded in, springing towards shown while it is awake.
     fade: Sprung,
+    /// How far the thumb has swollen under the pointer, from 0 to 1.
+    swell: Sprung,
     glide: Glide,
     following: bool,
     nudges: u64,
@@ -239,6 +247,7 @@ impl Scrollbar {
             linger: None,
             woken: Instant::now(),
             fade: Sprung::at(0.),
+            swell: Sprung::at(0.),
             glide: Glide::default(),
             following: false,
             nudges: 0,
@@ -991,6 +1000,15 @@ impl Render for Scrollbar {
             }
         };
         let resting = RESTING * shown;
+        let held = f32::from(u8::from(!self.passive && self.hovered()));
+        let swell = self.swell.follow(
+            held,
+            spring(paced(SWELL).as_secs_f32(), 0.),
+            FADE_REST,
+            window,
+            cx,
+        );
+        let breadth = BAR + (BAR_HELD - BAR) * swell;
 
         // The tick sits where the thumb's middle would be with the row centred, so scrolling to
         // the row brings the thumb onto it even when the thumb is held at its minimum length.
@@ -1064,7 +1082,7 @@ impl Render for Scrollbar {
             .absolute()
             .top(self.track_inset + self.track_top)
             .right(-REACH)
-            .w(BAR + REACH)
+            .w(HIT + REACH)
             .h(track)
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 this.hovered = *hovered;
@@ -1097,7 +1115,7 @@ impl Render for Scrollbar {
                     .absolute()
                     .top(travel * progress)
                     .right(self.edge_inset + REACH)
-                    .w(BAR)
+                    .w(breadth)
                     .h(thumb)
                     .rounded_full()
                     .bg(theme.muted_foreground.opacity(resting))

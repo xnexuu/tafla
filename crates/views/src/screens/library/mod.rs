@@ -894,10 +894,7 @@ impl LibraryView {
         for section in Section::ALL {
             self.stale[section.slot()] |= stale[section.slot()];
         }
-        if matches!(
-            router::trail(cx).read(cx).page(),
-            Destination::Library(_)
-        ) {
+        if matches!(router::trail(cx).read(cx).page(), Destination::Library(_)) {
             self.freshen(cx);
         }
     }

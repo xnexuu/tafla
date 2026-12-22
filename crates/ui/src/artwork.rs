@@ -1499,18 +1499,16 @@ impl RenderOnce for Artwork {
             let fallback = fallback.clone();
             move || match overlay {
                 true => div().w(size).h(tall).into_any_element(),
-                false => {
-                    blank(size, tall, rounded, muted, glyph, fallback.clone())
-                        .when(accent, |this| {
-                            let [from, to] = ACCENT_TILE;
-                            this.bg(linear_gradient(
-                                ACCENT_ANGLE,
-                                linear_color_stop(rgb(from), 0.),
-                                linear_color_stop(rgb(to), 1.),
-                            ))
-                        })
-                        .into_any_element()
-                }
+                false => blank(size, tall, rounded, muted, glyph, fallback.clone())
+                    .when(accent, |this| {
+                        let [from, to] = ACCENT_TILE;
+                        this.bg(linear_gradient(
+                            ACCENT_ANGLE,
+                            linear_color_stop(rgb(from), 0.),
+                            linear_color_stop(rgb(to), 1.),
+                        ))
+                    })
+                    .into_any_element(),
             }
         };
 

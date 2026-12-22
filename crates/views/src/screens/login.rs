@@ -719,9 +719,7 @@ impl Render for LoginView {
             .overflow_hidden()
             .when_some(radius, |this, radius| this.rounded(radius))
             // the ambient field stays off this screen, so the backdrop is always its own
-            .map(|this| {
-                this.children(backdrop(theme.is_dark(), radius))
-            })
+            .map(|this| this.children(backdrop(theme.is_dark(), radius)))
             // A window too short for the card scrolls it.
             .child(
                 div()
