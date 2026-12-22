@@ -24,7 +24,7 @@ use ui::{
 use crate::chrome::Chrome;
 use crate::chrome::NextPeek;
 use crate::chrome::panels;
-use crate::chrome::sessions_button::SessionsButton;
+use crate::chrome::sessions_button::{STRIP_HEIGHT, SessionsButton};
 use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{jam, members};
 use crate::chrome::{panel_radius, row_radius};
@@ -101,6 +101,11 @@ const SEEK_SPRING: Duration = Duration::from_millis(420);
 const SEEK_BOUNCE: f32 = 0.2;
 /// How close to open or shut the seek line's spring has to come to count as landed.
 const SEEK_REST: f32 = 1e-3;
+/// How far the away strip stands off the foot of a bar with room under its controls.
+const STRIP_FOOT: Pixels = px(3.);
+/// What the minimal row's middle keeps for the cover, title and seek line before the away strip
+/// takes any of it, as a share of the cover metric.
+const AWAY_MIDDLE: f32 = 2.;
 
 /// How the bar draws its volume control.
 #[derive(Clone, Copy)]
@@ -124,6 +129,38 @@ pub(crate) struct BarParts {
     /// The volume control, drawn the way [`PlayerBar::volume`] says.
     pub(crate) sound: AnyElement,
     pub(crate) corner: AnyElement,
+}
+
+/// Where the strip that says another device plays stands in the bar.
+enum Away {
+    /// Under the right-hand controls, where the bar is tall enough, moving nothing.
+    Under(AnyElement),
+    /// In the row before the right-hand controls.
+    Beside(AnyElement),
+}
+
+impl Away {
+    /// Splits it into the strip in the row and the strip under the row.
+    fn split(away: Option<Self>) -> (Option<AnyElement>, Option<Div>) {
+        match away {
+            Some(Self::Beside(strip)) => (Some(strip), None),
+            Some(Self::Under(strip)) => (
+                None,
+                Some(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(STRIP_FOOT)
+                        .h(STRIP_HEIGHT)
+                        .flex()
+                        .justify_end()
+                        .child(strip),
+                ),
+            ),
+            None => (None, None),
+        }
+    }
 }
 
 pub(crate) struct PlayerBar {
@@ -369,6 +406,90 @@ impl PlayerBar {
             .collect();
         base.children(panels::lay_out(slot, drawn, cx))
             .into_any_element()
+    }
+
+    /// The away strip as this bar stands it, `row` across inside its padding, or `None` when
+    /// music plays here or the layout has no room.
+    fn away(&self, row: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Option<Away> {
+        let layout = Self::layout(cx);
+        let stacked = Self::stacked(window, layout);
+        let floating = Self::floating(window, cx);
+        // Only the tall bars along the window's foot leave room under their controls.
+        let under = !stacked
+            && !floating
+            && matches!(layout, PlayerBarLayout::Classic | PlayerBarLayout::Centered);
+        let room = Self::away_room(row, under, window, cx);
+        let strip = self
+            .sessions
+            .update(cx, |sessions, cx| sessions.away_strip(room, window, cx))?;
+        Some(match under {
+            true => Away::Under(strip),
+            false => Away::Beside(strip),
+        })
+    }
+
+    /// How wide the away strip may grow with `row` across inside the bar's padding. Under the
+    /// controls it has its side of the bar. In the row it has only what the title, the seek bar
+    /// and the volume leave over, and a stacked bar gives it room for its icon at most.
+    fn away_room(row: Pixels, under: bool, window: &Window, cx: &App) -> Pixels {
+        let layout = Self::layout(cx);
+        let metrics = cx.theme().metrics;
+        let rem = window.rem_size();
+        let floating = Self::floating(window, cx);
+        let right = Self::rising_side(window, cx);
+        // what the right-hand controls take with the volume drawn as `volume`
+        let used = |volume: Volume| match volume {
+            Volume::Slider(width) => right + rem * VOLUME_GAP + width,
+            Volume::Rising => right,
+        };
+        // the gap the rows here set between their parts, `gap_3`
+        let gap = rem * WING_GAP;
+        if Self::stacked(window, layout) {
+            let seek = row - right - gap * 3.;
+            return (seek - px(SEEK_FLOOR) - gap).min(px(ICON_BUTTON));
+        }
+        match layout {
+            PlayerBarLayout::Minimal => {
+                let middle =
+                    row - Self::transport_width(window, cx) - right - rem * MINIMAL_GAP * 2.;
+                middle - metrics.cover * AWAY_MIDDLE - rem * SIDE_GAP
+            }
+            PlayerBarLayout::Compact if !floating => {
+                let volume = used(Self::volume_in(row, window, cx));
+                let title = metrics.cover * 1.6;
+                let seek = row - title - Self::transport_width(window, cx) - volume - gap * 5.;
+                seek - px(SEEK_KEEP) - gap
+            }
+            PlayerBarLayout::Centered => {
+                let (least, volume) = match floating {
+                    true => (
+                        Self::cover(window, cx) + gap + Self::transport_width(window, cx),
+                        right,
+                    ),
+                    false => (
+                        metrics.control * 4. + px(VOLUME_WIDTH) + metrics.pad * 3.,
+                        used(Volume::Slider(px(VOLUME_WIDTH))),
+                    ),
+                };
+                let wing = wing(row, gap, least.max(right));
+                match under {
+                    true => wing,
+                    false => wing - volume - rem * SIDE_GAP,
+                }
+            }
+            PlayerBarLayout::Classic | PlayerBarLayout::Compact => {
+                let (middle, volume) = Self::classic(row, window, cx);
+                let side = (row - middle) / 2. - rem * COLUMN_GAP;
+                let volume = match floating {
+                    true => right,
+                    false => used(volume),
+                };
+                match under {
+                    true => side,
+                    false => side - volume - rem * SIDE_GAP,
+                }
+            }
+        }
     }
 
     /// The button that opens the fullscreen player, muted in a slot that mutes it. It takes over
@@ -1048,18 +1169,27 @@ impl PlayerBar {
         cx: &App,
     ) -> Stateful<Div> {
         let base = Self::frame(base, window, cx);
-        Self::lay_out(base, parts, Self::strip_row(window, cx), None, window, cx)
+        Self::lay_out(
+            base,
+            parts,
+            Self::strip_row(window, cx),
+            None,
+            None,
+            window,
+            cx,
+        )
     }
 
     /// Lays `parts` out in `base`, already sized and padded with `row` across inside, the way
     /// the layout lays them out at this width. `slim` is how far the island's slim seek line has
     /// opened, which the classic middle sets under its transport, and `None` along the window's
-    /// foot.
+    /// foot. `away` is the strip that says another device plays.
     fn lay_out(
         base: Stateful<Div>,
         parts: BarParts,
         row: Pixels,
         slim: Option<f32>,
+        away: Option<Away>,
         window: &Window,
         cx: &App,
     ) -> Stateful<Div> {
@@ -1074,6 +1204,7 @@ impl PlayerBar {
             corner,
         } = parts;
         let now_playing = div().flex().flex_1().min_w_0().child(now_playing);
+        let (beside, under) = Away::split(away);
         match (Self::stacked(window, layout), layout) {
             (true, _) => base
                 .flex_col()
@@ -1095,6 +1226,7 @@ impl PlayerBar {
                         .gap_3()
                         .w_full()
                         .child(div().flex_1().min_w_0().child(seek))
+                        .children(beside)
                         .children(tools)
                         .child(sound)
                         .child(corner),
@@ -1107,6 +1239,7 @@ impl PlayerBar {
                 // The compact row never floats, since the settings lay it out as classic while
                 // the bar may, so its seek bar is always the full one.
                 .child(div().flex_1().min_w_0().child(seek))
+                .children(beside)
                 .children(tools)
                 .child(sound)
                 .child(corner),
@@ -1141,9 +1274,12 @@ impl PlayerBar {
                             .items_center()
                             .justify_end()
                             .gap_2()
+                            .when(under.is_some(), |this| this.relative().h_full())
+                            .children(beside)
                             .children(tools)
                             .child(sound)
-                            .child(corner),
+                            .child(corner)
+                            .children(under),
                     )
             }
         }
@@ -1254,77 +1390,86 @@ impl Render for PlayerBar {
             ))
         });
 
+        let away = self.away(row, window, cx);
+
         let content = match (stacked, layout) {
-            (false, PlayerBarLayout::Centered) => base
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(centered_wing)
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(self.artwork(window, cx))
-                        .child(Transport::new(&self.playback).peek(&self.next)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .max_w(px(SEEK_MAX))
-                        .h_full()
-                        .flex()
-                        .flex_col()
-                        // In the island the slim line keeps the inset under it that it has in
-                        // the other layouts, and the title and artist stand on it.
-                        .map(|this| match floating {
-                            true => this.justify_end().pb(theme.metrics.pad * MINIMAL_INSET),
-                            false => this.justify_center(),
-                        })
-                        .child({
-                            let shown = self.playback.read(cx).shown_track(cx);
-                            let add = shown.as_ref().and_then(|track| self.add_button(track, cx));
-                            let details = track_details(
-                                shown.as_ref(),
-                                &self.playback,
-                                true,
-                                Self::menu_at,
-                                add,
+            (false, PlayerBarLayout::Centered) => {
+                let (beside, under) = Away::split(away);
+                base.items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(centered_wing)
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(self.artwork(window, cx))
+                            .child(Transport::new(&self.playback).peek(&self.next)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(px(SEEK_MAX))
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            // In the island the slim line keeps the inset under it that it has in
+                            // the other layouts, and the title and artist stand on it.
+                            .map(|this| match floating {
+                                true => this.justify_end().pb(theme.metrics.pad * MINIMAL_INSET),
+                                false => this.justify_center(),
+                            })
+                            .child({
+                                let shown = self.playback.read(cx).shown_track(cx);
+                                let add =
+                                    shown.as_ref().and_then(|track| self.add_button(track, cx));
+                                let details = track_details(
+                                    shown.as_ref(),
+                                    &self.playback,
+                                    true,
+                                    Self::menu_at,
+                                    add,
+                                    cx,
+                                )
+                                .w_full();
+                                // Over the island's slim line the two lines stand flush and fade
+                                // as it opens, its clocks taking their place.
+                                match floating {
+                                    true => under_line(details.gap_0(), opened),
+                                    false => details,
+                                }
+                            })
+                            .child(match floating {
+                                true => Self::slim_line(seek, cx),
+                                false => div().flex_none().w_full().child(seek),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(centered_wing)
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .relative()
+                            .children(beside)
+                            .child(buttons)
+                            .child(self.sound(
+                                island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
                                 cx,
-                            )
-                            .w_full();
-                            // Over the island's slim line the two lines stand flush and fade
-                            // as it opens, its clocks taking their place.
-                            match floating {
-                                true => under_line(details.gap_0(), opened),
-                                false => details,
-                            }
-                        })
-                        .child(match floating {
-                            true => Self::slim_line(seek, cx),
-                            false => div().flex_none().w_full().child(seek),
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(centered_wing)
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap_2()
-                        .child(buttons)
-                        .child(self.sound(
-                            island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
-                            cx,
-                        ))
-                        .child(self.items(Slot::PlayerEnd, window, cx)),
-                ),
+                            ))
+                            .child(self.items(Slot::PlayerEnd, window, cx))
+                            .children(under),
+                    )
+            }
             (false, PlayerBarLayout::Minimal) => {
                 let shown = self.playback.read(cx).shown_track(cx);
+                let (beside, _) = Away::split(away);
                 base.items_center()
                     .gap(rems(MINIMAL_GAP))
                     .child(
@@ -1373,6 +1518,7 @@ impl Render for PlayerBar {
                             .flex_none()
                             .items_center()
                             .gap_2()
+                            .children(beside)
                             .child(buttons)
                             .child(self.sound(Volume::Rising, cx))
                             .child(self.items(Slot::PlayerEnd, window, cx)),
@@ -1399,7 +1545,7 @@ impl Render for PlayerBar {
                     corner: self.items(Slot::PlayerEnd, window, cx),
                 };
                 let slim = opened.filter(|_| floating);
-                Self::lay_out(base, parts, row, slim, window, cx)
+                Self::lay_out(base, parts, row, slim, away, window, cx)
             }
         };
         // The island's wrapper takes the whole bar's height and answers no pointer, so the page
@@ -1422,6 +1568,14 @@ impl Render for PlayerBar {
             .relative()
             .when_some(context_menu, |this, menu| this.child(menu))
     }
+}
+
+/// How wide each side of the centred bar stands with `row` across and `gap` between its three
+/// columns: a third, or more once the middle has its widest, and never under `least`.
+fn wing(row: Pixels, gap: Pixels, least: Pixels) -> Pixels {
+    let shared = row - gap * 2.;
+    let middle = (shared / 3.).min(px(SEEK_MAX));
+    ((shared - middle) / 2.).max(least)
 }
 
 /// Fades what stands over the slim seek line as the line opens to `opened`, its clocks taking

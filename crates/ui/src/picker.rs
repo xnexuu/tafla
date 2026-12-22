@@ -13,6 +13,7 @@ enum Face {
     Label(SharedString),
     Plain(SharedString),
     Icon(&'static str),
+    Button(Box<Button>),
 }
 
 #[derive(IntoElement)]
@@ -96,6 +97,14 @@ impl Picker {
     pub fn plain(key: &'static str, group: &Popovers, label: impl Into<SharedString>) -> Self {
         Self {
             face: Face::Plain(label.into()),
+            ..Self::new(key, group, "")
+        }
+    }
+
+    /// A trigger the caller draws as a button of its own shape, opening the same kind of menu.
+    pub fn face(key: &'static str, group: &Popovers, button: Button) -> Self {
+        Self {
+            face: Face::Button(Box::new(button)),
             ..Self::new(key, group, "")
         }
     }
@@ -274,6 +283,7 @@ impl RenderOnce for Picker {
             Face::Icon(icon) => Button::new(SharedString::from(format!("{key}-picker")))
                 .icon(icon)
                 .ghost(),
+            Face::Button(button) => *button,
         };
         let button = button
             .when(small, Button::small)
