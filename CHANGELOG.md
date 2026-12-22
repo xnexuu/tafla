@@ -39,6 +39,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Settings open in a window over the page you were on.
 - The equalizer button sits in the player bar by default.
 - Click who added a song to open their profile.
+- The volume slider follows Spotify's scale, which is louder than before anywhere below full.
 - The progress on the Windows taskbar button goes away while paused instead of turning yellow.
 - The library's pages moved from a row of icons into the menu beside its sort button.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.

@@ -124,7 +124,6 @@ const SEEK_STEP: Duration = Duration::from_secs(5);
 /// reports the track as ended. Apple's license asks for renewal 13 minutes after it is issued,
 /// and that clock starts at the load rather than the pause, so this leaves room for a long track.
 const STALE_PAUSE: Duration = Duration::from_secs(5 * 60);
-const TAPER_DB: f32 = 50.;
 /// A level this low counts as muted, matching the player's volume button.
 const MUTE_THRESHOLD: f32 = 0.001;
 /// How often a volume drag sends its level to the other device that has playback.
@@ -259,13 +258,10 @@ fn shifted(base: Duration, seconds: f64) -> Duration {
     }
 }
 
-/// The linear gain for a volume level, on a decibel taper that spans `TAPER_DB` and is silent
-/// at zero.
+/// The linear gain for a volume level. It is the cubic taper Spotify's own players use, so a
+/// slider stands for the same loudness here and there, and Soloist gets the very level shown.
 fn gain(level: f32) -> f32 {
-    match level.clamp(0., 1.) {
-        level if level <= 0. => 0.,
-        level => 10f32.powf(TAPER_DB * (level - 1.) / 20.),
-    }
+    level.clamp(0., 1.).powi(3)
 }
 
 /// What the engine has confirmed. `Playing` means audio is reaching the output; a track being
@@ -5081,9 +5077,8 @@ mod tests {
     }
 
     #[test]
-    fn halves_the_slider_to_the_taper_midpoint() {
-        let expected = 10f32.powf(-super::TAPER_DB / 40.);
-        assert!((gain(0.5) - expected).abs() < 1e-6);
+    fn half_the_slider_lets_an_eighth_of_the_signal_through() {
+        assert!((gain(0.5) - 0.125).abs() < 1e-6);
     }
 
     #[test]
