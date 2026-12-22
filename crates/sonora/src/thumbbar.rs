@@ -39,8 +39,8 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, TBPF_NOPROGRESS,
-    TBPF_NORMAL, TBPF_PAUSED, THB_BITMAP, THB_FLAGS, THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED,
-    THUMBBUTTON, TaskbarList,
+    TBPF_NORMAL, THB_BITMAP, THB_FLAGS, THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED, THUMBBUTTON,
+    TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, DestroyIcon, GetSystemMetrics, HICON, ICONINFO, RegisterWindowMessageW,
@@ -108,7 +108,7 @@ struct Look {
     size: i32,
 }
 
-/// How far the taskbar button's progress bar is filled and in which colour.
+/// How far the taskbar button's progress bar is filled, if it shows at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Progress {
     mode: Mode,
@@ -119,10 +119,10 @@ struct Progress {
 /// The state the taskbar progress bar is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
-    /// No bar, for no track or a track of unknown length.
+    /// No bar, for no track, a track of unknown length or one that is paused, which Windows would
+    /// draw in yellow like a warning.
     Hidden,
     Playing,
-    Paused,
 }
 
 /// The toolbar of the one window that has one. Lives exactly as long as that
@@ -473,15 +473,13 @@ impl Shared {
         let flag = match progress.mode {
             Mode::Hidden => TBPF_NOPROGRESS,
             Mode::Playing => TBPF_NORMAL,
-            Mode::Paused => TBPF_PAUSED,
         };
         let outcome = unsafe {
             match progress.mode {
                 Mode::Hidden => Ok(()),
-                Mode::Playing | Mode::Paused => {
-                    self.taskbar
-                        .SetProgressValue(self.hwnd, progress.done, STEPS)
-                }
+                Mode::Playing => self
+                    .taskbar
+                    .SetProgressValue(self.hwnd, progress.done, STEPS),
             }
             .and_then(|()| self.taskbar.SetProgressState(self.hwnd, flag))
         };
@@ -697,8 +695,8 @@ fn visible(enabled: bool, progress: Progress) -> Progress {
 }
 
 /// Reads how far the shown track has played, on the steered device when there
-/// is one. A track that is loading counts as playing, so the bar does not flick
-/// to yellow between tracks.
+/// is one. A paused track shows none. A track that is loading counts as playing,
+/// so the bar does not flick away between tracks.
 fn played(cx: &App) -> Progress {
     let hidden = Progress {
         mode: Mode::Hidden,
@@ -708,20 +706,14 @@ fn played(cx: &App) -> Progress {
     if !playback.has_shown_track(cx) {
         return hidden;
     }
-    let (mode, elapsed) = match playback.steered(cx) {
-        Some(remote) => {
-            let mode = match remote.state.playing {
-                true => Mode::Playing,
-                false => Mode::Paused,
-            };
-            (mode, remote.state.live_position())
-        }
+    let elapsed = match playback.steered(cx) {
+        Some(remote) if remote.state.playing => remote.state.live_position(),
+        Some(_) => return hidden,
         None => match playback.state() {
-            PlaybackState::Playing | PlaybackState::Loading => {
-                (Mode::Playing, playback.live_position())
+            PlaybackState::Playing | PlaybackState::Loading => playback.live_position(),
+            PlaybackState::Paused | PlaybackState::Idle | PlaybackState::Failed(_) => {
+                return hidden;
             }
-            PlaybackState::Paused => (Mode::Paused, playback.live_position()),
-            PlaybackState::Idle | PlaybackState::Failed(_) => return hidden,
         },
     };
     let total = playback.shown_time(cx).1.as_millis();
@@ -730,7 +722,7 @@ fn played(cx: &App) -> Progress {
     }
     let done = (elapsed.as_millis() * u128::from(STEPS) / total).min(u128::from(STEPS));
     Progress {
-        mode,
+        mode: Mode::Playing,
         done: done as u64,
     }
 }
