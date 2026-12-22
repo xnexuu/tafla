@@ -3,13 +3,14 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use gpui::{App, Context, Entity, Task};
+use gpui::{App, Context, Entity, EventEmitter, Task};
 use music::{ArtistRef, ItemId, PlayedFrom, Plays, Track, TrackId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params, params_from_iter};
 use storage::Database;
 
 use crate::playback::PlaybackEvent;
+use crate::statistics::log as listens;
 use crate::{
     Io, Outcome, Playback, Session, SessionEvent, SessionState, Toast, Toasts, Whence, join,
 };
@@ -20,6 +21,8 @@ const LOCAL_LIMIT: usize = 5000;
 const COLUMNS: &str = "scope, provider, track_id, played_at, name, playable, artists, \
                        artist_refs, album, album_id, cover, duration_ms, explicit";
 const COLUMN_COUNT: usize = 13;
+/// Where a [`Row`] holds the time of its play.
+const PLAYED_AT: usize = 3;
 /// How far apart two plays of one track may lie and still be one play, in milliseconds. A
 /// provider times a play made here by when it heard of it, a moment after the log did.
 const SAME_PLAY_MS: i64 = 5 * 60 * 1_000;
@@ -32,6 +35,22 @@ pub enum HistoryState {
     Loading,
     Ready,
     Failed,
+}
+
+/// What the statistics hear of the listener's edits, since they forget what the history does.
+pub(crate) enum HistoryEvent {
+    /// The listener cleared the history. Its plays are on their way out of the log.
+    Cleared,
+    /// Edits landed in the log.
+    Edited,
+}
+
+/// What one removal took out of the log.
+#[derive(Default)]
+struct Taken {
+    plays: Vec<Row>,
+    /// The listens the statistics counted for those plays.
+    listens: Vec<listens::Row>,
 }
 
 #[derive(Clone)]
@@ -133,22 +152,26 @@ impl Store {
     fn apply(&self, edit: Edit) -> Applied {
         match edit {
             Edit::Remove { scope, track } => {
-                let rows = self.take(&scope, &track);
-                Applied::Removed { scope, track, rows }
+                let taken = self.take(&scope, &track);
+                Applied::Removed {
+                    scope,
+                    track,
+                    taken,
+                }
             }
-            Edit::Restore(rows) => Applied::Restored(self.put(&rows)),
-            Edit::Wipe(scope) => Applied::Wiped(self.wipe(&scope)),
+            Edit::Restore(taken) => Applied::Restored(self.put(&taken)),
+            Edit::Wipe { scope, at } => Applied::Wiped(self.wipe(&scope, at)),
         }
     }
 
     /// Deletes the plays of `track` in the second the list shows for it, and returns the rows
     /// it deleted. They are remembered as removed, so a provider still reporting them cannot
-    /// bring them back.
-    fn take(&self, scope: &str, track: &Track) -> Result<Vec<Row>> {
+    /// bring them back. The listens the statistics hold for them go too.
+    fn take(&self, scope: &str, track: &Track) -> Result<Taken> {
         let (Some(track_id), Some(played_at)) =
             (track.id.as_ref().map(TrackId::to_string), track.added_at)
         else {
-            return Ok(Vec::new());
+            return Ok(Taken::default());
         };
         let played_at = played_at.saturating_mul(1_000);
         let window = params![scope, track_id, played_at, played_at.saturating_add(1_000)];
@@ -156,7 +179,7 @@ impl Store {
         let transaction = connection
             .transaction()
             .context("cannot start removing a play")?;
-        let rows = {
+        let plays = {
             let mut query = transaction
                 .prepare(&format!(
                     "SELECT {COLUMNS} FROM plays
@@ -188,12 +211,22 @@ impl Store {
                 window,
             )
             .context("cannot remove a play")?;
+        let mut taken = Taken::default();
+        for play in &plays {
+            let at = match play.get(PLAYED_AT) {
+                Some(Value::Integer(at)) => *at,
+                _ => played_at,
+            };
+            let listen = listens::take(&transaction, scope, &track_id, at)?;
+            taken.listens.extend(listen);
+        }
+        taken.plays = plays;
         transaction.commit().context("cannot remove a play")?;
-        Ok(rows)
+        Ok(taken)
     }
 
     /// Writes back rows that [`Self::take`] returned. A row already there is kept as it is.
-    fn put(&self, rows: &[Row]) -> Result<()> {
+    fn put(&self, taken: &[Taken]) -> Result<()> {
         let mut connection = self.open()?;
         let transaction = connection
             .transaction()
@@ -202,7 +235,7 @@ impl Store {
             "INSERT OR IGNORE INTO plays ({COLUMNS}) VALUES ({})",
             vec!["?"; COLUMN_COUNT].join(", ")
         );
-        for row in rows {
+        for row in taken.iter().flat_map(|taken| &taken.plays) {
             transaction
                 .execute(&insert, params_from_iter(row))
                 .context("cannot restore a play")?;
@@ -214,13 +247,16 @@ impl Store {
                 )
                 .context("cannot restore a play")?;
         }
+        for row in taken.iter().flat_map(|taken| &taken.listens) {
+            listens::put(&transaction, row)?;
+        }
         transaction.commit().context("cannot restore plays")?;
         Ok(())
     }
 
-    /// Deletes every play of the account and notes when, so a provider still reporting older
-    /// plays cannot bring them back.
-    fn wipe(&self, scope: &str) -> Result<()> {
+    /// Deletes every play of the account, and every listen of its statistics, as of `at`, and
+    /// notes when that was, so a provider still reporting older plays cannot bring them back.
+    fn wipe(&self, scope: &str, at: i64) -> Result<()> {
         let mut connection = self.open()?;
         let transaction = connection
             .transaction()
@@ -238,9 +274,10 @@ impl Store {
             .execute(
                 "INSERT INTO play_horizons (scope, cleared_at) VALUES (?1, ?2)
                  ON CONFLICT (scope) DO UPDATE SET cleared_at = excluded.cleared_at",
-                params![scope, now()],
+                params![scope, at],
             )
             .context("cannot note when the history was cleared")?;
+        listens::wipe(&transaction, scope, at)?;
         transaction
             .commit()
             .context("cannot clear listening history")
@@ -293,8 +330,12 @@ enum Edit {
         scope: String,
         track: Box<Track>,
     },
-    Restore(Vec<Row>),
-    Wipe(String),
+    Restore(Vec<Taken>),
+    /// Deletes every play, as of the time the listener asked.
+    Wipe {
+        scope: String,
+        at: i64,
+    },
 }
 
 /// How an [`Edit`] went.
@@ -302,7 +343,7 @@ enum Applied {
     Removed {
         scope: String,
         track: Box<Track>,
-        rows: Result<Vec<Row>>,
+        taken: Result<Taken>,
     },
     Restored(Result<()>),
     Wiped(Result<()>),
@@ -323,7 +364,7 @@ struct Paging {
 struct Removal {
     scope: String,
     track: Box<Track>,
-    rows: Vec<Row>,
+    taken: Taken,
 }
 
 pub struct History {
@@ -351,6 +392,8 @@ pub struct History {
     /// and is not put back into a list that was cleared.
     era: u64,
 }
+
+impl EventEmitter<HistoryEvent> for History {}
 
 impl History {
     pub fn new(
@@ -535,7 +578,8 @@ impl History {
             return;
         };
         self.reset(cx);
-        self.write(Edit::Wipe(scope), cx);
+        cx.emit(HistoryEvent::Cleared);
+        self.write(Edit::Wipe { scope, at: now() }, cx);
     }
 
     /// Queues an edit, and starts a batch unless one is under way.
@@ -567,7 +611,10 @@ impl History {
                 .await;
             this.update(cx, |this, cx| {
                 match applied {
-                    Ok(applied) => this.applied(applied, era, cx),
+                    Ok(applied) => {
+                        this.applied(applied, era, cx);
+                        cx.emit(HistoryEvent::Edited);
+                    }
                     Err(error) => log::warn!("history: write task failed: {error}"),
                 }
                 this.flush(cx);
@@ -586,16 +633,20 @@ impl History {
                 Applied::Removed {
                     scope,
                     track,
-                    rows: Ok(rows),
+                    taken: Ok(taken),
                 } => {
                     if current {
-                        removed.push(Removal { scope, track, rows });
+                        removed.push(Removal {
+                            scope,
+                            track,
+                            taken,
+                        });
                     }
                 }
                 Applied::Removed {
                     scope,
                     track,
-                    rows: Err(error),
+                    taken: Err(error),
                 } => {
                     log::warn!("history: cannot remove a play: {error:#}");
                     if current && self.scope(cx).as_deref() == Some(scope.as_str()) {
@@ -651,16 +702,16 @@ impl History {
     fn undo(&mut self, cx: &mut Context<Self>) {
         self.removal_toast = None;
         let scope = self.scope(cx);
-        let mut rows = Vec::new();
+        let mut taken = Vec::new();
         for removal in std::mem::take(&mut self.removals) {
             if scope.as_deref() == Some(removal.scope.as_str()) {
                 self.put_back(*removal.track);
             }
-            rows.extend(removal.rows);
+            taken.push(removal.taken);
         }
         cx.notify();
-        if !rows.is_empty() {
-            self.write(Edit::Restore(rows), cx);
+        if !taken.is_empty() {
+            self.write(Edit::Restore(taken), cx);
         }
     }
 
@@ -839,15 +890,7 @@ impl History {
     }
 
     fn scope(&self, cx: &Context<Self>) -> Option<String> {
-        let session = self.session.read(cx);
-        let SessionState::SignedIn(profile) = session.state() else {
-            return None;
-        };
-        let provider = match session.local_only() {
-            true => session.local_slug(),
-            false => session.provider_slug()?,
-        };
-        Some(format!("{provider}:{}", profile.id))
+        account_scope(self.session.read(cx))
     }
 
     /// Takes in the provider's newest page of plays and returns every play of its history the
@@ -892,6 +935,18 @@ impl History {
         self.state = HistoryState::Ready;
         cx.notify();
     }
+}
+
+/// What the signed-in account keeps its plays under, `None` while nobody is signed in.
+pub(crate) fn account_scope(session: &Session) -> Option<String> {
+    let SessionState::SignedIn(profile) = session.state() else {
+        return None;
+    };
+    let provider = match session.local_only() {
+        true => session.local_slug(),
+        false => session.provider_slug()?,
+    };
+    Some(format!("{provider}:{}", profile.id))
 }
 
 /// Keeps the plays of a provider that dates them in the log, which the list reads, and takes

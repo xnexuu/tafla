@@ -61,6 +61,7 @@ capsule-home = Start
 capsule-now-playing = Teraz gra
 capsule-library = Biblioteka
 nav-history = Ostatnie
+nav-statistics = Statystyki
 nav-releases = Nowe wydania
 nav-home = Strona główna
 nav-new = Wybór redakcji
@@ -297,6 +298,13 @@ count-folders =
         [many] { $count } folderów
        *[other] { $count } folderów
     }
+count-plays =
+    { $count ->
+        [one] { $count } odtworzenie
+        [few] { $count } odtworzenia
+        [many] { $count } odtworzeń
+       *[other] { $count } odtworzenia
+    }
 
 # dates
 date-just-now = Przed chwilą
@@ -325,6 +333,15 @@ month-9 = wrz
 month-10 = paź
 month-11 = lis
 month-12 = gru
+weekday-short = { $day ->
+    [1] pon.
+    [2] wt.
+    [3] śr.
+    [4] czw.
+    [5] pt.
+    [6] sob.
+   *[7] niedz.
+}
 
 nav-pin = Przypnij
 nav-nothing-pinned = Tu jest pusto

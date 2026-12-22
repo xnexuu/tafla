@@ -510,9 +510,9 @@ impl TitleBar {
         }
     }
 
-    /// The account button and the menu it opens: the connected services to switch between, a
-    /// stored guest session, offline, a way to manage them, then Settings. Guest mode
-    /// itself starts from its provider's sign-in.
+    /// The account button and the menu it opens: the listener's own page and what they played
+    /// most, the connected services to switch between, a stored guest session, offline, a way to
+    /// manage them, then Settings. Guest mode itself starts from its provider's sign-in.
     fn account(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let session = Sonora::global(cx).session.clone();
         let mut infos: Vec<ProviderInfo> = Vec::new();
@@ -619,9 +619,9 @@ impl TitleBar {
                 .icon("icons/user.svg")
                 .on_click(move |_, _, cx| navigate(page.clone(), cx))
         });
-        let own_rule = own
-            .as_ref()
-            .map(|_| MenuItem::separator("account-view-rule"));
+        let statistics = MenuItem::new("account-statistics", t!("statistics-title"))
+            .icon("icons/chart-column.svg")
+            .on_click(|_, _, cx| navigate(Destination::Statistics, cx));
 
         // The plan, payments and password live on Spotify's own site, never in here.
         let spotify = infos
@@ -641,7 +641,8 @@ impl TitleBar {
                 // provider's name, so the menu widens just enough for them
                 .fit()
                 .items(own)
-                .items(own_rule)
+                .item(statistics)
+                .item(MenuItem::separator("account-view-rule"))
                 .items(services)
                 .item(MenuItem::separator("account-services"))
                 .item(

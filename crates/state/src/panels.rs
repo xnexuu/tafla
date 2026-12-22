@@ -42,6 +42,8 @@ pub enum Item {
     Picks,
     Releases,
     History,
+    /// The page of what the listener played most.
+    Statistics,
     Settings,
     Songs,
     Albums,
@@ -75,8 +77,16 @@ pub struct Panels {
     slots: [Vec<Item>; Slot::ALL.len()],
 }
 
-/// [`Panels`] as `settings.toml` keeps it: item ids by slot id.
+/// [`Panels`] as `settings.toml` keeps it: item ids by slot id, and under [`OFFERED`] the
+/// [`NEWCOMERS`] it has been given.
 pub(crate) type StoredPanels = BTreeMap<String, Vec<String>>;
+
+/// Items a stored arrangement gains once if it was made before they existed, each in its usual
+/// place. Any other new item waits on the customize page.
+const NEWCOMERS: [Item; 1] = [Item::Statistics];
+/// Where a stored arrangement lists the newcomers it was offered, so one the listener took out
+/// again stays out.
+const OFFERED: &str = "offered";
 
 impl Slot {
     pub const ALL: [Self; 7] = [
@@ -148,12 +158,13 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Home,
         Self::Search,
         Self::Picks,
         Self::Releases,
         Self::History,
+        Self::Statistics,
         Self::Settings,
         Self::Songs,
         Self::Albums,
@@ -186,6 +197,7 @@ impl Item {
             Self::Picks => "new",
             Self::Releases => "releases",
             Self::History => "history",
+            Self::Statistics => "statistics",
             Self::Settings => "settings",
             Self::Songs => "songs",
             Self::Albums => "albums",
@@ -238,7 +250,7 @@ impl Default for Panels {
                 vec![Back, Forward, Refresh],
                 Vec::new(),
                 Vec::new(),
-                vec![Home, Search, History],
+                vec![Home, Search, History, Statistics],
                 vec![Songs, Albums, Artists, Playlists, Radio],
                 vec![Sessions, Comments, Lyrics, Queue, Equalizer],
                 vec![Fullscreen],
@@ -270,7 +282,7 @@ impl Panels {
     /// Reads a stored arrangement leniently. An unknown id, an item in a slot that cannot hold it
     /// and a second copy of an item that cannot repeat are all dropped. An arrangement stored
     /// before the player bar had an end slot kept a fullscreen button there that no slot named,
-    /// so the button moves into that slot.
+    /// so the button moves into that slot. One stored before a newcomer existed gains it.
     pub(crate) fn read(stored: &StoredPanels) -> Self {
         let mut panels = Self {
             slots: Default::default(),
@@ -289,6 +301,12 @@ impl Panels {
             panels.hide(Item::Fullscreen);
             panels.slot_mut(Slot::PlayerEnd).push(Item::Fullscreen);
         }
+        let offered = stored.get(OFFERED);
+        for item in NEWCOMERS {
+            if !offered.is_some_and(|ids| ids.iter().any(|id| id == item.id())) {
+                panels.show(item);
+            }
+        }
         panels
     }
 
@@ -299,6 +317,10 @@ impl Panels {
                 let ids = self.slot(slot).iter().map(|item| item.id().to_owned());
                 (slot.id().to_owned(), ids.collect())
             })
+            .chain([(
+                OFFERED.to_owned(),
+                NEWCOMERS.map(|item| item.id().to_owned()).to_vec(),
+            )])
             .collect()
     }
 
@@ -474,6 +496,19 @@ mod tests {
     fn a_stored_arrangement_does_not_gain_the_equalizer() {
         let kept = stored(&[(Slot::Player, &[Item::Lyrics, Item::Queue])]);
         assert!(!Panels::read(&kept).holds(Item::Equalizer));
+    }
+
+    #[test]
+    fn a_stored_arrangement_gains_the_statistics_once() {
+        let older = stored(&[(Slot::Sidebar, &[Item::History, Item::Settings])]);
+        let mut panels = Panels::read(&older);
+        assert_eq!(
+            panels.slot(Slot::Sidebar),
+            [Item::History, Item::Statistics, Item::Settings]
+        );
+
+        panels.hide(Item::Statistics);
+        assert!(!Panels::read(&panels.stored()).holds(Item::Statistics));
     }
 
     #[test]

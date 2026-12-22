@@ -53,6 +53,30 @@ const SCHEMA: &str = "
         scope TEXT PRIMARY KEY,
         cleared_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS listens (
+        scope TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        track_id TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER NOT NULL,
+        heard_ms INTEGER NOT NULL,
+        estimated INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        artists TEXT NOT NULL,
+        artist_refs TEXT NOT NULL,
+        album TEXT NOT NULL,
+        album_id TEXT,
+        cover TEXT,
+        duration_ms INTEGER NOT NULL,
+        explicit INTEGER NOT NULL,
+        PRIMARY KEY (scope, provider, track_id, started_at)
+    );
+    CREATE INDEX IF NOT EXISTS listens_scope_time
+        ON listens (scope, started_at DESC);
+    CREATE TABLE IF NOT EXISTS listen_seeds (
+        scope TEXT PRIMARY KEY,
+        seeded_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS flags (
         key TEXT PRIMARY KEY,
         value INTEGER NOT NULL

@@ -57,6 +57,7 @@ mod snapshot;
 mod soloist;
 mod song;
 mod sponsorblock;
+mod statistics;
 mod tags;
 mod tally;
 mod taskbar;
@@ -140,6 +141,7 @@ pub use smart::SmartShuffle;
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};
 pub use song::{SongDetail, SongPageChanged};
 pub use sponsorblock::SponsorBlock;
+pub use statistics::{Bar, Grain, Period, Ranked, RankedAlbum, Report, Statistics, Summary};
 pub use tags::{TagState, Tags};
 pub use tally::Tally;
 pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};
@@ -362,6 +364,8 @@ pub struct Sonora {
     pub scrobbling: Entity<Scrobbling>,
     pub settings: Entity<AppSettings>,
     pub signal: Entity<Signal>,
+    /// What the listener played, added up by week, month and year.
+    pub statistics: Entity<Statistics>,
     pub updates: Entity<Updates>,
     pub usage: Entity<Usage>,
     pub wake: Entity<Wake>,
@@ -464,6 +468,16 @@ pub fn init(
         History::new(
             session.clone(),
             playback.clone(),
+            database.clone(),
+            io.clone(),
+            cx,
+        )
+    });
+    let statistics = cx.new(|cx| {
+        Statistics::new(
+            session.clone(),
+            playback.clone(),
+            &history,
             database.clone(),
             io.clone(),
             cx,
@@ -624,6 +638,7 @@ pub fn init(
         scrobbling,
         settings,
         signal,
+        statistics,
         updates,
         usage,
         wake,

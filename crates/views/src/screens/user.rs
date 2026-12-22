@@ -2,8 +2,9 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, Render, ScrollHandle, SharedString, Window, div};
 use i18n::t;
-use state::{Playback, Profile, Shelf};
-use ui::{ActiveTheme as _, Card, Label, Scrollbar, Steady};
+use router::{Destination, navigate};
+use state::{Playback, Profile, Shelf, Sonora};
+use ui::{ActiveTheme as _, Button, Card, Label, Scrollbar, Steady};
 
 use crate::chrome::Chrome;
 use crate::shared::album_grid::CardGrid;
@@ -52,6 +53,13 @@ impl UserView {
         }
     }
 
+    /// Whether the page is the signed-in listener's own.
+    fn own(&self, cx: &Context<Self>) -> bool {
+        let session = Sonora::global(cx).session.read(cx);
+        let shown = self.profile.read(cx).id();
+        shown.is_some() && shown == session.own_page()
+    }
+
     fn header(&self, cx: &Context<Self>) -> impl IntoElement {
         let profile = self.profile.read(cx);
         let user = profile.user();
@@ -77,6 +85,15 @@ impl UserView {
             .fallback(FALLBACK)
             .eyebrow(t!("user-eyebrow"))
             .meta(strip)
+            .when(self.own(cx), |hero| {
+                hero.action(
+                    Button::new("user-statistics")
+                        .outline()
+                        .icon("icons/chart-column.svg")
+                        .label(t!("statistics-title"))
+                        .on_click(|_, _, cx| navigate(Destination::Statistics, cx)),
+                )
+            })
     }
 
     fn playlists(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
