@@ -184,6 +184,7 @@ impl Engaged {
             volume: Volume::new(1.),
             analyzer: tools.analyzer.clone(),
             equalizer: tools.equalizer.clone(),
+            effects: tools.effects.clone(),
             spectrum: tools.spectrum.clone(),
             meter: tools.meter.clone(),
         };
@@ -332,7 +333,7 @@ fn work(state: &State, tools: &Tools) -> Result<()> {
         let process = state.process();
         let wanted = process.filter(|_| {
             ALLOWED.load(std::sync::atomic::Ordering::Relaxed)
-                && tools.equalizer.enabled()
+                && tools.shape()
                 && !output::plays_directly()
         });
         if let Some(mut playing) = engaged.take() {
@@ -530,6 +531,7 @@ mod tests {
         let (spectrum, _loudness) = Spectrum::of_loudness(1.);
         let tools = Tools {
             equalizer: writer.reader(),
+            effects: Default::default(),
             analyzer: Analyzer::default(),
             spectrum: spectrum.clone(),
             meter: Meter::default(),
@@ -634,6 +636,7 @@ mod tests {
         let writer = EqualizerWriter::new(true, false, Curve::bands(&[0.; 10]));
         let tools = Tools {
             equalizer: writer.reader(),
+            effects: Default::default(),
             analyzer: Analyzer::default(),
             spectrum: Spectrum::new(),
             meter: Meter::default(),

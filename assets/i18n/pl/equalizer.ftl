@@ -1,3 +1,21 @@
+equalizer-categories = Części korektora
+equalizer-effects = Efekty
+equalizer-effects-on = { $count ->
+        [one] Włączony jest jeden efekt
+        [few] Włączone są { $count } efekty
+        [many] Włączonych jest { $count } efektów
+       *[other] Włączonych jest { $count } efektów
+    }
+equalizer-effects-spotify = Efekty działają też na Spotify, gdy Korektor dla Spotify jest włączony.
+equalizer-effect-strength = Siła: { $name }
+equalizer-effect-circling = 8D
+equalizer-effect-circling-detail = Muzyka krąży wokół głowy, włóż słuchawki
+equalizer-effect-reverb = Pogłos
+equalizer-effect-reverb-detail = Jakby grało w wielkiej hali
+equalizer-effect-next-door = Impreza za ścianą
+equalizer-effect-next-door-detail = Prawie sam bas, jak z klubu za ścianą
+equalizer-effect-lofi = Lo-fi
+equalizer-effect-lofi-detail = Ciepło taśmy, lekkie falowanie i trzaski winylu
 equalizer-advanced = Zaawansowany
 equalizer-simple = Prosty
 equalizer-sound = Brzmienie
@@ -30,14 +48,16 @@ equalizer-soloist-title = Korektor nie działa teraz na Spotify
 equalizer-soloist-detail = Soloist odtwarza Spotify z pominięciem Tafli, więc nic tutaj nie zmienia jego brzmienia. Pliki lokalne nadal przechodzą przez korektor.
 equalizer-soloist-switch = Przełącz na wysoką jakość
 equalizer-spotify = Korektor dla Spotify
-equalizer-spotify-off = Jest wyłączony, więc Spotify gra bez korektora. Włącz go, a dźwięk Spotify pójdzie przez Taflę.
+equalizer-spotify-off = Jest wyłączony, więc Spotify gra bez korektora i efektów. Włącz go, a dźwięk Spotify pójdzie przez Taflę.
 equalizer-spotify-active = Korektor działa też na Spotify.
+equalizer-spotify-active-effects = Efekty działają też na Spotify.
 equalizer-spotify-waiting = Gdy Spotify zacznie grać, jego dźwięk przejdzie przez korektor.
-equalizer-spotify-equalizer-off = Włącz sam korektor, a zadziała też na Spotify.
+equalizer-spotify-waiting-effects = Gdy Spotify zacznie grać, jego dźwięk przejdzie przez efekty.
+equalizer-spotify-equalizer-off = Włącz sam korektor albo dowolny efekt, a zadziała też na Spotify.
 equalizer-spotify-direct = Nie działa z urządzeniem z sekcji Bezpośrednio do sprzętu. Wybierz inne urządzenie wyjściowe.
 equalizer-spotify-note = To funkcja eksperymentalna. W mikserze głośności Windows zobaczysz Soloist ściszony prawie do zera i tak ma być.
 equalizer-spotify-failed-title = Tafla nie mogła przejąć dźwięku Spotify
-equalizer-spotify-failed-detail = Spotify gra bez korektora. Żeby spróbować jeszcze raz, wyłącz przełącznik i włącz go ponownie.
+equalizer-spotify-failed-detail = Spotify gra bez korektora i efektów. Żeby spróbować jeszcze raz, wyłącz przełącznik i włącz go ponownie.
 equalizer-tone-reset = Przywróć 0 dB
 equalizer-preamp = Przedwzmacniacz
 equalizer-preamp-auto = Automatyczny

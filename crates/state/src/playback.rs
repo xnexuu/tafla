@@ -76,8 +76,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::devices::{collection_of, lined_up, recent_queue};
 use crate::{
-    AppSettings, Devices, Elsewhere, Equalizer, Io, Network, Outcome, QueueKind, QueuePosition,
-    Session, SessionEvent, SessionState, Shelf, Sonora, Target, Toast, Toasts,
+    AppSettings, Devices, Effects, Elsewhere, Equalizer, Io, Network, Outcome, QueueKind,
+    QueuePosition, Session, SessionEvent, SessionState, Shelf, Sonora, Target, Toast, Toasts,
 };
 
 /// How many dropped songs are read at once.
@@ -757,6 +757,7 @@ pub struct Playback {
     /// The `state::Equalizer`'s reader, shared with every engine started here, so a change
     /// reaches the output without a restart.
     equalizer: music::Equalizer,
+    effects: music::Effects,
     /// Shared with every engine like the equalizer's reader, and read only while watched.
     meter: Meter,
     /// Shared with every engine like the meter, so the equalizer screen can hear the music ahead
@@ -868,6 +869,7 @@ impl Playback {
         queue: Entity<Queue>,
         settings: Entity<AppSettings>,
         equalizer: &Entity<Equalizer>,
+        effects: &Entity<Effects>,
         cx: &mut Context<Self>,
     ) -> Self {
         // An engine can run a program of its own, as Soloist does. Letting go of the engine
@@ -948,6 +950,7 @@ impl Playback {
         let vault = Arc::new(Vault::standard(crate::vault::bytes(cache_gb)));
         vault.set_caching(keep_tracks);
         let unlock = crate::vault::unlock(vault.clone(), cx);
+        let effects = effects.read(cx).reader();
         let (equalizer, meter) = (equalizer.read(cx).reader(), equalizer.read(cx).meter());
         let repeat = settings.read(cx).repeat();
         let radio = settings.read(cx).radio();
@@ -980,6 +983,7 @@ impl Playback {
             usage: None,
             measuring: None,
             equalizer,
+            effects,
             meter,
             analyzer: Analyzer::default(),
             signals: VecDeque::new(),
@@ -4291,6 +4295,7 @@ impl Playback {
             position_interval: POSITION_INTERVAL,
             gain: gain(self.level),
             equalizer: self.equalizer.clone(),
+            effects: self.effects.clone(),
             meter: self.meter.clone(),
             analyzer: self.analyzer.clone(),
             vault: Some(self.vault.clone()),

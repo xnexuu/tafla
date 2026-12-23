@@ -6,6 +6,7 @@ use std::time::Duration;
 use rodio::source::SeekError;
 use rodio::{ChannelCount, SampleRate, Source};
 
+use crate::effects::{Effects, EffectsStage};
 use crate::equalizer::{Equalizer, FilterStage, Limiter};
 use crate::spectrum::{Analyzer, Probe, Spectrum, Tap};
 
@@ -166,6 +167,7 @@ pub struct Chain {
     /// Hears the music ahead of the equalizer for the equalizer screen, shared like `meter`.
     pub analyzer: Analyzer,
     pub equalizer: Equalizer,
+    pub effects: Effects,
     pub spectrum: Spectrum,
     pub meter: Meter,
 }
@@ -194,6 +196,7 @@ pub(crate) struct Chained<I> {
     frames: Frames,
     probe: Probe,
     equalizer: FilterStage,
+    effects: EffectsStage,
     limiter: Limiter,
     volume: Volume,
     tap: Tap,
@@ -238,6 +241,7 @@ impl<I: Source> Chained<I> {
             frames: Frames::new(format),
             probe: chain.analyzer.probe(),
             equalizer: FilterStage::new(chain.equalizer.clone()),
+            effects: EffectsStage::new(chain.effects.clone()),
             limiter: Limiter::new(),
             volume: chain.volume.clone(),
             tap: chain.spectrum.attach(),
@@ -263,6 +267,7 @@ impl<I: Source> Chained<I> {
         let rate = self.frames.rate();
         let channels = self.frames.channels();
         self.equalizer.set_format(rate, channels);
+        self.effects.set_format(rate, channels);
         self.limiter.set_format(rate, channels);
         self.probe.format(rate, channels);
         self.tap.format(rate, channels);
@@ -303,7 +308,9 @@ impl<I: Source> Iterator for Chained<I> {
         self.probe.hear(place.channel, sample * self.lift);
         if place.channel == 0 {
             self.equalizer.begin();
-            self.limiter.set(self.equalizer.limiting());
+            self.effects.begin();
+            self.limiter
+                .set(self.equalizer.limiting() || self.effects.active());
             self.unscaled = self.tap.begin();
             self.metering = self.metered();
             let requested = self.volume.get().max(0.0);
@@ -324,12 +331,12 @@ impl<I: Source> Iterator for Chained<I> {
             }
         }
 
-        let equalized = self.equalizer.process(usize::from(place.channel), sample);
-        let output = self
-            .limiter
-            .process(usize::from(place.channel), equalized * self.current);
+        let channel = usize::from(place.channel);
+        let equalized = self.equalizer.process(channel, sample);
+        let shaped = self.effects.process(channel, equalized);
+        let output = self.limiter.process(channel, shaped * self.current);
         let heard = match self.unscaled {
-            true => equalized,
+            true => shaped,
             false => output,
         };
         self.tap.push(place.channel, heard);
@@ -367,6 +374,7 @@ impl<I: Source> Source for Chained<I> {
     fn try_seek(&mut self, position: Duration) -> Result<(), SeekError> {
         self.input.try_seek(position)?;
         self.equalizer.reset();
+        self.effects.reset();
         Ok(())
     }
 }
@@ -462,4 +470,45 @@ impl<I: Source> Source for Trimmed<I> {
 /// lands between the channels of one frame and swaps them for the rest of the track.
 fn whole_frames(span: Duration, rate: u64, channels: u64) -> u64 {
     (span.as_secs_f64() * rate as f64).round() as u64 * channels
+}
+
+#[cfg(test)]
+mod tests {
+    use rodio::buffer::SamplesBuffer;
+
+    use super::*;
+    use crate::effects::{Dose, EffectsWriter, SILENT};
+    use crate::equalizer::{Curve, EqualizerWriter};
+
+    fn played(effects: &EffectsWriter, samples: &[f32]) -> Vec<f32> {
+        let equalizer = EqualizerWriter::new(false, false, Curve::bands(&[]));
+        let chain = Chain {
+            volume: Volume::new(1.),
+            analyzer: Analyzer::default(),
+            equalizer: equalizer.reader(),
+            effects: effects.reader(),
+            spectrum: Spectrum::new(),
+            meter: Meter::default(),
+        };
+        let (rate, channels) = (NonZero::new(48_000).unwrap(), NonZero::new(2).unwrap());
+        let format = PublishedFormat::default();
+        format.publish(rate, channels, 1);
+        let source = SamplesBuffer::new(channels, rate, samples);
+        chain.apply(source, format, 48_000, false).collect()
+    }
+
+    #[test]
+    fn effects_reach_the_output_with_the_equalizer_off_and_never_clip() {
+        let loud: Vec<f32> = (0..96_000)
+            .map(|at| match at / 2 % 400 < 200 {
+                true => 1.,
+                false => -1.,
+            })
+            .collect();
+        assert_eq!(played(&EffectsWriter::new(SILENT), &loud), loud);
+        let every = EffectsWriter::new(SILENT.map(|_| Dose::new(true, 1.)));
+        let shaped = played(&every, &loud);
+        assert_ne!(shaped, loud);
+        assert!(shaped.iter().all(|sample| sample.abs() <= 1.));
+    }
 }

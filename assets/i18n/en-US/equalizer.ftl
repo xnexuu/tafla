@@ -1,3 +1,19 @@
+equalizer-categories = Equalizer sections
+equalizer-effects = Effects
+equalizer-effects-on = { $count ->
+        [one] One effect is on
+       *[other] { $count } effects are on
+    }
+equalizer-effects-spotify = Effects also work on Spotify while Equalizer for Spotify is on.
+equalizer-effect-strength = { $name } strength
+equalizer-effect-circling = 8D
+equalizer-effect-circling-detail = The music circles your head, best on headphones
+equalizer-effect-reverb = Reverb
+equalizer-effect-reverb-detail = As if it played in a huge hall
+equalizer-effect-next-door = Party next door
+equalizer-effect-next-door-detail = Mostly bass, like a club through the wall
+equalizer-effect-lofi = Lo-fi
+equalizer-effect-lofi-detail = Tape warmth, a slight wobble and vinyl crackle
 equalizer-advanced = Advanced
 equalizer-simple = Simple
 equalizer-sound = Sound
@@ -30,14 +46,16 @@ equalizer-soloist-title = The equalizer does not apply to Spotify right now
 equalizer-soloist-detail = Soloist plays Spotify past Tafla, so nothing here changes how it sounds. Local files still go through the equalizer.
 equalizer-soloist-switch = Switch to High quality
 equalizer-spotify = Equalizer for Spotify
-equalizer-spotify-off = It is off, so Spotify plays without the equalizer. Turn it on and Spotify's sound goes through Tafla.
+equalizer-spotify-off = It is off, so Spotify plays without the equalizer and effects. Turn it on and Spotify's sound goes through Tafla.
 equalizer-spotify-active = The equalizer works on Spotify too.
+equalizer-spotify-active-effects = The effects work on Spotify too.
 equalizer-spotify-waiting = Once Spotify starts playing, its sound goes through the equalizer.
-equalizer-spotify-equalizer-off = Turn on the equalizer itself and it will work on Spotify too.
+equalizer-spotify-waiting-effects = Once Spotify starts playing, its sound goes through the effects.
+equalizer-spotify-equalizer-off = Turn on the equalizer itself or any effect and it will work on Spotify too.
 equalizer-spotify-direct = This does not work with a device under Direct to hardware. Pick another output device.
 equalizer-spotify-note = This is experimental. Windows' volume mixer will show Soloist turned almost all the way down, and that is intended.
 equalizer-spotify-failed-title = Tafla could not take over Spotify's sound
-equalizer-spotify-failed-detail = Spotify plays without the equalizer. To try again, turn the switch off and back on.
+equalizer-spotify-failed-detail = Spotify plays without the equalizer and effects. To try again, turn the switch off and back on.
 equalizer-tone-reset = Reset to 0 dB
 equalizer-preamp = Preamp
 equalizer-preamp-auto = Automatic

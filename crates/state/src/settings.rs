@@ -6,6 +6,7 @@
 //! [`AppSettings`] holds both and saves each on its own debounce, so a sidebar drag never
 //! rewrites the preferences file.
 
+mod effects;
 mod equalizer;
 mod file;
 mod legacy;
@@ -39,6 +40,7 @@ use ui::{
     Layout, Look, Mode, Pace, Pin, Rounding, RowSize, Sorting, Stillness, ThemeKind, ThemeOverrides,
 };
 
+use self::effects::Effects;
 use self::equalizer::{Profile, ProfileFiles};
 use crate::equalizer::DeviceRule;
 use crate::panels::{Item, Panels, StoredPanels};
@@ -471,6 +473,7 @@ struct Values {
     playback: Playback,
     output: Output,
     equalizer: Equalizer,
+    effects: Effects,
     library: Library,
     subsonic: Subsonic,
     lyrics: Lyrics,

@@ -12,7 +12,7 @@ use music::output::{DeviceInfo, Sample};
 use music::takeover::{self, Standing};
 use music::{Level, Normalisation, TrackSignal};
 
-use crate::{Equalizer, Outputs, Playback, PlaybackState};
+use crate::{Effects, Equalizer, Outputs, Playback, PlaybackState};
 
 /// How often the spectrum is read while watched, about sixty times a second. The analysis moves
 /// on every 32nd of its window, about 11 ms at 48 kHz, so every read has something new.
@@ -33,6 +33,7 @@ pub struct Signal {
     playback: Entity<Playback>,
     outputs: Entity<Outputs>,
     equalizer: Entity<Equalizer>,
+    effects: Entity<Effects>,
     /// The latest levels, `None` while nothing is loaded or before a window has filled.
     levels: Option<Vec<Level>>,
     path: Option<SignalPath>,
@@ -41,7 +42,7 @@ pub struct Signal {
     watched: Weak<()>,
     /// Wakes the watches resting while nothing plays, sent on the next change of playback.
     resting: Vec<oneshot::Sender<()>>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 /// Keeps the signal path read for as long as it is held, without the spectrum or the meter.
@@ -60,6 +61,7 @@ pub struct SignalPath {
     pub track: Option<TrackSignal>,
     /// The equalizer, while it is on.
     pub equalizer: Option<Equalizing>,
+    pub effects: bool,
     /// The volume as the slider shows it, from 0 to 1.
     pub level: f32,
     /// The gain the volume applies, 1 at full volume.
@@ -96,6 +98,7 @@ pub enum Change {
         to: u32,
     },
     Equalized,
+    Effected,
     /// The volume's gain as a factor.
     Volume(f32),
     Remixed {
@@ -115,7 +118,14 @@ impl SignalPath {
     /// the order it happens. Empty means bit-perfect from Sonora.
     pub fn changes(&self) -> Vec<Change> {
         if self.taken {
-            return vec![Change::Equalized];
+            let equalized = self.equalizer.is_some() || !self.effects;
+            return [
+                equalized.then_some(Change::Equalized),
+                self.effects.then_some(Change::Effected),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
         }
         if self.direct() {
             return vec![Change::Direct];
@@ -141,6 +151,9 @@ impl SignalPath {
             .is_some_and(|eq| eq.preamp_db != 0. || !eq.passes_through)
         {
             changes.push(Change::Equalized);
+        }
+        if self.effects {
+            changes.push(Change::Effected);
         }
         if self.volume != 1. {
             changes.push(Change::Volume(self.volume));
@@ -192,6 +205,7 @@ impl Signal {
         playback: Entity<Playback>,
         outputs: Entity<Outputs>,
         equalizer: Entity<Equalizer>,
+        effects: Entity<Effects>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
@@ -203,11 +217,13 @@ impl Signal {
             }),
             cx.observe(&outputs, |this, _, cx| this.follow_path(cx)),
             cx.observe(&equalizer, |this, _, cx| this.follow_path(cx)),
+            cx.observe(&effects, |this, _, cx| this.follow_path(cx)),
         ];
         Self {
             playback,
             outputs,
             equalizer,
+            effects,
             levels: None,
             path: None,
             watched: Weak::new(),
@@ -329,6 +345,7 @@ impl Signal {
         let playback = self.playback.read(cx);
         let outputs = self.outputs.read(cx);
         let eq = self.equalizer.read(cx);
+        let effected = self.effects.read(cx).heard().next().is_some();
         let active = takeover::standing() == Standing::Active && !playback.local_active();
         let path = playback.track_signal().map(|track| {
             let taken = active && track.is_none_or(|track| track.direct);
@@ -344,6 +361,7 @@ impl Signal {
             SignalPath {
                 track: track.cloned(),
                 equalizer,
+                effects: effected && !direct,
                 level: playback.volume(),
                 volume: playback.volume_gain(),
                 stream,
@@ -376,9 +394,10 @@ mod tests {
 
     #[test]
     fn a_path_taken_over_reads_as_equalized() {
-        let path = SignalPath {
+        let mut path = SignalPath {
             track: None,
             equalizer: None,
+            effects: false,
             level: 0.5,
             volume: 0.5,
             stream: None,
@@ -386,5 +405,7 @@ mod tests {
         };
         assert!(!path.direct());
         assert_eq!(path.changes(), [Change::Equalized]);
+        path.effects = true;
+        assert_eq!(path.changes(), [Change::Effected]);
     }
 }

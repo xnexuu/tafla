@@ -13,6 +13,7 @@ mod devices;
 mod discord;
 mod downloads;
 mod drm;
+mod effects;
 mod equalizer;
 mod folder;
 mod friends;
@@ -81,6 +82,7 @@ pub use downloads::{
     Active, Downloads, DownloadsChanged, Pending, Progress, Remaining, Subject, downloaded,
 };
 pub use drm::{CdmState, Drm};
+pub use effects::Effects;
 pub use equalizer::{DeviceRule, Equalizer, RuleDevice, Sound};
 pub use folder::FolderShuffle;
 pub use friends::{Friends, FriendsWatch};
@@ -325,6 +327,7 @@ pub struct Sonora {
     pub drm: Entity<Drm>,
     pub soloist: Entity<Soloist>,
     pub equalizer: Entity<Equalizer>,
+    pub effects: Entity<Effects>,
     pub library: Entity<Library>,
     pub links: Entity<Links>,
     pub listening: Entity<Listening>,
@@ -419,12 +422,14 @@ pub fn init(
     // Playback starts no engine until a provider is up, so the saved device is handed over
     // before any stream opens.
     let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
+    let effects = cx.new(|cx| Effects::new(settings.clone(), cx));
     let playback = cx.new(|cx| {
         Playback::new(
             session.clone(),
             queue.clone(),
             settings.clone(),
             &equalizer,
+            &effects,
             cx,
         )
     });
@@ -546,7 +551,15 @@ pub fn init(
         cx.new(|cx| PlaylistMembers::new(session.clone(), library.clone(), io.clone(), cx));
     let potoken = potoken::attach(cx);
     let challenges = challenge::attach(cx);
-    let signal = cx.new(|cx| Signal::new(playback.clone(), outputs.clone(), equalizer.clone(), cx));
+    let signal = cx.new(|cx| {
+        Signal::new(
+            playback.clone(),
+            outputs.clone(),
+            equalizer.clone(),
+            effects.clone(),
+            cx,
+        )
+    });
     let wake = cx.new(|cx| Wake::new(settings.clone(), playback.clone(), io.clone(), cx));
     let autostart = cx.new(|cx| Autostart::new(settings.clone(), io.clone(), cx));
     let devices = cx.new(|cx| {
@@ -622,6 +635,7 @@ pub fn init(
         drm,
         soloist,
         equalizer,
+        effects,
         library,
         links,
         listening,

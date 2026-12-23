@@ -54,6 +54,7 @@ pub fn start(
         .map(|spectrum| {
             let tools = Tools {
                 equalizer: config.equalizer.clone(),
+                effects: config.effects.clone(),
                 analyzer: config.analyzer.clone(),
                 spectrum,
                 meter: config.meter.clone(),

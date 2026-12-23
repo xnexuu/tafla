@@ -242,7 +242,7 @@ impl Equalizer {
         (shared.seq.load(Ordering::Relaxed) == start).then_some((start, snapshot))
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub(crate) fn enabled(&self) -> bool {
         self.0.enabled.load(Ordering::Relaxed)
     }

@@ -4,6 +4,7 @@ use std::thread::{JoinHandle, Thread};
 use std::time::Duration;
 
 use crate::audio::Meter;
+use crate::effects::Effects;
 use crate::equalizer::Equalizer;
 use crate::spectrum::{Analyzer, Spectrum};
 
@@ -48,9 +49,17 @@ pub fn standing() -> Standing {
 
 pub struct Tools {
     pub equalizer: Equalizer,
+    pub effects: Effects,
     pub analyzer: Analyzer,
     pub spectrum: Spectrum,
     pub meter: Meter,
+}
+
+impl Tools {
+    #[cfg(any(windows, test))]
+    fn shape(&self) -> bool {
+        self.equalizer.enabled() || self.effects.engaged()
+    }
 }
 
 #[derive(Clone)]
@@ -145,4 +154,34 @@ fn spawn(state: Arc<State>, tools: Tools) -> Option<JoinHandle<()>> {
 #[cfg(not(windows))]
 fn spawn(_state: Arc<State>, _tools: Tools) -> Option<JoinHandle<()>> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::effects::{Dose, Effect, EffectsWriter, SILENT};
+    use crate::equalizer::{Curve, EqualizerWriter};
+
+    #[test]
+    fn an_effect_alone_is_reason_enough_to_take_the_sound_over() {
+        let mut equalizer = EqualizerWriter::new(false, false, Curve::bands(&[]));
+        let mut effects = EffectsWriter::new(SILENT);
+        let tools = Tools {
+            equalizer: equalizer.reader(),
+            effects: effects.reader(),
+            analyzer: Analyzer::default(),
+            spectrum: Spectrum::new(),
+            meter: Meter::default(),
+        };
+        assert!(!tools.shape());
+        effects.set(Effect::Reverb, Dose::new(true, 0.));
+        assert!(tools.shape());
+        effects.set(Effect::Reverb, Dose::new(false, 0.5));
+        assert!(!tools.shape());
+        effects.set(Effect::Reverb, Dose::new(true, 0.5));
+        assert!(tools.shape());
+        effects.set(Effect::Reverb, Dose::new(false, 0.5));
+        equalizer.set_enabled(true);
+        assert!(tools.shape());
+    }
 }

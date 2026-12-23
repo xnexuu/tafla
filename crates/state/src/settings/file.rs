@@ -77,6 +77,11 @@ const SECTIONS: &[Section] = &[
         open: false,
     },
     Section {
+        table: "effects",
+        comment: "The sound effects and how strong each is, from 0 to 100",
+        open: false,
+    },
+    Section {
         table: "library",
         comment: "Local folders, offline mode and the tracks kept after they play",
         open: false,
@@ -545,6 +550,28 @@ mod tests {
         let text = write(&values, "").unwrap();
         assert!(text.contains("[equalizer]\nspotify = true"), "{text}");
         assert!(read(&text).unwrap().equalizer.spotify);
+    }
+
+    #[test]
+    fn effects_are_off_at_first_and_hand_edits_are_clamped() {
+        use music::effects::{Dose, Effect, SILENT};
+
+        let mut values = Values::default();
+        assert_eq!(values.effects.0, SILENT);
+        values.effects.0[Effect::Reverb as usize] = Dose::new(true, 0.55);
+        let text = write(&values, "").unwrap();
+        assert!(
+            text.contains("[effects]\nreverb = true\nreverb_strength = 55"),
+            "{text}"
+        );
+        assert_eq!(read(&text).unwrap().effects.0, values.effects.0);
+        assert!(unknown(&text).is_empty());
+
+        let edited = "[effects]\nlofi = true\nlofi_strength = 900\nnext_door_strength = -4\n";
+        let doses = read(edited).unwrap().effects.0;
+        assert_eq!(doses[Effect::LoFi as usize], Dose::new(true, 1.));
+        assert_eq!(doses[Effect::NextDoor as usize], Dose::new(false, 0.));
+        assert_eq!(read("[effects]\nlofi = 3\n").err(), Some(2));
     }
 
     #[test]
