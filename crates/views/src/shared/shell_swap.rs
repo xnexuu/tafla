@@ -5,6 +5,21 @@ use gpui::{AnyElement, App, Global, deferred};
 
 /// The shared flight name for the playing cover in both shells.
 pub(crate) const COVER_FLIGHT: &str = "playing-cover";
+pub(crate) const PANEL_FLIGHT: &str = "playing-panel-cover";
+
+struct PanelCover(bool);
+
+impl Global for PanelCover {}
+
+pub(crate) fn panel_shows_cover(shown: bool, cx: &mut App) {
+    if panel_cover(cx) != shown {
+        cx.set_global(PanelCover(shown));
+    }
+}
+
+pub(crate) fn panel_cover(cx: &App) -> bool {
+    cx.try_global::<PanelCover>().is_some_and(|panel| panel.0)
+}
 
 /// The direction of a shell transition, or its resting phase.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

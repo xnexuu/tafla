@@ -58,7 +58,7 @@ pub use header::SettingsHeader;
 use layout::section_title;
 pub(crate) use layout::{Layout, SettingsFrame};
 pub(crate) use rows::Row;
-pub(crate) use window::SettingsWindow;
+pub(crate) use window::{BarRaised, SettingsWindow, bar_raised};
 
 /// The space between two groups of a page.
 pub(super) const GROUPS: Pixels = px(40.);

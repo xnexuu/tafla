@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::f32::consts::TAU;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
@@ -38,6 +39,8 @@ const ICON: Pixels = px(16.);
 const BORDER: Pixels = px(1.);
 /// How small a swapped icon starts as it pops in.
 const POP_FROM: f32 = 0.6;
+const BEAT_FROM: f32 = 0.2;
+const ANSWERED: Duration = Duration::from_millis(1500);
 /// How far an icon on a belt travels between its place and where it has faded out.
 const BELT_TRAVEL: Pixels = px(14.);
 /// How close to the next icon the belt comes before it counts as there. A spring spends a
@@ -73,6 +76,8 @@ struct Shape {
     drawn: Option<f32>,
     icon: Option<SharedString>,
     pop: Sprung,
+    pressed: Option<Instant>,
+    beating: bool,
     /// The icon a swap replaced and how much of it is left, from 1 as it starts to shrink away.
     leaving: Option<(SharedString, Sprung)>,
     /// How many icons the belt was sent on by, one for each click not yet settled.
@@ -128,6 +133,7 @@ pub struct Button {
     turn: f32,
     /// Whether a swapped icon fades into the one it replaces in place, with no pop.
     blend: bool,
+    beats: bool,
     /// Whether a new icon takes the old one's place at once, with no swap at all.
     snap: bool,
     /// The side the icon leaves towards on a click, for a button whose icon rides a belt.
@@ -180,6 +186,7 @@ impl Button {
             frosted: false,
             turn: 0.,
             blend: false,
+            beats: false,
             snap: false,
             belt: None,
             hovered: None,
@@ -419,6 +426,11 @@ impl Button {
         self
     }
 
+    pub fn beating(mut self) -> Self {
+        self.beats = true;
+        self
+    }
+
     /// Swaps icons at once, for an icon that follows a value as it slides, where a swap on
     /// every step would keep the icon pulsing.
     pub fn snapping(mut self) -> Self {
@@ -537,6 +549,7 @@ impl RenderOnce for Button {
             frosted,
             turn,
             blend,
+            beats,
             snap,
             belt,
             hovered,
@@ -562,6 +575,8 @@ impl RenderOnce for Button {
                     drawn: None,
                     icon: icon.clone(),
                     pop: Sprung::at(1.),
+                    pressed: None,
+                    beating: false,
                     leaving: None,
                     sent: 0.,
                     belt: Sprung::at(0.),
@@ -738,7 +753,7 @@ impl RenderOnce for Button {
                 + parts.iter().flatten().copied().sum::<Pixels>()
                 + gap * (count - 1.)
         });
-        let (resizing, pop, leaving, inset, belted, glow) = {
+        let (resizing, pop, beating, leaving, inset, belted, glow) = {
             let mut shape = shape.read(cx).borrow_mut();
             if !tracked {
                 shape.glow.hover(false);
@@ -767,11 +782,18 @@ impl RenderOnce for Button {
             if shape.icon != icon {
                 if !snap && let (Some(old), Some(_)) = (shape.icon.clone(), icon.as_ref()) {
                     shape.pop.jump(0.);
+                    shape.beating =
+                        beats && shape.pressed.is_some_and(|at| at.elapsed() < ANSWERED);
                     shape.leaving = Some((old, Sprung::at(1.)));
                 }
                 shape.icon = icon.clone();
             }
-            let pop = shape.pop.follow(1., Springs::SWAP_IN, POP_REST, window, cx);
+            let beating = shape.beating;
+            let popping = match beating {
+                true => Springs::BEAT,
+                false => Springs::SWAP_IN,
+            };
+            let pop = shape.pop.follow(1., popping, POP_REST, window, cx);
             // A blend keeps the old icon for as long as the new one is coming in, so the two
             // always add up to solid strokes where they agree.
             let leaving = shape.leaving.as_mut().map(|(path, left)| {
@@ -809,7 +831,7 @@ impl RenderOnce for Button {
                 }
                 (side, at.fract())
             });
-            (resizing, pop, leaving, inset, belted, glow)
+            (resizing, pop, beating, leaving, inset, belted, glow)
         };
         // A node reaches the tree only with a role, and an icon-only button has
         // no label of its own, so its tooltip key doubles as the accessible
@@ -962,7 +984,16 @@ impl RenderOnce for Button {
                                 }),
                             ),
                             false => (
-                                glyph(path, tinted(pop), turn, popped(pop), still),
+                                glyph(
+                                    path,
+                                    tinted(pop),
+                                    turn,
+                                    match beating {
+                                        true => pop.max(BEAT_FROM),
+                                        false => popped(pop),
+                                    },
+                                    still,
+                                ),
                                 leaving.map(|(old, left)| {
                                     glyph(old, tinted(left), turn, popped(left), still)
                                 }),
@@ -1097,6 +1128,7 @@ impl RenderOnce for Button {
                     let shape = shape.clone();
                     this.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(move |event, window, cx| {
+                            shape.read(cx).borrow_mut().pressed = Some(Instant::now());
                             if belt.is_some() {
                                 shape.update(cx, |shape, cx| {
                                     shape.get_mut().sent += 1.;

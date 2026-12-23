@@ -4,8 +4,8 @@ use std::rc::Rc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, MouseButton, NavigationDirection, Pixels, Render, Size,
-    StyleRefinement, Window, anchored, div, point, px, size,
+    App, Context, Div, Entity, FocusHandle, Global, MouseButton, NavigationDirection, Pixels,
+    Render, Size, StyleRefinement, Window, anchored, div, point, px, size,
 };
 use i18n::t;
 use input::WORKSPACE_CONTEXT;
@@ -36,6 +36,7 @@ pub(crate) struct SettingsWindow {
     focus: FocusHandle,
     open: bool,
     entrance: Option<Entrance>,
+    leaving: Option<Entrance>,
     floated: Rc<Cell<bool>>,
 }
 
@@ -57,12 +58,17 @@ impl SettingsWindow {
             focus: cx.focus_handle(),
             open: false,
             entrance: None,
+            leaving: None,
             floated: Rc::default(),
         }
     }
 
     pub(crate) fn is_open(&self) -> bool {
         self.open
+    }
+
+    pub(crate) fn is_shown(&self) -> bool {
+        self.open || self.leaving.is_some()
     }
 
     pub(crate) fn follow(&mut self, destination: &Destination, cx: &mut Context<Self>) {
@@ -72,7 +78,10 @@ impl SettingsWindow {
         let open = destination.in_settings();
         if open != self.open {
             self.open = open;
-            self.entrance = (open && !cx.reduce_motion()).then(Entrance::start);
+            let moving = (!cx.reduce_motion()).then(Entrance::start);
+            self.entrance = moving.filter(|_| open);
+            self.leaving = moving.filter(|_| !open);
+            cx.set_global(BarRaised(self.is_shown()));
             self.settings.update(cx, |view, cx| view.set_open(open, cx));
         }
         if let Destination::Settings(page) = *destination {
@@ -111,6 +120,24 @@ impl SettingsWindow {
         }
     }
 
+    fn departing(&mut self, window: &Window, cx: &mut Context<Self>) -> f32 {
+        match self.leaving.filter(|leaving| leaving.running()) {
+            Some(leaving) => {
+                window.request_animation_frame();
+                leaving.hidden()
+            }
+            None => {
+                self.leaving = None;
+                window.on_next_frame(|window, cx| {
+                    cx.set_global(BarRaised(false));
+                    window.refresh();
+                });
+                cx.notify();
+                0.
+            }
+        }
+    }
+
     fn hidden(&mut self, window: &Window, cx: &Context<Self>) -> f32 {
         let Some(entrance) = self.entrance.filter(|_| !cx.reduce_motion()) else {
             self.entrance = None;
@@ -123,6 +150,15 @@ impl SettingsWindow {
         window.request_animation_frame();
         entrance.hidden()
     }
+}
+
+pub(crate) struct BarRaised(bool);
+
+impl Global for BarRaised {}
+
+pub(crate) fn bar_raised(window: &Window, cx: &App) -> bool {
+    cx.try_global::<BarRaised>().is_some_and(|raised| raised.0)
+        && clear_bar(window, cx) > Pixels::ZERO
 }
 
 fn stepping<E: InteractiveElement>(element: E) -> E {
@@ -144,9 +180,33 @@ impl Render for SettingsWindow {
         let bar = clear_bar(window, cx);
         let radius = panel_radius(cx);
         let corner = foot_radius(window, cx);
+        let blurred = blurring(cx) && effects();
+        let viewport = window.viewport_size();
+        let shade = |scrim: Div| {
+            scrim
+                .absolute()
+                .inset_0()
+                .rounded(corner)
+                .bg(match blurred {
+                    true => theme.overlay.opacity(DIM),
+                    false => theme.overlay,
+                })
+                .when(blurred, |scrim| scrim.backdrop_blur(BLUR))
+        };
+        if !self.open {
+            let left = self.departing(window, cx);
+            return anchored()
+                .position(point(Pixels::ZERO, Pixels::ZERO))
+                .child(
+                    div()
+                        .relative()
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .child(shade(div()).opacity(left)),
+                );
+        }
         let hidden = self.hidden(window, cx);
         let arriving = hidden > 0.;
-        let blurred = blurring(cx) && effects();
 
         let page = match router::trail(cx).read(cx).current() {
             Destination::Equalizer => self.equalizer.clone().into_any_element(),
@@ -169,18 +229,7 @@ impl Render for SettingsWindow {
 
         let scrim = Shield::new("settings-scrim")
             .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .bottom(bar)
-            .rounded_t(corner)
-            .when(bar == Pixels::ZERO, |scrim| scrim.rounded_b(corner))
-            .bg(match blurred {
-                true => theme.overlay.opacity(DIM),
-                false => theme.overlay,
-            })
-            .when(blurred, |scrim| scrim.backdrop_blur(BLUR))
-            .when(arriving, |scrim| scrim.opacity(1. - hidden))
+            .inset_0()
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.floated
                     .set(this.settings.read(cx).floats() || this.equalizer.read(cx).menu_open());
@@ -243,7 +292,6 @@ impl Render for SettingsWindow {
                     .layer_scale(1. - ZOOM * hidden)
             });
 
-        let viewport = window.viewport_size();
         anchored()
             .position(point(Pixels::ZERO, Pixels::ZERO))
             .child(
@@ -255,7 +303,8 @@ impl Render for SettingsWindow {
                     .items_center()
                     .justify_center()
                     .pb(bar)
-                    .child(Linger::new("settings-scrim-leave", stepping(scrim)).fading())
+                    .child(shade(div()).when(arriving, |shade| shade.opacity(1. - hidden)))
+                    .child(stepping(scrim))
                     .child(Linger::new("settings-window-leave", stepping(panel))),
             )
     }
@@ -272,7 +321,7 @@ pub(super) fn extent(window: &Window, cx: &App) -> Size<Pixels> {
     size(snapped(pane.width, window), snapped(pane.height, window))
 }
 
-fn clear_bar(window: &Window, cx: &App) -> Pixels {
+pub(crate) fn clear_bar(window: &Window, cx: &App) -> Pixels {
     let viewport = window.viewport_size();
     let bar = PlayerBar::height(window, cx);
     let holds = viewport.height - bar - cx.theme().metrics.inset * 2. >= LEAST;

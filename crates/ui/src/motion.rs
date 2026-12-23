@@ -79,7 +79,10 @@ impl Springs {
     pub const UNFOLD: SpringConfig = spring(0.33, 0.2);
 
     /// Moves artwork between the player bar and fullscreen without a bounce.
-    pub const ARTWORK_FLIGHT: SpringConfig = spring(0.32, 0.);
+    pub const ARTWORK_FLIGHT: SpringConfig = spring(0.44, 0.);
+    pub const COVER_TURN: SpringConfig = spring(0.5, 0.);
+    pub const LIVELY: SpringConfig = spring(0.32, 0.3);
+    pub const BEAT: SpringConfig = spring(0.42, 0.55);
 
     /// A whole shell arriving, such as the fullscreen player zooming in, at the listener's pace.
     pub fn shell() -> SpringConfig {

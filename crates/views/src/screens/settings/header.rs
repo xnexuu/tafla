@@ -1,5 +1,7 @@
 use gpui::prelude::*;
-use gpui::{Context, Corners, Entity, Pixels, Render, Window, div, px};
+use gpui::{
+    Context, Corners, Entity, Pixels, Render, Window, div, linear_color_stop, linear_gradient, px,
+};
 use i18n::t;
 use router::{SettingsTab, navigate};
 use state::Sonora;
@@ -12,6 +14,7 @@ use crate::screens::equalizer::EqualizerView;
 /// How far the rows are blurred where they pass under the header. One blur pass serves every
 /// strip, so this is also the widest the haze gets.
 const BLUR: Pixels = px(1.);
+const SOLID: f32 = 0.84;
 
 pub struct SettingsHeader {
     view: Entity<SettingsView>,
@@ -113,6 +116,20 @@ impl Render for SettingsHeader {
                     equalizer.update(cx, |_, cx| cx.notify());
                 }
             })
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(layout.top)
+                    .rounded_t(panel_radius(cx))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(theme.popover, SOLID),
+                        linear_color_stop(theme.popover.opacity(0.), 1.),
+                    )),
+            )
             .child(veil(
                 VeilEdge::Top,
                 VeilRamp::Steep,

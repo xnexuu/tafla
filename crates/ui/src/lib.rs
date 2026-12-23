@@ -17,6 +17,7 @@ mod glass;
 mod glide;
 mod hint;
 mod hold;
+mod icon_swap;
 mod info_card;
 mod inline_links;
 mod input;
@@ -103,6 +104,7 @@ pub use glass::{BAR_FILL, GLASS_BLUR, GLASS_FILL, Glass, blurring, popover_fill}
 pub use glide::{Glide, ScrollPosition, scrolling};
 pub use hint::Hint;
 pub use hold::{Held, Hold, held};
+pub use icon_swap::IconSwap;
 pub use info_card::{Fact, InfoCard};
 pub use inline_links::{InlineLink, InlineLinks};
 pub use input::{

@@ -94,6 +94,7 @@ const SEEK_SNAP: Duration = Duration::from_millis(100);
 const PRELOAD_BEFORE_END: Duration = Duration::from_secs(10);
 const SKIP_DEBOUNCE: Duration = Duration::from_millis(250);
 const RESTART_WINDOW: Duration = Duration::from_secs(3);
+const TURNED_BACK: Duration = Duration::from_secs(2);
 /// How long a radio station has to have played before its end counts as a dropped connection
 /// worth tuning in to again.
 const LIVE_RETUNE_AFTER: Duration = Duration::from_secs(10);
@@ -758,6 +759,7 @@ pub struct Playback {
     /// last, for the signal path.
     signals: VecDeque<(TrackId, TrackSignal)>,
     repeat: Repeat,
+    went_back: Option<Instant>,
     radio: bool,
     /// The track the current similar-tracks suggestions were drawn from.
     seeded: Option<TrackId>,
@@ -973,6 +975,7 @@ impl Playback {
             analyzer: Analyzer::default(),
             signals: VecDeque::new(),
             repeat,
+            went_back: None,
             radio,
             seeded: None,
             station: None,
@@ -2451,7 +2454,12 @@ impl Playback {
     }
 
     /// Skips to the next playable track.
+    pub fn went_back(&self) -> bool {
+        self.went_back.is_some_and(|at| at.elapsed() < TURNED_BACK)
+    }
+
     pub fn next(&mut self, cx: &mut Context<Self>) {
+        self.went_back = None;
         if self.steer_shown(
             |devices, remote, cx| devices.skip_device(&remote.device.id, true, cx),
             cx,
@@ -3111,6 +3119,7 @@ impl Playback {
     }
 
     pub fn previous(&mut self, cx: &mut Context<Self>) {
+        self.went_back = Some(Instant::now());
         if self.steer_shown(
             |devices, remote, cx| {
                 let state = &remote.state;

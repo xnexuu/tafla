@@ -1,9 +1,9 @@
 use gpui::accesskit::Toggled;
 use gpui::prelude::*;
-use gpui::{App, Entity, SharedString, Window, div, svg};
+use gpui::{App, Entity, SharedString, Window, div};
 use i18n::t;
 use state::{Held, ListenMode, Playback, Repeat, Shuffle, Sonora};
-use ui::{ActiveTheme as _, Button, Side};
+use ui::{ActiveTheme as _, Button, IconSwap, Side};
 
 use crate::chrome::NextPeek;
 use crate::shared::ambient;
@@ -81,6 +81,7 @@ impl RenderOnce for LikeButton {
                 true => theme.primary,
                 false => theme.muted_foreground,
             })
+            .when(saved, Button::beating)
             .when(self.frosted, Button::frosted)
             .disabled(!self.known || station)
             .when(station, |button| button.invisible())
@@ -208,13 +209,11 @@ pub(crate) fn toggle(
         .when(frosted, Button::frosted)
         .map(|button| match big {
             true => button.icon(icon),
-            false => button.size(side).px_0().rounded_full().leading(
-                svg()
-                    .path(icons::path(icon))
-                    .flex_none()
-                    .size(side * PLAY_GLYPH)
-                    .text_color(ink),
-            ),
+            false => button
+                .size(side)
+                .px_0()
+                .rounded_full()
+                .leading(IconSwap::new("play-glyph", icon, side * PLAY_GLYPH, ink)),
         })
         .tooltip_above(tooltip)
         .disabled(idle)

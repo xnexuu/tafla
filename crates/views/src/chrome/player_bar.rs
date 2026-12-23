@@ -29,11 +29,12 @@ use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{jam, members};
 use crate::chrome::{panel_radius, row_radius};
 use crate::shared::ahead::LinkAhead as _;
+use crate::shared::cover_turn::CoverTurn;
 use crate::shared::menus::ItemMenu;
 use crate::shared::now_playing::track_details;
 use crate::shared::pins::Pinned as _;
 use crate::shared::seek::moved;
-use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
+use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap, panel_cover};
 use crate::shared::transport::{PLAY_SIDE, Transport};
 use crate::shared::volume::{RisingVolume, VolumeHost, rising_volume, volume_slider};
 
@@ -567,7 +568,7 @@ impl PlayerBar {
     fn artwork(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme();
         let artwork = Self::cover(window, cx);
-        let away = ShellSwap::global(cx).away;
+        let away = ShellSwap::global(cx).away && !panel_cover(cx);
         let shown = self.playback.read(cx).shown_track(cx);
         let track = shown.as_ref();
         let cover = track.and_then(|track| track.cover.clone());
@@ -610,9 +611,15 @@ impl PlayerBar {
                 Flight::new(
                     "now-playing-cover",
                     div().when(away, |this| this.invisible()).child(
-                        Artwork::new(cover)
-                            .size(artwork)
-                            .when_some(rounded, Artwork::corner_radius),
+                        CoverTurn::new(
+                            "bar-cover-turn",
+                            cover.clone(),
+                            artwork,
+                            Artwork::new(cover)
+                                .size(artwork)
+                                .when_some(rounded, Artwork::corner_radius),
+                        )
+                        .radius(rounded),
                     ),
                 )
                 .seen_as(COVER_FLIGHT)

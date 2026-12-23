@@ -1710,9 +1710,9 @@ impl Render for Root {
                         .when_some(radius, |this, radius| this.rounded(radius)),
                 })
         });
-        let settings = self
-            .settings_shown(cx)
-            .then(|| self.screens.settings.clone());
+        let settings = (matches!(self.view, RootView::Workspace)
+            && self.screens.settings.read(cx).is_shown())
+        .then(|| self.screens.settings.clone());
         let toasts = deferred(self.toasts.clone()).with_priority(TOAST_LAYER);
         let toasts = match settings.is_some() {
             true => deferred(toasts),

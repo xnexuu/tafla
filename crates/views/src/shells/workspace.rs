@@ -20,6 +20,7 @@ use crate::chrome::{
     AppNotice, Chrome, Footing, Held, PlayerBar, Question, SidebarLeft, SidebarRight, SwipeCue,
     TitleBarOptions, foot_radius, panel_radius,
 };
+use crate::screens::settings::{BarRaised, bar_raised};
 use crate::shells::Shell;
 
 /// How close in pixels a sliding sidebar has to come to its width to count as landed.
@@ -30,6 +31,7 @@ const SLIDE: Duration = Duration::from_millis(200);
 /// from where the pointer held it, has to come to its end to count as landed.
 const SHIFT_REST: f32 = 0.002;
 const PAGE_FILL: f32 = 0.4;
+const RAISED: usize = 1;
 
 pub(crate) struct Workspace {
     sidebar: Entity<SidebarLeft>,
@@ -104,6 +106,7 @@ impl Workspace {
         cx.observe(&sidebar_right, |_, _, cx| cx.notify()).detach();
         let settings = Sonora::global(cx).settings.clone();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        cx.observe_global::<BarRaised>(|_, cx| cx.notify()).detach();
 
         Self {
             sidebar,
@@ -370,23 +373,36 @@ impl Workspace {
         )
     }
 
-    pub(super) fn bar(&self, island: Option<(Pixels, Pixels)>, window: &Window, cx: &App) -> Div {
-        div()
+    pub(super) fn bar(
+        &self,
+        island: Option<(Pixels, Pixels)>,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let raised = bar_raised(window, cx);
+        let bar = div()
             .relative()
             .map(|bar| match island {
                 Some((left, width)) => bar.absolute().bottom_0().left(left).w(width),
                 None => bar,
             })
-            .child(
-                self.player_bar
-                    .clone()
-                    .cached(
-                        StyleRefinement::default()
-                            .w_full()
-                            .h(PlayerBar::height(window, cx)),
-                    )
-                    .island(),
-            )
+            .map(|bar| match raised {
+                true => bar.child(self.player_bar.clone()),
+                false => bar.child(
+                    self.player_bar
+                        .clone()
+                        .cached(
+                            StyleRefinement::default()
+                                .w_full()
+                                .h(PlayerBar::height(window, cx)),
+                        )
+                        .island(),
+                ),
+            });
+        match raised {
+            true => deferred(bar).with_priority(RAISED).into_any_element(),
+            false => bar.into_any_element(),
+        }
     }
 
     pub(super) fn cue(&self) -> Entity<SwipeCue> {

@@ -13,16 +13,18 @@ use music::{Artist, ItemId, Track};
 use router::{Destination, Link as _};
 use state::{ArtistDetail, Io, LyricsState, Playback, Sonora};
 use ui::{
-    ActiveTheme as _, Artwork, Glass as _, InlineLinks, LEADING, Label, Scrollbar, Scroller,
-    Tails as _, Text, cover_palette, snapped,
+    ActiveTheme as _, Artwork, Flight, Glass as _, InlineLinks, LEADING, Label, Scrollbar,
+    Scroller, Tails as _, Text, cover_palette, snapped,
 };
 
 use super::centre_lyrics;
 use crate::chrome::{Chrome, softened};
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::cover_turn::CoverTurn;
 use crate::shared::format;
 use crate::shared::now_playing::title_page;
+use crate::shared::shell_swap::{PANEL_FLIGHT, ShellSwap, panel_cover};
 use crate::shared::transport::LikeButton;
 
 const PAD: Pixels = px(14.);
@@ -201,6 +203,29 @@ impl PlayingPanel {
             true => t!("song-view-album"),
             false => SharedString::from(track.album.clone()),
         };
+        let away = ShellSwap::global(cx).away && panel_cover(cx);
+        let art = div()
+            .relative()
+            .size(side)
+            .child(
+                Artwork::new(track.cover.clone())
+                    .size(side)
+                    .corner_radius(radius),
+            )
+            .when_some(large.clone(), |this, large| {
+                this.child(
+                    Artwork::new(Some(large))
+                        .size(side)
+                        .corner_radius(radius)
+                        .overlay()
+                        .absolute()
+                        .top_0()
+                        .left_0(),
+                )
+            });
+        let turn = CoverTurn::new("panel-cover-turn", track.cover.clone(), side, art)
+            .best(large.map(SharedString::from))
+            .radius(Some(radius));
 
         div()
             .id("playing-cover")
@@ -212,21 +237,16 @@ impl PlayingPanel {
                     .link_ahead(Destination::Album(album.text().into()))
             })
             .child(
-                Artwork::new(track.cover.clone())
-                    .size(side)
-                    .corner_radius(radius),
-            )
-            .when_some(large, |this, large| {
-                this.child(
-                    Artwork::new(Some(large))
+                Flight::new(
+                    "playing-panel-flight",
+                    div()
                         .size(side)
-                        .corner_radius(radius)
-                        .overlay()
-                        .absolute()
-                        .top_0()
-                        .left_0(),
+                        .when(away, |this| this.invisible())
+                        .child(turn),
                 )
-            })
+                .seen_as(PANEL_FLIGHT)
+                .follows(false),
+            )
             .into_any_element()
     }
 

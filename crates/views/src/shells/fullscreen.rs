@@ -28,13 +28,14 @@ use ui::{
 
 use crate::chrome::{
     Aside, BarParts, COVER_GAP, Footing, PerchMoved, PlayerBar, SessionsButton, TitleBarOptions,
-    Volume, jam, members,
+    Volume, jam, members, softened,
 };
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::cover_turn::CoverTurn;
 use crate::shared::menus::{CardMenu, ItemMenu};
 use crate::shared::now_playing::{title_page, track_details};
 use crate::shared::seek::{EndClock, SeekTime, clock_ems, moved};
-use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
+use crate::shared::shell_swap::{COVER_FLIGHT, PANEL_FLIGHT, Phase, ShellSwap, panel_cover};
 use crate::shared::transport::{LikeButton, Transport};
 use crate::shared::visualizer::{SpectrumLook, SpectrumView, VisualizerDrive, wave_only};
 use crate::shared::volume::{
@@ -56,6 +57,7 @@ const COVER_TALL_TIGHT_REST: f32 = 0.72;
 const COVER_MIN: f32 = 96.;
 const COVER_MAX: f32 = 520.;
 const COVER_MAX_REST: f32 = 560.;
+const PANEL_COVER_RADIUS: Pixels = px(22.);
 const COVER_LAYER_PAD: f32 = 2.;
 /// The page's own `gap_5`, bottom padding and the meta block's `gap_1`, in rems, so the cover can be
 /// fitted against the room actually left over. GPUI's spacing scale is a quarter rem a step.
@@ -707,7 +709,15 @@ impl FullscreenView {
         // scales it between two sizes of its own, so it keeps its own corners the whole way.
         // Below `Room::Wide` a panel shrinks it into the corner of the bar, so there it comes
         // back from that cover's tight corners too.
-        let (tight, round) = (Artwork::rounding(cx), cx.theme().radius * 2.);
+        let home = match !narrow && panel_cover(cx) {
+            true => PANEL_FLIGHT,
+            false => COVER_FLIGHT,
+        };
+        let round = cx.theme().radius * 2.;
+        let tight = match home {
+            PANEL_FLIGHT => softened(PANEL_COVER_RADIUS, cx),
+            _ => Artwork::rounding(cx),
+        };
         let zoom = self.cover_zoom.get();
         let radius = match (self.on_show, self.switch.is_some()) {
             (true, true) if !narrow => zoom.radius(round, round),
@@ -747,17 +757,11 @@ impl FullscreenView {
         let full = self.full.clone();
         let revision = self.revision;
         let waiting = !local && album.is_some() && cover_large.is_none();
+        let turning = small.clone();
+        let best = full.clone().or_else(|| large.clone());
 
-        // As the player opens, its cover comes into view with the rest of it while it flies. Below
-        // `Room::Wide` it is the bar's own cover rising whole out of the bar beside controls that
-        // stay put.
-        let fade = match narrow {
-            true => 1.,
-            false => ShellSwap::global(cx).fade,
-        };
         let cover = div()
             .id("fullscreen-artwork")
-            .when(fade < 1., |this| this.opacity(fade))
             .relative()
             .size(layout_side)
             .flex_none()
@@ -784,34 +788,48 @@ impl FullscreenView {
                     .left(inset)
                     .size(raster_side + pad * 2.)
                     .child(
-                        div().absolute().top(pad).left(pad).child(
-                            Artwork::new(small)
-                                .size(raster_side)
-                                .corner_radius(radius)
-                                .soft(waiting),
-                        ),
-                    )
-                    .children(
-                        [("cover-large", large), ("cover-full", full)]
-                            .into_iter()
-                            .filter_map(|(layer, url)| {
-                                let url = url?;
-                                Some(
-                                    div()
-                                        .absolute()
-                                        .top(pad)
-                                        .left(pad)
-                                        .child(
-                                            Artwork::new(Some(url))
-                                                .size(raster_side)
-                                                .corner_radius(radius)
-                                                .overlay(),
-                                        )
-                                        .motion((layer, revision), Motion::Slow, |art, t| {
-                                            art.opacity(t)
-                                        }),
+                        CoverTurn::new(
+                            "fullscreen-cover-turn",
+                            turning,
+                            raster_side,
+                            div()
+                                .size_full()
+                                .child(
+                                    div().absolute().top(pad).left(pad).child(
+                                        Artwork::new(small)
+                                            .size(raster_side)
+                                            .corner_radius(radius)
+                                            .soft(waiting),
+                                    ),
                                 )
-                            }),
+                                .children(
+                                    [("cover-large", large), ("cover-full", full)]
+                                        .into_iter()
+                                        .filter_map(|(layer, url)| {
+                                            let url = url?;
+                                            Some(
+                                                div()
+                                                    .absolute()
+                                                    .top(pad)
+                                                    .left(pad)
+                                                    .child(
+                                                        Artwork::new(Some(url))
+                                                            .size(raster_side)
+                                                            .corner_radius(radius)
+                                                            .overlay(),
+                                                    )
+                                                    .motion(
+                                                        (layer, revision),
+                                                        Motion::Slow,
+                                                        |art, t| art.opacity(t),
+                                                    ),
+                                            )
+                                        }),
+                                ),
+                        )
+                        .best(best)
+                        .radius(Some(radius))
+                        .inset(pad),
                     ),
             );
         // The cover flies in from the player bar as fullscreen opens, and slides and grows to
@@ -826,10 +844,10 @@ impl FullscreenView {
             .transfer_spring(Springs::ARTWORK_FLIGHT)
             .lands_from(match narrow && self.switch.is_some() {
                 true => STRIP_FLIGHT,
-                false => COVER_FLIGHT,
+                false => home,
             })
             // Once the player closes, its cover flies back down onto the player bar's.
-            .heads_to((!self.on_show).then_some(COVER_FLIGHT))
+            .heads_to((!self.on_show).then_some(home))
             .reports(self.cover_zoom.clone())
             .follows(self.switch.is_some())
             .reach((raster_side - layout_side) / 2. + pad)

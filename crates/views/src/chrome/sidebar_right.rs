@@ -7,6 +7,7 @@ use ui::{ActiveTheme as _, Entrance, Glass as _, MIN_CONTENT, Panel, Room, Side,
 use crate::chrome::aside::friends::FriendsPanel;
 use crate::chrome::aside::playing::PlayingPanel;
 use crate::chrome::{Aside, Comments, Members};
+use crate::shared::shell_swap::panel_shows_cover;
 
 const MIN_WIDTH: Pixels = px(240.);
 const MAX_WIDTH: Pixels = px(560.);
@@ -324,6 +325,8 @@ impl Render for SidebarRight {
         if std::mem::replace(&mut self.roomy, roomy) != roomy {
             self.attend(cx);
         }
+        let shows_cover = self.open && roomy && self.drawn(cx) == SideTab::Playing;
+        panel_shows_cover(shows_cover, cx);
         if !(self.open && roomy) && self.resize.shown == Pixels::ZERO {
             return div().into_any_element();
         }
