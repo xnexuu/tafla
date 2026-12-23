@@ -107,6 +107,15 @@ equalizer-import-too-many = Nie zaimportowano: { $count ->
     }, więcej niż mieści profil
 equalizer-import-too-large = Nie zaimportowano: tekst ma ponad 1 MB, za dużo jak na profil korektora
 equalizer-filter-limit = Profil mieści do { $max } filtrów.
+equalizer-code-menu = Kody brzmień
+equalizer-code-copy = Kopiuj kod brzmienia
+equalizer-code-paste = Wklej kod brzmienia
+equalizer-code-copied = Skopiowano kod brzmienia
+equalizer-code-pasted = Dodano brzmienie { $name }
+equalizer-code-pasted-effects = Dodano brzmienie { $name } i włączono jego efekty
+equalizer-code-missing = W schowku nie ma kodu brzmienia
+equalizer-code-newer = Ten kod pochodzi z nowszej Tafli. Zaktualizuj ją, żeby go użyć.
+equalizer-code-damaged = Ten kod brzmienia jest uszkodzony albo niepełny
 equalizer-paste-empty = Schowek nie zawiera tekstu
 equalizer-copied = Skopiowano profil jako tekst Equalizer APO
 equalizer-exported = Wyeksportowano profil

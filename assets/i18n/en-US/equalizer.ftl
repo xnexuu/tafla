@@ -101,6 +101,15 @@ equalizer-import-too-many = Not imported: { $count ->
     }, more than a profile holds
 equalizer-import-too-large = Not imported: the text is over 1 MB, too large for an equalizer profile
 equalizer-filter-limit =A profile holds up to { $max } filters.
+equalizer-code-menu = Sound codes
+equalizer-code-copy = Copy sound code
+equalizer-code-paste = Paste sound code
+equalizer-code-copied = Copied the sound code
+equalizer-code-pasted = Added the sound { $name }
+equalizer-code-pasted-effects = Added the sound { $name } and turned on its effects
+equalizer-code-missing = The clipboard holds no sound code
+equalizer-code-newer = This sound code is from a newer Tafla. Update to use it.
+equalizer-code-damaged = This sound code is damaged or incomplete
 equalizer-paste-empty = The clipboard holds no text
 equalizer-copied = Copied the profile as Equalizer APO text
 equalizer-exported = Exported the profile

@@ -93,6 +93,7 @@ impl Equalizer {
     }
 
     fn hear(&mut self, curve: Curve, cx: &mut Context<Self>) {
+        self.glide_store = None;
         self.writer.set_curve(curve, Edit::Replace);
         self.overload.settle(std::time::Instant::now());
         cx.notify();

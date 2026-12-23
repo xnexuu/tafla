@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Roll a random equalizer sound with Surprise me.
+- Share an equalizer sound as a one-line code.
 - See which other device plays, and bring music back here.
 - Pick the Capsule style in Appearance for a plain page under floating glass.
 - Smart shuffle mixes recommended songs into playlists and your liked songs.

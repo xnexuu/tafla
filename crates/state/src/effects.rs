@@ -61,6 +61,16 @@ impl Effects {
         self.save(cx);
     }
 
+    pub fn take(&mut self, carried: &[(Effect, f32)], cx: &mut Context<Self>) {
+        if carried.is_empty() {
+            return;
+        }
+        for &(effect, strength) in carried {
+            self.writer.set(effect, Dose::new(true, strength));
+        }
+        self.save(cx);
+    }
+
     pub fn glide_strength(&mut self, effect: Effect, strength: f32, cx: &mut Context<Self>) {
         let dose = self.dose(effect);
         let glided = Dose::new(dose.on(), strength);
