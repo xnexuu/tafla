@@ -1,5 +1,5 @@
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
@@ -230,7 +230,10 @@ impl Pins {
         let pinned = self.dragged(cx);
         let mut rest = self.shelved(false, cx);
         rest.retain(|pin| !pinned.iter().any(|held| held.same(pin)));
-        self.lay_out(&mut rest, cx);
+        match self.sorted(cx) {
+            true => self.lay_out(&mut rest, cx),
+            false => arrange(&mut rest, self.settings.read(cx).shelf_order(), shelf_key),
+        }
         rest
     }
 
@@ -387,6 +390,37 @@ impl Pins {
         self.changed(cx);
     }
 
+    pub fn shelves(&self, pin: &Pin, cx: &App) -> bool {
+        self.shelved(false, cx).iter().any(|held| held.same(pin))
+    }
+
+    pub fn shelve(&mut self, pin: Pin, gap: usize, cx: &mut Context<Self>) {
+        if !self.shelves(&pin, cx) {
+            return;
+        }
+        self.settle(cx);
+        let shown: Vec<String> = self.library(cx).iter().map(shelf_key).collect();
+        let order = moved(shown, shelf_key(&pin), gap);
+        self.keep_order(order, cx);
+        if self.holds(&pin, cx)
+            && let Some(slug) = self.slug_of(&pin, cx)
+        {
+            self.settings
+                .update(cx, |settings, cx| settings.unpin(slug, &pin, cx));
+            self.tell(&pin, false, cx);
+        }
+        self.changed(cx);
+    }
+
+    fn keep_order(&self, mut order: Vec<String>, cx: &mut Context<Self>) {
+        let known: HashSet<String> = order.iter().cloned().collect();
+        self.settings.update(cx, |settings, cx| {
+            let absent = settings.shelf_order().iter();
+            order.extend(absent.filter(|key| !known.contains(*key)).cloned());
+            settings.set_shelf_order(order, cx);
+        });
+    }
+
     /// Unpins and reports it in a toast whose Undo pins it back into the same slot.
     pub fn unpin(&mut self, pin: Pin, cx: &mut Context<Self>) {
         let Some(slug) = self.slug_of(&pin, cx) else {
@@ -491,6 +525,8 @@ impl Pins {
             return;
         }
         let shown = self.entries(cx);
+        let rest = self.library(cx).iter().map(shelf_key).collect();
+        self.keep_order(rest, cx);
         let slugs = self.slugs(cx);
         self.settings.update(cx, |settings, cx| {
             settings.rearrange(&shown, &slugs, cx);
@@ -597,6 +633,34 @@ impl Pins {
         });
         self.changed(cx);
     }
+}
+
+fn shelf_key(pin: &Pin) -> String {
+    format!("{}:{}", pin.kind.key(), pin.id)
+}
+
+fn arrange<T>(items: &mut [T], order: &[String], key: impl Fn(&T) -> String) {
+    if order.is_empty() {
+        return;
+    }
+    let places: HashMap<&str, usize> = order
+        .iter()
+        .enumerate()
+        .map(|(place, key)| (key.as_str(), place + 1))
+        .collect();
+    items.sort_by_cached_key(|item| places.get(key(item).as_str()).copied().unwrap_or(0));
+}
+
+fn moved(mut shown: Vec<String>, key: String, gap: usize) -> Vec<String> {
+    let mut gap = gap.min(shown.len());
+    if let Some(from) = shown.iter().position(|held| *held == key) {
+        shown.remove(from);
+        if from < gap {
+            gap -= 1;
+        }
+    }
+    shown.insert(gap, key);
+    shown
 }
 
 /// A station's pin named and pictured as the station list has it, or as it played before any
@@ -714,7 +778,7 @@ fn target_kind(kind: PinKind) -> Option<PinTargetKind> {
 
 #[cfg(test)]
 mod tests {
-    use super::pin_of;
+    use super::{arrange, moved, pin_of};
     use music::{ItemId, PinTarget, PinTargetKind};
     use ui::PinKind;
 
@@ -735,5 +799,30 @@ mod tests {
         assert_eq!(pin.kind, PinKind::Album);
         assert_eq!(pin.id, "4aB");
         assert!(pin_of(&item("4aB", PinTargetKind::Show)).is_none());
+    }
+
+    fn keys(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_dragged_entry_lands_in_the_gap_it_was_dropped_in() {
+        let shown = keys(&["a", "b", "c"]);
+        assert_eq!(moved(shown.clone(), "a".into(), 2), ["b", "a", "c"]);
+        assert_eq!(moved(shown.clone(), "a".into(), 3), ["b", "c", "a"]);
+        assert_eq!(moved(shown.clone(), "c".into(), 0), ["c", "a", "b"]);
+        assert_eq!(moved(shown.clone(), "b".into(), 1), ["a", "b", "c"]);
+        assert_eq!(moved(shown, "pinned".into(), 1), ["a", "pinned", "b", "c"]);
+    }
+
+    #[test]
+    fn a_kept_order_holds_and_leads_with_what_is_new() {
+        let mut items = keys(&["a", "new", "b", "c"]);
+        arrange(&mut items, &keys(&["c", "a", "gone", "b"]), Clone::clone);
+        assert_eq!(items, ["new", "c", "a", "b"]);
+
+        let mut untouched = keys(&["b", "a"]);
+        arrange(&mut untouched, &[], Clone::clone);
+        assert_eq!(untouched, ["b", "a"]);
     }
 }

@@ -1253,6 +1253,7 @@ struct StateValues {
     filters: HashMap<String, HashMap<String, FilterValue>>,
     views: HashMap<String, Mode>,
     pinned: Vec<Held>,
+    shelf_order: Vec<String>,
     sidebar_pinned_open: bool,
     sidebar_full_library: bool,
     sidebar_pin_sort: String,
@@ -1300,6 +1301,7 @@ impl Default for StateValues {
             filters: HashMap::new(),
             views: HashMap::new(),
             pinned: Vec::new(),
+            shelf_order: Vec::new(),
             sidebar_pinned_open: false,
             sidebar_full_library: false,
             sidebar_pin_sort: String::new(),
@@ -3064,6 +3066,15 @@ impl AppSettings {
 
     pub fn sidebar_pin_sort(&self) -> Option<PinSort> {
         PinSort::from_id(&self.state.sidebar_pin_sort)
+    }
+
+    pub fn shelf_order(&self) -> &[String] {
+        &self.state.shelf_order
+    }
+
+    pub fn set_shelf_order(&mut self, order: Vec<String>, cx: &mut Context<Self>) {
+        self.state.shelf_order = order;
+        self.schedule_state_save(cx);
     }
 
     pub fn sidebar_pin_reversed(&self) -> bool {

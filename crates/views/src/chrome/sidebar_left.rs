@@ -105,6 +105,7 @@ pub(crate) struct SidebarLeft {
     narrowed: Option<Narrow>,
     dropping: bool,
     drop_gap: Option<usize>,
+    shelf_gap: Option<usize>,
     /// The playlist a dragged song is held over, which takes the song instead of a new pin.
     drop_into: Option<Pin>,
     playback: Entity<Playback>,
@@ -174,6 +175,7 @@ impl SidebarLeft {
             narrowed: None,
             dropping: false,
             drop_gap: None,
+            shelf_gap: None,
             drop_into: None,
             playback,
             pins,
@@ -606,9 +608,14 @@ impl SidebarLeft {
                         Entry::Shelved(at) => rest.get(at),
                     };
                     match pin {
-                        Some(pin) => {
-                            this.pin_row(entry, pin.clone(), held, (index, count), window, cx)
-                        }
+                        Some(pin) => this.pin_row(
+                            entry,
+                            pin.clone(),
+                            (held, rest.len()),
+                            (index, count),
+                            window,
+                            cx,
+                        ),
                         None => div().into_any_element(),
                     }
                 }))
@@ -654,7 +661,7 @@ impl SidebarLeft {
         &self,
         entry: Entry,
         pin: Pin,
-        count: usize,
+        (count, shelved): (usize, usize),
         place: (usize, usize),
         window: &Window,
         cx: &mut Context<Self>,
@@ -683,7 +690,13 @@ impl SidebarLeft {
         let edge = match (self.drop_gap, slot) {
             (Some(gap), Some(index)) if gap == index => Some(Edge::Above),
             (Some(gap), Some(index)) if gap == count && index + 1 == count => Some(Edge::Below),
-            _ => None,
+            _ => match (self.shelf_gap, entry) {
+                (Some(gap), Entry::Shelved(index)) if gap == index => Some(Edge::Above),
+                (Some(gap), Entry::Shelved(index)) if gap == index + 1 && gap == shelved => {
+                    Some(Edge::Below)
+                }
+                _ => None,
+            },
         };
 
         // a folder has no origin, so its row only opens
@@ -778,7 +791,10 @@ impl SidebarLeft {
             })
             .on_drag_move(
                 cx.listener(move |this, event: &DragMoveEvent<DraggedPin>, _, cx| {
-                    let at = slot.unwrap_or_default();
+                    let at = match entry {
+                        Entry::Pinned(index) | Entry::Shelved(index) => index,
+                        Entry::Liked => 0,
+                    };
                     let Some(gap) = drop_gap(event.bounds, event.event.position, at) else {
                         // A fast move can skip the edges, so the row lets go of its aim itself.
                         if this.drop_into.as_ref() == Some(&target) {
@@ -791,14 +807,20 @@ impl SidebarLeft {
                     let into = (drop_into(event.bounds, event.event.position)
                         && this.accepts(dragged, &target, cx))
                     .then(|| target.clone());
-                    let gap = match (&into, dragged.is_group(), entry) {
-                        (Some(_), _, _) | (None, true, _) => None,
-                        (None, false, Entry::Pinned(_)) => Some(gap),
-                        (None, false, Entry::Liked) => Some(0),
-                        (None, false, Entry::Shelved(_)) => Some(count),
+                    let (gap, shelf) = match (&into, dragged.is_group(), entry) {
+                        (Some(_), _, _) | (None, true, _) => (None, None),
+                        (None, false, Entry::Pinned(_)) => (Some(gap), None),
+                        (None, false, Entry::Liked) => (Some(0), None),
+                        (None, false, Entry::Shelved(_)) => {
+                            match this.pins.read(cx).shelves(&dragged.pin, cx) {
+                                true => (None, Some(gap)),
+                                false => (Some(count), None),
+                            }
+                        }
                     };
-                    if this.drop_gap != gap || this.drop_into != into {
+                    if this.drop_gap != gap || this.shelf_gap != shelf || this.drop_into != into {
                         this.drop_gap = gap;
+                        this.shelf_gap = shelf;
                         this.drop_into = into;
                         cx.notify();
                     }
@@ -944,6 +966,7 @@ impl Render for SidebarLeft {
         if !cx.has_active_drag() {
             self.dropping = false;
             self.drop_gap = None;
+            self.shelf_gap = None;
             self.drop_into = None;
         }
 
@@ -999,6 +1022,7 @@ impl Render for SidebarLeft {
             )
             .on_drop(cx.listener(|this, dragged: &DraggedPin, window, cx| {
                 let gap = this.drop_gap.take();
+                let shelf = this.shelf_gap.take();
                 this.dropping = false;
                 match (this.drop_into.take(), dragged.is_group()) {
                     (Some(playlist), true) => this.add_all_into(&playlist, &dragged.pins(), cx),
@@ -1006,7 +1030,10 @@ impl Render for SidebarLeft {
                     (None, true) => {}
                     (None, false) => {
                         let pin = dragged.pin.clone().origin(None);
-                        this.pins.update(cx, |pins, cx| pins.place(pin, gap, cx));
+                        this.pins.update(cx, |pins, cx| match shelf {
+                            Some(gap) => pins.shelve(pin, gap, cx),
+                            None => pins.place(pin, gap, cx),
+                        });
                     }
                 }
                 cx.notify();
