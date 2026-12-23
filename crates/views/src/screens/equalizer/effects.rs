@@ -56,6 +56,11 @@ fn face(effect: Effect) -> Face {
             "equalizer-effect-karaoke",
             "equalizer-effect-karaoke-detail",
         ),
+        Effect::Pump => (
+            "icons/arrow-up-down.svg",
+            "equalizer-effect-pump",
+            "equalizer-effect-pump-detail",
+        ),
     };
     Face { icon, name, detail }
 }

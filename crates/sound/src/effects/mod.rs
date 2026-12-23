@@ -4,6 +4,7 @@ mod lofi;
 mod next_door;
 mod night_mode;
 mod parts;
+mod pump;
 mod reverb;
 mod shared;
 mod stage;
@@ -16,13 +17,14 @@ use lofi::LoFi;
 use next_door::NextDoor;
 use night_mode::NightMode;
 use parts::Sounding;
+use pump::Pump;
 use reverb::Reverb;
 use subwoofer::Subwoofer;
 
 pub use shared::{Effects, EffectsWriter};
 pub(crate) use stage::EffectsStage;
 
-pub const COUNT: usize = 7;
+pub const COUNT: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -33,6 +35,7 @@ pub enum Effect {
     Subwoofer,
     NightMode,
     Karaoke,
+    Pump,
 }
 
 impl Effect {
@@ -44,6 +47,7 @@ impl Effect {
         Self::Subwoofer,
         Self::NightMode,
         Self::Karaoke,
+        Self::Pump,
     ];
 
     pub const SHOWN: [Self; COUNT] = [
@@ -52,6 +56,7 @@ impl Effect {
         Self::Reverb,
         Self::NextDoor,
         Self::LoFi,
+        Self::Pump,
         Self::Karaoke,
         Self::NightMode,
     ];
@@ -60,6 +65,7 @@ impl Effect {
         Self::Karaoke,
         Self::Subwoofer,
         Self::NightMode,
+        Self::Pump,
         Self::LoFi,
         Self::NextDoor,
         Self::Circling,
@@ -75,6 +81,7 @@ impl Effect {
             Self::Subwoofer => "subwoofer",
             Self::NightMode => "night_mode",
             Self::Karaoke => "karaoke",
+            Self::Pump => "pump",
         }
     }
 
@@ -87,6 +94,7 @@ impl Effect {
             Self::Subwoofer => 0.4,
             Self::NightMode => 0.6,
             Self::Karaoke => 0.9,
+            Self::Pump => 0.45,
         }
     }
 
@@ -103,6 +111,7 @@ impl Effect {
             Self::Subwoofer => Box::new(Subwoofer::new()),
             Self::NightMode => Box::new(NightMode::new()),
             Self::Karaoke => Box::new(Karaoke::new()),
+            Self::Pump => Box::new(Pump::new()),
         }
     }
 }
@@ -161,6 +170,7 @@ pub const SILENT: Doses = [
     Dose::off(Effect::Subwoofer),
     Dose::off(Effect::NightMode),
     Dose::off(Effect::Karaoke),
+    Dose::off(Effect::Pump),
 ];
 
 pub fn render(samples: &mut [f32], rate: u32, channels: u16, doses: Doses) {
