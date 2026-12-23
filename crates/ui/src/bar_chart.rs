@@ -35,6 +35,7 @@ const LIGHT_REST: f32 = 0.005;
 const READOUT_PAD: (Pixels, Pixels) = (px(12.), px(8.));
 const READOUT_LIFT: Pixels = px(8.);
 const READOUT_REACH: Pixels = px(12.);
+const READOUT_ASIDE: Pixels = px(8.);
 const BORDER: Pixels = px(1.);
 
 type Pick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -249,11 +250,18 @@ impl RenderOnce for BarChart {
                 shape.pointed = lit;
             }
             let level = shape.fade.level(window, cx);
-            let width = shape.width.get();
+            let room = shape.width.get();
             let readout = (level > 0. && count > 0).then(|| {
                 let at = shape.pointed;
-                let x = width / px(1.) * (at as f32 + 0.5) / count as f32;
-                let y = stature(columns[at].value, most, height) / px(1.);
+                let share = room / count as f32;
+                let place = Place {
+                    middle: share * (at as f32 + 0.5),
+                    half: (share - gap).min(WIDEST) / 2.,
+                    tall: stature(columns[at].value, most, height),
+                };
+                let size = extent(&columns[at], &theme, window);
+                let (left, lift) = place.perch(size, room, height);
+                let (x, y) = (left / px(1.), lift / px(1.));
                 if !shape.shown {
                     shape.x.jump(x);
                     shape.y.jump(y);
@@ -261,7 +269,13 @@ impl RenderOnce for BarChart {
                 let glide = |spring: &mut Sprung, to| {
                     px(spring.follow(to, Springs::RESPONSIVE, GROW_REST, window, cx))
                 };
-                (at, glide(&mut shape.x, x), glide(&mut shape.y, y), level)
+                (
+                    at,
+                    glide(&mut shape.x, x),
+                    glide(&mut shape.y, y),
+                    size.0,
+                    level,
+                )
             });
             shape.shown = readout.is_some();
             let stop = focused.or(chosen).unwrap_or_default();
@@ -274,14 +288,12 @@ impl RenderOnce for BarChart {
             )
         });
 
-        let bubble = readout.map(|(at, x, y, level)| {
-            let wide = widest(&columns, &theme, window);
-            let left = perch(x, wide, width.get());
+        let bubble = readout.map(|(at, left, lift, wide, level)| {
             bubble(&columns[at], &theme)
                 .popover_surface(cx)
                 .absolute()
                 .left(left)
-                .bottom(foot + y + READOUT_LIFT)
+                .bottom(foot + lift)
                 .w(wide)
                 .opacity(level)
         });
@@ -462,37 +474,59 @@ fn bubble(column: &BarColumn, theme: &Theme) -> Div {
         }))
 }
 
-fn widest(columns: &[BarColumn], theme: &Theme, window: &mut Window) -> Pixels {
-    let mut measured =
-        |size: Text, weight: Option<FontWeight>, text: fn(&BarColumn) -> SharedString| {
-            let style = TextStyleRefinement {
-                font_size: Some(theme.text(size).into()),
-                font_weight: weight,
-                font_features: Some(tabular()),
-                ..Default::default()
-            };
-            window.with_text_style(Some(style), |window| {
-                columns
-                    .iter()
-                    .map(|column| text_width(text(column), window))
-                    .max()
-                    .unwrap_or_default()
-            })
+fn extent(column: &BarColumn, theme: &Theme, window: &mut Window) -> (Pixels, Pixels) {
+    let mut measured = |size: Text, weight: Option<FontWeight>, text: &SharedString| {
+        let style = TextStyleRefinement {
+            font_size: Some(theme.text(size).into()),
+            font_weight: weight,
+            font_features: Some(tabular()),
+            ..Default::default()
         };
-    let title = measured(Text::Small, None, |column| column.title.clone());
-    let figure = measured(Text::Large, Some(FontWeight::MEDIUM), |column| {
-        column.figure.clone()
-    });
-    let note = measured(Text::Small, None, |column| {
-        column.note.clone().unwrap_or_default()
-    });
-    title.max(figure).max(note).ceil() + (READOUT_PAD.0 + BORDER) * 2.
+        window.with_text_style(Some(style), |window| text_width(text.clone(), window))
+    };
+    let title = measured(Text::Small, None, &column.title);
+    let figure = measured(Text::Large, Some(FontWeight::MEDIUM), &column.figure);
+    let note = column
+        .note
+        .as_ref()
+        .map(|note| measured(Text::Small, None, note));
+    let small = match note {
+        Some(_) => 2.,
+        None => 1.,
+    };
+    let lines = (theme.text(Text::Small) * small + theme.text(Text::Large)) * LEADING;
+    (
+        title.max(figure).max(note.unwrap_or_default()).ceil() + (READOUT_PAD.0 + BORDER) * 2.,
+        lines + (READOUT_PAD.1 + BORDER) * 2.,
+    )
 }
 
-fn perch(x: Pixels, wide: Pixels, room: Pixels) -> Pixels {
-    (x - wide / 2.)
-        .min(room + READOUT_REACH - wide)
-        .max(-READOUT_REACH)
+struct Place {
+    middle: Pixels,
+    half: Pixels,
+    tall: Pixels,
+}
+
+impl Place {
+    fn perch(
+        &self,
+        (wide, high): (Pixels, Pixels),
+        room: Pixels,
+        height: Pixels,
+    ) -> (Pixels, Pixels) {
+        let above = self.tall + READOUT_LIFT;
+        let furthest = room + READOUT_REACH - wide;
+        if above + high <= height || high > height {
+            let left = (self.middle - wide / 2.).min(furthest).max(-READOUT_REACH);
+            return (left, above);
+        }
+        let after = self.middle + self.half + READOUT_ASIDE;
+        let left = match after <= furthest {
+            true => after,
+            false => (self.middle - self.half - READOUT_ASIDE - wide).max(-READOUT_REACH),
+        };
+        (left, height - high)
+    }
 }
 
 fn strength(filled: bool, leading: bool, lit: Option<bool>) -> f32 {
@@ -544,10 +578,32 @@ mod tests {
 
     #[test]
     fn the_readout_follows_its_bar_but_stays_on_the_card() {
-        let (wide, room) = (px(120.), px(400.));
-        assert_eq!(perch(px(200.), wide, room), px(140.));
-        assert_eq!(perch(px(5.), wide, room), -READOUT_REACH);
-        assert_eq!(perch(px(395.), wide, room) + wide, room + READOUT_REACH);
+        let (size, room, height) = ((px(120.), px(80.)), px(400.), px(150.));
+        let at = |middle, tall| Place {
+            middle: px(middle),
+            half: px(20.),
+            tall: px(tall),
+        };
+        let perch = |middle, tall| at(middle, tall).perch(size, room, height);
+        assert_eq!(perch(200., 10.), (px(140.), px(18.)));
+        assert_eq!(perch(5., 10.).0, -READOUT_REACH);
+        assert_eq!(perch(395., 10.).0 + size.0, room + READOUT_REACH);
+    }
+
+    #[test]
+    fn beside_a_tall_bar_the_readout_never_rises_over_the_chart() {
+        let (size, room, height) = ((px(120.), px(80.)), px(400.), px(150.));
+        for middle in [20., 200., 380.] {
+            let place = Place {
+                middle: px(middle),
+                half: px(20.),
+                tall: px(140.),
+            };
+            let (left, lift) = place.perch(size, room, height);
+            assert!(lift + size.1 <= height);
+            assert!(left >= px(middle + 20.) || left + size.0 <= px(middle - 20.));
+            assert!(left + size.0 <= room + READOUT_REACH);
+        }
     }
 
     const COUNT: usize = 7;
