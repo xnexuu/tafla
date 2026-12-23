@@ -106,6 +106,7 @@ impl FriendsPanel {
             track,
             context,
             at,
+            ..
         } = friend;
         let playing = Friends::playing(friend, now);
         let when = match playing {

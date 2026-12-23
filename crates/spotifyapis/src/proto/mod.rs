@@ -17,6 +17,7 @@ pub mod connect_state;
 pub mod event_sender;
 pub mod extended_metadata;
 pub mod list_read_service;
+pub mod listening_activity;
 pub(crate) mod login5;
 pub mod playlist_permission;
 pub mod playlist_v2;

@@ -92,6 +92,7 @@ pub struct FriendActivity {
     pub track: Track,
     pub context: Option<FriendContext>,
     pub at: i64,
+    pub playing: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

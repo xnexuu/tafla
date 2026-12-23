@@ -74,6 +74,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Friend activity shows everyone you follow with what they play now, not just a few.
 - Spotify works again after a long sleep without a restart.
 - Lyrics are found for songs whose titles carry featured artists or version tags.
 - Lyrics from LRCLIB no longer go missing when a file leaves a list empty.

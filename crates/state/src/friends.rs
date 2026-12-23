@@ -9,9 +9,9 @@ use tokio::task::JoinHandle;
 
 use crate::{Io, Network, Reconnected, Session, SessionEvent, Shelf, join};
 
-const EVERY: Duration = Duration::from_secs(60);
+const EVERY: Duration = Duration::from_secs(30);
 const SLOWEST: Duration = Duration::from_secs(15 * 60);
-const DOUBLINGS: u32 = 4;
+const DOUBLINGS: u32 = 5;
 
 pub struct Friends {
     session: Entity<Session>,
@@ -98,6 +98,9 @@ impl Friends {
     }
 
     pub fn playing(friend: &FriendActivity, now: i64) -> bool {
+        if let Some(playing) = friend.playing {
+            return playing;
+        }
         let since = u64::try_from(now.saturating_sub(friend.at)).unwrap_or_default();
         !friend.track.duration.is_zero() && since < friend.track.duration.as_secs()
     }
@@ -200,6 +203,15 @@ mod tests {
         assert!(Friends::playing(&friend, 1_179));
         assert!(!Friends::playing(&friend, 1_180));
         assert!(Friends::playing(&friend, 990));
+
+        for told in [true, false] {
+            let friend = FriendActivity {
+                playing: Some(told),
+                ..friend.clone()
+            };
+            assert_eq!(Friends::playing(&friend, 1_000), told);
+            assert_eq!(Friends::playing(&friend, 9_000), told);
+        }
 
         let unknown = FriendActivity {
             at: 1_000,

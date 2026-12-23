@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
@@ -9,27 +9,91 @@ use music::link::Linked;
 use music::{
     ArtistRef, Contributor, FriendActivity, FriendContext, ItemId, MediaKind, Track, TrackId,
 };
+use spotifyapis::proto::extended_metadata::ExtensionKind;
+use spotifyapis::proto::listening_activity::{Entity, Feed};
+use spotifyapis::proto::playlist_v2::ListAttributes;
 use spotifyapis::proto::presence_view::{Buddy, BuddyTrack, Named};
 
 use crate::auth::sign_in_error;
 use crate::session::Session;
 use crate::{collection, links, profiles, wire};
 
+const PLAYLISTS: usize = 50;
+
 pub struct Friends {
     session: Session,
     songs: Mutex<HashMap<String, Track>>,
+    faces: Mutex<HashMap<String, Contributor>>,
+    lists: Mutex<HashMap<String, String>>,
 }
 
 impl Friends {
     pub fn new(session: Session) -> Self {
         Self {
             session,
-            songs: Mutex::new(HashMap::new()),
+            songs: Mutex::default(),
+            faces: Mutex::default(),
+            lists: Mutex::default(),
         }
     }
 
     fn songs(&self) -> MutexGuard<'_, HashMap<String, Track>> {
-        self.songs.lock().unwrap_or_else(PoisonError::into_inner)
+        open(&self.songs)
+    }
+
+    async fn name(&self, friends: &mut [FriendActivity]) {
+        let strangers: HashSet<String> = {
+            let faces = open(&self.faces);
+            friends
+                .iter()
+                .map(|friend| &friend.who.id)
+                .filter(|id| !faces.contains_key(*id))
+                .cloned()
+                .collect()
+        };
+        let playlists: Vec<String> = {
+            let lists = open(&self.lists);
+            friends
+                .iter()
+                .filter_map(|friend| playlist(friend.context.as_ref()?))
+                .filter(|uri| !lists.contains_key(uri))
+                .collect()
+        };
+        let met = async {
+            match strangers.is_empty() {
+                true => HashMap::new(),
+                false => profiles::contributors(&self.session, strangers).await,
+            }
+        };
+        let titled = async {
+            match playlists.is_empty() {
+                true => HashMap::new(),
+                false => collection::project(
+                    &self.session,
+                    &playlists,
+                    ExtensionKind::ListMetadataV2,
+                    PLAYLISTS,
+                    |_, list: ListAttributes| list.name.filter(|name| !name.is_empty()),
+                )
+                .await
+                .unwrap_or_default(),
+            }
+        };
+        let (met, titled) = tokio::join!(met, titled);
+        let mut faces = open(&self.faces);
+        faces.extend(met);
+        let mut lists = open(&self.lists);
+        lists.extend(titled);
+        for friend in friends {
+            if let Some(face) = faces.get(&friend.who.id) {
+                friend.who = face.clone();
+            }
+            if let Some(context) = &mut friend.context
+                && let Some(name) = playlist(context).and_then(|uri| lists.get(&uri))
+            {
+                context.name.clone_from(name);
+            }
+        }
     }
 
     async fn hydrate(&self, friends: &mut [FriendActivity]) {
@@ -67,17 +131,128 @@ impl Friends {
 #[async_trait]
 impl FriendFeed for Friends {
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>> {
-        let list = self
-            .session
-            .api()
-            .buddy_list()
-            .await
-            .map_err(sign_in_error)
-            .context("cannot read the friend activity")?;
-        let mut friends: Vec<_> = list.friends.into_iter().filter_map(activity).collect();
-        friends.sort_by_key(|friend| Reverse(friend.at));
+        let api = self.session.api();
+        let (live, listed) = tokio::join!(api.listening_activity(), api.buddy_list());
+        let live = match live {
+            Ok(feed) => heard(feed),
+            Err(error) => {
+                log::warn!("spotify: cannot read the live friend feed: {error:#}");
+                Vec::new()
+            }
+        };
+        let listed: Vec<_> = match listed {
+            Ok(list) => list.friends.into_iter().filter_map(activity).collect(),
+            Err(error) if live.is_empty() => {
+                return Err(sign_in_error(error)).context("cannot read the friend activity");
+            }
+            Err(error) => {
+                log::warn!("spotify: cannot read the friend list: {error:#}");
+                Vec::new()
+            }
+        };
+        let counts = (live.len(), listed.len());
+        let mut friends = together(live, listed);
         self.hydrate(&mut friends).await;
+        self.name(&mut friends).await;
+        for friend in &mut friends {
+            finish(friend);
+        }
+        friends.retain(|friend| !friend.track.name.is_empty());
+        friends.sort_by_key(|friend| Reverse((friend.playing == Some(true), friend.at)));
+        log::debug!(
+            "spotify: friend activity shows {}, from {} live and {} listed",
+            friends.len(),
+            counts.0,
+            counts.1
+        );
         Ok(friends)
+    }
+}
+
+fn open<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
+    kept.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn heard(feed: Feed) -> Vec<FriendActivity> {
+    feed.entities.into_iter().filter_map(listening).collect()
+}
+
+fn listening(entity: Entity) -> Option<FriendActivity> {
+    let listener = entity.follow_entity?;
+    let activity = listener.activity?;
+    let id = profiles::username(&listener.uri);
+    let song = spotifyapis::id::track_id(&activity.entity_uri)?;
+    if id.is_empty() {
+        return None;
+    }
+    let at = activity.timestamp.parse::<jiff::Timestamp>().ok()?;
+    Some(FriendActivity {
+        who: Contributor::unnamed(id),
+        track: Track {
+            id: Some(TrackId::Provider(song.to_owned())),
+            ..Track::default()
+        },
+        context: page(&activity.context_uri).map(|page| FriendContext {
+            name: String::new(),
+            page: Some(page),
+        }),
+        at: at.as_second(),
+        playing: Some(activity.is_playing),
+    })
+}
+
+fn together(live: Vec<FriendActivity>, listed: Vec<FriendActivity>) -> Vec<FriendActivity> {
+    let mut friends = live;
+    for old in listed {
+        match friends
+            .iter_mut()
+            .find(|friend| friend.who.id == old.who.id)
+        {
+            None => friends.push(old),
+            Some(friend) => {
+                friend.who = old.who;
+                if friend.track.id == old.track.id {
+                    friend.track = old.track;
+                    if old.context.is_some() {
+                        friend.context = old.context;
+                    }
+                }
+            }
+        }
+    }
+    friends
+}
+
+fn finish(friend: &mut FriendActivity) {
+    let Some(context) = &mut friend.context else {
+        return;
+    };
+    if context.name.is_empty() {
+        let track = &friend.track;
+        let known = match &context.page {
+            Some((MediaKind::Album, id)) if track.album_id.as_ref() == Some(id) => {
+                Some(track.album.to_string())
+            }
+            Some((MediaKind::Artist, id)) => track
+                .artist_refs
+                .iter()
+                .find(|artist| artist.id.as_ref() == Some(id))
+                .map(|artist| artist.name.clone()),
+            _ => None,
+        };
+        match known {
+            Some(name) => context.name = name,
+            None => friend.context = None,
+        }
+    }
+}
+
+fn playlist(context: &FriendContext) -> Option<String> {
+    match &context.page {
+        Some((MediaKind::Playlist, id)) if context.name.is_empty() => {
+            Some(format!("spotify:playlist:{}", id.as_str()))
+        }
+        _ => None,
     }
 }
 
@@ -99,6 +274,7 @@ fn activity(buddy: Buddy) -> Option<FriendActivity> {
         context: context(&buddy.track.context),
         track: track(buddy.track),
         at: buddy.timestamp / 1000,
+        playing: None,
     })
 }
 
@@ -196,6 +372,68 @@ mod tests {
             context.page,
             Some((MediaKind::Playlist, ItemId::provider("p1")))
         );
+    }
+
+    fn hear(json: &str) -> Vec<FriendActivity> {
+        heard(serde_json::from_str(json).unwrap())
+    }
+
+    const LIVE: &str = r#"{"entities": [
+        {"followEntity": {"uri": "spotify:user:ada", "activity": {
+            "entityUri": "spotify:track:t1", "contextUri": "spotify:playlist:p1",
+            "timestamp": "2023-11-14T22:13:20.123Z", "isPlaying": true}}},
+        {"userEntity": {"uri": "spotify:user:bo", "activity": {
+            "entityUri": "spotify:track:t2", "timestamp": "2023-11-14T22:00:00Z"}}},
+        {"followEntity": {"uri": "spotify:user:cy", "activity": null}},
+        {"followEntity": {"uri": "spotify:user:di", "activity": {
+            "entityUri": "spotify:episode:e1", "timestamp": "2023-11-14T22:00:00Z"}}},
+        {"somethingNew": {}}
+    ]}"#;
+
+    #[test]
+    fn the_live_feed_reads_every_listener_with_a_song() {
+        let friends = hear(LIVE);
+        let [ada, bo] = &friends[..] else {
+            panic!("two friends expected, found {}", friends.len());
+        };
+        assert_eq!((ada.who.id.as_str(), ada.at), ("ada", 1_700_000_000));
+        assert_eq!(ada.track.provider_id(), Some("t1"));
+        assert_eq!(
+            playlist(ada.context.as_ref().unwrap()).as_deref(),
+            Some("spotify:playlist:p1")
+        );
+        assert_eq!((ada.playing, bo.playing), (Some(true), Some(false)));
+        assert!(bo.context.is_none());
+        assert!(hear(r#"{"entities": []}"#).is_empty());
+        assert!(serde_json::from_str::<Feed>("{}").is_err());
+    }
+
+    #[test]
+    fn the_live_feed_leads_and_the_older_list_fills_in() {
+        let listed = read(
+            r#"{"friends": [
+                {"timestamp": 1000, "user": {"uri": "spotify:user:ada", "name": "Ada"},
+                 "track": {"uri": "spotify:track:old", "name": "Old"}},
+                {"timestamp": 2000, "user": {"uri": "spotify:user:eve", "name": "Eve"},
+                 "track": {"uri": "spotify:track:t9", "name": "Hers"}}
+            ]}"#,
+        );
+        let friends = together(hear(LIVE), listed);
+        let who: Vec<_> = friends
+            .iter()
+            .map(|friend| friend.who.id.as_str())
+            .collect();
+        assert_eq!(who, ["ada", "bo", "eve"]);
+        assert_eq!(friends[0].who.name, "Ada");
+        assert_eq!(friends[0].track.provider_id(), Some("t1"));
+        assert_eq!(friends[2].track.name, "Hers");
+    }
+
+    #[test]
+    fn a_context_nobody_can_name_is_left_out() {
+        let mut friends = hear(LIVE);
+        finish(&mut friends[0]);
+        assert!(friends[0].context.is_none());
     }
 
     #[test]
