@@ -40,6 +40,7 @@ use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
 
+mod actions;
 mod bands;
 mod category;
 mod effects;
@@ -464,6 +465,7 @@ impl EqualizerView {
         let (own, at) = self.sound_menu.clone()?;
         let only = self.settings.read(cx).equalizer_profiles().count() < 2;
         let renamed = own.clone();
+        let coded = own.clone();
         let menu = Menu::new("equalizer-sound-menu")
             .item(
                 MenuItem::new("equalizer-sound-rename", t!("equalizer-rename"))
@@ -472,6 +474,11 @@ impl EqualizerView {
                         let naming = Naming::Rename(renamed.index, renamed.stored.clone());
                         this.open_naming(naming, renamed.label.clone(), window, cx);
                     })),
+            )
+            .item(
+                MenuItem::new("equalizer-sound-code", t!("equalizer-code-copy"))
+                    .icon("icons/copy.svg")
+                    .on_click(cx.listener(move |this, _, _, cx| this.copy_own_code(&coded, cx))),
             )
             .item(
                 MenuItem::new("equalizer-sound-delete", t!("equalizer-delete"))
@@ -722,6 +729,7 @@ impl EqualizerView {
             .flex()
             .flex_col()
             .gap(theme.metrics.inset)
+            .child(self.sound_actions(cx))
             .child(
                 div()
                     .id("equalizer-sounds")

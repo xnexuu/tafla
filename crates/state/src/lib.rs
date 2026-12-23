@@ -57,6 +57,7 @@ mod smart;
 mod snapshot;
 mod soloist;
 mod song;
+mod sound_code;
 mod sponsorblock;
 mod statistics;
 mod tags;
@@ -145,6 +146,7 @@ pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use smart::SmartShuffle;
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};
 pub use song::{SongDetail, SongPageChanged};
+pub use sound_code::{BadCode, SoundCode};
 pub use sponsorblock::SponsorBlock;
 pub use statistics::{
     Bar, Grain, Look, Order, Period, Ranked, RankedAlbum, Ranking, Report, Statistics, Streak, Sum,

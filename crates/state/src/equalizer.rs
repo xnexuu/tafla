@@ -14,6 +14,12 @@ use music::takeover;
 use crate::overload::{OutputLevel, Overload};
 use crate::{AppSettings, Outputs, Playback, Reloaded};
 
+mod dice;
+mod steps;
+
+use dice::Dice;
+use steps::Step;
+
 /// How long after the last glided edit the curve is stored, so a drag or a run of wheel steps
 /// reaches the settings once, when it pauses.
 const GLIDE_STORE: Duration = Duration::from_millis(300);
@@ -36,6 +42,7 @@ pub struct Equalizer {
     /// Stores a glided tone in the settings once the edits pause.
     tone_store: Option<Task<()>>,
     history: History,
+    dice: Dice,
     /// The id of the output played on as `Outputs` last settled it, so a rule added for it can
     /// play at once and the same output again is not a move.
     output: Option<String>,
@@ -72,8 +79,8 @@ pub struct DeviceRule {
 /// It is kept in memory only and emptied when another profile plays.
 #[derive(Default)]
 struct History {
-    undo: Vec<Curve>,
-    redo: Vec<Curve>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
 }
 
 impl RuleDevice {
@@ -88,27 +95,13 @@ impl RuleDevice {
 }
 
 impl History {
-    /// Remembers `curve`, the one an edit is about to replace, and forgets what was undone.
-    fn record(&mut self, curve: &Curve) {
+    /// Remembers `step`, what an edit is about to replace, and forgets what was undone.
+    fn record(&mut self, step: Step) {
         if self.undo.len() == UNDO_STEPS {
             self.undo.remove(0);
         }
-        self.undo.push(curve.clone());
+        self.undo.push(step);
         self.redo.clear();
-    }
-
-    /// Steps back from `current` and returns the curve to play instead.
-    fn undo(&mut self, current: &Curve) -> Option<Curve> {
-        let curve = self.undo.pop()?;
-        self.redo.push(current.clone());
-        Some(curve)
-    }
-
-    /// Steps forward from `current` again and returns the curve to play instead.
-    fn redo(&mut self, current: &Curve) -> Option<Curve> {
-        let curve = self.redo.pop()?;
-        self.undo.push(current.clone());
-        Some(curve)
     }
 }
 
@@ -138,6 +131,7 @@ impl Equalizer {
             glide_store: None,
             tone_store: None,
             history: History::default(),
+            dice: Dice::new(),
             output: None,
             volume: 0.,
             _subscriptions: vec![reloaded],
@@ -264,27 +258,13 @@ impl Equalizer {
         if curve == *self.writer.curve() {
             return;
         }
-        self.history.record(self.writer.curve());
+        self.history.record(self.step(false, cx));
         self.replace_curve(curve, cx);
     }
 
     /// Whether there is an edit to undo, and whether there is an undo to redo.
     pub fn history(&self) -> (bool, bool) {
         (!self.history.undo.is_empty(), !self.history.redo.is_empty())
-    }
-
-    /// Plays the curve from before the last edit, cross-fading to it.
-    pub fn undo(&mut self, cx: &mut Context<Self>) {
-        if let Some(curve) = self.history.undo(self.writer.curve()) {
-            self.replace_curve(curve, cx);
-        }
-    }
-
-    /// Plays the curve the last undo took away again.
-    pub fn redo(&mut self, cx: &mut Context<Self>) {
-        if let Some(curve) = self.history.redo(self.writer.curve()) {
-            self.replace_curve(curve, cx);
-        }
     }
 
     /// Puts a curve in place that moves one filter a little from the playing one, the way a
@@ -295,7 +275,7 @@ impl Equalizer {
         }
         // A glide waiting to be stored belongs to the gesture that started it.
         if self.glide_store.is_none() {
-            self.history.record(self.writer.curve());
+            self.history.record(self.step(false, cx));
         }
         self.writer.set_curve(curve, Edit::Glide);
         self.overload.settle(Instant::now());
