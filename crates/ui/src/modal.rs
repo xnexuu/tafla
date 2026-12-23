@@ -30,6 +30,7 @@ const WIDTH: f32 = 2.75;
 const CLOSE_INSET: Pixels = px(11.);
 /// How much of the close button shows until the pointer comes to it.
 const CLOSE_FADE: f32 = 0.7;
+const HERO_LEADING: f32 = 1.25;
 /// How many times the theme radius a dialog's corners take. A surface this large reads square at
 /// the radius a button uses, and scaling it keeps a dialog square when corners are set to square.
 /// The scaled radius never passes what Rounded gives, since Round doubled bulges a dialog.
@@ -124,6 +125,11 @@ thread_local! {
     /// The mark of the dialog rendered last. Dialogs render in the order they stack, so the one
     /// holding this mark is the topmost.
     static LATEST: Cell<u64> = const { Cell::new(0) };
+    static OPEN: Cell<usize> = const { Cell::new(0) };
+}
+
+pub fn dialog_open() -> bool {
+    OPEN.with(Cell::get) > 0
 }
 
 /// Closes a dialog on escape, wherever the key focus is. It lives in the dialog's element state,
@@ -158,11 +164,18 @@ impl EscapeGuard {
                 dismiss(&(), target, cx);
             }
         });
+        OPEN.with(|open| open.set(open.get() + 1));
         Self {
             mark,
             dismiss,
             _keys: keys,
         }
+    }
+}
+
+impl Drop for EscapeGuard {
+    fn drop(&mut self) {
+        OPEN.with(|open| open.set(open.get().saturating_sub(1)));
     }
 }
 
@@ -188,8 +201,9 @@ pub struct Modal {
     id: ElementId,
     title: SharedString,
     detail: Option<SharedString>,
+    hero: Option<AnyElement>,
     body: Vec<AnyElement>,
-    actions: Vec<AnyElement>,
+    actions: Vec<Button>,
     aside: Option<AnyElement>,
     focus: Option<FocusHandle>,
     dismiss: Option<Dismiss>,
@@ -205,6 +219,7 @@ impl Modal {
             id: id.into(),
             title: title.into(),
             detail: None,
+            hero: None,
             body: Vec::new(),
             actions: Vec::new(),
             aside: None,
@@ -220,6 +235,11 @@ impl Modal {
         self
     }
 
+    pub fn hero(mut self, hero: impl IntoElement) -> Self {
+        self.hero = Some(hero.into_any_element());
+        self
+    }
+
     pub fn child(mut self, body: impl IntoElement) -> Self {
         self.body.push(body.into_any_element());
         self
@@ -228,7 +248,7 @@ impl Modal {
     /// Adds an answer to the row along the bottom, which stands as tall as a text field and
     /// outlines a ghost button.
     pub fn action(mut self, action: Button) -> Self {
-        self.actions.push(action.answer().into_any_element());
+        self.actions.push(action);
         self
     }
 
@@ -295,7 +315,8 @@ impl RenderOnce for Modal {
             id,
             title,
             detail,
-            body,
+            hero,
+            mut body,
             actions,
             aside,
             focus,
@@ -303,6 +324,7 @@ impl RenderOnce for Modal {
             submit,
             close_button,
         } = self;
+        let centred = hero.is_some();
         let outside = dismiss.clone();
         let mark = LATEST.with(|latest| {
             latest.set(latest.get() + 1);
@@ -336,6 +358,66 @@ impl RenderOnce for Modal {
         // else in the frame has both an id and a role.
         let name = title.clone();
         let about = detail.clone();
+        let words = |size, line, weight| {
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_size(size)
+                        .line_height(line)
+                        .font_weight(weight)
+                        .child(title),
+                )
+                .when_some(detail, |this, detail| {
+                    this.child(
+                        div()
+                            .text_size(theme.text(Text::Body))
+                            .text_color(theme.muted_foreground)
+                            .child(detail),
+                    )
+                })
+        };
+        let head = match hero {
+            Some(hero) => {
+                let size = theme.text(Text::Large);
+                body.insert(
+                    0,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(gap)
+                        .text_center()
+                        .child(hero)
+                        .child(
+                            words(size, size * HERO_LEADING, FontWeight::BOLD)
+                                .flex_none()
+                                .w_full(),
+                        )
+                        .into_any_element(),
+                );
+                None
+            }
+            None => Some(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_start()
+                    .gap_2()
+                    .pl(room)
+                    .pt(room)
+                    // the title keeps clear of the close button in the corner
+                    .pr(match close.is_some() {
+                        true => CLOSE_INSET + theme.metrics.control_small + gap,
+                        false => room,
+                    })
+                    .child(words(heading, heading, FontWeight::SEMIBOLD)),
+            ),
+        };
 
         // The window is the modal's frame, not the pane that raised it: anchored to window
         // coordinates and deferred, so a page with chrome floating over it cannot cover the
@@ -390,43 +472,7 @@ impl RenderOnce for Modal {
                     .popover_surface(cx)
                     .shadow_lg()
                     .overflow_hidden()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_start()
-                            .gap_2()
-                            .pl(room)
-                            .pt(room)
-                            // the title keeps clear of the close button in the corner
-                            .pr(match close.is_some() {
-                                true => CLOSE_INSET + theme.metrics.control_small + gap,
-                                false => room,
-                            })
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex_col()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_size(heading)
-                                            .line_height(heading)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(title),
-                                    )
-                                    .when_some(detail, |this, detail| {
-                                        this.child(
-                                            div()
-                                                .text_size(theme.text(Text::Body))
-                                                .text_color(theme.muted_foreground)
-                                                .child(detail),
-                                        )
-                                    }),
-                            ),
-                    )
+                    .children(head)
                     .children(close.map(|close| {
                         div()
                             .absolute()
@@ -486,21 +532,30 @@ impl RenderOnce for Modal {
                         )
                     })
                     .when(!actions.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
+                        let foot = div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap_2()
+                            .px(room)
+                            .pb(room)
+                            .pt(room - tail);
+                        this.child(match centred {
+                            true => foot
+                                .flex_col()
+                                .children(
+                                    actions
+                                        .into_iter()
+                                        .map(|action| action.large().rounded_full().w_full()),
+                                )
+                                .children(aside),
+                            false => foot
                                 .justify_end()
-                                .gap_2()
-                                .px(room)
-                                .pb(room)
-                                .pt(room - tail)
                                 .when_some(aside, |row, aside| {
                                     row.child(div().flex_1().min_w_0().child(aside))
                                 })
-                                .children(actions),
-                        )
+                                .children(actions.into_iter().map(Button::answer)),
+                        })
                     });
                 panel.style().refine(&overrides);
                 Linger::new(leaving, panel.rising("modal-rise"))

@@ -59,7 +59,6 @@ toast-keys-error = 再生キーのエラー
 toast-keys-refused = Spotify が使えないかも
 toast-why = なぜ？
 toast-soloist-refused = Soloist がサインインできなくなりました
-toast-soloist-ready = Spotify は Soloist で再生されるようになりました
 toast-soloist-remove-failed = Soloist を削除できませんでした
 toast-sign-in-to-play = { $name } のストリーミングにはサインインが必要です
 toast-restore-failed = { $name } に再サインインできなかったため、Sonora はそれなしで続行しました

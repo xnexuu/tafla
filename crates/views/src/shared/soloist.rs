@@ -4,20 +4,125 @@
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Entity, Focusable as _, Render, SharedString, Window, div};
+use gpui::{
+    AnyElement, App, Context, Entity, Focusable as _, Pixels, Render, SharedString, Window, div,
+    px, svg,
+};
 use i18n::t;
 use soloist::{DASHBOARD, DEVICE, TERMS};
 use state::{Soloist, SoloistProblem, SoloistState, SoloistStep, Sonora};
 use ui::FocusAfterFrame as _;
-use ui::{ActiveTheme as _, Button, Field, Form, Input, Modal, ModalFocus, Notice, Spinner, Text};
+use ui::{
+    ActiveTheme as _, Button, Disc, Field, Form, Input, Modal, ModalFocus, Rising as _, Spinner,
+    Text,
+};
 
 use crate::shared::overlay::Overlay;
-use crate::shared::steps::{progress, steps};
+use crate::shared::steps::progress;
 
 const ID: &str = "soloist-setup";
-/// How wide the dialog stands, in covers, so the three steps fit on one line with room between
-/// them.
-const WIDTH: f32 = 3.4;
+const LOCK: Pixels = px(12.);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyMove {
+    Open,
+    Paste,
+    Retry,
+    Send,
+}
+
+impl KeyMove {
+    fn next(opened: bool, typing: bool, held: bool, problem: Option<&SoloistProblem>) -> Self {
+        match problem {
+            _ if typing => Self::Send,
+            Some(SoloistProblem::Key | SoloistProblem::Download(_)) => Self::Paste,
+            Some(_) if held => Self::Retry,
+            Some(_) => Self::Paste,
+            None if opened => Self::Paste,
+            None => Self::Open,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Calm,
+    Busy,
+    Failed,
+    Done,
+}
+
+struct Page {
+    icon: &'static str,
+    tone: Tone,
+    title: SharedString,
+    detail: Option<SharedString>,
+}
+
+impl Page {
+    fn new(icon: &'static str, title: SharedString, detail: SharedString) -> Self {
+        Self {
+            icon,
+            tone: Tone::Calm,
+            title,
+            detail: Some(detail),
+        }
+    }
+
+    fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    fn hero(&self, step: SoloistStep, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let disc = match self.tone {
+            Tone::Calm => Disc::new(self.icon),
+            Tone::Busy => Disc::busy("soloist-busy"),
+            Tone::Failed => Disc::new(self.icon).tint(theme.status_error),
+            Tone::Done => Disc::new(self.icon).tint(theme.status_success),
+        };
+        let voice = match self.tone {
+            Tone::Calm => None,
+            Tone::Failed => Some(Role::Alert),
+            Tone::Busy | Tone::Done => Some(Role::Status),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(theme.metrics.inset)
+            .child(progress(
+                [
+                    t!("soloist-step-download"),
+                    t!("soloist-step-key"),
+                    t!("soloist-step-pair"),
+                ],
+                match step {
+                    SoloistStep::Consent | SoloistStep::Fetching => 0,
+                    SoloistStep::Key => 1,
+                    SoloistStep::Pairing | SoloistStep::Done => 2,
+                },
+            ))
+            .child(
+                div()
+                    .id(SharedString::from(format!("soloist-said-{}", self.title)))
+                    .when_some(voice, |this, voice| {
+                        this.role(voice)
+                            .aria_label(self.title.clone())
+                            .when_some(self.detail.clone(), |this, detail| {
+                                this.aria_description(detail)
+                            })
+                    })
+                    .child(
+                        div()
+                            .child(disc.large())
+                            .rising(SharedString::from(format!("soloist-disc-{}", self.icon))),
+                    ),
+            )
+            .into_any_element()
+    }
+}
 
 pub(crate) struct SoloistSetup {
     soloist: Entity<Soloist>,
@@ -25,6 +130,9 @@ pub(crate) struct SoloistSetup {
     focus: ModalFocus,
     /// The step drawn last, so focus moves and the body scrolls back up when it changes.
     step: Option<SoloistStep>,
+    opened: bool,
+    typing: bool,
+    empty: bool,
 }
 
 impl SoloistSetup {
@@ -42,13 +150,23 @@ impl SoloistSetup {
             key,
             focus: ModalFocus::new(cx),
             step: None,
+            opened: false,
+            typing: false,
+            empty: false,
         }
+    }
+
+    fn reset(&mut self) {
+        self.step = None;
+        self.opened = false;
+        self.typing = false;
+        self.empty = false;
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.release(window, cx);
         self.key.update(cx, |key, cx| key.set_text("", cx));
-        self.step = None;
+        self.reset();
         self.soloist.update(cx, |soloist, cx| soloist.close(cx));
     }
 
@@ -60,19 +178,58 @@ impl SoloistSetup {
         }
     }
 
+    fn held(&self, cx: &App) -> bool {
+        !self.key.read(cx).text().trim().is_empty()
+    }
+
+    fn key_move(&self, cx: &App) -> KeyMove {
+        KeyMove::next(
+            self.opened,
+            self.typing,
+            self.held(cx),
+            self.soloist.read(cx).problem(),
+        )
+    }
+
     /// Enter and the emphasised button: the next step, where the current one has one.
-    fn proceed(&mut self, cx: &mut Context<Self>) {
+    fn proceed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.open_on(cx) {
             Some(SoloistStep::Consent) => {
                 self.soloist.update(cx, |soloist, cx| soloist.download(cx));
             }
-            Some(SoloistStep::Key) => {
-                let key = self.key.read(cx).text().to_owned();
-                self.soloist
-                    .update(cx, |soloist, cx| soloist.submit(key, cx));
-            }
+            Some(SoloistStep::Key) => match self.key_move(cx) {
+                KeyMove::Open => self.visit(cx),
+                KeyMove::Paste => self.paste(cx),
+                KeyMove::Retry | KeyMove::Send => self.submit(cx),
+            },
+            Some(SoloistStep::Done) => self.close(window, cx),
             _ => {}
         }
+    }
+
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        self.empty = false;
+        let key = self.key.read(cx).text().to_owned();
+        self.soloist
+            .update(cx, |soloist, cx| soloist.submit(key, cx));
+    }
+
+    fn visit(&mut self, cx: &mut Context<Self>) {
+        self.opened = true;
+        self.empty = false;
+        cx.open_url(DASHBOARD);
+        cx.notify();
+    }
+
+    fn type_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.typing = true;
+        self.empty = false;
+        self.key.update(cx, |key, cx| key.set_text("", cx));
+        self.key
+            .read(cx)
+            .focus_handle(cx)
+            .focus_after_frame(window, cx);
+        cx.notify();
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
@@ -81,11 +238,15 @@ impl SoloistSetup {
             .and_then(|item| item.text())
             .map(|text| text.trim().to_owned())
             .filter(|text| !text.is_empty());
+        self.typing = false;
         let Some(copied) = copied else {
+            self.opened = true;
+            self.empty = true;
+            cx.notify();
             return;
         };
         self.key.update(cx, |key, cx| key.set_text(copied, cx));
-        self.proceed(cx);
+        self.submit(cx);
     }
 
     /// Follows the dialog to `step`: the key field takes focus on its step and the dialog
@@ -95,7 +256,7 @@ impl SoloistSetup {
         self.step = Some(step);
         Modal::rewind(ID, cx);
         let target = match step {
-            SoloistStep::Key => self.key.read(cx).focus_handle(cx),
+            SoloistStep::Key if self.typing => self.key.read(cx).focus_handle(cx),
             _ => self.focus.handle().clone(),
         };
         match first {
@@ -104,126 +265,214 @@ impl SoloistSetup {
         }
     }
 
-    fn body(&self, step: SoloistStep, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let problem = self.soloist.read(cx).problem().cloned();
-        let mut body = vec![
-            progress(
-                [
-                    t!("soloist-step-download"),
-                    t!("soloist-step-key"),
-                    t!("soloist-step-pair"),
-                ],
-                match step {
-                    SoloistStep::Consent | SoloistStep::Fetching => 0,
-                    SoloistStep::Key => 1,
-                    SoloistStep::Pairing => 2,
-                },
-            )
-            .into_any_element(),
-        ];
-        // a dialog that came up by itself says why, on the step it opens with
-        if self.soloist.read(cx).offered() && step != SoloistStep::Pairing {
-            body.push(paragraph("soloist-offered", t!("soloist-offered"), cx));
-        }
-        if let Some(problem) = problem {
-            let (title, message) = said(&problem);
-            body.push(
-                Notice::new(title, message)
-                    .failed()
-                    .spoken("soloist-problem")
-                    .into_any_element(),
-            );
+    fn page(&self, step: SoloistStep, cx: &App) -> Page {
+        let soloist = self.soloist.read(cx);
+        if let Some(problem) = soloist.problem() {
+            let (title, detail) = said(problem);
+            return Page::new("icons/triangle-alert.svg", title, detail).tone(Tone::Failed);
         }
         match step {
+            SoloistStep::Consent => Page::new(
+                "icons/download.svg",
+                t!("soloist-download-title"),
+                match soloist.offered() {
+                    true => t!("soloist-offered"),
+                    false => t!("soloist-download-detail"),
+                },
+            ),
+            SoloistStep::Fetching => Page::new(
+                "icons/download.svg",
+                t!("soloist-downloading"),
+                t!("soloist-downloading-detail"),
+            )
+            .tone(Tone::Busy),
+            SoloistStep::Key if self.empty => Page::new(
+                "icons/clipboard-paste.svg",
+                t!("soloist-key-empty"),
+                t!("soloist-key-empty-detail"),
+            )
+            .tone(Tone::Failed),
+            SoloistStep::Key => match self.key_move(cx) {
+                KeyMove::Open => Page::new(
+                    "icons/key.svg",
+                    t!("soloist-key-open-title"),
+                    t!("soloist-key-open-detail"),
+                ),
+                KeyMove::Send => Page::new(
+                    "icons/pencil.svg",
+                    t!("soloist-key-type-title"),
+                    t!("soloist-key-type-detail"),
+                ),
+                KeyMove::Paste | KeyMove::Retry => Page::new(
+                    "icons/clipboard-paste.svg",
+                    t!("soloist-key-paste-title"),
+                    t!("soloist-key-paste-detail"),
+                ),
+            },
+            SoloistStep::Pairing if soloist.manual() => Page::new(
+                "icons/smartphone.svg",
+                t!("soloist-pair-manual-title"),
+                t!("soloist-pair-manual-detail", device = DEVICE),
+            ),
+            SoloistStep::Pairing => Page::new(
+                "icons/link.svg",
+                t!("soloist-signing-in"),
+                t!("soloist-signing-in-detail"),
+            )
+            .tone(Tone::Busy),
+            SoloistStep::Done => Page::new(
+                "icons/check.svg",
+                t!("soloist-done-title"),
+                t!("soloist-done-detail"),
+            )
+            .tone(Tone::Done),
+        }
+    }
+
+    fn actions(&self, step: SoloistStep, cx: &mut Context<Self>) -> Vec<Button> {
+        match step {
             SoloistStep::Consent => {
-                body.push(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(paragraph("soloist-terms", t!("soloist-terms"), cx))
-                        .child(
-                            Button::new("soloist-terms-open")
-                                .label(t!("soloist-terms-open"))
-                                .icon("icons/external-link.svg")
-                                .small()
-                                .ghost()
-                                .on_click(|_, _, cx| cx.open_url(TERMS)),
-                        )
-                        .into_any_element(),
-                );
+                let label = match self.soloist.read(cx).problem() {
+                    Some(_) => t!("trouble-retry"),
+                    None => t!("soloist-download"),
+                };
+                vec![
+                    self.main(label, "icons/download.svg", cx),
+                    self.leave(t!("common-not-now"), cx),
+                ]
             }
-            SoloistStep::Fetching => {
-                body.push(waiting("soloist-fetching", t!("soloist-downloading"), cx));
-            }
+            SoloistStep::Fetching => vec![self.leave(t!("soloist-hide"), cx)],
             SoloistStep::Key => {
-                body.push(
-                    steps([
-                        t!("soloist-key-step-open"),
-                        t!("soloist-key-step-generate"),
-                        t!("soloist-key-step-paste"),
-                    ])
-                    .into_any_element(),
-                );
-                body.push(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            Button::new("soloist-dashboard")
-                                .label(t!("soloist-key-open"))
-                                .icon("icons/external-link.svg")
-                                .outline()
-                                .on_click(|_, _, cx| cx.open_url(DASHBOARD)),
-                        )
-                        .child(
-                            Button::new("soloist-key-paste")
-                                .label(t!("soloist-key-paste"))
-                                .icon("icons/clipboard-paste.svg")
-                                .outline()
-                                .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
-                        )
-                        .into_any_element(),
-                );
-                body.push(
-                    Form::new("soloist-key-form")
-                        .field(Field::new(&self.key, cx))
-                        .into_any_element(),
-                );
-                body.push(paragraph("soloist-key-note", t!("soloist-key-note"), cx));
+                let (main, other) = match self.key_move(cx) {
+                    KeyMove::Open => (
+                        self.main(t!("soloist-key-open"), "icons/external-link.svg", cx),
+                        self.paster(t!("soloist-key-have"), cx),
+                    ),
+                    KeyMove::Paste => (
+                        self.main(t!("soloist-key-paste"), "icons/clipboard-paste.svg", cx),
+                        Button::new("soloist-dashboard")
+                            .ghost()
+                            .label(t!("soloist-key-open"))
+                            .on_click(cx.listener(|this, _, _, cx| this.visit(cx))),
+                    ),
+                    KeyMove::Retry => (
+                        self.main(t!("trouble-retry"), "icons/refresh-cw.svg", cx),
+                        self.paster(t!("soloist-key-paste"), cx),
+                    ),
+                    KeyMove::Send => (
+                        self.main(t!("soloist-continue"), "icons/check.svg", cx)
+                            .disabled(!self.held(cx)),
+                        self.paster(t!("soloist-key-paste"), cx),
+                    ),
+                };
+                vec![main, other]
             }
-            SoloistStep::Pairing if !self.soloist.read(cx).manual() => {
-                body.push(waiting("soloist-signing-in", t!("soloist-signing-in"), cx));
-            }
-            SoloistStep::Pairing => {
-                body.push(paragraph(
-                    "soloist-pair-manual",
-                    t!("soloist-pair-manual"),
-                    cx,
-                ));
-                body.push(
-                    steps([
-                        t!("soloist-pair-step-open"),
-                        t!("soloist-pair-step-play"),
-                        t!("soloist-pair-step-pick", device = DEVICE),
-                    ])
-                    .into_any_element(),
-                );
-                // said only once pairing has waited a while
-                if let Some(port) = self.soloist.read(cx).blocked_port() {
-                    // as text, so no locale groups the digits of a port number
-                    let port = port.to_string();
-                    body.push(paragraph(
-                        "soloist-pair-firewall",
-                        t!("soloist-pair-firewall", port = port.as_str()),
-                        cx,
-                    ));
-                }
+            SoloistStep::Pairing => vec![
+                Button::new("soloist-back")
+                    .ghost()
+                    .label(t!("nav-back"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.soloist.update(cx, |soloist, cx| soloist.back(cx));
+                    })),
+            ],
+            SoloistStep::Done => {
+                vec![self.main(t!("soloist-done"), "icons/check.svg", cx)]
             }
         }
-        body
+    }
+
+    fn main(&self, label: SharedString, icon: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new("soloist-proceed")
+            .primary()
+            .label(label)
+            .icon(icon)
+            .on_click(cx.listener(|this, _, window, cx| this.proceed(window, cx)))
+    }
+
+    fn paster(&self, label: SharedString, cx: &mut Context<Self>) -> Button {
+        Button::new("soloist-key-paste")
+            .ghost()
+            .label(label)
+            .on_click(cx.listener(|this, _, _, cx| this.paste(cx)))
+    }
+
+    fn leave(&self, label: SharedString, cx: &mut Context<Self>) -> Button {
+        Button::new("soloist-cancel")
+            .ghost()
+            .label(label)
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+    }
+
+    fn body(&self, step: SoloistStep, cx: &App) -> Option<AnyElement> {
+        match step {
+            SoloistStep::Key if self.typing => Some(
+                Form::new("soloist-key-form")
+                    .field(Field::new(&self.key, cx))
+                    .into_any_element(),
+            ),
+            SoloistStep::Pairing if self.soloist.read(cx).manual() => Some(waiting(
+                "soloist-pair-waiting",
+                t!("soloist-pair-waiting"),
+                cx,
+            )),
+            _ => None,
+        }
+    }
+
+    fn foot(&self, step: SoloistStep, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let foot = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w_full()
+            .pt_2()
+            .gap_1();
+        let quiet = |id: &'static str, label: SharedString| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .rounded_full()
+                .label(label)
+                .tint(cx.theme().muted_foreground)
+        };
+        match step {
+            SoloistStep::Consent => Some(
+                foot.child(fine("soloist-terms", t!("soloist-terms"), None, cx))
+                    .child(
+                        quiet("soloist-terms-open", t!("soloist-terms-open"))
+                            .trailing("icons/external-link.svg")
+                            .on_click(|_, _, cx| cx.open_url(TERMS)),
+                    )
+                    .into_any_element(),
+            ),
+            SoloistStep::Key => Some(
+                foot.when(!self.typing, |foot| {
+                    foot.child(
+                        quiet("soloist-key-type", t!("soloist-key-type"))
+                            .on_click(cx.listener(|this, _, window, cx| this.type_in(window, cx))),
+                    )
+                })
+                .child(fine(
+                    "soloist-key-note",
+                    t!("soloist-key-note"),
+                    Some("icons/lock.svg"),
+                    cx,
+                ))
+                .into_any_element(),
+            ),
+            SoloistStep::Pairing => self.soloist.read(cx).blocked_port().map(|port| {
+                // as text, so no locale groups the digits of a port number
+                let port = port.to_string();
+                foot.child(fine(
+                    "soloist-pair-firewall",
+                    t!("soloist-pair-firewall", port = port.as_str()),
+                    None,
+                    cx,
+                ))
+                .into_any_element()
+            }),
+            SoloistStep::Fetching | SoloistStep::Done => None,
+        }
     }
 }
 
@@ -237,7 +486,7 @@ impl Render for SoloistSetup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(step) = self.open_on(cx) else {
             if self.focus.leave(window, cx) {
-                self.step = None;
+                self.reset();
                 let key = self.key.clone();
                 window.defer(cx, move |_, cx| {
                     key.update(cx, |key, cx| key.set_text("", cx))
@@ -249,53 +498,21 @@ impl Render for SoloistSetup {
             self.enter(step, window, cx);
         }
 
-        let typed = !self.key.read(cx).text().trim().is_empty();
-        let body = self.body(step, cx);
-
-        let modal = Modal::new(ID, t!("soloist-setup-title"))
+        let page = self.page(step, cx);
+        let hero = page.hero(step, cx);
+        let modal = Modal::new(ID, page.title)
+            .hero(hero)
             .focus(self.focus.handle())
-            .w(cx.theme().metrics.cover * WIDTH)
             .close_button()
             .on_dismiss(cx.listener(|this, _, window, cx| this.close(window, cx)))
-            .on_submit(cx.listener(|this, _, _, cx| this.proceed(cx)));
-        let modal = body
+            .on_submit(cx.listener(|this, _, window, cx| this.proceed(window, cx)))
+            .when_some(page.detail, Modal::detail)
+            .when_some(self.body(step, cx), Modal::child)
+            .when_some(self.foot(step, cx), Modal::aside);
+        self.actions(step, cx)
             .into_iter()
-            .fold(modal, |modal, child| modal.child(child));
-        match step {
-            SoloistStep::Pairing => modal.action(
-                Button::new("soloist-back")
-                    .ghost()
-                    .label(t!("nav-back"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.soloist.update(cx, |soloist, cx| soloist.back(cx));
-                    })),
-            ),
-            _ => modal
-                .action(
-                    Button::new("soloist-cancel")
-                        .ghost()
-                        .label(match step {
-                            SoloistStep::Consent => t!("common-not-now"),
-                            _ => t!("common-cancel"),
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-                )
-                .action(
-                    Button::new("soloist-proceed")
-                        .primary()
-                        .label(match step {
-                            SoloistStep::Key => t!("soloist-continue"),
-                            _ => t!("soloist-download"),
-                        })
-                        .disabled(match step {
-                            SoloistStep::Consent => false,
-                            SoloistStep::Key => !typed,
-                            _ => true,
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| this.proceed(cx))),
-                ),
-        }
-        .into_any_element()
+            .fold(modal, Modal::action)
+            .into_any_element()
     }
 }
 
@@ -322,18 +539,27 @@ fn said(problem: &SoloistProblem) -> (SharedString, SharedString) {
     }
 }
 
-/// A paragraph of quiet text that screen readers reach under `id`.
-fn paragraph(id: &'static str, text: SharedString, cx: &App) -> AnyElement {
+fn fine(id: &'static str, text: SharedString, icon: Option<&'static str>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .id(id)
         .role(Role::Paragraph)
         .aria_label(text.clone())
-        .flex_1()
-        .min_w_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .text_center()
         .text_size(theme.text(Text::Small))
         .text_color(theme.muted_foreground)
-        .child(text)
+        .children(icon.map(|icon| {
+            svg()
+                .path(icons::path(icon))
+                .size(LOCK)
+                .flex_none()
+                .text_color(theme.muted_foreground)
+        }))
+        .child(div().min_w_0().child(text))
         .into_any_element()
 }
 
@@ -353,4 +579,30 @@ fn waiting(id: &'static str, text: SharedString, cx: &App) -> AnyElement {
         .child(Spinner::new(SharedString::from(format!("{id}-spinner"))))
         .child(text)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_step_leads_with_one_thing() {
+        let waited = SoloistProblem::Waited;
+        let wrong = SoloistProblem::Key;
+        assert_eq!(KeyMove::next(false, false, false, None), KeyMove::Open);
+        assert_eq!(KeyMove::next(true, false, false, None), KeyMove::Paste);
+        assert_eq!(
+            KeyMove::next(false, false, true, Some(&wrong)),
+            KeyMove::Paste
+        );
+        assert_eq!(
+            KeyMove::next(true, false, true, Some(&waited)),
+            KeyMove::Retry
+        );
+        assert_eq!(
+            KeyMove::next(true, false, false, Some(&waited)),
+            KeyMove::Paste
+        );
+        assert_eq!(KeyMove::next(true, true, true, Some(&wrong)), KeyMove::Send);
+    }
 }

@@ -75,7 +75,6 @@ toast-keys-error = Gabim në çelësin e luajtjes
 toast-keys-refused = Spotify mund të mos punojë
 toast-why = Pse?
 toast-soloist-refused = Soloist nuk mund të hyjë më
-toast-soloist-ready = Spotify tani luan përmes Soloist
 toast-soloist-remove-failed = Soloist nuk mund të hiqej
 toast-sign-in-to-play = { $name } transmeton vetëm për një dëgjues të lidhur
 toast-restore-failed = { $name } nuk mundi të rihynte, kështu që Sonora vazhdoi pa të

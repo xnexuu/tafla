@@ -330,3 +330,15 @@ nav-return-top = Back to top
 # power
 wake-reason = Music is playing
 autostart-reason = Open Tafla when you log in
+usage-title = Will you help Tafla grow?
+usage-detail = Tafla can count anonymously how many people use it. It does not send who you are or what you listen to.
+usage-yes = Sure, I'll help
+usage-no = No, thanks
+usage-what = What exactly does it send?
+usage-sent-id = A random number for this installation, made only after you say yes
+usage-sent-version = Tafla's version and whether you have Windows 10 or 11
+usage-sent-playing = Whether music is playing right now
+usage-sent-style = The chosen style: Panels or Capsule
+usage-sent-language = The app's language
+usage-sent-trouble = The kind of problem when music cannot play, such as no network
+usage-rhythm = About every 5 minutes while Tafla is open. Change your mind in the settings, under General.

@@ -66,6 +66,7 @@ enum Intent {
 
 use crate::on_air::OnAir;
 use crate::queue::{Queue, QueuePlacement};
+use crate::usage::Trouble;
 use serde::{Deserialize, Serialize};
 
 use crate::devices::{collection_of, lined_up, recent_queue};
@@ -4871,6 +4872,20 @@ impl Playback {
             .visit("toast-plan-upgrade", upgrade);
         Toasts::post(toast, cx);
         cx.notify();
+    }
+
+    pub(crate) fn trouble(&self) -> Trouble {
+        match (&self.state, self.refused) {
+            (PlaybackState::Playing, _) => Trouble::None,
+            (_, Some(Refusal::SignIn)) => Trouble::SignIn,
+            (_, Some(Refusal::Keys | Refusal::Plan(_))) => Trouble::Denied,
+            (PlaybackState::Failed(reason), None) if music::trouble::offline(reason) => {
+                Trouble::Network
+            }
+            (PlaybackState::Failed(_), None) => Trouble::Player,
+            (_, None) if self.failures > 0 => Trouble::Player,
+            _ => Trouble::None,
+        }
     }
 
     /// Whether the account in use has a plan that streams no full tracks, as the last load

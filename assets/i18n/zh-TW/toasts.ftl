@@ -68,7 +68,6 @@ toast-keys-error = 播放金鑰錯誤
 toast-keys-refused = Spotify 可能無法使用
 toast-why = 為什麼？
 toast-soloist-refused = Soloist 已無法登入
-toast-soloist-ready = Spotify 現在透過 Soloist 播放
 toast-soloist-remove-failed = Soloist 無法移除
 toast-sign-in-to-play = { $name } 僅向已登入使用者播放
 toast-restore-failed = { $name } 無法重新登入，Sonora 已在沒有它的情況下繼續執行

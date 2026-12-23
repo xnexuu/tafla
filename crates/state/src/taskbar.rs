@@ -1,18 +1,36 @@
 #[cfg(windows)]
+const WINDOWS_10: u32 = 10_240;
+#[cfg(windows)]
 const WINDOWS_11: u32 = 22_000;
 
 pub(crate) fn draws_quietly() -> bool {
     #[cfg(windows)]
     {
-        static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-        *BUILD.get_or_init(build) >= WINDOWS_11
+        build() >= WINDOWS_11
     }
     #[cfg(not(windows))]
     true
 }
 
+pub(crate) fn system() -> &'static str {
+    #[cfg(windows)]
+    match build() {
+        WINDOWS_11.. => "win11",
+        WINDOWS_10.. => "win10",
+        _ => "other",
+    }
+    #[cfg(not(windows))]
+    "other"
+}
+
 #[cfg(windows)]
 fn build() -> u32 {
+    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(read_build)
+}
+
+#[cfg(windows)]
+fn read_build() -> u32 {
     #[repr(C)]
     struct Version {
         size: u32,

@@ -84,7 +84,6 @@ toast-keys-error = Error de clave
 toast-keys-refused = Spotify puede fallar
 toast-why = ¿Por qué?
 toast-soloist-refused = Soloist ya no puede iniciar sesión
-toast-soloist-ready = Spotify ahora suena a través de Soloist
 toast-soloist-remove-failed = No se pudo quitar Soloist
 toast-sign-in-to-play = { $name } solo se reproduce con la sesión iniciada
 toast-plan-refused = { $name } solo reproduce música con un plan de pago

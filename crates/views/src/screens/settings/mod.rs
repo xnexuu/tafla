@@ -15,7 +15,7 @@ use music::SignInPrompt;
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use state::{
     AppSettings, AppStyle, Contributors, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling,
-    Session, SessionState, Sleep, Soloist, Sonora, Updates,
+    Session, SessionState, Sleep, Soloist, Sonora, Updates, Usage,
 };
 use ui::FocusAfterFrame as _;
 use ui::{
@@ -194,6 +194,7 @@ enum Slot {
     Motion,
     Pace,
     AdaptiveMenu,
+    Usage,
     Version,
     Updates,
     AutoUpdate,
@@ -397,6 +398,7 @@ pub struct SettingsView {
     /// Catches every key pressed while a shortcut records, before it does anything else.
     recorder: Option<Subscription>,
     updates: Entity<Updates>,
+    usage: Entity<Usage>,
     contributors: Entity<Contributors>,
     /// Turns the icon of the button that checks for updates while the check runs.
     update_spin: RefCell<Spin>,
@@ -415,6 +417,8 @@ impl SettingsView {
         let outputs = Sonora::global(cx).outputs.clone();
         let soloist = Sonora::global(cx).soloist.clone();
         let updates = Sonora::global(cx).updates.clone();
+        let usage = Sonora::global(cx).usage.clone();
+        cx.observe(&usage, |_, _, cx| cx.notify()).detach();
         accounts::install(cx);
         cx.observe(&updates, |this, _, cx| this.remeasure(cx))
             .detach();
@@ -541,6 +545,7 @@ impl SettingsView {
         let mut this = Self {
             session,
             updates,
+            usage,
             contributors,
             update_spin: RefCell::default(),
             storage: None,
@@ -1224,6 +1229,7 @@ impl SettingsView {
                 t!("settings-controls-side"),
                 t!("settings-controls-side-detail"),
             ),
+            Slot::Usage => (t!("settings-usage"), t!("settings-usage-detail")),
             Slot::AdaptiveMenu => (
                 t!("settings-adaptive-menu"),
                 t!("settings-adaptive-menu-detail"),
@@ -1464,6 +1470,7 @@ impl SettingsView {
             #[cfg(not(target_os = "macos"))]
             Slot::Side => self.side_row(window, cx),
             Slot::AdaptiveMenu => self.adaptive_menu_row(cx),
+            Slot::Usage => self.usage_row(cx),
             Slot::Normalisation => self.playback_row(cx),
             Slot::Gapless => self.gapless_row(cx),
             Slot::SponsorBlock => self.sponsorblock_row(cx),

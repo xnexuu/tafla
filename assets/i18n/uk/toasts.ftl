@@ -84,7 +84,6 @@ toast-keys-error = Помилка ключа
 toast-keys-refused = Spotify може не грати
 toast-why = Чому?
 toast-soloist-refused = Soloist більше не може увійти
-toast-soloist-ready = Spotify тепер грає через Soloist
 toast-soloist-remove-failed = Не вдалося видалити Soloist
 toast-sign-in-to-play = { $name } віддає музику лише тим, хто увійшов в акаунт
 toast-restore-failed = Не вдалося знову увійти в { $name }, тож Sonora працює без нього

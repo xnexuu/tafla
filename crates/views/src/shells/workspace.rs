@@ -17,7 +17,7 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Chrome, Footing, Held, PlayerBar, SidebarLeft, SidebarRight, SwipeCue,
+    AppNotice, Chrome, Footing, Held, PlayerBar, Question, SidebarLeft, SidebarRight, SwipeCue,
     TitleBarOptions, foot_radius, panel_radius,
 };
 use crate::shells::Shell;
@@ -37,6 +37,7 @@ pub(crate) struct Workspace {
     settings: Entity<AppSettings>,
     pub(super) sidebar_right: Entity<SidebarRight>,
     notice: Entity<AppNotice>,
+    question: Entity<Question>,
     swipe_cue: Entity<SwipeCue>,
     content: AnyView,
     transition: Option<Entrance>,
@@ -110,6 +111,7 @@ impl Workspace {
             settings,
             sidebar_right,
             notice: cx.new(AppNotice::new),
+            question: cx.new(Question::new),
             swipe_cue: cx.new(SwipeCue::new),
             content,
             transition: None,
@@ -394,6 +396,10 @@ impl Workspace {
     pub(super) fn notice(&self) -> impl IntoElement {
         deferred(self.notice.clone())
     }
+
+    pub(super) fn question(&self) -> Entity<Question> {
+        self.question.clone()
+    }
 }
 
 impl Shell for Workspace {
@@ -556,6 +562,7 @@ impl Render for Workspace {
                     .when(overlay, |this| this.child(self.sidebar.clone())),
             )
             .child(self.bar(island, window, cx))
+            .child(self.question())
             .child(self.notice())
             .into_any_element()
     }

@@ -1,13 +1,11 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{
-    App, Div, FontWeight, IntoElement, Pixels, RenderOnce, SharedString, Window, div, px, svg,
-};
-use ui::{ActiveTheme as _, Separator, Text, Theme};
+use gpui::{App, Div, FontWeight, IntoElement, Pixels, RenderOnce, SharedString, Window, div, px};
+use ui::{ActiveTheme as _, Text, Theme};
 
 const BADGE: Pixels = px(28.);
-/// The check in the badge of a step that is done.
-const CHECK: Pixels = px(14.);
+const DOT: Pixels = px(6.);
+const AHEAD: f32 = 0.35;
 
 /// A numbered list of instructions. Screen readers meet it as a list whose items carry the
 /// step's text and their place in it.
@@ -67,9 +65,6 @@ impl RenderOnce for Steps {
     }
 }
 
-/// Where a dialog of several steps stands: the steps in a row with a rule between them, the
-/// ones behind checked off and the current one marked. Screen readers meet it as a list in which
-/// the current step is the selected item.
 #[derive(IntoElement)]
 pub(crate) struct Progress {
     labels: Vec<SharedString>,
@@ -92,41 +87,19 @@ impl RenderOnce for Progress {
         let theme = *cx.theme();
         let total = self.labels.len();
         let current = self.current;
-        let mut row = div()
+        div()
             .id("progress")
             .role(Role::List)
             .flex()
+            .flex_wrap()
             .items_center()
-            .w_full()
-            .gap_2();
-        for (i, label) in self.labels.into_iter().enumerate() {
-            let done = i < current;
-            let here = i == current;
-            if i > 0 {
-                row = row.child(
-                    Separator::horizontal()
-                        .flex_1()
-                        .when(done || here, |rule| rule.bg(theme.primary)),
-                );
-            }
-            let badge = step_badge(&theme).map(|badge| match (done, here) {
-                (true, _) => badge.border_color(theme.primary).bg(theme.primary).child(
-                    svg()
-                        .path(icons::path("icons/check.svg"))
-                        .size(CHECK)
-                        .text_color(theme.primary_foreground),
-                ),
-                (false, true) => badge
-                    .border_color(theme.primary)
-                    .bg(theme.secondary)
-                    .text_color(theme.foreground)
-                    .child((i + 1).to_string()),
-                (false, false) => badge
-                    .border_color(theme.border)
-                    .text_color(theme.muted_foreground)
-                    .child((i + 1).to_string()),
-            });
-            row = row.child(
+            .justify_center()
+            .gap_x_4()
+            .gap_y_1()
+            .text_size(theme.text(Text::Small))
+            .children(self.labels.into_iter().enumerate().map(|(i, label)| {
+                let here = i == current;
+                let reached = i <= current;
                 div()
                     .id(("progress-step", i))
                     .role(Role::ListItem)
@@ -137,21 +110,24 @@ impl RenderOnce for Progress {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap_2()
-                    .child(badge)
+                    .gap_1p5()
+                    .text_color(match here {
+                        true => theme.popover_foreground,
+                        false => theme.muted_foreground,
+                    })
+                    .when(here, |step| step.font_weight(FontWeight::MEDIUM))
                     .child(
                         div()
-                            .text_size(theme.text(Text::Small))
-                            .text_color(match here {
-                                true => theme.foreground,
-                                false => theme.muted_foreground,
-                            })
-                            .when(here, |label| label.font_weight(FontWeight::MEDIUM))
-                            .child(label),
-                    ),
-            );
-        }
-        row
+                            .size(DOT)
+                            .flex_none()
+                            .rounded_full()
+                            .bg(match reached {
+                                true => theme.primary,
+                                false => theme.muted_foreground.opacity(AHEAD),
+                            }),
+                    )
+                    .child(label)
+            }))
     }
 }
 

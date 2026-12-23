@@ -30,6 +30,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Save the queue as a playlist.
 - Filter a playlist to the songs it holds more than once.
 - See your listening statistics by week, month, year and all time.
+- Choose whether Tafla may count its users anonymously, off until you agree.
 
 ### Changed
 
@@ -47,6 +48,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The volume slider follows Spotify's scale, which is louder than before anywhere below full.
 - The progress on the Windows taskbar button goes away while paused instead of turning yellow.
 - The library's pages moved from a row of icons into the menu beside its sort button.
+- Turning on Spotify playback shows one clear step at a time.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
 
 ### Fixed

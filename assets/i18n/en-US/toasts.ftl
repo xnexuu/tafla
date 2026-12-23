@@ -89,7 +89,6 @@ toast-keys-error = Playback key error
 toast-keys-refused = Spotify may not work here
 toast-why = Why?
 toast-soloist-refused = Soloist can no longer sign in
-toast-soloist-ready = Spotify now plays through Soloist
 toast-soloist-remove-failed = Soloist could not be removed
 toast-sign-in-to-play = { $name } only streams to a signed-in listener
 toast-plan-refused = { $name } only plays music on a paid plan

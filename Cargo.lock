@@ -7631,6 +7631,7 @@ dependencies = [
  "tokio-tungstenite",
  "toml_edit 0.25.21+spec-1.1.0",
  "ui",
+ "uuid 1.29.3",
  "webview",
  "windows 0.62.2",
  "windows-sys 0.61.2",

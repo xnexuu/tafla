@@ -33,6 +33,7 @@ pub enum SoloistStep {
     /// The program is being signed in with Sonora's own sign-in, or, when [`Soloist::manual`]
     /// says so, waits on the account's device list to be picked in a Spotify app.
     Pairing,
+    Done,
 }
 
 /// Where Soloist stands.
@@ -451,7 +452,8 @@ impl Soloist {
                         if !this.settle(cx) {
                             cx.emit(SoloistSwitched);
                         }
-                        Toasts::show(Outcome::Done, "toast-soloist-ready", cx);
+                        this.state = SoloistState::Setup(SoloistStep::Done);
+                        cx.notify();
                     }
                     Err(trouble) => {
                         log::warn!("soloist: pairing failed: {trouble:?}");

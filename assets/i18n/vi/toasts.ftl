@@ -59,7 +59,6 @@ toast-keys-error = Lỗi khóa phát lại
 toast-keys-refused = Spotify có thể không hoạt động ở đây
 toast-why = Tại sao?
 toast-soloist-refused = Soloist không thể đăng nhập nữa
-toast-soloist-ready = Spotify giờ phát qua Soloist
 toast-soloist-remove-failed = Không thể xóa Soloist
 toast-sign-in-to-play = { $name } chỉ phát cho người nghe đã đăng nhập
 toast-restore-failed = { $name } không thể đăng nhập lại, nên Sonora tiếp tục mà không có dịch vụ này

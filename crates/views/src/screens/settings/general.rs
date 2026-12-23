@@ -27,6 +27,7 @@ impl SettingsView {
                 .rows([Slot::Tray, Slot::TrayIcon, Slot::NowPlayingOnFileOpen])
                 .rows(taskbar_slots()),
             Group::new("settings-group-context-menus").rows([Slot::AdaptiveMenu]),
+            Group::new("settings-group-privacy").rows([Slot::Usage]),
         ]
     }
 
@@ -187,6 +188,19 @@ impl SettingsView {
         );
 
         Row::new(t!("settings-language"), picker).into_any_element()
+    }
+
+    pub(super) fn usage_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.usage.read(cx).agreed();
+
+        Row::switch(
+            t!("settings-usage"),
+            Switch::new("usage", on).on_click(cx.listener(move |this, _, _, cx| {
+                this.usage.update(cx, |usage, cx| usage.choose(!on, cx));
+            })),
+        )
+        .detail(t!("settings-usage-detail"))
+        .into_any_element()
     }
 
     pub(super) fn adaptive_menu_row(&self, cx: &mut Context<Self>) -> AnyElement {

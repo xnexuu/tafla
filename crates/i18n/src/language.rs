@@ -83,6 +83,11 @@ impl Language {
         }
     }
 
+    pub fn code(self) -> &'static str {
+        let id = self.id();
+        id.split_once('-').map_or(id, |(code, _)| code)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::English => "English",
