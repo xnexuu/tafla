@@ -1,6 +1,7 @@
 mod arrow_ring;
 mod artwork;
 mod badge;
+mod bar_chart;
 mod button;
 mod card;
 mod checkbox;
@@ -83,6 +84,7 @@ pub use artwork::{
     marked, prefetch, prefetching, set_artwork_variants,
 };
 pub use badge::Badge;
+pub use bar_chart::{BarChart, BarColumn, CHART_CONTEXT};
 pub use button::{Button, SMALL_INSET};
 pub use card::CARD_GROUP;
 pub use card::{Card, Poster};

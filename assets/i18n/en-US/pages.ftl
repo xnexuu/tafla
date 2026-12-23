@@ -389,7 +389,7 @@ statistics-peak = When you listen the most
 statistics-chart-days = Time listened day by day
 statistics-chart-months = Time listened month by month
 statistics-chart-hours = Time listened by hour of the day
-statistics-bar = { $when }: { $time }
+statistics-bar = { $when }: { $time }, { $plays }
 statistics-top-artists = Most played artists
 statistics-top-songs = Most played songs
 statistics-top-albums = Most played albums
@@ -399,6 +399,69 @@ statistics-not-loaded = The statistics could not be loaded.
 statistics-note = This counts what you play in Tafla, and on other devices only while Tafla is open.
 statistics-note-since = { statistics-note } Counting since { $date }.
 statistics-estimated = Time listened up to { $date } is estimated from your play history.
+statistics-earlier = Earlier
+statistics-later = Later
+statistics-listened = Time listened
+statistics-listened-range = Time listened: { $range }
+statistics-day = { $weekday }, { $month } { $day }
+statistics-with-year = { $when }, { $year }
+statistics-range-month = { $month } { $from }–{ $to }
+statistics-range-months = { $first } { $from } – { $last } { $to }
+statistics-range-full = { $from } – { $to }
+statistics-more-before = { $time } more than the { $period ->
+    [week] week
+    [month] month
+   *[year] year
+} before
+statistics-less-before = { $time } less than the { $period ->
+    [week] week
+    [month] month
+   *[year] year
+} before
+statistics-same-before = As much as the { $period ->
+    [week] week
+    [month] month
+   *[year] year
+} before
+statistics-share = { $percent }% of { $period ->
+    [week] the whole week
+    [month] the whole month
+    [year] the whole year
+   *[all] everything you listened to
+}
+statistics-back = Back to the whole period
+statistics-back-hours = Back to every hour
+statistics-day-ahead = This day is yet to come
+statistics-month-ahead = This month is yet to come
+statistics-quiet = All quiet here
+statistics-quiet-day = Nothing played that day.
+statistics-quiet-then = Nothing played back then.
+statistics-quiet-hour = Nothing played at this hour.
+statistics-quiet-yet = Nothing has played yet. Put something on and it will show up here.
+statistics-open-history = Opens your listening history
+statistics-show-songs = Shows the whole song ranking
+statistics-open-day = Shows that day
+statistics-order = Order
+statistics-order-plays = Plays
+statistics-order-time = Time
+statistics-long-artists = Artists you spent the most time with
+statistics-long-songs = Songs you spent the most time with
+statistics-long-albums = Albums you spent the most time with
+statistics-show-all = Show all ({ $count })
+statistics-play-top = Play top { $count }
+statistics-save = Save as playlist
+statistics-days = { $count ->
+    [one] { $count } day
+   *[other] { $count } days
+}
+statistics-streak = with music in a row, your record is { $longest }
+statistics-streak-record = with music in a row, that is your record!
+statistics-streak-longest = in a row is your longest run with music
+statistics-busiest = When you listened the most: { $time }
+statistics-newcomers = { $count ->
+    [one] artist you heard for the first time
+   *[other] artists you heard for the first time
+}
 song-fans = Fans
 song-fans-boards = Fans board
 song-fans-top = Top

@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use gpui::{App, KeyBinding, actions};
 use ui::{
-    Activate, Backspace, BackspaceToStart, BackspaceWord, Copy, Cut, Delete, DeleteToEnd,
-    DeleteWord, Deselect, Dismiss, End, FORM_CONTEXT, Home, INPUT_CONTEXT, Left, MENU_CONTEXT,
-    MoveRowDown, MoveRowUp, NextField, PageDown, PageUp, Paste, PreviousField, Remove, Right,
-    SelectAll, SelectAllRows, SelectEnd, SelectFirst, SelectHome, SelectLast, SelectLeft,
-    SelectNext, SelectPrevious, SelectRight, SelectWordLeft, SelectWordRight, ShowCharacterPalette,
-    Space, Submit, TABLE_CONTEXT, WordLeft, WordRight,
+    Activate, Backspace, BackspaceToStart, BackspaceWord, CHART_CONTEXT, Copy, Cut, Delete,
+    DeleteToEnd, DeleteWord, Deselect, Dismiss, End, FORM_CONTEXT, Home, INPUT_CONTEXT, Left,
+    MENU_CONTEXT, MoveRowDown, MoveRowUp, NextField, PageDown, PageUp, Paste, PreviousField,
+    Remove, Right, SelectAll, SelectAllRows, SelectEnd, SelectFirst, SelectHome, SelectLast,
+    SelectLeft, SelectNext, SelectPrevious, SelectRight, SelectWordLeft, SelectWordRight,
+    ShowCharacterPalette, Space, Submit, TABLE_CONTEXT, WordLeft, WordRight,
 };
 
 mod shortcuts;
@@ -125,6 +125,7 @@ fn shared() -> Vec<KeyBinding> {
     let menu = Some(MENU_CONTEXT);
     let search = Some(SEARCH_CONTEXT);
     let filter = Some(FILTER_CONTEXT);
+    let chart = Some(CHART_CONTEXT);
     let browsing = browsing();
     let results = format!("{SEARCH_CONTEXT} && !{INPUT_CONTEXT}");
     let typing = format!("{SEARCH_CONTEXT} > {INPUT_CONTEXT}");
@@ -166,6 +167,13 @@ fn shared() -> Vec<KeyBinding> {
         KeyBinding::new("enter", Activate, Some(&browsing)),
         KeyBinding::new("delete", Remove, Some(&browsing)),
         KeyBinding::new("escape", Deselect, Some(&browsing)),
+        KeyBinding::new("tab", NextField, Some(&browsing)),
+        KeyBinding::new("shift-tab", PreviousField, Some(&browsing)),
+        KeyBinding::new("left", SelectPrevious, chart),
+        KeyBinding::new("right", SelectNext, chart),
+        KeyBinding::new("home", SelectFirst, chart),
+        KeyBinding::new("end", SelectLast, chart),
+        KeyBinding::new("enter", Activate, chart),
         KeyBinding::new("down", SelectNext, filter),
         KeyBinding::new("up", SelectPrevious, filter),
         KeyBinding::new("shift-down", SelectNext, filter),

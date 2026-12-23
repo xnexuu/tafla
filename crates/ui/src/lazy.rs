@@ -18,6 +18,7 @@ pub struct Lazy {
     style: StyleRefinement,
     build: Option<Build>,
     revision: u64,
+    guess: Option<Pixels>,
     visibility: Option<Visibility>,
 }
 
@@ -41,6 +42,7 @@ impl Lazy {
             style: StyleRefinement::default(),
             build: Some(Box::new(build)),
             revision: 0,
+            guess: None,
             visibility: None,
         }
     }
@@ -49,6 +51,11 @@ impl Lazy {
     /// revision stable during scrolling and animation so the cached height can be reused.
     pub fn revision(mut self, revision: u64) -> Self {
         self.revision = revision;
+        self
+    }
+
+    pub fn guess(mut self, height: Pixels) -> Self {
+        self.guess = Some(height);
         self
     }
 
@@ -94,6 +101,12 @@ impl Element for Lazy {
         style.flex_shrink = 0.;
         style.refine(&self.style);
 
+        if let Some(guess) = self.guess
+            && !seen.is_some_and(|seen| seen.shown)
+        {
+            style.size.height = guess.into();
+            return (window.request_layout(style, [], cx), None);
+        }
         match seen {
             Some(Seen {
                 height,
@@ -208,4 +221,49 @@ fn remember(
             }),
         )
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::{Context, Render, TestAppContext, px};
+
+    use super::*;
+
+    struct Page {
+        built: Rc<RefCell<Vec<usize>>>,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let blocks = (0..1_000).map(|place| {
+                let built = self.built.clone();
+                Lazy::new(("block", place), move |_, _| {
+                    built.borrow_mut().push(place);
+                    div().h(px(100.)).into_any_element()
+                })
+                .guess(px(100.))
+            });
+            div()
+                .id("page")
+                .size_full()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .children(blocks)
+        }
+    }
+
+    #[gpui::test]
+    fn a_guessed_height_saves_building_what_nobody_sees(cx: &mut TestAppContext) {
+        let built = Rc::new(RefCell::new(Vec::new()));
+        let seen = built.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Page { built: seen });
+        cx.run_until_parked();
+        let built = built.borrow();
+        assert!(built.contains(&0));
+        assert!(built.iter().all(|&place| place < 100));
+    }
 }

@@ -426,7 +426,7 @@ statistics-peak = Wtedy słuchasz najwięcej
 statistics-chart-days = Czas słuchania dzień po dniu
 statistics-chart-months = Czas słuchania miesiąc po miesiącu
 statistics-chart-hours = Czas słuchania według godziny
-statistics-bar = { $when }: { $time }
+statistics-bar = { $when }: { $time }, { $plays }
 statistics-top-artists = Najczęściej słuchani wykonawcy
 statistics-top-songs = Najczęściej słuchane utwory
 statistics-top-albums = Najczęściej słuchane albumy
@@ -436,6 +436,73 @@ statistics-not-loaded = Nie udało się wczytać statystyk.
 statistics-note = Liczy się to, czego słuchasz w aplikacji Tafla, a na innych urządzeniach tylko wtedy, gdy jest ona otwarta.
 statistics-note-since = { statistics-note } Dane od { $date }.
 statistics-estimated = Czas słuchania do { $date } oszacowano na podstawie historii odtwarzania.
+statistics-earlier = Wcześniej
+statistics-later = Później
+statistics-listened = Czas słuchania
+statistics-listened-range = Czas słuchania: { $range }
+statistics-day = { $weekday }, { $day } { $month }
+statistics-with-year = { $when } { $year }
+statistics-range-month = { $from }–{ $to } { $month }
+statistics-range-months = { $from } { $first } – { $to } { $last }
+statistics-range-full = { $from } – { $to }
+statistics-more-before = O { $time } więcej niż { $period ->
+    [week] tydzień
+    [month] miesiąc
+   *[year] rok
+} wcześniej
+statistics-less-before = O { $time } mniej niż { $period ->
+    [week] tydzień
+    [month] miesiąc
+   *[year] rok
+} wcześniej
+statistics-same-before = Tyle samo co { $period ->
+    [week] tydzień
+    [month] miesiąc
+   *[year] rok
+} wcześniej
+statistics-share = { $percent }% { $period ->
+    [week] całego tygodnia
+    [month] całego miesiąca
+    [year] całego roku
+   *[all] całego słuchania
+}
+statistics-back = Wróć do całego okresu
+statistics-back-hours = Wróć do wszystkich godzin
+statistics-day-ahead = Ten dzień dopiero przed Tobą
+statistics-month-ahead = Ten miesiąc dopiero przed Tobą
+statistics-quiet = Cisza jak makiem zasiał
+statistics-quiet-day = Tego dnia nic nie grało.
+statistics-quiet-then = Wtedy nic nie grało.
+statistics-quiet-hour = O tej godzinie nic nie grało.
+statistics-quiet-yet = Na razie nic nie grało. Włącz coś, a pojawi się tutaj.
+statistics-open-history = Otwiera historię odtwarzania
+statistics-show-songs = Pokazuje cały ranking utworów
+statistics-open-day = Pokazuje ten dzień
+statistics-order = Kolejność
+statistics-order-plays = Odtworzenia
+statistics-order-time = Czas
+statistics-long-artists = Najdłużej słuchani wykonawcy
+statistics-long-songs = Najdłużej słuchane utwory
+statistics-long-albums = Najdłużej słuchane albumy
+statistics-show-all = Pokaż wszystko ({ $count })
+statistics-play-top = Odtwórz top { $count }
+statistics-save = Zapisz jako playlistę
+statistics-days = { $count ->
+    [one] { $count } dzień
+    [few] { $count } dni
+    [many] { $count } dni
+   *[other] { $count } dnia
+}
+statistics-streak = z muzyką z rzędu, a rekord to { $longest }
+statistics-streak-record = z muzyką z rzędu, to Twój rekord!
+statistics-streak-longest = z rzędu to Twoja najdłuższa seria z muzyką
+statistics-busiest = Wtedy grało najwięcej: { $time }
+statistics-newcomers = { $count ->
+    [one] wykonawca usłyszany po raz pierwszy
+    [few] wykonawcy usłyszani po raz pierwszy
+    [many] wykonawców usłyszanych po raz pierwszy
+   *[other] wykonawcy usłyszanego po raz pierwszy
+}
 song-fans = Fani
 song-fans-boards = Ranking fanów
 song-fans-top = Najwięcej

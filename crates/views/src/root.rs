@@ -18,8 +18,8 @@ use state::{
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
 use ui::{
-    ActiveTheme as _, Dismiss, Entrance, INPUT_CONTEXT, Look, Springs, Sprung, Stillness, Theme,
-    ThemeKind, Themed, clear_listing,
+    ActiveTheme as _, Dismiss, Entrance, INPUT_CONTEXT, Look, NextField, PreviousField, Springs,
+    Sprung, Stillness, Theme, ThemeKind, Themed, clear_listing,
 };
 
 use crate::chrome::{
@@ -800,8 +800,21 @@ impl Root {
                 }
             }
             Destination::Customize => customize::done(cx),
+            Destination::Statistics => {
+                self.screens
+                    .statistics
+                    .update(cx, |view, cx| view.escape(cx));
+            }
             _ => {}
         }
+    }
+
+    fn charted(&self, cx: &App) -> bool {
+        matches!(self.view, RootView::Workspace)
+            && matches!(
+                router::trail(cx).read(cx).current(),
+                Destination::Statistics
+            )
     }
 
     fn options(&self, cx: &Context<Self>) -> TitleBarOptions {
@@ -1898,6 +1911,18 @@ impl Render for Root {
             .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
             .on_action(|_: &ToggleWindowFullscreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &NextField, window, cx| match this.charted(cx) {
+                    true => window.focus_next(cx),
+                    false => cx.propagate(),
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &PreviousField, window, cx| match this.charted(cx) {
+                    true => window.focus_prev(cx),
+                    false => cx.propagate(),
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &ToggleQueue, _, cx| this.show_side(SideTab::Queue, cx)),
             )
