@@ -10,6 +10,9 @@ const HIGHEST: f32 = 0.45;
 pub(super) trait Sounding: Send {
     fn set_rate(&mut self, rate: f32);
     fn tune(&mut self, strength: f32);
+    fn lead(&self) -> u32 {
+        0
+    }
     fn process(&mut self, frame: Frame) -> Frame;
     fn reset(&mut self);
 }

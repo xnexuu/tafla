@@ -51,6 +51,11 @@ fn face(effect: Effect) -> Face {
             "equalizer-effect-night-mode",
             "equalizer-effect-night-mode-detail",
         ),
+        Effect::Karaoke => (
+            "icons/mic-vocal.svg",
+            "equalizer-effect-karaoke",
+            "equalizer-effect-karaoke-detail",
+        ),
     };
     Face { icon, name, detail }
 }

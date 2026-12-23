@@ -27,6 +27,7 @@ struct Voice {
     sound: Box<dyn Sounding>,
     presence: Glide,
     strength: Glide,
+    waiting: u32,
     used: bool,
 }
 
@@ -157,6 +158,7 @@ impl Voice {
             sound: effect.sound(),
             presence: Glide::at(0.),
             strength: Glide::at(0.),
+            waiting: 0,
             used: false,
         }
     }
@@ -165,12 +167,14 @@ impl Voice {
         self.forget();
         self.sound.set_rate(rate);
         self.sound.tune(amount);
+        self.waiting = 0;
         self.strength = Glide::at(amount);
         self.presence = Glide::at(f32::from(u8::from(amount > 0.)));
     }
 
     fn aim(&mut self, amount: f32, steps: u32) {
         if amount <= 0. {
+            self.waiting = 0;
             self.presence.aim(0., steps);
             return;
         }
@@ -178,6 +182,7 @@ impl Voice {
             true => {
                 self.strength = Glide::at(amount);
                 self.sound.tune(amount);
+                self.waiting = self.sound.lead();
             }
             false => self.strength.aim(amount, steps),
         }
@@ -185,7 +190,10 @@ impl Voice {
     }
 
     fn advance(&mut self) -> bool {
-        self.presence.advance();
+        match self.waiting {
+            0 => _ = self.presence.advance(),
+            _ => self.waiting -= 1,
+        }
         if self.strength.advance() {
             self.sound.tune(self.strength.value());
         }
@@ -199,7 +207,7 @@ impl Voice {
     #[inline]
     fn run(&mut self, frame: Frame) -> Frame {
         let presence = self.presence.value();
-        if presence == 0. {
+        if presence == 0. && self.waiting == 0 {
             return frame;
         }
         self.used = true;

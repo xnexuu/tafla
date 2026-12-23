@@ -1,4 +1,5 @@
 mod circling;
+mod karaoke;
 mod lofi;
 mod next_door;
 mod night_mode;
@@ -10,6 +11,7 @@ mod subwoofer;
 mod tank;
 
 use circling::Circling;
+use karaoke::Karaoke;
 use lofi::LoFi;
 use next_door::NextDoor;
 use night_mode::NightMode;
@@ -20,7 +22,7 @@ use subwoofer::Subwoofer;
 pub use shared::{Effects, EffectsWriter};
 pub(crate) use stage::EffectsStage;
 
-pub const COUNT: usize = 6;
+pub const COUNT: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -30,6 +32,7 @@ pub enum Effect {
     LoFi,
     Subwoofer,
     NightMode,
+    Karaoke,
 }
 
 impl Effect {
@@ -40,6 +43,7 @@ impl Effect {
         Self::LoFi,
         Self::Subwoofer,
         Self::NightMode,
+        Self::Karaoke,
     ];
 
     pub const SHOWN: [Self; COUNT] = [
@@ -48,10 +52,12 @@ impl Effect {
         Self::Reverb,
         Self::NextDoor,
         Self::LoFi,
+        Self::Karaoke,
         Self::NightMode,
     ];
 
     const IN_ORDER: [Self; COUNT] = [
+        Self::Karaoke,
         Self::Subwoofer,
         Self::NightMode,
         Self::LoFi,
@@ -68,6 +74,7 @@ impl Effect {
             Self::LoFi => "lofi",
             Self::Subwoofer => "subwoofer",
             Self::NightMode => "night_mode",
+            Self::Karaoke => "karaoke",
         }
     }
 
@@ -79,11 +86,12 @@ impl Effect {
             Self::LoFi => 0.6,
             Self::Subwoofer => 0.4,
             Self::NightMode => 0.6,
+            Self::Karaoke => 0.9,
         }
     }
 
     fn needs_stereo(self) -> bool {
-        matches!(self, Self::Circling)
+        matches!(self, Self::Circling | Self::Karaoke)
     }
 
     fn sound(self) -> Box<dyn Sounding> {
@@ -94,6 +102,7 @@ impl Effect {
             Self::LoFi => Box::new(LoFi::new()),
             Self::Subwoofer => Box::new(Subwoofer::new()),
             Self::NightMode => Box::new(NightMode::new()),
+            Self::Karaoke => Box::new(Karaoke::new()),
         }
     }
 }
@@ -151,6 +160,7 @@ pub const SILENT: Doses = [
     Dose::off(Effect::LoFi),
     Dose::off(Effect::Subwoofer),
     Dose::off(Effect::NightMode),
+    Dose::off(Effect::Karaoke),
 ];
 
 pub fn render(samples: &mut [f32], rate: u32, channels: u16, doses: Doses) {
