@@ -30,10 +30,12 @@ impl SettingsView {
     /// fills the view and how the spectrum draws, then how the controls and the window behave.
     /// The preview shows every choice, so none needs a picture of its own.
     pub(super) fn now_playing_groups(&self, cx: &App) -> Vec<Group> {
-        let shown = self.settings.read(cx).visualizer_style().shown();
+        let heard = !self.soloist.read(cx).bypasses_equalizer(cx);
+        let shown = heard && self.settings.read(cx).visualizer_style().shown();
         vec![
             Group::untitled()
-                .rows([Slot::Ambient, Slot::Visualizer])
+                .rows([Slot::Ambient])
+                .rows(heard.then_some(Slot::Visualizer))
                 .rows(
                     shown
                         .then_some([Slot::VisualizerScreens, Slot::VisualizerAbsolute])

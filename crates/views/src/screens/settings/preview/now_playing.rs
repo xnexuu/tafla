@@ -163,6 +163,7 @@ impl Render for NowPlayingPreview {
         let settings = Sonora::global(cx).settings.read(cx);
         let ambient = settings.ambient();
         let style = settings.visualizer_style();
+        let heard = !Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx);
 
         let field = ambient.then(|| self.stage.ambient(cover.clone(), cx));
         // over the field the miniature wears what fullscreen would, not the theme around it
@@ -173,9 +174,7 @@ impl Render for NowPlayingPreview {
         let side = (height * COVER).round();
 
         let still = cx.reduce_motion();
-        let levels = style
-            .shown()
-            .then(|| self.levels.step(Instant::now(), still));
+        let levels = (heard && style.shown()).then(|| self.levels.step(Instant::now(), still));
         if levels.is_some() && !still && !std::mem::replace(&mut self.armed, true) {
             cx.on_next_frame(window, |this, _, cx| {
                 this.armed = false;
