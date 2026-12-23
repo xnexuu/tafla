@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use super::parts::{Frame, Glide, MAX_RATE, blend, calm, eased, settling};
+use super::parts::{Frame, Glide, MAX_RATE, Pole, blend, calm, eased, settling};
 use super::shared::{Effects, Grip, Touch};
 use crate::equalizer::MAX_CHANNELS;
 
@@ -9,19 +9,23 @@ const SLACK: f64 = 0.3;
 const LEAST_RATE: f32 = 8_000.;
 const HALF: usize = 4;
 const FINENESS: usize = 512;
-const FASTEST: f64 = 8.;
+const FASTEST: f64 = 3.;
+const OPEN: f64 = 18_000.;
+const DARKER: f64 = 2.2;
+const SHADING: u32 = 16;
+const CLEARING: f64 = 0.015;
 const WIDER: f64 = 1.25;
 const WIDEST: f64 = 1. + WIDER * (FASTEST - 1.);
 const REACH: usize = HALF * WIDEST.ceil() as usize + 2;
-const FOLLOWING: f64 = 0.008;
+const FOLLOWING: f64 = 0.02;
 const SHORTEST_STEP: f64 = 0.002;
-const LONGEST_STEP: f64 = 0.016;
+const LONGEST_STEP: f64 = 0.05;
 const BRAKING: f64 = 0.045;
 const SPIN_UP: f64 = 0.28;
 const TAKING: f64 = 0.006;
 const JOINING: f64 = 0.02;
 const LEAVING: f64 = 0.01;
-const QUIETING: f32 = 0.003;
+const QUIETING: f32 = 0.012;
 const WIDENING: f32 = 0.001;
 const KNEE: f64 = 0.2;
 const LONGEST_QUIET: f64 = 0.05;
@@ -44,6 +48,10 @@ pub(crate) struct DeckStage {
     quieting: f32,
     stretch: f32,
     widening: f32,
+    shade: [Pole; 2],
+    shading: u32,
+    pace: f64,
+    clearing: f64,
     share: Glide,
     wet: Frame,
     fresh: bool,
@@ -77,6 +85,10 @@ impl DeckStage {
             quieting: 1.,
             stretch: 1.,
             widening: 1.,
+            shade: Default::default(),
+            shading: 0,
+            pace: 1.,
+            clearing: 1.,
             share: Glide::at(0.),
             wet: [0.; 2],
             fresh: false,
@@ -93,6 +105,7 @@ impl DeckStage {
         self.braking = (-1. / (BRAKING * self.rate)).exp();
         self.quieting = settling(QUIETING, rate as f32);
         self.widening = settling(WIDENING, rate as f32);
+        self.clearing = 1. - (-f64::from(SHADING) / (CLEARING * self.rate)).exp();
         self.reset();
     }
 
@@ -111,6 +124,9 @@ impl DeckStage {
         self.coast = 0.;
         self.gain = 0.;
         self.stretch = 1.;
+        self.shade.iter_mut().for_each(Pole::reset);
+        self.shading = 0;
+        self.pace = 1.;
         self.share = Glide::at(f32::from(u8::from(held)));
         self.wet = [0.; 2];
         self.fresh = false;
@@ -186,6 +202,9 @@ impl DeckStage {
             self.speed = 1.;
             self.gain = 1.;
             self.stretch = 1.;
+            self.shade.iter_mut().for_each(Pole::reset);
+            self.shading = 0;
+            self.pace = 1.;
             self.share = Glide::at(0.);
         }
         self.coast = self.speed;
@@ -275,10 +294,26 @@ impl DeckStage {
         self.wet = match self.gain == 0. {
             true => [0.; 2],
             false => {
-                let [left, right] = self.ring.read(self.lag, self.stretch, &self.kernel);
-                [left * self.gain, right * self.gain]
+                let heard = self.ring.read(self.lag, self.stretch, &self.kernel);
+                self.darken(travelled);
+                let [near, far] = &mut self.shade;
+                far.low(near.low(heard)).map(|sample| sample * self.gain)
             }
         };
+    }
+}
+
+impl DeckStage {
+    fn darken(&mut self, travelled: f64) {
+        if self.shading == 0 {
+            self.shading = SHADING;
+            self.pace += (travelled - self.pace) * self.clearing;
+            let cutoff = OPEN / self.pace.powf(DARKER);
+            for pole in &mut self.shade {
+                pole.tune(cutoff as f32, self.rate as f32);
+            }
+        }
+        self.shading -= 1;
     }
 }
 
@@ -542,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_steady_pull_back_plays_the_music_reversed_at_that_speed() {
-        const SPEED: f32 = 2.;
+        const SPEED: f32 = 1.;
         for rate in RATES {
             let song = |at: f64| {
                 let time = at / f64::from(rate);
@@ -582,7 +617,7 @@ mod tests {
                 .unwrap();
             assert!(least < 0.03, "{rate} Hz: {least}");
             let late = (start - guess) / f64::from(rate) / f64::from(SPEED);
-            assert!(late < 0.06, "{rate} Hz is {late} s behind the hand");
+            assert!(late < 0.11, "{rate} Hz is {late} s behind the hand");
         }
     }
 
@@ -609,7 +644,19 @@ mod tests {
             assert!(loudest(ended) < 1e-3, "{rate} Hz: {}", loudest(ended));
             let returned = &wet[seconds(rate, 3.7) * 2..seconds(rate, 3.95) * 2];
             assert!(loudest(returned) > 0.45);
-            assert!(steepest(&wet, 2) < steepest(&dry, 2) * 5. * 1.6);
+            let (jump, at) = wet
+                .iter()
+                .zip(&wet[2..])
+                .enumerate()
+                .map(|(at, (was, is))| ((is - was).abs(), at / 2))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .unwrap();
+            assert!(
+                jump < steepest(&dry, 2) * 5. * 1.6,
+                "{rate} Hz jumped {jump} at {} s, the music steps {}",
+                at as f32 / rate as f32,
+                steepest(&dry, 2)
+            );
         }
     }
 
@@ -646,9 +693,46 @@ mod tests {
                     writer.move_deck(-7. * (at as f32 / rate as f32 - 1.));
                 }
             });
-            let fast = &wet[seconds(rate, 1.05) * 2..seconds(rate, 1.12) * 2];
+            let fast = &wet[seconds(rate, 1.15) * 2..seconds(rate, 1.22) * 2];
             assert!(loudest(fast) < 0.01, "{rate} Hz: {}", loudest(fast));
         }
+    }
+
+    #[test]
+    fn a_fast_scratch_growls_instead_of_squealing() {
+        let rate = 48_000;
+        let mut wet = sine(rate, 2_000., 0.5, 2.);
+        render_scratched(&mut wet, rate, 2, |at, writer| {
+            if at == rate as usize {
+                writer.grab_deck();
+            }
+            if at > rate as usize && at.is_multiple_of(800) {
+                writer.move_deck(-6. * (at as f32 / rate as f32 - 1.));
+            }
+        });
+        let fast = &wet[seconds(rate, 1.1) * 2..seconds(rate, 1.25) * 2];
+        assert!(loudest(fast) < 0.08, "{}", loudest(fast));
+    }
+
+    #[test]
+    fn a_slow_drag_in_mouse_steps_flows_instead_of_stuttering() {
+        let rate = 48_000;
+        let mut wet = sine(rate, 1_000., 0.5, 3.);
+        render_scratched(&mut wet, rate, 2, |at, writer| {
+            if at == rate as usize {
+                writer.grab_deck();
+            }
+            if at > rate as usize && at.is_multiple_of(800) {
+                let place = -0.3 * (at as f32 / rate as f32 - 1.);
+                writer.move_deck((place / 0.0025).round() * 0.0025);
+            }
+        });
+        let levels: Vec<f32> = wet[seconds(rate, 1.6) * 2..seconds(rate, 2.8) * 2]
+            .chunks_exact(seconds(rate, 0.01) * 2)
+            .map(loudest)
+            .collect();
+        let quietest = levels.iter().copied().fold(f32::MAX, f32::min);
+        assert!(quietest > loudest(&levels) * 0.6, "{levels:?}");
     }
 
     #[test]

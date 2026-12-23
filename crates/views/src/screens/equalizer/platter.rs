@@ -10,6 +10,8 @@ const LONGEST_FRAME: f64 = 0.1;
 const NUDGE_SPEED: f64 = 1.6;
 const NUDGES: f64 = 2.;
 const NUDGE: f64 = 0.0625;
+const TREMOR: f64 = 0.004;
+const GEAR: f64 = 0.6;
 
 #[derive(Default)]
 pub(super) struct Platter {
@@ -22,6 +24,7 @@ pub(super) struct Platter {
     held: bool,
     swing: f64,
     nudge: f64,
+    play: f64,
 }
 
 impl Platter {
@@ -34,7 +37,7 @@ impl Platter {
     }
 
     pub(super) fn seconds(&self) -> f32 {
-        (self.hand * TURN) as f32
+        (self.hand * TURN * GEAR) as f32
     }
 
     pub(super) fn drive(&mut self, on: bool) {
@@ -52,9 +55,16 @@ impl Platter {
         self.speed = 0.;
         self.swing = 0.;
         self.nudge = 0.;
+        self.play = 0.;
     }
 
     pub(super) fn drag(&mut self, by: f64, seconds: f64) {
+        let reached = self.play + by;
+        self.play = reached.clamp(-TREMOR, TREMOR);
+        self.turn_by(reached - self.play, seconds);
+    }
+
+    fn turn_by(&mut self, by: f64, seconds: f64) {
         if !self.held {
             return;
         }
@@ -104,7 +114,7 @@ impl Platter {
                 let most = NUDGE_SPEED * seconds / TURN;
                 let by = self.nudge.clamp(-most, most);
                 self.nudge -= by;
-                self.drag(by, seconds);
+                self.turn_by(by, seconds);
             }
             return;
         }
@@ -152,6 +162,21 @@ mod tests {
             .windows(2)
             .map(|pair| swept(pair[0], pair[1], LEAST))
             .sum()
+    }
+
+    #[test]
+    fn a_trembling_hand_leaves_the_record_still_and_a_slow_drag_moves_it() {
+        let mut platter = Platter::default();
+        platter.grab();
+        for at in 0..500 {
+            let shake = [0.002, -0.003, -0.002, 0.003][at % 4];
+            platter.drag(shake, 0.008);
+        }
+        assert_eq!(platter.seconds(), 0.);
+        for _ in 0..50 {
+            platter.drag(0.002, 0.016);
+        }
+        assert!((f64::from(platter.seconds()) / TURN / GEAR - 0.1).abs() < 0.008);
     }
 
     #[test]
@@ -226,8 +251,8 @@ mod tests {
         platter.advance(1.);
         assert!(platter.turns() == from && !platter.moving());
         platter.drag(-1.25, 0.5);
-        assert!((platter.seconds() + 2.25).abs() < 1e-6);
-        assert!(((platter.turns() - from + 1.25).rem_euclid(1.)).min(1.) < 1e-9);
+        assert!((platter.seconds() + 2.25 * GEAR as f32).abs() < 0.01);
+        assert!(((platter.turns() - from + 1.25).rem_euclid(1.)).min(1.) < 0.005);
         platter.let_go(0.);
         assert!(platter.moving());
         platter.advance(0.01);
@@ -257,13 +282,13 @@ mod tests {
             platter.advance(0.016);
         }
         assert!(!platter.nudging());
-        assert!((f64::from(platter.seconds()) + NUDGE * TURN).abs() < 1e-6);
+        assert!((f64::from(platter.seconds()) + NUDGE * TURN * GEAR).abs() < 1e-6);
         for _ in 0..50 {
             platter.nudge(1.);
         }
         for _ in 0..40 {
             platter.advance(0.016);
         }
-        assert!((f64::from(platter.seconds()) - NUDGE * TURN).abs() < 1e-6);
+        assert!((f64::from(platter.seconds()) - NUDGE * TURN * GEAR).abs() < 1e-6);
     }
 }

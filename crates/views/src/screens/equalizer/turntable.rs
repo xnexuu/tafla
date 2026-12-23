@@ -445,12 +445,12 @@ mod tests {
         let Some(Touch::Moved(seconds)) = last(&heard) else {
             panic!("the drag was not heard");
         };
-        assert!((seconds - 0.45).abs() < 1e-3, "{seconds}");
+        assert!((seconds - 0.27).abs() < 0.01, "{seconds}");
         drag(cx, 700., 0.);
         let Some(Touch::Moved(seconds)) = last(&heard) else {
             panic!("the drag ended at the edge");
         };
-        assert!(seconds.abs() < 1e-3, "{seconds}");
+        assert!(seconds.abs() < 0.01, "{seconds}");
         cx.simulate_mouse_up(spot(700., 0.), MouseButton::Left, Modifiers::default());
         assert_eq!(last(&heard), Some(Touch::Released));
         let count = heard.borrow().len();
@@ -506,7 +506,7 @@ mod tests {
         let Some(Touch::Moved(seconds)) = last(&heard) else {
             panic!("the arrow was not heard");
         };
-        assert!((seconds + 0.1125).abs() < 1e-3, "{seconds}");
+        assert!((seconds + 0.0675).abs() < 1e-3, "{seconds}");
         cx.simulate_event(KeyUpEvent {
             keystroke: Keystroke::parse("space").unwrap(),
         });
