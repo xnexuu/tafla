@@ -4,6 +4,7 @@ use std::thread::{JoinHandle, Thread};
 use std::time::Duration;
 
 use crate::audio::Meter;
+use crate::audition::Audition;
 use crate::effects::Effects;
 use crate::equalizer::Equalizer;
 use crate::spectrum::{Analyzer, Spectrum};
@@ -50,6 +51,7 @@ pub fn standing() -> Standing {
 pub struct Tools {
     pub equalizer: Equalizer,
     pub effects: Effects,
+    pub audition: Audition,
     pub analyzer: Analyzer,
     pub spectrum: Spectrum,
     pub meter: Meter,
@@ -58,7 +60,7 @@ pub struct Tools {
 impl Tools {
     #[cfg(any(windows, test))]
     fn shape(&self) -> bool {
-        self.equalizer.enabled() || self.effects.engaged()
+        self.equalizer.enabled() || self.effects.engaged() || self.audition.trying()
     }
 }
 
@@ -159,6 +161,7 @@ fn spawn(_state: Arc<State>, _tools: Tools) -> Option<JoinHandle<()>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audition::{AuditionWriter, Pick};
     use crate::effects::{Dose, Effect, EffectsWriter, SILENT};
     use crate::equalizer::{Curve, EqualizerWriter};
 
@@ -166,9 +169,11 @@ mod tests {
     fn an_effect_alone_is_reason_enough_to_take_the_sound_over() {
         let mut equalizer = EqualizerWriter::new(false, false, Curve::bands(&[]));
         let mut effects = EffectsWriter::new(SILENT);
+        let mut audition = AuditionWriter::new();
         let tools = Tools {
             equalizer: equalizer.reader(),
             effects: effects.reader(),
+            audition: audition.reader(),
             analyzer: Analyzer::default(),
             spectrum: Spectrum::new(),
             meter: Meter::default(),
@@ -182,6 +187,12 @@ mod tests {
         assert!(tools.shape());
         effects.set(Effect::Reverb, Dose::new(false, 0.5));
         equalizer.set_enabled(true);
+        assert!(tools.shape());
+        audition.choose(Pick::Dry);
+        assert!(tools.shape());
+        equalizer.set_enabled(false);
+        assert!(!tools.shape());
+        audition.try_out(Curve::bands(&[3.]), Curve::bands(&[]));
         assert!(tools.shape());
     }
 }

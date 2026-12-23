@@ -1,3 +1,7 @@
+equalizer-compare = Compare
+equalizer-comparing = Original sound
+equalizer-compare-detail = Hold to hear the music without the equalizer and effects, just as loud
+equalizer-compare-off = Turn on the equalizer or an effect first
 equalizer-categories = Equalizer sections
 equalizer-effects = Effects
 equalizer-effects-on = { $count ->

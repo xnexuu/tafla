@@ -15,7 +15,7 @@ use music::output::{DeviceOption, OutputId, Port};
 use music::takeover::{self, Standing};
 use router::Destination;
 use state::{
-    AppSettings, Effects, Equalizer, Outputs, RuleDevice, Signal, Soloist, Sonora, Sound,
+    AppSettings, Audition, Effects, Equalizer, Outputs, RuleDevice, Signal, Soloist, Sonora, Sound,
     equalizer_profile_label,
 };
 use ui::{
@@ -47,6 +47,7 @@ mod meter;
 mod rows;
 mod rules;
 mod sliders;
+mod toolbar;
 mod transfer;
 
 const SOUND: &str = "equalizer-sound";
@@ -70,6 +71,9 @@ const REACH_CHECK: Duration = Duration::from_millis(250);
 pub(crate) struct EqualizerView {
     equalizer: Entity<Equalizer>,
     effects: Entity<Effects>,
+    audition: Entity<Audition>,
+    hold: FocusHandle,
+    keyed: bool,
     category: Category,
     strengths: Strengths,
     settings: Entity<AppSettings>,
@@ -172,6 +176,7 @@ impl EqualizerView {
     ) -> Self {
         let settings = Sonora::global(cx).settings.clone();
         let effects = Sonora::global(cx).effects.clone();
+        let audition = Sonora::global(cx).audition.clone();
         let signal = Sonora::global(cx).signal.clone();
         let outputs = Sonora::global(cx).outputs.clone();
         let soloist = Sonora::global(cx).soloist.clone();
@@ -206,6 +211,9 @@ impl EqualizerView {
         let mut view = Self {
             equalizer,
             effects,
+            audition,
+            hold: cx.focus_handle().tab_stop(true),
+            keyed: false,
             category: Category::default(),
             strengths: Strengths::default(),
             settings,
@@ -243,6 +251,7 @@ impl EqualizerView {
             cx.on_blur(&focus, window, move |this, _, cx| this.commit(field, cx))
                 .detach();
         }
+        view.watch_hold(window, cx);
         view.show_curve(cx);
         view.drawn = Some(view.drawing(cx));
         view
@@ -292,6 +301,9 @@ impl EqualizerView {
             self.drawn = Some(drawn);
             cx.notify();
         }
+        if !self.comparable(cx) {
+            self.compare(false, cx);
+        }
     }
 
     /// Reads the output meter, the signal path and the spectrum while the screen is the one
@@ -300,6 +312,8 @@ impl EqualizerView {
         if visible != self.watch.is_some() {
             self.watch = visible.then(|| self.signal.update(cx, |signal, cx| signal.watch(cx)));
             self.reach_watch = (visible && takeover::SUPPORTED).then(|| self.watch_reach(cx));
+            self.audition
+                .update(cx, |audition, cx| audition.listen(visible, cx));
             if visible {
                 self.outputs.update(cx, |outputs, cx| outputs.refresh(cx));
                 self.redraw(cx);
@@ -333,8 +347,8 @@ impl EqualizerView {
     }
 
     /// Closes an open menu on escape. Returns false when none was open.
-    pub(crate) fn escape(&mut self) -> bool {
-        let open = self.menu_open();
+    pub(crate) fn escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let open = self.compare(false, cx) || self.menu_open();
         self.popovers.close();
         self.sound_menu = None;
         open
@@ -988,7 +1002,16 @@ impl Render for EqualizerView {
             .flex_col()
             .gap(settings::GROUPS)
             .children(self.soloist_notice(cx))
-            .child(self.categories(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(self.categories(cx))
+                    .child(self.compare_button(cx)),
+            )
             .child(simple)
             .when(sound, |this| this.child(editor))
             .when(sound && unfolded, |this| {
@@ -998,6 +1021,7 @@ impl Render for EqualizerView {
         div()
             .relative()
             .size_full()
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.let_go(event, cx)))
             .child(
                 settings::SettingsFrame::new(
                     "equalizer-page",

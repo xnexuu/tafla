@@ -47,7 +47,7 @@ impl EqualizerView {
 
     fn show_category(&mut self, category: Category, cx: &mut Context<Self>) {
         if category != self.category {
-            self.escape();
+            self.escape(cx);
             self.category = category;
             cx.notify();
         }

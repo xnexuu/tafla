@@ -81,6 +81,7 @@ pub const WORKSPACE_CONTEXT: &str = "Workspace";
 /// The context of the cover viewer, open above an album, playlist or artist page.
 pub const COVER_VIEWER_CONTEXT: &str = "CoverViewer";
 pub const SEARCH_CONTEXT: &str = "Search";
+pub const HOLD_CONTEXT: &str = "Hold";
 pub const POWERBAR_CONTEXT: &str = "Powerbar";
 /// The context of an open list of checkboxes, where Space ticks the row under the cursor and
 /// Enter keeps what is ticked.
@@ -110,7 +111,7 @@ pub fn bindings(overrides: &BTreeMap<String, Vec<String>>, cx: &App) -> Vec<KeyB
 /// menu, form, table or search of its own, each of which answers them first.
 fn browsing() -> String {
     format!(
-        "{WORKSPACE_CONTEXT} && !{INPUT_CONTEXT} && !{MENU_CONTEXT} && !{FORM_CONTEXT} && !{TABLE_CONTEXT} && !{SEARCH_CONTEXT}"
+        "{WORKSPACE_CONTEXT} && !{INPUT_CONTEXT} && !{MENU_CONTEXT} && !{FORM_CONTEXT} && !{TABLE_CONTEXT} && !{SEARCH_CONTEXT} && !{HOLD_CONTEXT}"
     )
 }
 

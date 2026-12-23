@@ -1,3 +1,7 @@
+equalizer-compare = Porównaj
+equalizer-comparing = Oryginał
+equalizer-compare-detail = Przytrzymaj, żeby usłyszeć muzykę bez korektora i efektów, tak samo głośno
+equalizer-compare-off = Najpierw włącz korektor albo efekt
 equalizer-categories = Części korektora
 equalizer-effects = Efekty
 equalizer-effects-on = { $count ->

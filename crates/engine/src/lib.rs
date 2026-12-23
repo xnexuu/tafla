@@ -572,6 +572,7 @@ async fn engine_loop<F: Fetch>(
         volume: Volume::new(config.gain),
         equalizer: config.equalizer.clone(),
         effects: config.effects.clone(),
+        audition: config.audition.clone(),
         spectrum,
         meter: config.meter.clone(),
         analyzer: config.analyzer.clone(),
@@ -1934,6 +1935,7 @@ mod tests {
             )
             .reader(),
             effects: Default::default(),
+            audition: Default::default(),
             meter: Default::default(),
             analyzer: Default::default(),
             vault: None,

@@ -1,6 +1,7 @@
 mod ahead;
 mod ai_filter;
 mod artist;
+mod audition;
 mod autostart;
 mod canvas;
 mod catalog;
@@ -71,6 +72,7 @@ mod window_shape;
 pub use ahead::{Ahead, Peek, Spot};
 pub use ai_filter::AiFilter;
 pub use artist::{ArtistDetail, ArtistDetailEvent};
+pub use audition::Audition;
 pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
 pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};
@@ -328,6 +330,7 @@ pub struct Sonora {
     pub soloist: Entity<Soloist>,
     pub equalizer: Entity<Equalizer>,
     pub effects: Entity<Effects>,
+    pub audition: Entity<Audition>,
     pub library: Entity<Library>,
     pub links: Entity<Links>,
     pub listening: Entity<Listening>,
@@ -423,6 +426,7 @@ pub fn init(
     // before any stream opens.
     let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
     let effects = cx.new(|cx| Effects::new(settings.clone(), cx));
+    let audition = cx.new(|_| Audition::default());
     let playback = cx.new(|cx| {
         Playback::new(
             session.clone(),
@@ -430,6 +434,7 @@ pub fn init(
             settings.clone(),
             &equalizer,
             &effects,
+            &audition,
             cx,
         )
     });
@@ -636,6 +641,7 @@ pub fn init(
         soloist,
         equalizer,
         effects,
+        audition,
         library,
         links,
         listening,
