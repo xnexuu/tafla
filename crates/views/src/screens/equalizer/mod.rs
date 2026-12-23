@@ -702,8 +702,13 @@ impl EqualizerView {
                 }))
                 .into_any_element()
         });
-        heading("equalizer-advanced", FILTERS_ICON, toggle, cx)
-            .h(cx.theme().metrics.control_small)
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                heading("equalizer-advanced", FILTERS_ICON, toggle, cx)
+                    .h(cx.theme().metrics.control_small),
+            )
             .into_any_element()
     }
 
