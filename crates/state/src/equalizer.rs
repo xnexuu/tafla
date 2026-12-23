@@ -427,9 +427,10 @@ impl Equalizer {
     /// or off.
     fn load_preset(&mut self, preset: Preset, cx: &mut Context<Self>) {
         let curve = preset.curve();
+        self.store_glided(cx);
+        self.keep_edited(cx);
         let settings = self.settings.read(cx);
         if settings.equalizer_scratch() != Some(settings.equalizer_profile()) {
-            self.store_glided(cx);
             self.settings.update(cx, |settings, cx| {
                 settings.select_equalizer_scratch(&curve, cx)
             });
@@ -605,6 +606,17 @@ impl Equalizer {
         let curve = self.writer.curve().clone();
         self.settings
             .update(cx, |settings, cx| settings.set_equalizer_curve(&curve, cx));
+        let settings = self.settings.read(cx);
+        if settings.equalizer_scratch() == Some(settings.equalizer_profile()) {
+            self.keep_edited(cx);
+        }
         cx.notify();
+    }
+
+    fn keep_edited(&mut self, cx: &mut Context<Self>) {
+        let name = i18n::lookup("settings-equalizer-custom", None);
+        self.settings.update(cx, |settings, cx| {
+            settings.keep_equalizer_scratch(&name, cx)
+        });
     }
 }

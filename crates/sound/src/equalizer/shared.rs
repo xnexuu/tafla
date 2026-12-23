@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 
-use super::{Curve, Filter, Kind, MAX_CHANNELS, SLOTS, Tone, Width};
+use super::{Curve, Filter, Kind, MAX_CHANNELS, Preamp, SLOTS, Tone, Width};
 
 /// How a curve change should reach the ear. A glide is a permission rather than an order, since
 /// the reader replaces any move too big to glide, while a replace is never glided.
@@ -189,7 +189,10 @@ impl EqualizerWriter {
     }
 
     fn publish(&self, edit: Edit) {
-        let preamp = self.played.preamp_db();
+        let preamp = match (self.limiter, self.played.preamp()) {
+            (true, Preamp::Auto) => 0.,
+            _ => self.played.preamp_db(),
+        };
         if self.shared.unprocessed.swap(false, Ordering::Relaxed) {
             log::warn!(
                 "equalizer: a stream with more than {MAX_CHANNELS} channels played unequalized"
@@ -296,5 +299,23 @@ impl Default for Slot {
             gain: AtomicU64::new(0f64.to_bits()),
             width: AtomicU64::new(1f64.to_bits()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::equalizer::Preset;
+
+    #[test]
+    fn the_limiter_makes_room_instead_of_an_automatic_preamp() {
+        let boosted = Preset::BassBoost.curve();
+        let mut writer = EqualizerWriter::new(true, false, boosted.clone());
+        assert!(writer.preamp_db() < -1.);
+        writer.set_limiter(true);
+        assert_eq!(writer.preamp_db(), 0.);
+        let manual = Curve::new(Preamp::Manual(-4.), boosted.filters().to_vec()).unwrap();
+        writer.set_curve(manual, Edit::Replace);
+        assert_eq!(writer.preamp_db(), -4.);
     }
 }

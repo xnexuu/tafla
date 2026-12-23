@@ -625,6 +625,30 @@ impl AppSettings {
         self.store_profiles(cx);
     }
 
+    pub fn keep_equalizer_scratch(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.name_edited_scratch(name) {
+            self.store_profiles(cx);
+        }
+    }
+
+    fn name_edited_scratch(&mut self, name: &str) -> bool {
+        let Some(index) = self.equalizer_scratch() else {
+            return false;
+        };
+        let curve = self.profiles[index].curve();
+        if Preset::matching(&curve).is_some() {
+            return false;
+        }
+        let name = self.free_profile_name(name, None);
+        self.profiles[index].store(&Preset::Flat.curve());
+        self.values.equalizer.profile.clone_from(&name);
+        self.profiles.push(Profile {
+            name,
+            ..Profile::of(&curve)
+        });
+        true
+    }
+
     /// Adds a profile after the others and makes it the one that plays. Its name is `name`
     /// trimmed, numbered when another profile shows it already. An empty name stays empty so
     /// the label is read at render, unless a profile with no name exists, which keeps that one
@@ -976,6 +1000,9 @@ fn profile_path(directory: &Path, stem: &str) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use storage::Database;
+
+    use super::super::StateStore;
     use super::*;
 
     #[test]
@@ -1014,5 +1041,32 @@ mod tests {
         let kept = fs::read_to_string(directory.path().join("Bright.json")).unwrap();
         assert_eq!(kept, "{ unreadable");
         assert!(directory.path().join("Bright 2.json").exists());
+    }
+
+    #[test]
+    fn an_edited_preset_becomes_a_profile_that_no_preset_overwrites() {
+        let root = tempfile::tempdir().unwrap();
+        let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
+        let mut settings = AppSettings::load_from(root.path().join("settings.toml"), store);
+        let edited = |gain| Curve::bands(&[gain, 3.]);
+        let scratch = settings.equalizer_scratch().unwrap();
+
+        settings.profiles[scratch].store(&Preset::Rock.curve());
+        assert!(!settings.name_edited_scratch("Custom"), "a preset stays");
+
+        for (gain, name) in [(5., "Custom"), (7., "Custom 2")] {
+            settings.values.equalizer.profile.clear();
+            settings.profiles[scratch].store(&edited(gain));
+            assert!(settings.name_edited_scratch("Custom"));
+            assert_eq!(settings.equalizer_profile_name(), name);
+            let playing = settings.equalizer_profile();
+            assert_eq!(
+                settings.equalizer_profile_curve(playing),
+                Some(edited(gain))
+            );
+            assert_eq!(settings.equalizer_scratch(), Some(scratch));
+        }
+        let first = settings.equalizer_profile_named("Custom").unwrap();
+        assert_eq!(settings.equalizer_profile_curve(first), Some(edited(5.)));
     }
 }
