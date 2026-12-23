@@ -9,12 +9,13 @@ use gpui::{
 };
 use i18n::t;
 use music::Quality;
+use music::effects::Doses;
 use music::equalizer::{Curve, MAX_FILTERS, PREAMP_RANGE, Preamp, Preset, Tone};
 use music::output::{DeviceOption, OutputId, Port};
 use music::takeover::{self, Standing};
 use router::Destination;
 use state::{
-    AppSettings, Equalizer, Outputs, RuleDevice, Signal, Soloist, Sonora, Sound,
+    AppSettings, Effects, Equalizer, Outputs, RuleDevice, Signal, Soloist, Sonora, Sound,
     equalizer_profile_label,
 };
 use ui::{
@@ -29,12 +30,18 @@ use crate::shared::equalizer::{OwnSound, preset_key, sound_chips, sound_picker};
 use crate::shared::part::Part;
 
 use bands::Bands;
+pub(crate) use category::Category;
+use category::Landing;
+use effects::Strengths;
+pub(crate) use effects::{effect_name, effects_text};
 use graph::{EqualizerGraph, EqualizerSpectrum};
 use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
 
 mod bands;
+mod category;
+mod effects;
 mod graph;
 mod meter;
 mod rows;
@@ -62,6 +69,9 @@ const REACH_CHECK: Duration = Duration::from_millis(250);
 /// It stays open for a sound whose filters the sliders cannot show.
 pub(crate) struct EqualizerView {
     equalizer: Entity<Equalizer>,
+    effects: Entity<Effects>,
+    category: Category,
+    strengths: Strengths,
     settings: Entity<AppSettings>,
     signal: Entity<Signal>,
     outputs: Entity<Outputs>,
@@ -124,6 +134,7 @@ struct Drawn {
     history: (bool, bool),
     preamp: f64,
     limiter: bool,
+    doses: Doses,
     output: Option<OutputId>,
     port: Option<Port>,
     reach: Option<Reach>,
@@ -150,6 +161,7 @@ struct Parts {
     controls: Entity<Part<EqualizerView>>,
     below: Entity<Part<EqualizerView>>,
     advanced: Entity<Part<EqualizerView>>,
+    effects: Entity<Part<EqualizerView>>,
 }
 
 impl EqualizerView {
@@ -159,6 +171,7 @@ impl EqualizerView {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = Sonora::global(cx).settings.clone();
+        let effects = Sonora::global(cx).effects.clone();
         let signal = Sonora::global(cx).signal.clone();
         let outputs = Sonora::global(cx).outputs.clone();
         let soloist = Sonora::global(cx).soloist.clone();
@@ -181,6 +194,9 @@ impl EqualizerView {
         })
         .detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        cx.observe(&effects, |this, _, cx| this.redraw(cx)).detach();
+        cx.observe_global::<Landing>(|this, cx| this.land(cx))
+            .detach();
         cx.observe(&outputs, |this, _, cx| this.redraw(cx)).detach();
         cx.subscribe(&graph, |_, _, _: &graph::Selected, cx| cx.notify())
             .detach();
@@ -189,6 +205,9 @@ impl EqualizerView {
 
         let mut view = Self {
             equalizer,
+            effects,
+            category: Category::default(),
+            strengths: Strengths::default(),
             settings,
             signal,
             outputs,
@@ -239,6 +258,7 @@ impl EqualizerView {
                 controls: cx.new(|cx| Part::new(&page, Self::controls, cx)),
                 below: cx.new(|cx| Part::new(&page, Self::below, cx)),
                 advanced: cx.new(|cx| Part::new(&page, Self::advanced, cx)),
+                effects: cx.new(|cx| Part::new(&page, Self::effects, cx)),
             })
             .clone()
     }
@@ -254,6 +274,7 @@ impl EqualizerView {
             history: equalizer.history(),
             preamp: equalizer.preamp_db(),
             limiter: equalizer.limiter(),
+            doses: *self.effects.read(cx).doses(),
             output: outputs.binding_key(),
             port: outputs
                 .playing_sink()
@@ -489,7 +510,10 @@ impl EqualizerView {
 
     fn switches(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = self.equalizer.read(cx).enabled();
-        let (undo, redo) = self.equalizer.read(cx).history();
+        let (undo, redo) = match self.category {
+            Category::Sound => self.equalizer.read(cx).history(),
+            Category::Effects => (false, false),
+        };
         let action = |id: &'static str, icon: &'static str, tooltip: &'static str| {
             Button::new(id).ghost().icon(icon).tooltip(tooltip)
         };
@@ -535,7 +559,9 @@ impl EqualizerView {
         Some(match takeover::standing() {
             _ if !takeover::SUPPORTED => Reach::Unsupported,
             _ if !soloist.equalized(cx) => Reach::Off,
-            _ if !self.equalizer.read(cx).enabled() => Reach::EqualizerOff,
+            _ if !self.equalizer.read(cx).enabled() && !self.effects.read(cx).engaged() => {
+                Reach::EqualizerOff
+            }
             _ if self.outputs.read(cx).direct_chosen() => Reach::Direct,
             Standing::Idle => Reach::Waiting,
             Standing::Active => Reach::Active,
@@ -588,12 +614,19 @@ impl EqualizerView {
     fn spotify_card(&self, reach: Reach, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let on = reach != Reach::Off;
+        let equalized = self.equalizer.read(cx).enabled();
         let status = match reach {
             Reach::Off => Some(t!("equalizer-spotify-off")),
             Reach::EqualizerOff => Some(t!("equalizer-spotify-equalizer-off")),
             Reach::Direct => Some(t!("equalizer-spotify-direct")),
-            Reach::Waiting => Some(t!("equalizer-spotify-waiting")),
-            Reach::Active => Some(t!("equalizer-spotify-active")),
+            Reach::Waiting => Some(match equalized {
+                true => t!("equalizer-spotify-waiting"),
+                false => t!("equalizer-spotify-waiting-effects"),
+            }),
+            Reach::Active => Some(match equalized {
+                true => t!("equalizer-spotify-active"),
+                false => t!("equalizer-spotify-active-effects"),
+            }),
             Reach::Unsupported | Reach::Failed => None,
         };
         let switch =
@@ -602,16 +635,7 @@ impl EqualizerView {
                     .update(cx, |equalizer, cx| equalizer.set_spotify(!on, cx))
             }));
         let note = t!("equalizer-spotify-note");
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p(theme.metrics.pad * 1.5)
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary.opacity(0.45))
+        surface(cx)
             .child(
                 Row::switch(t!("equalizer-spotify"), switch)
                     .when_some(status, |row, status| row.status(status)),
@@ -929,18 +953,19 @@ impl Render for EqualizerView {
                 .size_full()
         };
 
-        let simple = div()
-            .flex()
-            .flex_col()
-            .child(Part::shown(&parts.simple, cx))
-            .child(
-                self.meter.clone().cached(
-                    StyleRefinement::default()
-                        .w_full()
-                        .h(theme.metrics.control_small)
-                        .mt_3(),
-                ),
-            );
+        let sound = self.category == Category::Sound;
+        let page = match sound {
+            true => &parts.simple,
+            false => &parts.effects,
+        };
+        let simple = div().flex().flex_col().child(Part::shown(page, cx)).child(
+            self.meter.clone().cached(
+                StyleRefinement::default()
+                    .w_full()
+                    .h(theme.metrics.control_small)
+                    .mt_3(),
+            ),
+        );
         let editor = div()
             .flex()
             .flex_col()
@@ -963,9 +988,10 @@ impl Render for EqualizerView {
             .flex_col()
             .gap(settings::GROUPS)
             .children(self.soloist_notice(cx))
+            .child(self.categories(cx))
             .child(simple)
-            .child(editor)
-            .when(unfolded, |this| {
+            .when(sound, |this| this.child(editor))
+            .when(sound && unfolded, |this| {
                 this.child(Part::shown(&parts.advanced, cx))
             });
 
@@ -984,6 +1010,20 @@ impl Render for EqualizerView {
             .children(self.sound_popup(cx))
             .children(self.name_dialog(cx))
     }
+}
+
+fn surface(cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p(theme.metrics.pad * 1.5)
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.secondary.opacity(0.45))
 }
 
 /// A group's heading as every settings page draws it, its icon before an uppercase eyebrow, with

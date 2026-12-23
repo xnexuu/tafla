@@ -12,9 +12,10 @@ use gpui::{
 };
 use i18n::t;
 use music::{Encoding, Normalisation};
-use state::{Following, SignalPath};
+use state::{Following, SignalPath, Sonora};
 use ui::{ActiveTheme as _, Label, Text, tabular};
 
+use crate::screens::equalizer::effect_name;
 use crate::screens::settings::SettingsView;
 use crate::shared::equalizer::sound_name;
 use crate::shared::marks::ProviderMark;
@@ -150,6 +151,20 @@ pub(in crate::screens::settings) fn preview(
             tint: None,
             label: t!("settings-equalizer"),
             detail: Some(sound_name(view.settings.read(cx))),
+        });
+    }
+    let heard: Vec<String> = Sonora::global(cx)
+        .effects
+        .read(cx)
+        .heard()
+        .map(|effect| effect_name(effect).to_string())
+        .collect();
+    if !heard.is_empty() && !direct {
+        steps.push(Step {
+            icon: "icons/sparkles.svg",
+            tint: None,
+            label: t!("equalizer-effects"),
+            detail: Some(heard.join(", ").into()),
         });
     }
     if let Some((from, to)) = path.as_ref().and_then(SignalPath::resampled) {

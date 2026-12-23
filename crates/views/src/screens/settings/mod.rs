@@ -25,6 +25,7 @@ use ui::{
 };
 
 use crate::chrome::OutputPicker;
+use crate::screens::equalizer::{Category, effects_text};
 use crate::shared::part::Part;
 use crate::shared::popups::{Credentials, SearchPopup};
 use crate::shared::text;
@@ -156,6 +157,7 @@ enum Slot {
     Buffer,
     MatchRate,
     Equalizer,
+    Effects,
     #[cfg(target_os = "windows")]
     AppleMusicRemote,
     SpotifyConnect,
@@ -1032,6 +1034,10 @@ impl SettingsView {
                 self.groups(page, cx)
                     .into_iter()
                     .flat_map(|group| group.slots().collect::<Vec<_>>())
+                    .flat_map(|slot| match slot {
+                        Slot::Equalizer => vec![slot, Slot::Effects],
+                        slot => vec![slot],
+                    })
                     .map(move |slot| (page, slot))
             })
             .filter_map(|(page, slot)| {
@@ -1307,6 +1313,7 @@ impl SettingsView {
                 )
                 .into(),
             ),
+            Slot::Effects => (t!("equalizer-effects"), effects_text()),
             Slot::LyricsSources => (
                 t!("settings-lyrics-sources"),
                 t!("settings-lyrics-providers-detail"),
@@ -1496,7 +1503,7 @@ impl SettingsView {
             Slot::MatchRate => self.match_rate_row(cx),
             Slot::Widevine => self.widevine_row(cx),
             Slot::Soloist => self.soloist_row(cx),
-            Slot::Equalizer => self.equalizer_row(cx),
+            Slot::Equalizer | Slot::Effects => self.equalizer_row(cx),
             #[cfg(target_os = "windows")]
             Slot::AppleMusicRemote => self.apple_music_remote_row(),
             Slot::LyricsSources => self.lyrics_sources_row(cx),
@@ -1938,7 +1945,11 @@ impl SettingsView {
             window.focus(&self.focus, cx);
         }
         self.clear_search(cx);
-        navigate(destination, cx);
+        match slot {
+            Slot::Equalizer => Category::Sound.open(cx),
+            Slot::Effects => Category::Effects.open(cx),
+            _ => navigate(destination, cx),
+        }
         cx.notify();
     }
 
@@ -2137,7 +2148,7 @@ impl Render for SettingsView {
 
 fn opened(page: SettingsPage, slot: Slot) -> Destination {
     match slot {
-        Slot::Equalizer => Destination::Equalizer,
+        Slot::Equalizer | Slot::Effects => Destination::Equalizer,
         _ => Destination::Settings(page),
     }
 }

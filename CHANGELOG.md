@@ -33,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Tafla can start hidden in the tray when you log in.
 - Copy a link that lets friends add songs to your Spotify playlist for 7 days.
 - See your listening statistics by week, month, year and all time.
+- Play with 8D, reverb, party next door and lo-fi effects on the equalizer page.
 - Choose whether Tafla may count its users anonymously, off until you agree.
 
 ### Changed
