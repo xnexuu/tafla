@@ -24,7 +24,6 @@ pub(crate) enum Kind {
     Website(SharedString),
     /// A comment the listener wrote, which goes for everyone.
     Comment,
-    /// Someone else's playlist the listener takes part in, by its name.
     LeavePlaylist(SharedString),
 }
 

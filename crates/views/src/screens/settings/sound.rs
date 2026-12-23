@@ -230,8 +230,6 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The way to the equalizer's tab, with the sound it plays while it is on. While Soloist plays
-    /// Spotify the row says the equalizer reaches local files only.
     pub(super) fn equalizer_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let sound = match self.equalizer.read(cx).enabled() {
             true => sound_name(self.settings.read(cx)),

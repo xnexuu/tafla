@@ -3,7 +3,6 @@ members-empty = Rozpocznij Sesję lub dołącz do niej, aby zobaczyć, kto słuc
 members-picked = Ta osoba dodała odtwarzany utwór
 members-listens-on = { $name }, słucha w { $service }
 
-# the people who share a playlist
 participants-title = Uczestnicy
 participants-open = Pokaż uczestników
 participants-two = { $first } i { $second }
@@ -100,7 +99,6 @@ login-or = lub
 login-offline-title = Offline
 login-offline-use = Kontynuuj offline
 
-# playlist folder page
 folder-empty = Ten folder jest pusty
 folder-missing = Tego folderu nie ma już w bibliotece
 
@@ -274,7 +272,6 @@ song-yours-playlists = { $count ->
 }
 song-show-in-folder = Pokaż w folderze
 song-album-artist = Wykonawca albumu
-# a shortened count such as 2,7 tys. needs a noun form that $count cannot pick, so only one has a noun after it
 song-streams-count = { $count ->
     [one] { $shown } odtworzenie
     [few] Odtworzenia: { $shown }
@@ -352,7 +349,6 @@ tags-isrc = ISRC
 tags-comment = Komentarz
 tags-keep-dates = Zachowaj datę pliku
 
-# New releases
 releases-eyebrow = Od obserwowanych wykonawców
 releases-checking = Sprawdzanie wykonawców: { $done } z { $total }
 releases-filters = Typy wydawnictw
@@ -387,7 +383,6 @@ releases-guest = Nowe wydania są niedostępne w trybie gościa. Bez zalogowaneg
 releases-offline = Połącz się z internetem, aby dokończyć wczytywanie nowych wydań.
 releases-incomplete = Nie udało się wczytać wydawnictw części wykonawców.
 
-# Listening statistics
 statistics-title = Twoje statystyki
 statistics-periods = Okres
 statistics-period-week = Tydzień
@@ -452,7 +447,6 @@ song-fans-first-caption = Słuchali najwięcej { $days ->
     [many] w pierwszych { $days } dniach
    *[other] w pierwszych { $days } dniach
 }
-# a shortened count such as 2,7 tys. needs a noun form that $count cannot pick, so only one has a noun after it
 song-fan-plays = { $count ->
     [one] { $shown } odtworzenie
     [few] Odtworzenia: { $shown }

@@ -17,14 +17,11 @@ const COLUMN: Pixels = px(640.);
 /// edge where sharp content comes out of the haze.
 const FADE_TAIL: Pixels = px(48.);
 
-/// The places of the settings parts in the settings window.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Layout {
-    /// How far the content column and the header keep from the window's sides.
     pub(crate) margin: Pixels,
     /// How wide the content column is.
     pub(crate) width: Pixels,
-    /// How wide the header may lay out its tabs, the whole window between its margins.
     pub(crate) span: Pixels,
     /// How tall the header measured last, which is where a page's title starts.
     pub(crate) top: Pixels,
@@ -39,8 +36,6 @@ struct HeaderHeight(Option<Pixels>);
 impl Global for HeaderHeight {}
 
 impl Layout {
-    /// The places for the settings window as large as the app gives it. The column is as wide as
-    /// the window leaves after the margins, up to `COLUMN`.
     pub(crate) fn of(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
         let pane = extent(window, cx).width;

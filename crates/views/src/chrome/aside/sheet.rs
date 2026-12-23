@@ -51,8 +51,6 @@ const REST: f32 = FADE * 0.75;
 pub(super) const BLUR: f32 = 0.13;
 const BACKGROUND_SINGING_BLUR: Pixels = px(0.75);
 const VERSE_FADE: f32 = 1.25;
-/// How strongly a line already sung and one still to come show next to the one being sung, before
-/// the haze takes more off the lines further away.
 pub(super) const PAST: f32 = 0.5;
 pub(super) const AHEAD: f32 = 0.85;
 /// Vertical room around each phrase, relative to its resting text size.
@@ -61,8 +59,6 @@ pub(super) const VERSE_PADDING: f32 = 0.15;
 /// `VERSE_PADDING` because the line height and the space above capitals already pad the text
 /// vertically, so the two read as equal.
 pub(super) const VERSE_SIDE_PADDING: f32 = 0.45;
-/// How much larger the verses of a sheet standing alone in the middle are, and the widest its
-/// column of them gets, in verse sizes.
 const CENTRED_GROWTH: f32 = 1.3;
 const CENTRED_COLUMN: f32 = 24.;
 // how far a row falls behind, in verse sizes
@@ -73,8 +69,6 @@ const LAG_SHARE: f32 = 0.28;
 pub(super) const LAG_TRAIL: f32 = 0.9;
 const LAG_LEAST: Pixels = px(0.05);
 const LAG_STALL: f32 = 0.064;
-/// The furthest the sheet glides to the line being sung, in heights of its view. A seek past that
-/// puts it there at once rather than playing every line in between.
 const GLIDE_MOST: f32 = 1.;
 /// How far past the top and bottom of the lyrics view, as a share of its height, settled rows
 /// are still laid out. Rows further out are spacers, and the margin keeps a row at an edge from
@@ -162,7 +156,6 @@ pub(super) struct Sung {
     pub(super) verse: Pixels,
     /// Whether the lyrics mostly read right to left, which puts the lead voice on the right.
     pub(super) mirrored: bool,
-    /// Whether every line stands in the middle of the column, whatever its voice or script.
     pub(super) centred: bool,
 }
 
@@ -237,8 +230,6 @@ pub(crate) struct LyricsSheet {
     /// following, since its reach is only known once it has.
     plain_laid: bool,
     pub(super) panel: PanelFrame,
-    /// Whether the sheet stands alone in the middle of the fullscreen player, in one large column
-    /// that holds the sung line halfway down.
     centred: bool,
     aiming: bool,
     rested: Option<Pixels>,
@@ -249,7 +240,6 @@ pub(crate) struct LyricsSheet {
     linger: Option<Task<()>>,
     previous_active_line: Option<usize>,
     departing_line: Option<usize>,
-    /// How far the departing line had come into focus as it was left, which it falls back from.
     departing_from: f32,
     departed: Instant,
     arrived: Instant,
@@ -491,8 +481,6 @@ impl LyricsSheet {
         cx.notify();
     }
 
-    /// Stands the sheet alone in the middle, or back in the column of a panel. Either way it is
-    /// laid out anew on the line being sung.
     pub(super) fn set_centred(&mut self, centred: bool, cx: &mut Context<Self>) {
         if self.centred == centred {
             return;
@@ -501,7 +489,6 @@ impl LyricsSheet {
         self.refollow(cx);
     }
 
-    /// Where the sheet holds the line it follows.
     fn pin(&self) -> Pin {
         match self.centred {
             true => Pin::MIDDLE,
@@ -544,8 +531,6 @@ impl LyricsSheet {
         })
     }
 
-    /// The button beside the panel's title that stands the lyrics alone in the middle of the
-    /// fullscreen player.
     fn expand(&self, cx: &App) -> impl IntoElement {
         let side = cx.theme().metrics.control_small;
         Button::new("lyrics-centre")
@@ -896,7 +881,6 @@ impl LyricsSheet {
             size: active_verse_size(verse),
             verse,
             mirrored,
-            // two voices still answer each other from either side of the column
             centred: centred && !lines.as_deref().is_some_and(duet),
         };
 
@@ -989,8 +973,6 @@ impl LyricsSheet {
         let bar = self.verse_bar.read(cx);
         let (scroll, nudges, presentation) =
             (bar.scroll().clone(), bar.nudges(), bar.presentation().y);
-        // A sheet in the middle spans its whole panel, so it scrolls from anywhere in it, and pads
-        // its rows in to one column.
         let sheet_padding = theme.metrics.pad * 0.75;
         let sheet_padding = match centred {
             true => {
@@ -1287,8 +1269,6 @@ impl LyricsSheet {
                     let dimming = (animations && departing).then_some(self.departure);
                     let growing = animations && active && self.arrived.elapsed() < arrive_span();
                     let shrinking = dimming.is_some() && !active;
-                    // How much of the lead the line has, which its size, its colour, its haze and
-                    // the height of its letters all follow.
                     let focus = match (active, growing, shrinking) {
                         (true, true, _) => arrival(self.arrived, window),
                         (true, false, _) => 1.,
@@ -1345,7 +1325,6 @@ impl LyricsSheet {
                         (_, _, true) => Some(("lane-out", self.departure, animations)),
                         _ => None,
                     };
-                    // the haze lifts off a line as it takes the lead and settles back as it is left
                     let softness = match hazing && focus < 1. {
                         true => {
                             let hazed = laid_rows.softness(row, view, blur, translation);
@@ -2174,7 +2153,6 @@ impl LyricsSheet {
         self.flew = goal <= scroll.offset().y;
         let far = (goal - scroll.offset().y).abs() > view.size.height * GLIDE_MOST;
         let placed = std::mem::take(&mut self.placing) || far || cx.reduce_motion();
-        // rows only trail a sheet that glides, never one put somewhere else
         self.flying = !placed;
         match placed {
             true => {

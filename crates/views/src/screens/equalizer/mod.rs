@@ -119,7 +119,6 @@ struct Drawn {
     limiter: bool,
     output: Option<OutputId>,
     port: Option<Port>,
-    /// Whether Soloist plays Spotify, which goes past the equalizer.
     soloist: bool,
     /// What the device rules' menu offers.
     devices: Vec<DeviceOption>,
@@ -167,7 +166,6 @@ impl EqualizerView {
         cx.observe(&outputs, |this, _, cx| this.redraw(cx)).detach();
         cx.subscribe(&graph, |_, _, _: &graph::Selected, cx| cx.notify())
             .detach();
-        // Whether Soloist plays depends on its own switch and on the provider signed in.
         cx.observe(&soloist, |this, _, cx| this.redraw(cx)).detach();
         cx.observe(&session, |this, _, cx| this.redraw(cx)).detach();
 
@@ -266,7 +264,6 @@ impl EqualizerView {
         }
     }
 
-    /// Whether a menu of the screen is open, which a press anywhere else puts away.
     pub(crate) fn menu_open(&self) -> bool {
         self.popovers.any()
     }
@@ -409,7 +406,6 @@ impl EqualizerView {
         );
     }
 
-    /// Undo, redo and the switch that turns the equalizer on, at the end of the page's title.
     fn switches(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = self.equalizer.read(cx).enabled();
         let (undo, redo) = self.equalizer.read(cx).history();
@@ -450,8 +446,6 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// Says that nothing here reaches Spotify while Soloist plays it, with the way back to the
-    /// player the equalizer applies to.
     fn soloist_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.soloist.read(cx).plays(cx) {
             return None;
@@ -470,8 +464,6 @@ impl EqualizerView {
                     .failed()
                     .spoken("equalizer-soloist"),
                 )
-                // An account Spotify denies audio keys has no other player to go back to, so
-                // leaving Soloist there would leave it silent.
                 .children((!soloist::wanted()).then(|| {
                     Button::new("equalizer-soloist-switch")
                         .label(t!("equalizer-soloist-switch"))
@@ -481,8 +473,6 @@ impl EqualizerView {
         )
     }
 
-    /// Goes back to Sonora's own player at High quality. Soloist keeps its setup, so Playback
-    /// can switch it on again.
     fn leave_soloist(&mut self, cx: &mut Context<Self>) {
         self.soloist
             .update(cx, |soloist, cx| soloist.set_used(false, cx));
@@ -490,7 +480,6 @@ impl EqualizerView {
         playback.update(cx, |playback, cx| playback.set_quality(Quality::High, cx));
     }
 
-    /// The top of the page: every sound as a chip, then the sliders.
     fn simple(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let chips = sound_chips(&self.equalizer, &self.settings, cx);
@@ -513,15 +502,11 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// Whether the full editor shows: the listener unfolded it, or the sound holds filters only
-    /// it can show.
     fn unfolded(&self, cx: &App) -> bool {
         self.settings.read(cx).equalizer_advanced()
             || Bands::of(self.equalizer.read(cx).curve()).is_none()
     }
 
-    /// The heading over the full editor, with the button that folds it. The choice is remembered
-    /// across launches. A sound only the editor can show leaves nothing to fold.
     fn fold(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = self.settings.read(cx).equalizer_advanced();
         let banded = Bands::of(self.equalizer.read(cx).curve()).is_some();
@@ -548,14 +533,11 @@ impl EqualizerView {
         heading("equalizer-advanced", FILTERS_ICON, toggle, cx).into_any_element()
     }
 
-    /// The top of the full editor: the one picker for every preset and profile, and what can be
-    /// done to the playing profile.
     fn controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let room = settings::Layout::of(window, cx).room();
         let theme = *cx.theme();
         let settings = self.settings.read(cx);
         let only = settings.equalizer_profiles().count() < 2;
-        // the unnamed profile is where presets load, so it keeps no name and is never removed
         let built_in = settings.equalizer_scratch() == Some(settings.equalizer_profile());
         let width = theme.metrics.cover * SOUND_WIDTH;
 
@@ -602,7 +584,6 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// The preamp's and the limiter's rows under the graph.
     fn below(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
@@ -769,8 +750,6 @@ impl Render for EqualizerView {
                 .size_full()
         };
 
-        // The meter stays with the sliders, so clipping and its fix show whether or not the
-        // editor is folded out.
         let simple = div()
             .flex()
             .flex_col()

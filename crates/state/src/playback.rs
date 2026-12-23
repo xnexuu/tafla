@@ -258,8 +258,6 @@ fn shifted(base: Duration, seconds: f64) -> Duration {
     }
 }
 
-/// The linear gain for a volume level. It is the cubic taper Spotify's own players use, so a
-/// slider stands for the same loudness here and there, and Soloist gets the very level shown.
 fn gain(level: f32) -> f32 {
     level.clamp(0., 1.).powi(3)
 }

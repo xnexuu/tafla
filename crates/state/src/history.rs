@@ -21,7 +21,6 @@ const LOCAL_LIMIT: usize = 5000;
 const COLUMNS: &str = "scope, provider, track_id, played_at, name, playable, artists, \
                        artist_refs, album, album_id, cover, duration_ms, explicit";
 const COLUMN_COUNT: usize = 13;
-/// Where a [`Row`] holds the time of its play.
 const PLAYED_AT: usize = 3;
 /// How far apart two plays of one track may lie and still be one play, in milliseconds. A
 /// provider times a play made here by when it heard of it, a moment after the log did.
@@ -37,19 +36,14 @@ pub enum HistoryState {
     Failed,
 }
 
-/// What the statistics hear of the listener's edits, since they forget what the history does.
 pub(crate) enum HistoryEvent {
-    /// The listener cleared the history. Its plays are on their way out of the log.
     Cleared,
-    /// Edits landed in the log.
     Edited,
 }
 
-/// What one removal took out of the log.
 #[derive(Default)]
 struct Taken {
     plays: Vec<Row>,
-    /// The listens the statistics counted for those plays.
     listens: Vec<listens::Row>,
 }
 
@@ -254,8 +248,6 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes every play of the account, and every listen of its statistics, as of `at`, and
-    /// notes when that was, so a provider still reporting older plays cannot bring them back.
     fn wipe(&self, scope: &str, at: i64) -> Result<()> {
         let mut connection = self.open()?;
         let transaction = connection
@@ -331,7 +323,6 @@ enum Edit {
         track: Box<Track>,
     },
     Restore(Vec<Taken>),
-    /// Deletes every play, as of the time the listener asked.
     Wipe {
         scope: String,
         at: i64,
@@ -937,7 +928,6 @@ impl History {
     }
 }
 
-/// What the signed-in account keeps its plays under, `None` while nobody is signed in.
 pub(crate) fn account_scope(session: &Session) -> Option<String> {
     let SessionState::SignedIn(profile) = session.state() else {
         return None;

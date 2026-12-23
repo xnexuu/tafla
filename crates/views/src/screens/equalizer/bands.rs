@@ -1,25 +1,13 @@
-//! The sound as a graphic equalizer: one gain per band of the engine's own grid, read from the
-//! playing curve and written back as the very filters the presets are made of. The curve stays the
-//! only state, so the band sliders, the three simple ones, the presets and the graph always agree.
-
 use std::ops::RangeInclusive;
 
 use music::equalizer::{Curve, Filter, Preamp, TONE_RANGE};
 
-/// The step a slider moves in, and how near 0 dB it snaps to it, in decibels.
 const STEP: f64 = 0.5;
 const REST: f64 = 0.75;
-/// How far a filter's frequency and width may lie from a band's and still be that band, as a
-/// share of it, for a profile whose text rounded them.
 const SLACK: f64 = 0.005;
-/// How many rounds the fit of another curve to the bands takes. Neighbouring bands reach into each
-/// other by well under half, so each round leaves a fraction of the error before it.
 const ROUNDS: usize = 24;
-/// How many halvings find the shift that brings a region to its slider. They leave far less than
-/// a slider's step.
 const HALVINGS: usize = 40;
 
-/// A run of bands one of the simple sliders moves together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Region {
     Bass,
@@ -30,7 +18,6 @@ pub(super) enum Region {
 impl Region {
     pub(super) const ALL: [Self; 3] = [Self::Bass, Self::Mids, Self::Treble];
 
-    /// The frequencies in hertz whose bands belong to the region.
     fn covers(self, frequency: f64) -> bool {
         match self {
             Self::Bass => frequency < 200.,
@@ -40,23 +27,18 @@ impl Region {
     }
 }
 
-/// The gain of every band in decibels, lowest band first.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Bands(Vec<f64>);
 
-/// The engine's bands, as flat filters.
 fn grid() -> Vec<Filter> {
     Curve::bands(&[]).filters().to_vec()
 }
 
-/// The frequency of every band in hertz, lowest first.
 pub(super) fn frequencies() -> Vec<f64> {
     grid().iter().map(Filter::frequency).collect()
 }
 
 impl Bands {
-    /// The bands `curve` spells, or `None` when it holds a filter that is not one of them, which
-    /// no slider could show. A band the curve leaves out is flat.
     pub(super) fn of(curve: &Curve) -> Option<Self> {
         let grid = grid();
         let mut gains = vec![None; grid.len()];
@@ -71,9 +53,6 @@ impl Bands {
         ))
     }
 
-    /// The bands that come closest to `curve` playing at `rate`, for turning a sound with filters
-    /// of its own into one the sliders can show. Each band ends up as loud as the curve is at the
-    /// band's frequency, as far as its slider reaches.
     pub(super) fn fitting(curve: &Curve, rate: u32) -> Self {
         let frequencies = frequencies();
         let response = curve.response(rate);
@@ -91,7 +70,6 @@ impl Bands {
         Self(gains)
     }
 
-    /// The curve that plays the bands under `preamp`.
     pub(super) fn curve(&self, preamp: Preamp) -> Option<Curve> {
         Curve::new(preamp, Curve::bands(&self.0).filters().to_vec()).ok()
     }
@@ -104,7 +82,6 @@ impl Bands {
         self.0.iter().all(|gain| *gain == 0.)
     }
 
-    /// The bands with the one at `index` at `gain`.
     pub(super) fn with(&self, index: usize, gain: f64) -> Self {
         let mut bands = self.clone();
         if let Some(band) = bands.0.get_mut(index) {
@@ -113,15 +90,11 @@ impl Bands {
         bands
     }
 
-    /// Where the slider of `region` stands: the mean gain of its bands.
     pub(super) fn level(&self, region: Region) -> f64 {
         let gains: Vec<f64> = self.within(region).collect();
         gains.iter().sum::<f64>() / gains.len().max(1) as f64
     }
 
-    /// The bands with those of `region` moved together until their mean is `level`, keeping the
-    /// shape between them. A band that reaches the end of its slider stops there and the others
-    /// go on, so the region's slider always arrives where it is dragged.
     pub(super) fn tilted(&self, region: Region, level: f64) -> Self {
         let shifted = |shift: f64| {
             let mut bands = self.clone();
@@ -132,7 +105,6 @@ impl Bands {
             }
             bands
         };
-        // Without a stop in the way the shift is exact, which keeps the bands on round figures.
         let straight = shifted(level - self.level(region));
         if (straight.level(region) - level).abs() < 1e-9 {
             return straight;
@@ -158,8 +130,6 @@ impl Bands {
     }
 }
 
-/// How far a band at `gain` may move: the sliders' range, or on to where the band already is
-/// when the graph took it further than they go.
 struct Reach(f64, f64);
 
 fn reach(gain: f64) -> Reach {
@@ -181,8 +151,6 @@ fn spells(filter: &Filter, band: &Filter) -> bool {
         && near(filter.width().value(), band.width().value())
 }
 
-/// The level in decibels a slider over `range` stands for at `fraction` of its travel, in steps
-/// and resting at 0 dB when it comes near it.
 pub(super) fn detented(fraction: f32, range: &RangeInclusive<f64>) -> f64 {
     let (low, high) = (*range.start(), *range.end());
     let level = low + f64::from(fraction) * (high - low);
@@ -192,7 +160,6 @@ pub(super) fn detented(fraction: f32, range: &RangeInclusive<f64>) -> f64 {
     }
 }
 
-/// How far along a slider over `range` the level `db` stands.
 pub(super) fn fraction(db: f64, range: &RangeInclusive<f64>) -> f32 {
     let (low, high) = (*range.start(), *range.end());
     ((db - low) / (high - low)).clamp(0., 1.) as f32

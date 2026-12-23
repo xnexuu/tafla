@@ -23,10 +23,7 @@ pub(crate) enum TrackField {
 
 const LENGTH: Pixels = px(84.);
 const CONTRIBUTOR: Pixels = px(168.);
-/// The room of a contributor's face without their name.
 const CONTRIBUTOR_FACE: Pixels = px(52.);
-/// Above every other column but the title, so who added a track is the last to leave a narrow
-/// table.
 const LASTING: u8 = USEFUL + 10;
 const FILED: Pixels = px(132.);
 const ALBUM_LENGTH: Pixels = px(120.);
@@ -102,7 +99,6 @@ const LIKED_AT: ColumnSpec<TrackField> = ColumnSpec {
     ..ADDED_AT
 };
 
-/// Who added a track to a playlist several people share.
 const ADDED_BY: ColumnSpec<TrackField> = ColumnSpec {
     field: TrackField::AddedBy,
     key: "added-by",
@@ -112,7 +108,6 @@ const ADDED_BY: ColumnSpec<TrackField> = ColumnSpec {
     ..COLUMN
 };
 
-/// The same in a narrow table, as a face alone under an icon.
 const ADDED_BY_FACE: ColumnSpec<TrackField> = ColumnSpec {
     icon: Some("icons/user-round.svg"),
     width: Width::Fixed(CONTRIBUTOR_FACE),
@@ -246,8 +241,6 @@ pub(crate) const ALBUM_COLUMNS: &[ColumnSpec<TrackField>] =
 pub(crate) const ALBUM_COLUMNS_LEAN: &[ColumnSpec<TrackField>] =
     &[INDEX, ALBUM_TITLE, ALBUM_DURATION];
 
-/// The columns of a playlist. One that several people share says who added each track, and a
-/// `narrow` table shows only their faces.
 pub(crate) fn playlist_columns(
     blend: bool,
     shared: bool,

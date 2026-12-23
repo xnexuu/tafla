@@ -356,8 +356,6 @@ fn show_window(cx: &mut App) {
     raise_window(cx).detach();
 }
 
-/// Brings the main window forward, opening it when it was closed into the tray, and resolves once
-/// it is there.
 fn raise_window(cx: &mut App) -> gpui::Task<()> {
     match cx
         .windows()
@@ -621,7 +619,6 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
     #[cfg(not(target_os = "macos"))]
     let traffic_lights = gpui::point(px(9.), px(9.));
     let look = settings.look();
-    // A background image or the ambient field covers the window, so it opens opaque to the desktop.
     let backed = settings.shown_background_image().is_some() || settings.live_field();
     let background = ui::backdrop(look.blur_window, look.transparent && !backed);
 

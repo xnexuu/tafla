@@ -72,36 +72,20 @@ const HEADER_WEIGHT: f32 = 0.5;
 /// opaque; they ease in across this stretch instead.
 const CLEAR_RAMP: f32 = 0.1;
 
-/// What the page and the chrome keep of their own colour over the ambient field. The field is
-/// already veiled towards the theme, so anything more would only bury its colours.
 const FIELD_GROUND: f32 = 0.1;
-/// The `Theme::opacity` over the ambient field, for the few fills that have to hide what scrolls
-/// under them, such as the player bar's and a pinned table head's.
 const FIELD_OPACITY: f32 = 0.85;
-/// The most any surface keeps of itself over the ambient field, so the solid fills of a theme
-/// file do not stand on the glass as slabs.
 const FIELD_FILL: f32 = 0.45;
-/// The most a table's head tints the glass it rests on.
 const FIELD_HEAD: f32 = 0.12;
-/// The most saturation the accent keeps over the ambient field, and the least lightness it takes
-/// in a dark theme.
 const FIELD_ACCENT_SATURATION: f32 = 0.42;
 const FIELD_ACCENT_LIGHT: f32 = 0.8;
-/// How light secondary text is over the ambient field, on a dark theme and on a light one. The
-/// greys tuned for a flat page sink into a coloured one.
 const FIELD_TEXT_DARK: f32 = 0.8;
 const FIELD_TEXT_LIGHT: f32 = 0.28;
-/// How much weaker black shades a light field than white lifts a dark one.
 const FIELD_LIGHT_WEIGHT: f32 = 0.5;
 
-/// The white a clear glass panel lays over what is behind it, and its hairline edge, on a dark
-/// theme and on a light one.
 const PANEL_FILL_DARK: f32 = 0.12;
 const PANEL_FILL_LIGHT: f32 = 0.6;
 const PANEL_EDGE_DARK: f32 = 0.2;
 const PANEL_EDGE_LIGHT: f32 = 0.8;
-/// The white over glass that floats above a plain dark page, at the corner it runs from and the
-/// one it runs to. See `Theme::sheen`.
 const SHEEN_DARK: [f32; 2] = [0.16, 0.05];
 
 /// Whether the platform blurs the desktop behind a see-through window. A Linux or FreeBSD
@@ -170,16 +154,10 @@ pub struct Look {
     pub blur: bool,
     /// Whether a see-through window asks the platform to blur the desktop behind it.
     pub blur_window: bool,
-    /// Whether the ambient field lies under the whole window. The fills are then glass over it
-    /// whatever `transparency` says, which is kept for the desktop and an image.
     pub field: bool,
-    /// Whether the page is plain black or white, under chrome that floats over it as glass. The
-    /// ground is then solid whatever the palette or a theme file says.
     pub plain: bool,
     pub tint: Option<Hsla>,
     pub tint_secondary: Option<Hsla>,
-    /// Whether `tint` washes through the palette. Off, the theme still carries the tint for the
-    /// ambient field to paint with and keeps its own colours.
     pub wash: bool,
 }
 
@@ -466,9 +444,7 @@ pub struct Theme {
     /// Whether a see-through window asks the platform to blur the desktop behind it. Only
     /// `ui::backdrop` reads it.
     pub blur_window: bool,
-    /// Whether the ambient field lies under the whole window and the fills are glass over it.
     pub field: bool,
-    /// Whether the page is plain black or white and the chrome floats over it, see [`Look::plain`].
     pub plain: bool,
     pub tint: Option<Hsla>,
     /// The cover's runner-up hue, carried beside the lead tint for two-colour
@@ -924,12 +900,10 @@ impl Theme {
         }
     }
 
-    /// Whether the theme is a dark one, going by the page colour.
     pub fn is_dark(&self) -> bool {
         self.background.l < 0.5
     }
 
-    /// The fill of a clear glass panel. See `Glass::panel_surface`.
     pub fn panel_fill(&self) -> Hsla {
         white(match self.is_dark() {
             true => PANEL_FILL_DARK,
@@ -937,8 +911,6 @@ impl Theme {
         })
     }
 
-    /// The hairline around a clear glass panel. A white one would vanish on a plain white page,
-    /// so there it is the border every control draws.
     pub fn panel_edge(&self) -> Hsla {
         if self.plain && !self.is_dark() {
             return self.border;
@@ -949,8 +921,6 @@ impl Theme {
         })
     }
 
-    /// The white that runs corner to corner over glass floating above a plain page, where it
-    /// starts and where it ends. A light page has nothing for it to lift.
     pub fn sheen(&self) -> [Hsla; 2] {
         match self.is_dark() {
             true => SHEEN_DARK.map(white),
@@ -958,9 +928,6 @@ impl Theme {
         }
     }
 
-    /// The colour of what is lit on a plain page, such as the open page in its navigation: the
-    /// playing cover's hue while the theme carries one and blue otherwise, moved away from the
-    /// page until it reads as text on it.
     pub fn highlight(&self) -> Hsla {
         let step = match self.is_dark() {
             true => LIFT_STEP,
@@ -976,9 +943,6 @@ impl Theme {
         color
     }
 
-    /// Swaps the greys of a built-in palette, tuned for a flat page, for shades that lift or dim
-    /// whatever colour the ambient field has under them, and moves secondary text far enough
-    /// from it to read. It runs before a theme file's overrides, whose own colours win.
     fn glaze(&mut self) {
         let dark = self.is_dark();
         let shade = |alpha: f32| match dark {
@@ -1002,9 +966,6 @@ impl Theme {
         self.sidebar_border = shade(0.14);
         self.title_bar_border = shade(0.14);
 
-        // The field already wears the cover's colour, so the controls over it stay quiet: every
-        // slider is drawn in the text's own colour, and the accent keeps only a pastel of the hue,
-        // or a yellow or red cover would leave them glaring.
         self.progress_bar = Hsla {
             a: 1.,
             ..self.foreground
@@ -1024,9 +985,6 @@ impl Theme {
         }
     }
 
-    /// Thins the page and the chrome down to a trace over the ambient field and holds every
-    /// surface to `FIELD_FILL` of itself. A fill that is already glass stays as it is, so the
-    /// shades of `glaze` and of a theme file made for the field come through whole.
     fn clear_field(&mut self) {
         for ground in [&mut self.background, &mut self.sidebar] {
             *ground = ground.opacity(FIELD_GROUND);
@@ -1045,8 +1003,6 @@ impl Theme {
         self.table_head.a = self.table_head.a.min(FIELD_HEAD);
     }
 
-    /// Makes the page and the chrome's ground plain black or white, whichever the palette is
-    /// nearer to. It runs after a theme file's overrides, whose other colours stay.
     fn flatten(&mut self) {
         let ground = Hsla {
             h: 0.,
@@ -1170,7 +1126,6 @@ fn veil(color: Hsla, opacity: f32, floor: f32) -> Hsla {
     }
 }
 
-/// White at `alpha`.
 fn white(alpha: f32) -> Hsla {
     Hsla {
         h: 0.,
@@ -1319,7 +1274,6 @@ mod tests {
         assert_eq!(theme.background, rgb(0x101010).into());
         assert_eq!(theme.tint, Some(TINT));
 
-        // a plain page keeps to black or white even then
         let plain = Theme::for_look(
             Look {
                 plain: true,

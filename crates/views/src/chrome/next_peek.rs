@@ -1,6 +1,3 @@
-//! The look ahead at the player bar's Next button: resting the pointer on the button opens a
-//! small panel over it with what plays next.
-
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -24,36 +21,22 @@ use crate::chrome::SidebarRight;
 use crate::shared::pins::Pinned as _;
 use crate::shared::transport;
 
-/// How many of the tracks to come the panel lists.
 const LISTED: usize = 5;
-/// How long the pointer rests on the button before the panel opens, short of the button's own
-/// tooltip, which the panel then stands in for.
 const DWELL: Duration = Duration::from_millis(450);
-/// How long the panel stays once the pointer has left both it and the button, which covers the
-/// way from one to the other.
 const GRACE: Duration = Duration::from_millis(260);
-/// The space between the button and the panel over it.
 const GAP: Pixels = px(8.);
-/// How far the panel keeps from the window's edges.
 const MARGIN: Pixels = px(8.);
-/// How wide the panel is, in covers.
 const WIDTH: f32 = 2.3;
-/// The list a row dragged in the panel says it comes from. It differs from the queue panel's
-/// own, so the two never take each other's rows for a move.
 const PEEK: &str = "queue-peek";
 
-/// The player bar's Next button with the panel that opens over it.
 pub(crate) struct NextPeek {
     playback: Entity<Playback>,
     queue: Entity<Queue>,
     over_button: bool,
     over_panel: bool,
     open: bool,
-    /// The wait before the panel opens or closes, dropped when the pointer changes its mind.
     wait: Option<Task<()>>,
-    /// Where the button stood when it was last laid out.
     button: Rc<Cell<Bounds<Pixels>>>,
-    /// The gap a dragged row would land in, counted in the tracks to come.
     drop_gap: Option<usize>,
 }
 
@@ -65,7 +48,6 @@ impl NextPeek {
     ) -> Self {
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
         cx.observe(&queue, |_, _, cx| cx.notify()).detach();
-        // The fullscreen player takes the bar off the window, which then hears no pointer leave.
         cx.observe(&router::trail(cx), |this, _, cx| this.dismiss(cx))
             .detach();
         Self {
@@ -80,7 +62,6 @@ impl NextPeek {
         }
     }
 
-    /// Whether there is anything to look ahead at: the button works and a track follows.
     fn offers(&self, cx: &App) -> bool {
         let playback = self.playback.read(cx);
         playback.can_next(cx)
@@ -88,7 +69,6 @@ impl NextPeek {
             && !transport::waiting(cx).is_some_and(|held| held.holds_next())
     }
 
-    /// Closes the panel at once and forgets where the pointer was.
     fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.over_button = false;
         self.over_panel = false;
@@ -98,8 +78,6 @@ impl NextPeek {
         }
     }
 
-    /// Follows the pointer onto the button or the panel and off them. Coming to the button starts
-    /// the wait that opens the panel, and leaving both starts the one that closes it.
     fn settle(&mut self, cx: &mut Context<Self>) {
         let over = self.over_button || self.over_panel;
         self.wait = match (over, self.open) {
@@ -117,7 +95,6 @@ impl NextPeek {
                 loop {
                     cx.background_executor().timer(GRACE).await;
                     let closed = this.update(cx, |this, cx| {
-                        // A drag suspends hover, and a row under way keeps its panel.
                         if cx.has_active_drag() {
                             return false;
                         }
@@ -134,8 +111,6 @@ impl NextPeek {
         };
     }
 
-    /// Plays the track on a row. Another device is asked to move to it, which it takes only for
-    /// the tracks it named itself.
     fn jump(&mut self, position: QueuePosition, uid: Option<&str>, cx: &mut Context<Self>) {
         self.playback.update(cx, |playback, cx| {
             let listing = playback.shown_queue(cx);
@@ -147,8 +122,6 @@ impl NextPeek {
         });
     }
 
-    /// Marks the gap by row `index` a drag from this panel would land in, unless the row already
-    /// sits there.
     fn aim(&mut self, event: &DragMoveEvent<DraggedPin>, index: usize, cx: &mut Context<Self>) {
         let Some(held) = event.drag(cx).spot(PEEK) else {
             return;
@@ -163,10 +136,7 @@ impl NextPeek {
         }
     }
 
-    /// Moves a row dropped on the panel to the marked gap, if the queue is still the one it was
-    /// picked up from.
     fn land(&mut self, dragged: &DraggedPin, cx: &mut Context<Self>) {
-        // The drop happened on the panel, whose hover the drag had suspended.
         self.over_panel = true;
         self.wait = None;
         if let (Some(held), Some(gap)) = (dragged.spot(PEEK), self.drop_gap.take()) {
@@ -179,7 +149,6 @@ impl NextPeek {
         cx.notify();
     }
 
-    /// One of the tracks to come, `index` of them after the next. The next one says so.
     fn row(
         &self,
         track: Track,
@@ -199,7 +168,6 @@ impl NextPeek {
             true => SharedString::from(format!("{}, {artists}", t!("queue-peek-next"))),
             false => artists.clone(),
         };
-        // A queue entry keeps its uid while it moves, so its nodes stay put for screen readers.
         let key = uid.clone().unwrap_or_else(|| index.to_string());
         let (pressed, removed) = (uid.clone(), uid);
 
@@ -272,8 +240,6 @@ impl NextPeek {
             .children(marker.map(|edge| drop_marker(edge, cx)))
     }
 
-    /// The panel itself: the tracks to come under a heading, and the way to the whole queue while
-    /// the window has room for it and does not show it already.
     fn panel(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let listing = self.playback.read(cx).shown_queue(cx);
@@ -307,7 +273,6 @@ impl NextPeek {
                 this.over_panel = *hovered;
                 this.settle(cx);
             }))
-            // A press in the panel is never one on the bar under it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_drag_move(cx.listener(|this, _: &DragMoveEvent<DraggedPin>, _, cx| {
                 if this.drop_gap.take().is_some() {
@@ -347,8 +312,6 @@ impl NextPeek {
                 )
             });
 
-        // The rise is a paint filter, which drops any backdrop inside it, so the frost is a
-        // sibling underneath that fades in on the same curve.
         Linger::new(
             "next-peek-linger",
             div()
@@ -373,7 +336,6 @@ impl Render for NextPeek {
         }
         let waiting = transport::waiting(cx);
         let button = transport::next(&self.playback, false, waiting.as_ref(), cx)
-            // An expanded button keeps its tooltip to itself, which the panel stands over.
             .when(self.open, |button| button.expanded(true));
         let bounds = self.button.clone();
         let at = self.button.get();
@@ -388,7 +350,6 @@ impl Render for NextPeek {
             .id("next-peek")
             .flex()
             .flex_none()
-            // A press is a skip and nothing else, so it calls off a panel still on its way.
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
                 if !this.open {
                     this.wait = None;

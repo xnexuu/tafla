@@ -94,7 +94,6 @@ enum Slot {
     Folders,
     /// The radio stations page's list with its add, import and export buttons.
     Stations,
-    /// The shell the app wears, panels or the capsule, as cards.
     Style,
     Theme,
     Adaptive,
@@ -205,7 +204,6 @@ enum Slot {
 }
 
 impl Slot {
-    /// Whether the setting shapes only the panels, so the capsule style holds it as it is.
     fn panels_only(self) -> bool {
         matches!(
             self,
@@ -878,8 +876,6 @@ impl SettingsView {
         }
     }
 
-    /// Whether a menu or the panel under the search field is open, which a press anywhere else
-    /// puts away.
     pub(crate) fn floats(&self) -> bool {
         self.popovers.any() || (!self.dismissed && !self.typed.is_empty())
     }
@@ -1916,7 +1912,6 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         let destination = opened(page, slot);
-        // the equalizer's tab has no row to bring into view
         if destination != Destination::Equalizer {
             self.reveal = Some(Reveal::Slot(slot));
             self.marked = Some((slot, Instant::now()));
@@ -2123,8 +2118,6 @@ impl Render for SettingsView {
     }
 }
 
-/// Where a search result for `slot` on `page` leads: the page, apart from the equalizer, whose row
-/// there is only a link to its own tab.
 fn opened(page: SettingsPage, slot: Slot) -> Destination {
     match slot {
         Slot::Equalizer => Destination::Equalizer,

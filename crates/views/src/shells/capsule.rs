@@ -1,8 +1,3 @@
-//! The workspace in the capsule style: the page from edge to edge of the window, the player bar
-//! as a pill floating over its foot, and the right sidebar's panel as a sheet of glass over its
-//! side. The capsule that navigates over its top belongs to the title bar, which the root lays
-//! over this shell.
-
 use gpui::prelude::*;
 use gpui::{Context, Pixels, Window, div};
 use ui::ActiveTheme as _;
@@ -11,8 +6,6 @@ use crate::chrome::{Chrome, PlayerBar, foot_radius};
 use crate::shells::workspace::Workspace;
 
 impl Workspace {
-    /// Draws the shell as the capsule. It publishes the page's room the way the panels do, with
-    /// no sidebar beside the page, so every page packs itself for the whole window.
     pub(super) fn capsule(
         &mut self,
         window: &mut Window,
@@ -34,8 +27,6 @@ impl Workspace {
         Chrome::publish(none, none, Pixels::ZERO, cx);
         let floating = PlayerBar::floating(window, cx);
         let bar = PlayerBar::height(window, cx);
-        // The page runs on under the pill to the window's foot. A window too narrow for the pill
-        // has a bar along its foot, and the page stops above that.
         let bottom = match floating {
             true => bar,
             false => Pixels::ZERO,
@@ -45,8 +36,6 @@ impl Workspace {
         let island = self.island((Pixels::ZERO, viewport), false, window, cx);
         Chrome::set_island_clear(island.is_some(), cx);
 
-        // The sheet stands on the gutter off the window's foot, or on the pill where the window
-        // is too narrow for the two side by side.
         let gutter = cx.theme().metrics.gutter;
         let under = island.is_some_and(|(left, width)| left + width > viewport - target);
         let foot = match under {

@@ -1,5 +1,3 @@
-//! What the people the listener follows are playing, as Spotify's Friend Activity shows it.
-
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -17,8 +15,6 @@ use crate::auth::sign_in_error;
 use crate::session::Session;
 use crate::{collection, links, profiles, wire};
 
-/// Spotify's Friend Activity. The songs friends are on are kept between reads, so a read that
-/// finds everyone on the same song asks for no metadata.
 pub struct Friends {
     session: Session,
     songs: Mutex<HashMap<String, Track>>,
@@ -36,8 +32,6 @@ impl Friends {
         self.songs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Replaces each friend's song with its catalogue entry, which knows its length and whether
-    /// it plays here. A song that cannot be read stays as Friend Activity named it.
     async fn hydrate(&self, friends: &mut [FriendActivity]) {
         let missing: Vec<String> = {
             let songs = self.songs();
@@ -87,7 +81,6 @@ impl FriendFeed for Friends {
     }
 }
 
-/// Reads one friend, or `None` for an entry that names nobody or nothing played.
 fn activity(buddy: Buddy) -> Option<FriendActivity> {
     let id = profiles::username(&buddy.user.uri);
     if id.is_empty() || buddy.track.name.is_empty() {
@@ -109,8 +102,6 @@ fn activity(buddy: Buddy) -> Option<FriendActivity> {
     })
 }
 
-/// The song as Friend Activity names it. It is not playable until its catalogue entry says so,
-/// and a podcast episode, which Sonora does not play, has no id.
 fn track(track: BuddyTrack) -> Track {
     let page = |named: &Named, wanted: MediaKind| {
         page(&named.uri)
@@ -134,7 +125,6 @@ fn track(track: BuddyTrack) -> Track {
     }
 }
 
-/// Where a friend plays from, or `None` when Spotify names nothing.
 fn context(named: &Named) -> Option<FriendContext> {
     (!named.name.is_empty()).then(|| FriendContext {
         name: named.name.clone(),
@@ -142,7 +132,6 @@ fn context(named: &Named) -> Option<FriendContext> {
     })
 }
 
-/// The page of Sonora's a Spotify uri opens, where it has one.
 fn page(uri: &str) -> Option<(MediaKind, ItemId)> {
     let (kind, id) = match links::read(uri)? {
         Linked::Album(id) => (MediaKind::Album, id),

@@ -19,18 +19,11 @@ const POPOVER_FILL: f32 = 0.82;
 pub const BAR_FILL: f32 = 0.7;
 const BAR_BLUR: Pixels = px(18.);
 const BAR_SATURATION: f32 = 1.8;
-/// How hard a workspace panel blurs what is behind it and how much it saturates it. The colour
-/// stays close to what lies there, since the panels cover most of the window.
 const PANEL_BLUR: Pixels = px(18.);
 const PANEL_SATURATION: f32 = 1.2;
-/// How much of the popover colour a toast keeps over what it blurs.
 const TOAST_FILL: f32 = 0.62;
-/// How much of the popover colour a panel keeps with the blur off, over an image or the desktop.
 const PANEL_FLAT_FILL: f32 = 0.72;
-/// How far glass floating above a plain page mixes what passes under it towards the popover
-/// colour. Covers and text of any colour scroll there, and what stands on the glass has to read.
 const FLOAT_FILL: f32 = 0.72;
-/// The angle the sheen of that glass runs at, from its top left corner.
 const SHEEN_ANGLE: f32 = 160.;
 
 /// Whether a surface that only frosts for the look of it should frost at all. A backdrop blur
@@ -115,13 +108,6 @@ pub trait Glass: Styled + Sized {
         }
     }
 
-    /// Styles one of the workspace's big panels as clear glass: a thin white fill over a strong
-    /// blur, edged with a light hairline. It sets no radius, so the caller rounds the panel.
-    /// With the blur off the fill alone still reads over the ambient field, which has nothing
-    /// sharp in it, and over an image or the desktop the panel takes a denser fill instead.
-    ///
-    /// On a plain page the panels float over whatever scrolls by, so there they take the denser
-    /// glass of [`float_surface`](Self::float_surface).
     fn panel_surface(self, cx: &App) -> Self {
         let theme = cx.theme();
         if theme.plain {
@@ -138,9 +124,6 @@ pub trait Glass: Styled + Sized {
         }
     }
 
-    /// Styles a toast: the same glass as a panel, mixed far enough toward the popover colour that
-    /// its text reads over whatever page it lands on, also in the frames a toast moves as a layer
-    /// of its own, which draws no backdrop.
     fn toast_surface(self, cx: &App) -> Self {
         let theme = cx.theme();
         let element = self
@@ -156,10 +139,6 @@ pub trait Glass: Styled + Sized {
         }
     }
 
-    /// Styles chrome that floats above a plain page: a strong saturated blur mixed most of the
-    /// way to the popover colour, under a sheen that runs from its top left corner, with a
-    /// hairline and a soft shadow, which is all that sets it off on a white page. With the blur
-    /// off it is solid. It sets no radius, so the caller rounds it.
     fn float_surface(self, cx: &App) -> Self {
         let theme = cx.theme();
         let element = self.border_1().border_color(theme.panel_edge()).shadow_lg();

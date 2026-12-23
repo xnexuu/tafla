@@ -12,10 +12,7 @@ pub(crate) struct TrackSieve {
     pub favorites: bool,
     /// Keep only downloaded tracks, which the source applies for the same reason.
     pub downloaded: bool,
-    /// Keep only songs the list holds more than once, which the source applies for it alone sees
-    /// the whole list.
     pub repeated: bool,
-    /// Keep only the tracks this person added.
     pub person: Option<Arc<Contributor>>,
 }
 
@@ -49,8 +46,6 @@ impl TrackSieve {
     }
 }
 
-/// What tells one song from another across its releases: its title and its first artist, whatever
-/// their case.
 pub(super) fn song(track: &Track) -> (String, String) {
     let artist = match track.artist_refs.first() {
         Some(artist) => artist.name.to_lowercase(),
@@ -59,7 +54,6 @@ pub(super) fn song(track: &Track) -> (String, String) {
     (track.name.trim().to_lowercase(), artist)
 }
 
-/// The songs `tracks` holds more than once.
 pub(super) fn repeats<'a>(tracks: impl Iterator<Item = &'a Track>) -> HashSet<(String, String)> {
     let mut seen = HashSet::new();
     let mut twice = HashSet::new();

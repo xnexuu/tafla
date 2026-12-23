@@ -241,8 +241,6 @@ pub struct Item {
 }
 
 impl Session {
-    /// Loads personalized shelves for a timezone, with their titles in `language` where Spotify
-    /// has them in it.
     pub async fn home(&self, timezone: &str, language: Option<&str>) -> Result<ResolvedHome> {
         let mut headers = HeaderMap::new();
         if let Some(language) = language.and_then(|language| HeaderValue::from_str(language).ok()) {

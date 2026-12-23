@@ -7,24 +7,19 @@ use ui::{ActiveTheme as _, Label, OptionCard, Theme};
 use super::rows::{Announced as _, grid};
 use super::{Group, Row, SettingsView, Slot};
 
-/// The border an option card draws around its miniature.
 const CARD_EDGE: Pixels = px(1.);
-/// How strongly a miniature's glass, its covers and its lines show against what they lie on.
 const PANE: f32 = 0.16;
 const COVER: f32 = 0.75;
 const FAINT_COVER: f32 = 0.3;
 const LINE: f32 = 0.5;
-/// The space around the miniature's panels, and how round they are, as shares of its height.
 const GAP: f32 = 0.05;
 const ROUND: f32 = 0.1;
 
 impl SettingsView {
-    /// The group at the top of the Appearance page that picks the app's whole style.
     pub(super) fn style_group() -> Group {
         Group::new("settings-style").cards(Slot::Style)
     }
 
-    /// One card per style, its thumbnail the app drawn in that style in the colours it wears now.
     pub(super) fn style_cards(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let chosen = self.settings.read(cx).style();
         let theme = *cx.theme();
@@ -45,7 +40,6 @@ impl SettingsView {
                         AppStyle::Capsule => t!("settings-style-capsule-detail"),
                     })
                     .selected(style == chosen)
-                    // The adaptive theme hears the settings change and dresses the app at once.
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.settings
                             .update(cx, |settings, cx| settings.set_style(style, cx));
@@ -55,8 +49,6 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The row of a setting that shapes only the panels while the app wears the capsule: its
-    /// name, muted, and what holds it.
     pub(super) fn held_row(&self, slot: Slot, cx: &App) -> AnyElement {
         let Some((title, _)) = self.slot_meta(slot, cx) else {
             return div().into_any_element();
@@ -71,8 +63,6 @@ impl SettingsView {
     }
 }
 
-/// The app as panels, `height` tall: a sidebar down either side of the page and the player bar
-/// under them, all glass over the cover's colours.
 fn panels(height: Pixels, theme: &Theme) -> Div {
     let ink = theme.foreground;
     let gap = height * GAP;
@@ -126,8 +116,6 @@ fn panels(height: Pixels, theme: &Theme) -> Div {
         .child(pane().h(height * 0.16))
 }
 
-/// The app as the capsule, `height` tall: a plain page with three large covers, the capsule that
-/// navigates over its top and the round pill that plays over its foot.
 fn capsule(height: Pixels, theme: &Theme) -> Div {
     let ink = theme.foreground;
     let gap = height * GAP;
@@ -193,8 +181,6 @@ fn capsule(height: Pixels, theme: &Theme) -> Div {
         )
 }
 
-/// The box a miniature is drawn in, which rounds its own corners inside the card's border, since
-/// the card does not cut it to them.
 fn ground(height: Pixels, theme: &Theme) -> Div {
     div()
         .size_full()
@@ -203,7 +189,6 @@ fn ground(height: Pixels, theme: &Theme) -> Div {
         .rounded((theme.radius - CARD_EDGE).max(Pixels::ZERO))
 }
 
-/// A bar standing for a line of text, `width` across.
 fn line(width: gpui::DefiniteLength, height: Pixels, ink: Hsla) -> Div {
     div()
         .w(width)

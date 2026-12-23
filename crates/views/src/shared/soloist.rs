@@ -75,8 +75,6 @@ impl SoloistSetup {
         }
     }
 
-    /// Takes the key off the clipboard and goes on with it at once, so nobody has to find the
-    /// field or the button after it. An empty clipboard changes nothing.
     fn paste(&mut self, cx: &mut Context<Self>) {
         let copied = cx
             .read_from_clipboard()

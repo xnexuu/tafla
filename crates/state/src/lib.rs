@@ -326,7 +326,6 @@ pub struct Sonora {
     pub library: Entity<Library>,
     pub links: Entity<Links>,
     pub listening: Entity<Listening>,
-    /// What the friends the listener follows play, read while a view watches it.
     pub friends: Entity<Friends>,
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
@@ -334,11 +333,9 @@ pub struct Sonora {
     pub outputs: Entity<Outputs>,
     pub pins: Entity<Pins>,
     pub playback: Entity<Playback>,
-    /// Who takes part in the playlist a window asks about, and leaving one.
     pub playlist_members: Entity<PlaylistMembers>,
     pub portraits: Entity<Portraits>,
     pub sponsorblock: Entity<SponsorBlock>,
-    /// The looping clip the service keeps for a track.
     pub track_canvas: Entity<TrackCanvas>,
     /// Takes songs marked as made by AI out of the queue. Nothing reads it; it is held so that
     /// it keeps watching the queue.
@@ -364,7 +361,6 @@ pub struct Sonora {
     pub scrobbling: Entity<Scrobbling>,
     pub settings: Entity<AppSettings>,
     pub signal: Entity<Signal>,
-    /// What the listener played, added up by week, month and year.
     pub statistics: Entity<Statistics>,
     pub updates: Entity<Updates>,
     pub usage: Entity<Usage>,

@@ -28,17 +28,12 @@ impl Navigation {
         self.trail[self.at].clone()
     }
 
-    /// Where in the trail the page settings stand over is: the last one before the current entry
-    /// that is neither a settings page nor the fullscreen player.
     fn beneath(&self) -> Option<usize> {
         self.trail[..self.at]
             .iter()
             .rposition(|entry| !entry.in_settings() && *entry != Destination::Fullscreen)
     }
 
-    /// The page the workspace shows. Settings open in a window over it, so while they are the
-    /// current destination this is the page they were opened from, or Home when the app started
-    /// on them. Anywhere else it is the current destination itself.
     pub fn page(&self) -> Destination {
         let current = self.current();
         match current.in_settings() {
@@ -49,9 +44,6 @@ impl Navigation {
         }
     }
 
-    /// Closes settings and returns to the page they stand over. The settings pages visited stay
-    /// ahead in the trail, so Forward opens them again. Settings the app started on have no page
-    /// under them, so Home goes in before them.
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         if !self.current().in_settings() {
             return;

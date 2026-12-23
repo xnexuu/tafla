@@ -10,20 +10,12 @@ use crate::chrome::{Aside, Comments, Members};
 
 const MIN_WIDTH: Pixels = px(240.);
 const MAX_WIDTH: Pixels = px(560.);
-/// How far a tab stands in from the panel's edges, in pads. GPUI does not clip it to the panel's
-/// round corners, and this far in its own square ones stay inside their curve.
 const TAB_INSET: f32 = 1.25;
 
 fn fills_content(width: Pixels) -> bool {
     !Room::of(width).fits(Room::Wide)
 }
 
-/// The right sidebar: what is playing, the queue and the lyrics, which share one view, the
-/// members of the session or Jam the listener is in, the comments on the song playing, and what
-/// the listener's friends play.
-///
-/// Under the capsule style the same panel is a sheet that floats over the page. The app starts
-/// with it put away there, and whether it shows is kept apart from the sidebar's own state.
 pub(crate) struct SidebarRight {
     playing: Entity<PlayingPanel>,
     aside: Entity<Aside>,
@@ -35,14 +27,11 @@ pub(crate) struct SidebarRight {
     open: bool,
     tab: SideTab,
     resize: super::SidebarResize,
-    /// Whether the window has room for the sidebar, as of the last frame.
     roomy: bool,
-    /// Whether the workspace is on show, rather than the fullscreen player over it.
     on_show: bool,
     /// The entrance of the tab the open sidebar just switched to, the one a page makes as the
     /// listener moves to it, while it plays.
     entrance: Option<Entrance>,
-    /// The style the app wore when the settings last changed.
     style: AppStyle,
 }
 
@@ -56,7 +45,6 @@ impl SidebarRight {
         let width = px(settings.read(cx).sidebar_right_width()).clamp(MIN_WIDTH, MAX_WIDTH);
         let open = settings.read(cx).sidebar_right_open();
         let tab = settings.read(cx).sidebar_right_tab();
-        // the shared view starts on the queue while a tab of its own is what shows
         let shown = match tab {
             SideTab::Playing | SideTab::Members | SideTab::Comments | SideTab::Friends => {
                 SideTab::Queue
@@ -77,7 +65,6 @@ impl SidebarRight {
             }
         })
         .detach();
-        // a provider that tells nothing about friends takes their tab off the sidebar
         let session = Sonora::global(cx).session.clone();
         cx.observe(&session, |this, _, cx| {
             if this.tab == SideTab::Friends {
@@ -124,15 +111,12 @@ impl SidebarRight {
         sidebar
     }
 
-    /// Takes up the state the sidebar has in the style the app just put on: the sheet put away,
-    /// or the sidebar as the listener left it.
     fn follow_style(&mut self, cx: &mut Context<Self>) {
         let style = self.settings.read(cx).style();
         if std::mem::replace(&mut self.style, style) == style {
             return;
         }
         self.open = self.settings.read(cx).sidebar_right_open();
-        // The count of slides stays, so the change of width lands at once rather than sliding.
         self.resize = super::SidebarResize {
             slides: self.resize.slides,
             ..Default::default()
@@ -172,7 +156,6 @@ impl SidebarRight {
         false
     }
 
-    /// How much of the window's width the sidebar takes, the gutter beside it included.
     pub(crate) fn occupied_width(&self, window: &Window, cx: &App) -> Pixels {
         match Self::available(window) {
             false => Pixels::ZERO,
@@ -218,9 +201,6 @@ impl SidebarRight {
         cx.notify();
     }
 
-    /// Shows `tab`. Asking for the tab already on show puts it away again: any other tab gives way
-    /// to what is playing, which no button of its own opens, and that one closes the sidebar. The
-    /// sheet over the page just closes.
     pub(crate) fn show(&mut self, tab: SideTab, cx: &mut Context<Self>) {
         if tab == SideTab::Lyrics && !self.settings.read(cx).lyrics_enabled() {
             return;
@@ -253,8 +233,6 @@ impl SidebarRight {
         cx.notify();
     }
 
-    /// Shows `tab`, and leaves it be when the sidebar already shows it, where `show` would put it
-    /// away.
     pub(crate) fn reveal(&mut self, tab: SideTab, cx: &mut Context<Self>) {
         if self.open && self.tab == tab {
             return;
@@ -298,8 +276,6 @@ impl SidebarRight {
         self.attend(cx);
     }
 
-    /// The tab the sidebar draws: the one chosen, or what is playing in place of the friends of
-    /// a provider that tells nothing about them.
     fn drawn(&self, cx: &App) -> SideTab {
         match self.tab {
             SideTab::Friends if !Sonora::global(cx).friends.read(cx).available(cx) => {
@@ -309,8 +285,6 @@ impl SidebarRight {
         }
     }
 
-    /// Tells the comments and the friends whether their panels show, so they load only while
-    /// they do.
     fn attend(&self, cx: &mut App) {
         let friends = self.open && self.roomy && self.on_show && self.tab == SideTab::Friends;
         self.friends
@@ -343,7 +317,6 @@ impl Render for SidebarRight {
         let theme = *cx.theme();
         let radius = super::panel_radius(cx);
         let shown = self.drawn(cx);
-        // What is playing pads itself, since its pictures follow the panel's own corners.
         let inset = match shown {
             SideTab::Playing => Pixels::ZERO,
             _ => theme.metrics.pad * TAB_INSET,
@@ -372,7 +345,6 @@ impl Render for SidebarRight {
 
         Panel::new("sidebar-right", Side::Right, self.breadth())
             .limits(Pixels::ZERO, MAX_WIDTH)
-            // The page keeps a gutter on either side and the panel one beside the window's edge.
             .reach(super::cap(
                 MIN_WIDTH,
                 MAX_WIDTH,

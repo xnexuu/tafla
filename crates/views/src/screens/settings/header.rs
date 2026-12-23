@@ -13,9 +13,6 @@ use crate::screens::equalizer::EqualizerView;
 /// strip, so this is also the widest the haze gets.
 const BLUR: Pixels = px(1.);
 
-/// The window's title and close button, the search field with its panel of suggested settings, and
-/// the pill bar of tabs, all floating over every settings page in the settings window. It measures
-/// itself so the pages start below it.
 pub struct SettingsHeader {
     view: Entity<SettingsView>,
     /// The equalizer page, which starts below the header too and has to hear when it moves.
@@ -60,7 +57,6 @@ impl Render for SettingsHeader {
         let calm = self.calm;
         // a narrow column keeps the icons and leaves the names to the tooltips
         let named = layout.room().fits(Room::Roomy);
-        // the equalizer's tab stays away while nothing that plays can pass through it
         let bypassed = Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx);
         let offered: Vec<SettingsTab> = SettingsTab::ALL
             .into_iter()
@@ -117,8 +113,6 @@ impl Render for SettingsHeader {
                     equalizer.update(cx, |_, cx| cx.notify());
                 }
             })
-            // The haze stops at the window's top corners, past which it would blur the app under
-            // it.
             .child(veil(
                 VeilEdge::Top,
                 VeilRamp::Steep,

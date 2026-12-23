@@ -240,9 +240,7 @@ pub enum SideTab {
     Members,
     /// The listeners' comments on the song playing, on a provider that keeps them.
     Comments,
-    /// What the people the listener follows are playing, on a provider that tells.
     Friends,
-    /// The song playing: its cover, its lyrics and its artist.
     #[default]
     Playing,
 }
@@ -416,7 +414,6 @@ const DEFAULT_VOLUME: f32 = 0.7;
 const MIN_FRAME_RATE: u32 = 15;
 /// How many chosen search results the history keeps, across every provider.
 const PICKS: usize = 40;
-/// How many playlists last added to are kept, which is more than a menu shows without scrolling.
 const FILLED: usize = 20;
 const DEFAULT_SIDEBAR_WIDTH: f32 = 292.;
 const DEFAULT_SIDEBAR_RIGHT_WIDTH: f32 = 304.;
@@ -530,7 +527,6 @@ struct Updates {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Appearance {
-    /// The shell the app wears, by its id. See `AppStyle`.
     style: String,
     theme: String,
     adaptive_theme: bool,
@@ -893,16 +889,10 @@ impl PlayerBarIsland {
     }
 }
 
-/// The whole shape of the app: its chrome, its ground and how its pages stand. Every screen and
-/// every setting is shared by the two, so a switch changes nothing but the look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppStyle {
-    /// Glass panels over the cover's field: the library down the left, the queue and the lyrics
-    /// down the right and the page between them.
     #[default]
     Panels,
-    /// A plain black or white page from edge to edge, under a floating capsule that navigates
-    /// and a floating pill that plays.
     Capsule,
 }
 
@@ -916,7 +906,6 @@ impl AppStyle {
         }
     }
 
-    /// The label's Fluent key, resolved by the view when it renders the option cards.
     pub fn key(self) -> &'static str {
         match self {
             Self::Panels => "settings-style-panels",
@@ -924,7 +913,6 @@ impl AppStyle {
         }
     }
 
-    /// Reads a saved style id, keeping the panels for missing or unknown choices.
     pub fn from_id(id: &str) -> Self {
         match id {
             "capsule" => Self::Capsule,
@@ -1248,7 +1236,6 @@ struct StateValues {
     sidebar_right_open: bool,
     sidebar_right_tab: SideTab,
     fullscreen_tab: Option<SideTab>,
-    /// Whether the fullscreen lyrics stand alone in the middle rather than beside the cover.
     fullscreen_centred: bool,
     /// How the queue shuffles, kept as two switches since an older build reads the first one as
     /// a plain on or off.
@@ -1278,7 +1265,6 @@ struct StateValues {
     theme_variants: HashMap<String, String>,
     /// The search results the listener chose, newest first, without repeats.
     picks: Vec<Picked>,
-    /// The playlists songs were last added to, by id text, newest first.
     filled: Vec<String>,
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
@@ -1501,9 +1487,6 @@ pub struct AppSettings {
     /// Set once a save gives up after its retries, so the failure toast shows once until a
     /// save lands again.
     failing: bool,
-    /// Whether the right sidebar's panel is out as a sheet over the page under
-    /// `AppStyle::Capsule`. It is never saved, so the app always opens on a clear page, and it is
-    /// kept apart from `sidebar_right_open`, which stays as it was for `AppStyle::Panels`.
     sheet_open: bool,
 }
 
@@ -2002,8 +1985,6 @@ impl AppSettings {
         self.state.sidebar_right_width
     }
 
-    /// Whether the right sidebar shows, or the sheet that stands in for it over the page under
-    /// `AppStyle::Capsule`.
     pub fn sidebar_right_open(&self) -> bool {
         match self.style() {
             AppStyle::Panels => self.state.sidebar_right_open,
@@ -2027,8 +2008,6 @@ impl AppSettings {
             .filter(|tab| *tab != SideTab::Lyrics || self.lyrics_enabled())
     }
 
-    /// Whether the fullscreen view shows its lyrics alone in the middle, as it last did, rather
-    /// than beside the cover. It says nothing about whether the lyrics are what it shows.
     pub fn fullscreen_centred(&self) -> bool {
         self.state.fullscreen_centred
     }
@@ -2081,7 +2060,6 @@ impl AppSettings {
         &self.values.general.startup
     }
 
-    /// The shell the app wears. An unknown saved id reads as the panels.
     pub fn style(&self) -> AppStyle {
         AppStyle::from_id(&self.values.appearance.style)
     }
@@ -2124,8 +2102,6 @@ impl AppSettings {
             .or_else(|| family.variants.first())
     }
 
-    /// Whether the built-in theme takes its colours from the playing cover. A theme file brings
-    /// its own, so it answers no while one is selected.
     pub fn adaptive_theme(&self) -> bool {
         self.values.appearance.adaptive_theme && self.theme_variant().is_none()
     }
@@ -2142,8 +2118,6 @@ impl AppSettings {
         }
     }
 
-    /// When the player bar floats as an island. Unknown saved ids keep the bar. The capsule style
-    /// has no other bar, so there it floats whatever was chosen for the panels.
     pub fn player_bar_island(&self) -> PlayerBarIsland {
         match self.style() {
             AppStyle::Panels => PlayerBarIsland::from_id(&self.values.player_bar.island),
@@ -2151,8 +2125,6 @@ impl AppSettings {
         }
     }
 
-    /// Whether the island stands in the middle of the page rather than of the window. The capsule
-    /// style has no sidebars to stand between.
     pub fn player_bar_island_page(&self) -> bool {
         self.values.player_bar.island_page && self.style() == AppStyle::Panels
     }
@@ -2174,15 +2146,10 @@ impl AppSettings {
         self.values.player_bar.time_left
     }
 
-    /// Whether the ambient background is painted, behind fullscreen always and behind the
-    /// workspace while `live_field` holds.
     pub fn ambient(&self) -> bool {
         self.values.appearance.ambient
     }
 
-    /// Whether the ambient background lies under the whole window rather than behind fullscreen
-    /// alone. An image and a window that is see-through to the desktop each take its place, and
-    /// the capsule style keeps its page plain.
     pub fn live_field(&self) -> bool {
         self.style() == AppStyle::Panels
             && self.ambient()
@@ -2196,9 +2163,6 @@ impl AppSettings {
         self.values.appearance.ambient_motion
     }
 
-    /// Whether the playing cover should be sampled, given whether fullscreen is up. The ambient
-    /// background is painted out of the tint, so it samples the cover whatever the adaptive theme
-    /// setting says. Behind the workspace a theme file paints it from its own colours instead.
     pub fn cover_tint(&self, fullscreen: bool) -> bool {
         let field = match fullscreen {
             true => self.ambient(),
@@ -2305,7 +2269,6 @@ impl AppSettings {
             plain: self.style() == AppStyle::Capsule,
             tint: None,
             tint_secondary: None,
-            // The capsule's page stays plain, so there the cover only colours what is lit.
             wash: self.adaptive_theme() && self.style() == AppStyle::Panels,
         }
     }
@@ -2390,13 +2353,10 @@ impl AppSettings {
         .clamp(0., ui::MAX_TRANSPARENCY)
     }
 
-    /// The image the listener chose to lay behind the whole window, whether or not it shows now.
     pub fn background_image(&self) -> Option<&Path> {
         self.values.window.background_image.as_deref()
     }
 
-    /// The image behind the window now: the chosen one, or none under the capsule style, whose
-    /// page is plain.
     pub fn shown_background_image(&self) -> Option<&Path> {
         self.background_image()
             .filter(|_| self.style() == AppStyle::Panels)
@@ -3015,8 +2975,6 @@ impl AppSettings {
         self.schedule_state_save(cx);
     }
 
-    /// Dresses the app in `style` and saves the choice. The sheet of the capsule style starts
-    /// put away, and the caller sets the theme, which each style draws in its own way.
     pub fn set_style(&mut self, style: AppStyle, cx: &mut Context<Self>) {
         if self.style() == style {
             return;
@@ -3151,13 +3109,10 @@ impl AppSettings {
         self.save_state_quietly(cx);
     }
 
-    /// The playlists songs were last added to, newest first.
     pub fn filled_playlists(&self) -> &[String] {
         &self.state.filled
     }
 
-    /// Notes that songs went into the playlist `id`, which then leads the menus that offer
-    /// playlists. Like `remember_pick`, it wakes no observers.
     pub fn remember_filled(&mut self, id: &music::ItemId, cx: &mut Context<Self>) {
         let id = id.text().to_string();
         let filled = &mut self.state.filled;
@@ -4507,7 +4462,6 @@ mod tests {
         assert_eq!(capsule.player_bar_island(), PlayerBarIsland::Fits);
         let look = capsule.look();
         assert!(look.plain && !look.field && !look.wash);
-        // the sheet starts put away, whatever the panels left open
         assert!(capsule.state.sidebar_right_open);
         assert!(!capsule.sidebar_right_open());
         assert!(capsule.cover_tint(true), "fullscreen keeps its field");

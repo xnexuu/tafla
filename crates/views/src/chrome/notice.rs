@@ -18,7 +18,6 @@ use ui::{
 };
 
 const ICON: Pixels = px(18.);
-/// How strongly the disc behind the mark takes the mark's own colour, as on a toast.
 const ICON_GROUND: f32 = 0.16;
 /// The title's line height as a multiple of its size, which the icon centres on.
 const LEADING: f32 = 1.4;

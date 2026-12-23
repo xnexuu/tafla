@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Wraps a built tafla.exe into Tafla-Setup.exe with its licences and writes SHA256SUMS beside it,
-# which is what the app's own updater looks for in a GitHub release. Runs in Git Bash.
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then

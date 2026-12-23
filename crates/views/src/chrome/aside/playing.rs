@@ -1,6 +1,3 @@
-//! The panel of the song playing: its cover, title and artist, the line being sung on a card in
-//! the cover's colours, and a card about the artist. A card with nothing to say is left out.
-
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -28,64 +25,40 @@ use crate::shared::format;
 use crate::shared::now_playing::title_page;
 use crate::shared::transport::LikeButton;
 
-/// The room around the cards and between them, and inside a card.
 const PAD: Pixels = px(14.);
 const CARD_PAD: Pixels = px(16.);
-/// How round the cover and the cards are.
 const RADIUS: Pixels = px(22.);
-/// The artist's picture.
 const PORTRAIT: Pixels = px(48.);
-/// How many lines the title, a verse and the text about the artist run to.
 const TITLE_LINES: usize = 2;
 const VERSE_LINES: usize = 3;
 const ABOUT_LINES: usize = 3;
-/// The line height of the bold text, and how tight its letters stand.
 const BOLD_LEADING: f32 = 1.15;
 const TIGHT: f32 = -0.025;
-/// How strongly the line after the one being sung shows.
 const NEXT: f32 = 0.66;
-/// How far the scrolled content fades out at an end with more past it.
 const FADE: Pixels = px(20.);
-/// How far the width has to move before the panel is laid out for it again.
 const STEADY: Pixels = px(0.5);
-/// The lyrics card's angle, and how light its two ends are. Both stay dark enough for light text
-/// to read on them whatever the hue.
 const ANGLE: f32 = 160.;
 const LIGHT_END: f32 = 0.3;
 const DARK_END: f32 = 0.2;
-/// The most saturation a cover's colour keeps on the card, and the most a red keeps, which glares
-/// long before the other hues do. A hue counts as red this close to it around the colour wheel.
 const SATURATION: f32 = 0.5;
 const RED_SATURATION: f32 = 0.32;
 const RED_REACH: f32 = 0.07;
-/// How long a song has to stay before its artist is looked up, so skipping through a queue asks
-/// for nobody.
 const SETTLE: Duration = Duration::from_millis(900);
-/// How near the next line has to be to be waited for. Anything later is left to a later tick of
-/// the position, which come twice a second.
 const SOON: Duration = Duration::from_millis(1200);
-/// The least such a wait lasts, so a song that stalls just short of a line is not asked nonstop.
 const BREATH: Duration = Duration::from_millis(50);
 
-/// The song playing, drawn over the whole of its parent, which gives it its size.
 pub(crate) struct PlayingPanel {
     playback: Entity<Playback>,
-    /// The artist of the song, loaded only once the panel has been drawn with them.
     about: Entity<ArtistDetail>,
     artist: Option<ItemId>,
     track: Option<Track>,
     verse: Verse,
-    /// How wide the panel was laid out last.
     width: Rc<Cell<Pixels>>,
     scrollbar: Entity<Scrollbar>,
-    /// Waits for the next line to be sung.
     turn: Option<Task<()>>,
-    /// Waits for the song to stay before its artist is looked up.
     settling: Option<Task<()>>,
 }
 
-/// The line being sung and the one after it, or the first two lines of lyrics with no times. No
-/// line is being sung before the first one or through a break.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Verse {
     now: Option<SharedString>,
@@ -107,7 +80,6 @@ impl PlayingPanel {
             this.follow_verse(cx);
         })
         .detach();
-        // the position moves twice a second, and only a line that changed draws anything
         cx.observe(&ticks, |this, _, cx| this.follow_verse(cx))
             .detach();
         cx.observe(&lyrics, |this, _, cx| this.follow_verse(cx))
@@ -143,8 +115,6 @@ impl PlayingPanel {
         }
     }
 
-    /// Takes the line being sung now, and comes back on the moment the next one starts when that
-    /// is near.
     fn follow_verse(&mut self, cx: &mut Context<Self>) {
         let (verse, wait) = self.sung(cx);
         self.turn = wait.filter(|wait| *wait <= SOON).map(|wait| {
@@ -159,7 +129,6 @@ impl PlayingPanel {
         }
     }
 
-    /// The lines on show and how long the song still has to the next one, while it plays.
     fn sung(&self, cx: &App) -> (Verse, Option<Duration>) {
         let sheet = Sonora::global(cx).lyrics.read(cx);
         let Some(hit) = sheet
@@ -198,8 +167,6 @@ impl PlayingPanel {
         (verse, wait)
     }
 
-    /// Looks up the song's first artist once the song has stayed for a moment. It runs as the
-    /// panel draws, so a panel nobody opened asks for nothing.
     fn meet_artist(&mut self, cx: &mut Context<Self>) {
         let artist = self
             .track
@@ -221,12 +188,9 @@ impl PlayingPanel {
         });
     }
 
-    /// The song's cover as wide as the panel lets it be, which opens the album. The thumbnail the
-    /// lists already hold stands under the large copy until that one has loaded.
     fn cover(&self, track: &Track, side: Pixels, cx: &App) -> AnyElement {
         let radius = softened(RADIUS, cx);
         let album = track.album_id.clone();
-        // a file's own picture is the only copy of it there is
         let local = track.id.as_ref().is_some_and(music::TrackId::is_local);
         let large = album
             .as_ref()
@@ -266,7 +230,6 @@ impl PlayingPanel {
             .into_any_element()
     }
 
-    /// The title and the artists with the heart at their end.
     fn details(&self, track: &Track, cx: &App) -> AnyElement {
         let theme = *cx.theme();
         let name = SharedString::from(track.name.clone());
@@ -322,8 +285,6 @@ impl PlayingPanel {
             .into_any_element()
     }
 
-    /// The lines being sung, on the colours of the cover. A press opens the whole sheet in the
-    /// middle of the fullscreen player.
     fn verse(&self, track: &Track, cx: &App) -> Option<AnyElement> {
         let Verse { now, next } = self.verse.clone();
         if now.is_none() && next.is_none() {
@@ -390,7 +351,6 @@ impl PlayingPanel {
         )
     }
 
-    /// Who the artist is, once their page has loaded and says anything. A press opens it.
     fn artist(&self, cx: &App) -> Option<AnyElement> {
         let about = self.about.read(cx);
         let id = about.id().filter(|id| Some(*id) == self.artist.as_ref())?;
@@ -491,8 +451,6 @@ impl PlayingPanel {
         )
     }
 
-    /// Notes how wide the panel is laid out, and draws it again for a width that moved. The cover
-    /// is a square of a set size, so it has to be told.
     fn gauge(&self, cx: &Context<Self>) -> impl IntoElement {
         let (width, me) = (self.width.clone(), cx.entity_id());
         canvas(
@@ -513,7 +471,6 @@ impl PlayingPanel {
 impl Render for PlayingPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.meet_artist(cx);
-        // a panel that was never laid out guesses, and has its width a frame later
         let width = match self.width.get() > Pixels::ZERO {
             true => self.width.get(),
             false => cx.theme().metrics.cover * 2.,
@@ -561,8 +518,6 @@ impl Render for PlayingPanel {
     }
 }
 
-/// The two ends of the lyrics card, from the hues of the song's cover. Art that names no hue
-/// gives greys, and the theme's own colours stand in until the cover has been drawn.
 fn shades(track: &Track, cx: &App) -> (Hsla, Hsla) {
     let theme = cx.theme();
     let palette = track
@@ -585,7 +540,6 @@ fn shades(track: &Track, cx: &App) -> (Hsla, Hsla) {
     )
 }
 
-/// `color` at `lightness`, muted to what a card can wear without glaring.
 fn tamed(color: Hsla, lightness: f32) -> Hsla {
     let from_red = color.h.min(1. - color.h);
     let most = match from_red < RED_REACH {
@@ -600,20 +554,17 @@ fn tamed(color: Hsla, lightness: f32) -> Hsla {
     }
 }
 
-/// A line of lyrics with anything in it.
 fn line(text: &str) -> Option<SharedString> {
     let text = text.trim();
     (!text.is_empty()).then(|| SharedString::from(text.to_owned()))
 }
 
-/// A biography without the tags some providers mark titles with.
 fn plain(biography: &str) -> SharedString {
     let mut text = String::with_capacity(biography.len());
     let mut rest = biography;
     while let Some((before, tag)) = rest.split_once('<') {
         text.push_str(before);
         let Some((_, after)) = tag.split_once('>') else {
-            // a lone bracket is part of the text
             text.push('<');
             rest = tag;
             break;

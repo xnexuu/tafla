@@ -37,8 +37,6 @@ use crate::shared::station_menu::station_menu;
 use crate::shared::trouble;
 
 const RAIL: Pixels = gpui::px(12.);
-/// How wide the search field and its button stand in the middle of a page that runs to the
-/// window's edges.
 const LANE: Pixels = gpui::px(720.);
 /// How tall the band is where results fade out as they scroll up under what sits above them.
 const FADE: Pixels = gpui::px(12.);
@@ -668,7 +666,6 @@ impl SearchView {
             .into_any_element()
     }
 
-    /// Shows `key`, which opens the quick search, at the end of the empty field.
     pub(crate) fn set_quick_key(&self, key: Option<SharedString>, cx: &mut Context<Self>) {
         self.input
             .update(cx, |input, cx| input.set_shortcut(key, cx));
@@ -1570,8 +1567,6 @@ impl Render for SearchView {
         };
         let asked = !self.search.read(cx).query().trim().is_empty();
         let gutter = Chrome::sides(pad + inset, window, cx);
-        // On a page that runs to the window's edges the field stands in the middle, under the
-        // capsule that navigates.
         let lane = match Chrome::flush(cx) {
             true => {
                 let content = Chrome::content(window, cx);

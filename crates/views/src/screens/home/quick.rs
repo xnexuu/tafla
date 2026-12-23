@@ -14,20 +14,15 @@ use crate::shared::cards;
 use crate::shared::shelves::PagingClick;
 use crate::shared::track_card::ContextHandler;
 
-/// A tile's cover, the room around it and how round the two are.
 const COVER: Pixels = px(58.);
 const COVER_RADIUS: Pixels = px(16.);
 const PAD: Pixels = px(7.);
 const RADIUS: Pixels = px(22.);
-/// The space between two tiles.
 const GAP: Pixels = px(12.);
-/// The least a tile narrows to before the row drops one, and the most a row holds.
 const LEAST: Pixels = px(210.);
 const MOST: usize = 4;
-/// The greeting's size as a share of the display size.
 const GREETING: f32 = 1.33;
 
-/// How the tiles fill the page: a few to a row, and fewer rows the more a row holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Tiling {
     pub(super) columns: usize,
@@ -55,8 +50,6 @@ impl Tiling {
     }
 }
 
-/// The top of Home: the greeting for the time of day with the paging arrows at its end, over
-/// Quick picks as a page of compact tiles, each a cover beside its title.
 #[derive(IntoElement)]
 pub(super) struct QuickPicks {
     items: Rc<Vec<GenreItem>>,
@@ -88,7 +81,6 @@ impl QuickPicks {
         }
     }
 
-    /// Stands skeletons in for the tiles while there are none to show yet.
     pub(super) fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -110,7 +102,6 @@ impl QuickPicks {
         self
     }
 
-    /// Runs `handler` with the place of the tile a right click lands on.
     pub(super) fn on_context_menu(
         mut self,
         handler: impl Fn(usize, &MouseDownEvent, &mut Window, &mut App) + 'static,
@@ -147,7 +138,6 @@ impl RenderOnce for QuickPicks {
                     true => {
                         shaped(Card::skeleton(("quick-pick-pending", place)), cx).into_any_element()
                     }
-                    // a last page short of tiles keeps the height of the others
                     false => div().h(COVER + PAD * 2.).into_any_element(),
                 };
             };
@@ -157,7 +147,6 @@ impl RenderOnce for QuickPicks {
                 cx,
             )
             .bg(theme.secondary)
-            // the tile names only the pick, and screen readers still hear the rest
             .bare_meta(Empty)
             .aria_position_in_set(place + 1)
             .aria_size_of_set(count)
@@ -212,7 +201,6 @@ impl RenderOnce for QuickPicks {
     }
 }
 
-/// Gives a card the shape of a tile.
 fn shaped(card: Card, cx: &App) -> Card {
     card.art(COVER)
         .art_radius(softened(COVER_RADIUS, cx))

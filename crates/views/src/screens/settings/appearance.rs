@@ -37,8 +37,6 @@ const SEPARATOR: f32 = 0.7;
 const ROW_SIZE: &str = "row-size";
 
 impl SettingsView {
-    /// The Appearance page: the app's style, the theme, the icons and corners as cards, then how
-    /// the interface reads and moves, and how the window looks on the desktop.
     pub(super) fn appearance_groups(&self) -> Vec<Group> {
         vec![
             Self::style_group(),
@@ -575,8 +573,6 @@ impl SettingsView {
                             .on_move(cx.listener(move |this, fraction: &f32, _, cx| {
                                 let transparency = (1. - *fraction) * MAX_TRANSPARENCY;
                                 let transparent = transparency > 0.;
-                                // The ambient field leaves as the desktop starts to show and
-                                // comes back once the window is opaque again.
                                 let field = this.settings.update(cx, |settings, cx| {
                                     settings.set_transparent(transparent, cx);
                                     settings.set_transparency(transparency, cx);

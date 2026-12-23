@@ -81,9 +81,6 @@ pub(crate) fn sound_picker(
         .items(sounds)
 }
 
-/// Every sound the equalizer can play as a chip, the one playing lit: the built-in presets, the
-/// curve shaped from one while it is none of them, then the named profiles. Choosing one plays it
-/// the way the picker does.
 pub(crate) fn sound_chips(
     equalizer: &Entity<Equalizer>,
     settings: &Entity<AppSettings>,

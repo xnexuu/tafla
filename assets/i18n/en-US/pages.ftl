@@ -3,7 +3,6 @@ members-empty = Start or join a Session to see who is listening with you
 members-picked = Queued the song playing now
 members-listens-on = { $name }, listening on { $service }
 
-# the people who share a playlist
 participants-title = Participants
 participants-open = Show participants
 participants-two = { $first } and { $second }
@@ -351,7 +350,6 @@ releases-guest = New Releases is unavailable in guest mode. Without a signed-in 
 releases-offline = Reconnect to finish loading new releases.
 releases-incomplete = Some artists' releases could not be loaded.
 
-# Listening statistics
 statistics-title = Your statistics
 statistics-periods = Period
 statistics-period-week = Week

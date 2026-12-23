@@ -587,8 +587,6 @@ impl Home {
         self.quick_picks.clone()
     }
 
-    /// How many of the items [`quick_picks`](Self::quick_picks) starts with are what the provider
-    /// listed as played lately, ahead of its picks.
     pub fn recents(&self) -> usize {
         self.recent.len().min(self.quick_picks.len())
     }

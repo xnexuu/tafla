@@ -223,7 +223,6 @@ impl Tool for History {
     }
 }
 
-/// What the listener played most.
 struct Statistics;
 
 impl Tool for Statistics {
@@ -319,7 +318,6 @@ impl Tool for Equalizer {
         Some(Destination::Equalizer)
     }
 
-    /// Hidden while nothing that plays can pass through the equalizer.
     fn present(&self, _window: &Window, cx: &App) -> bool {
         !Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx)
     }
@@ -470,9 +468,7 @@ impl Tool for Side {
 
     fn press(&self, window: &mut Window, cx: &mut App) {
         match self.0 {
-            // no item stands for it: the panel falls back to it as another tab is put away
             SideTab::Playing => {}
-            // nor for the friends, which the title bar has a button of its own for
             SideTab::Friends => {}
             SideTab::Lyrics => window.dispatch_action(Box::new(ToggleLyrics), cx),
             SideTab::Queue => window.dispatch_action(Box::new(ToggleQueue), cx),

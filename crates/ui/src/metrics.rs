@@ -128,20 +128,15 @@ pub struct Metrics {
     pub title_bar: Pixels,
     pub player_bar: Pixels,
     pub list_row: Pixels,
-    /// A row of the sidebar's library, whose cover stands a pad in from its edges.
     pub library_row: Pixels,
     pub thumb: Pixels,
     pub cover: Pixels,
     /// The widest a page grows, its side insets included. A wider content area centres the
     /// page and gives what is left to its side margins.
     pub page: Pixels,
-    /// The open space around the window's floating panels and between them.
     pub gutter: Pixels,
-    /// How round the corners of the window's floating panels are.
     pub panel_radius: Pixels,
-    /// How round the rows and the larger covers inside those panels are.
     pub row_radius: Pixels,
-    /// A round button or the search field in the title bar.
     pub title_control: Pixels,
 }
 

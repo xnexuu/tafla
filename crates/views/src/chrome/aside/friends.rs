@@ -1,6 +1,3 @@
-//! The Friend activity panel of the right sidebar: who the listener follows, the song each of
-//! them is on and where they play it from. `state::Friends` reads it, and this only draws it.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::accesskit::Role;
@@ -25,20 +22,14 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::menus::{CardMenu, Item};
 use crate::shared::{cells, trouble};
 
-/// A friend's picture.
 const FACE: Pixels = px(48.);
-/// How far the scrolled rows fade out at an end with more past it.
 const FADE: Pixels = px(20.);
-/// How many rows stand in for the friends while they load.
 const PLACES: usize = 6;
 
-/// What the friends the listener follows are playing. It reads for as long as it is told it
-/// shows, and draws whatever the last read found.
 pub(crate) struct FriendsPanel {
     friends: Entity<Friends>,
     playback: Entity<Playback>,
     scrollbar: Entity<Scrollbar>,
-    /// Keeps the friend activity read while the panel is on show.
     watch: Option<FriendsWatch>,
 }
 
@@ -58,8 +49,6 @@ impl FriendsPanel {
         }
     }
 
-    /// Says whether the panel is on screen, which is the only time it asks the provider for
-    /// anything.
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.watch.is_some() == shown {
             return;
@@ -68,7 +57,6 @@ impl FriendsPanel {
         cx.notify();
     }
 
-    /// What stands in for the friends while there is none to list.
     fn standing(&self, cx: &mut Context<Self>) -> AnyElement {
         let friends = self.friends.read(cx);
         let retry = cx.listener(|this, _, _, cx| {
@@ -105,8 +93,6 @@ impl FriendsPanel {
         places(cx).into_any_element()
     }
 
-    /// One friend, `place` among `count`. A press plays their song where it plays here, and each
-    /// name in it opens a page of its own.
     fn row(
         &self,
         friend: &FriendActivity,
@@ -316,7 +302,6 @@ impl Render for FriendsPanel {
     }
 }
 
-/// Where a friend plays from, which opens its page where there is one.
 fn source(id: SharedString, context: &FriendContext, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     let page = context.page.as_ref().and_then(|(kind, id)| {
@@ -361,7 +346,6 @@ fn source(id: SharedString, context: &FriendContext, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The rows that stand in for the friends until the first read comes back.
 fn places(cx: &App) -> impl IntoElement {
     let theme = *cx.theme();
     div()

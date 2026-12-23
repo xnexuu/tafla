@@ -121,7 +121,6 @@ signal-path-codec-alac = ALAC
 signal-path-codec-pcm = PCM
 signal-path-codec-other = Inny kodek
 
-# comments
 comments-title = Komentarze
 comments-nothing = Włącz coś, aby przeczytać, co piszą słuchacze
 comments-unsupported = Serwis tego utworu nie ma komentarzy
@@ -239,6 +238,5 @@ mini-player-title = Miniodtwarzacz Tafli
 mini-player-new = Otwórz miniodtwarzacz
 mini-player-main = Pokaż główne okno
 
-# the audio stream, as volume mixers list it
 output-stream-track = Tafla · { $title } - { $artists }
 output-stream-title = Tafla · { $title }

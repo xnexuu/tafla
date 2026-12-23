@@ -1,7 +1,3 @@
-//! The sliders of the equalizer tab: Bass, Mids and Treble over the bands each covers, then every
-//! band on its own and the preamp beside them. They all write the one playing curve through
-//! [`Bands`], so moving any of them moves whatever else shows it.
-
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, ClickEvent, Context, Div, Pixels, SharedString, div, px, relative};
@@ -13,30 +9,21 @@ use super::bands::{Bands, Region, detented, fraction, frequencies};
 use super::rows::figure;
 use super::{EqualizerView, graph, heading};
 
-/// How wide a simple slider's name stands and the gain at its end, in cover sizes.
 const NAME: f32 = 0.6;
 const VALUE: f32 = 0.6;
-/// How tall the band sliders are, in cover sizes.
 const TALL: f32 = 1.2;
-/// How much thicker a simple slider's track and thumb are than any other's.
 const TRACK: f32 = 1.5;
 const THUMB: f32 = 1.3;
-/// The mark behind a slider where it rests at 0 dB, and how strongly it shows.
 const TICK: Pixels = px(1.);
 const TICK_INK: f32 = 0.5;
 
-/// What the sliders keep between frames.
 pub(super) struct Sliders {
     regions: [ScrubberState; Region::ALL.len()],
     bands: Vec<ScrubberState>,
     preamp: ScrubberState,
-    /// The drag of a simple slider under way, or the last one.
     tilt: Option<Tilt>,
 }
 
-/// A drag of a simple slider: the bands it started from and those it last put in place. A band
-/// that stopped at the end of its slider goes back to its place among the others as the drag
-/// turns around, since every step starts over from where the drag began.
 struct Tilt {
     region: Region,
     from: Bands,
@@ -59,8 +46,6 @@ impl Default for Sliders {
 }
 
 impl EqualizerView {
-    /// The simple sliders over the band sliders, or what to do about a sound with filters no
-    /// slider can show.
     pub(super) fn sliders(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(bands) = Bands::of(self.equalizer.read(cx).curve()) else {
             return self.unfit(cx);
@@ -79,8 +64,6 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// One simple slider's row: its name, the slider and the gain it is at, which puts it back to
-    /// 0 dB when pressed, as a double click on the slider does.
     fn region_row(&self, region: Region, bands: &Bands, cx: &mut Context<Self>) -> Div {
         let theme = *cx.theme();
         let name = i18n::lookup(key(region), None);
@@ -142,8 +125,6 @@ impl EqualizerView {
             )
     }
 
-    /// Every band's slider in a row with the preamp's at its end, the button that resets them all
-    /// over them and a line about the preamp under them.
     fn band_group(&self, bands: &Bands, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let curve = self.equalizer.read(cx).curve();
@@ -200,7 +181,6 @@ impl EqualizerView {
                 true => format!("{}, {level}", t!("equalizer-preamp-auto")).into(),
                 false => level,
             })
-            // The thumb is muted while the preamp follows the bands on its own.
             .colors(
                 theme.muted,
                 theme.muted,
@@ -257,8 +237,6 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// Stands in for the sliders while the sound holds filters off their bands: it says so and
-    /// offers the closest match, leaving the filters to the editor below until it is taken.
     fn unfit(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
@@ -278,8 +256,6 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// The bass and treble an earlier Sonora laid over every sound, while any is left. No slider
-    /// shows it, so it is named here and folded into the bands, or dropped where there are none.
     pub(super) fn leftover_tone(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let equalizer = self.equalizer.read(cx);
         let tone = equalizer.tone();
@@ -320,7 +296,6 @@ impl EqualizerView {
         )
     }
 
-    /// Moves the bands of `region` until its slider stands at `level`.
     fn tilt(&mut self, region: Region, level: f64, cx: &mut Context<Self>) {
         let Some(now) = Bands::of(self.equalizer.read(cx).curve()) else {
             return;
@@ -344,7 +319,6 @@ impl EqualizerView {
         }
     }
 
-    /// Holds the preamp at `db` rather than letting it follow the bands.
     fn hold_preamp(&mut self, db: f64, cx: &mut Context<Self>) {
         let filters = self.equalizer.read(cx).curve().filters().to_vec();
         if let Ok(curve) = Curve::new(Preamp::Manual(db), filters) {
@@ -352,7 +326,6 @@ impl EqualizerView {
         }
     }
 
-    /// Plays `bands` under the sound's own preamp.
     fn glide(&mut self, bands: &Bands, cx: &mut Context<Self>) {
         let preamp = self.equalizer.read(cx).curve().preamp();
         if let Some(curve) = bands.curve(preamp) {
@@ -360,8 +333,6 @@ impl EqualizerView {
         }
     }
 
-    /// Plays `curve` the way a drag does, without a click, and turns the equalizer on when it was
-    /// off, since a slider is only heard through it.
     fn glide_to(&mut self, curve: Curve, cx: &mut Context<Self>) {
         self.graph.update(cx, |graph, cx| graph.glide(curve, cx));
         if !self.equalizer.read(cx).enabled() {
@@ -370,8 +341,6 @@ impl EqualizerView {
         }
     }
 
-    /// Turns the sound into the bands closest to it. A named profile stays as it is and the match
-    /// goes into a profile beside it, while the unnamed one takes it as an edit that can be undone.
     fn convert(&mut self, cx: &mut Context<Self>) {
         let rate = graph::rate(&self.outputs, cx);
         let curve = self.equalizer.read(cx).curve().clone();
@@ -393,8 +362,6 @@ impl EqualizerView {
         });
     }
 
-    /// Takes away the bass and treble laid over every sound, moving them into the bands where the
-    /// sound has them so it stays as it was. The equalizer stays on or off.
     fn clear_tone(&mut self, cx: &mut Context<Self>) {
         let rate = graph::rate(&self.outputs, cx);
         let equalizer = self.equalizer.read(cx);
@@ -414,8 +381,6 @@ impl EqualizerView {
     }
 }
 
-/// One vertical slider with its level over it and its name under it, and a mark `rest` of the way
-/// down where it stands at 0 dB.
 fn column(
     id: impl Into<gpui::ElementId>,
     level: SharedString,
@@ -471,7 +436,6 @@ fn column(
         )
 }
 
-/// The mark behind a slider at 0 dB, which the caller places and sizes.
 fn tick(cx: &App) -> Div {
     div()
         .absolute()
@@ -482,7 +446,6 @@ fn doubled(event: &ClickEvent) -> bool {
     event.click_count() > 1
 }
 
-/// The Fluent key naming `region`, which its elements take their ids from.
 fn key(region: Region) -> &'static str {
     match region {
         Region::Bass => "equalizer-bass",
@@ -491,7 +454,6 @@ fn key(region: Region) -> &'static str {
     }
 }
 
-/// A gain to a tenth, with the sign of a boost written out.
 fn signed(db: f64) -> String {
     let shown = figure(db, 1);
     match db > 0. && shown != "0" {
@@ -500,7 +462,6 @@ fn signed(db: f64) -> String {
     }
 }
 
-/// A band's frequency as short as a graphic equalizer writes it: 31, 500, 16k.
 fn short(frequency: f64) -> SharedString {
     match frequency < 1_000. {
         true => format!("{}", frequency.floor()).into(),
@@ -508,7 +469,6 @@ fn short(frequency: f64) -> SharedString {
     }
 }
 
-/// A band's frequency with its unit, as a screen reader says it.
 fn spoken(frequency: f64) -> SharedString {
     match frequency < 1_000. {
         true => t!("unit-hz", value = figure(frequency, 1)),

@@ -65,7 +65,6 @@ const TILE_HEIGHT: f32 = 3.25;
 const TILE_RADIUS: f32 = 2.;
 const TILE_ICON: f32 = 0.31;
 const TILE_CAPTION: f32 = 0.53;
-/// How many lines a tile's caption wraps to before it is cut short.
 const CAPTION_LINES: usize = 2;
 /// The round badge that takes a tile out of its slot, its glyph and how far past the tile's top
 /// right corner it sits.
@@ -97,9 +96,7 @@ const CHIP: f32 = 1.5;
 const CHIP_HOLD: (f32, f32) = (0.5, 0.5);
 /// How wide a field in a bar is, in field heights.
 const FIELD_SPAN: f32 = 12.;
-/// The room the sidebar and the player bar set between their items, in rems.
 const SPACING: f32 = 0.25;
-/// The room the title bar keeps between its round glass buttons, in rems.
 pub(crate) const TITLE_SPACING: f32 = 0.5;
 /// How long a held item keeps a stacking slot's row shape after leaving it, so passing across the
 /// library heading never flickers through the card.
@@ -142,7 +139,6 @@ pub(crate) struct Arranging {
     aim: Option<(Slot, usize)>,
     /// The item being dragged and where it came from, `None` for one from the customize page.
     held: Option<(Item, Option<(Slot, usize)>)>,
-    /// The placed tile a click picked, which keeps the badge that takes it out on show.
     picked: Option<(Slot, usize)>,
     /// The room each slot keeps for the held item, by slot.
     gaps: Gaps,
@@ -526,12 +522,10 @@ impl Arranging {
         }
     }
 
-    /// Whether the tile at `index` in `slot` is the one a click picked.
     fn picked(slot: Slot, index: usize, cx: &App) -> bool {
         Self::read(cx).is_some_and(|this| this.picked == Some((slot, index)))
     }
 
-    /// Picks the tile at `place`, or none, and redraws the bars when that changed.
     fn pick(place: Option<(Slot, usize)>, cx: &mut App) {
         Self::entity(cx).update(cx, |this, cx| {
             if this.picked != place {
@@ -602,7 +596,6 @@ impl Shape {
         }
     }
 
-    /// [`pose`](Self::pose) as `slot` draws the shape, whose icons round as its buttons do.
     fn pose_in(self, slot: Slot, size: Size<Pixels>, cx: &App) -> Pose {
         let pose = self.pose(size, cx);
         match self {
@@ -645,8 +638,6 @@ impl Shape {
                 bright: 0.,
                 hint: 0.,
             },
-            // A tile rounds no further than the rows of the panels do, since a wider curve cuts
-            // into its caption.
             Self::Tile => Pose {
                 size,
                 radius: (theme.radius * TILE_RADIUS).min(theme.metrics.row_radius),
@@ -1149,7 +1140,6 @@ pub(crate) fn label(item: Item) -> &'static str {
     tool(item).label()
 }
 
-/// The page `item` opens, if it opens one.
 pub(crate) fn route(item: Item) -> Option<Destination> {
     tool(item).route()
 }
@@ -1269,7 +1259,6 @@ pub(crate) fn face(item: Item, slot: Slot, variant: Variant, id: SharedString, c
             .label(i18n::lookup(key, None)),
         (false, Variant::Compact) => match slot.in_player_bar() {
             true => Button::new(id).ghost().small().icon(glyph),
-            // The title bar has no ground of its own, so each of its buttons brings one.
             false => Button::new(id)
                 .ghost()
                 .icon(glyph)
@@ -1315,12 +1304,10 @@ pub(crate) fn control(
     Some(button.into_any_element())
 }
 
-/// Whether `item` shows now and does something when pressed, which a separator does not.
 pub(crate) fn pressable(item: Item, window: &Window, cx: &App) -> bool {
     present(item, window, cx) && tool(item).pressable()
 }
 
-/// `item` as a row of a menu, marked while what it opens is on show.
 pub(crate) fn menu_item(item: Item, cx: &App) -> MenuItem {
     let tool = tool(item);
     MenuItem::new(item.id(), i18n::lookup(tool.label(), None))
@@ -1363,7 +1350,6 @@ fn lit(item: Item, slot: Slot, button: Button, cx: &App) -> Button {
     };
     let button = match (slot.stacks(), tool.selects()) {
         (true, _) => button.lit(on, theme.sidebar_accent),
-        // A title bar button's own glass covers the selected fill, so a lit one trades it for that.
         (false, true) => button
             .selected(on)
             .when(on && in_title_bar(slot), |button| {
@@ -1842,8 +1828,6 @@ fn tile(
         .child(look)
         .child(measure(measured.clone()))
         .children(landing_spot(item, shape, Some((slot, variant, index)), cx))
-        // A click picks the tile, which keeps its badge on show until another click, so taking an
-        // item out needs neither a drag nor a pointer resting on it.
         .when(arranged, |this| {
             this.on_click(move |_, _, cx| {
                 let place = (!Arranging::picked(slot, index, cx)).then_some((slot, index));
@@ -2244,7 +2228,6 @@ fn expected_size(item: Item, slot: Slot, window: &Window, cx: &App) -> Size<Pixe
     }
 }
 
-/// The room `slot` sets between its items, as [`spacing`] gives it outside the title bar.
 pub(crate) fn spacing_in(slot: Slot, window: &Window) -> Pixels {
     match in_title_bar(slot) {
         true => window.pixel_snap(window.rem_size() * TITLE_SPACING),
@@ -2586,13 +2569,10 @@ fn snap_icon_centre(mut pose: Pose, slot: Option<Slot>, window: &Window, cx: &Ap
     pose
 }
 
-/// Whether `slot` is one of the title bar's.
 fn in_title_bar(slot: Slot) -> bool {
     matches!(slot, Slot::TitleStart | Slot::TitleCenter | Slot::TitleEnd)
 }
 
-/// How round the buttons of `slot` are: circles in the title bar, unless the listener squares every
-/// corner, and the theme's radius everywhere else.
 fn corner(slot: Slot, cx: &App) -> Pixels {
     let theme = cx.theme();
     match in_title_bar(slot) {
@@ -2723,9 +2703,6 @@ pub(crate) fn offered(item: Item, size: Size<Pixels>, base: Stateful<Div>) -> St
     )
 }
 
-/// Puts `item` where it usually stands, for a click on its tile rather than a drag, and answers
-/// the slot it went to. A separator, which belongs nowhere of its own, goes to the end of the
-/// sidebar's rows.
 pub(crate) fn add(item: Item, cx: &mut App) -> Option<Slot> {
     let mut slot = None;
     edit(cx, |panels| {
@@ -3086,7 +3063,6 @@ pub(crate) fn restore(cx: &mut App) {
 /// Changes the arrangement with `change`, and keeps it when `change` answers that it moved
 /// anything.
 fn edit(cx: &mut App, change: impl FnOnce(&mut state::Panels) -> bool) {
-    // The picked tile is known by its place, which the change may give to another item.
     Arranging::pick(None, cx);
     let settings = Sonora::global(cx).settings.clone();
     settings.update(cx, |settings, cx| {

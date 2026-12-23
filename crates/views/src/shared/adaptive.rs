@@ -18,20 +18,16 @@ pub struct Adaptive {
     /// The palette the theme is wearing, so a change that is not a track change can be put
     /// back on without sampling the cover again.
     painted: CoverPalette,
-    /// What was last applied from here, since the theme itself does not carry all of it.
     worn: Option<Worn>,
     ahead: Option<Ahead>,
     task: Option<Task<()>>,
 }
 
-/// What tells one dress of the theme from another when the cover stays the same.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Worn {
     kind: ThemeKind,
-    /// Whether the theme file's colours were left off for the ambient background.
     plain: bool,
     field: bool,
-    /// Whether the page is the plain black or white of the capsule style.
     bare: bool,
     wash: bool,
 }
@@ -154,9 +150,6 @@ impl Adaptive {
         self.fullscreen && self.settings.read(cx).ambient()
     }
 
-    /// The look and overrides to wear, before any tint, and what tells them apart. Under the
-    /// ambient background of fullscreen only the theme file's radius and font size survive, so
-    /// the layout does not shift on the way in.
     fn dress(&self, cx: &App) -> (Look, ThemeOverrides, Worn) {
         let settings = self.settings.read(cx);
         let plain = self.plain(cx);
@@ -187,9 +180,6 @@ impl Adaptive {
         {
             return;
         }
-        // The root lays the ambient field down or takes it away on its next frame, so a theme
-        // still fading its fills over would leave the window bare in between. The chrome of
-        // another style takes its place at once too.
         let instant = instant
             || self
                 .worn
@@ -279,9 +269,6 @@ pub(crate) fn stage(palette: CoverPalette, cx: &App) -> Theme {
     Theme::for_look(look, &stripped(settings.theme_overrides()))
 }
 
-/// `look` as fullscreen wears it over the ambient background: dark, washed in the cover's colours
-/// whatever the adaptive theme says, and without the glass the workspace lays over the field or
-/// the plain page of the capsule style, since fullscreen draws straight on the field.
 fn staged(look: Look) -> Look {
     Look {
         kind: ThemeKind::Dark,

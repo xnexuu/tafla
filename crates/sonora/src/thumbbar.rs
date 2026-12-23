@@ -108,7 +108,6 @@ struct Look {
     size: i32,
 }
 
-/// How far the taskbar button's progress bar is filled, if it shows at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Progress {
     mode: Mode,
@@ -119,8 +118,6 @@ struct Progress {
 /// The state the taskbar progress bar is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
-    /// No bar, for no track, a track of unknown length or one that is paused, which Windows would
-    /// draw in yellow like a warning.
     Hidden,
     Playing,
 }

@@ -65,7 +65,6 @@ pub(crate) struct Toolbar {
     input: Entity<Input>,
     apply: Option<Apply>,
     tools: Option<Tools>,
-    /// Whether the page draws the field itself, so the title bar shows nothing of this toolbar.
     docked: bool,
     open: bool,
     /// Where focus was before the field took it, handed back when the field closes.
@@ -84,7 +83,6 @@ impl Toolbar {
         Self::over(input, cx)
     }
 
-    /// A toolbar around `input`, with nothing to search and no tools yet.
     fn over(input: Entity<Input>, cx: &mut Context<Self>) -> Self {
         cx.observe(&input, |this, input, cx| {
             let query = input.read(cx).text().to_owned();
@@ -119,9 +117,6 @@ impl Toolbar {
         })
     }
 
-    /// A toolbar whose field the page draws itself through [`ListSearch`], hinting at `hint` and
-    /// handing what is typed to `search`. The title bar leaves it out, and the filter shortcut
-    /// still reaches it.
     pub fn docked<V: 'static>(
         view: &Entity<V>,
         hint: &'static str,
@@ -143,30 +138,24 @@ impl Toolbar {
             }));
             toolbar
         });
-        // the page draws the field, so it follows the field opening and closing
         cx.observe(&toolbar, |_, _, cx| cx.notify()).detach();
         toolbar
     }
 
-    /// Whether the page draws this toolbar itself.
     pub fn is_docked(&self) -> bool {
         self.docked
     }
 
-    /// Whether the toolbar has a field to focus.
     pub fn searches(&self) -> bool {
         self.apply.is_some()
     }
 
-    /// Empties the field, for a page that moved on to another list.
     pub fn empty(&mut self, cx: &mut Context<Self>) {
         self.open = false;
         self.input.update(cx, |input, cx| input.set_text("", cx));
         cx.notify();
     }
 
-    /// Whether the field is in use: opened, focused or holding a query. A page short of room
-    /// folds one that is not into its button.
     pub fn engaged(&self, window: &Window, cx: &App) -> bool {
         let input = self.input.read(cx);
         self.open || !input.text().is_empty() || input.focus_handle(cx).is_focused(window)
@@ -317,8 +306,6 @@ impl Render for Toolbar {
     }
 }
 
-/// The search field of a docked toolbar, drawn by the page wherever it has room for it. A page
-/// short of room folds it into a button that opens it.
 #[derive(IntoElement)]
 pub(crate) struct ListSearch {
     toolbar: Entity<Toolbar>,
@@ -333,7 +320,6 @@ impl ListSearch {
         }
     }
 
-    /// Folds the field into a button until it is used, when it opens up to `width` wide.
     pub(crate) fn folded(mut self, width: Pixels) -> Self {
         self.folds = Some(width);
         self
@@ -352,7 +338,6 @@ impl RenderOnce for ListSearch {
                 .flex_1()
                 .min_w_0()
                 .child(shown)
-                // A closing field takes no click, which would hand it focus as it goes.
                 .when(!open, |this| {
                     this.child(div().absolute().inset_0().occlude())
                 })
@@ -365,14 +350,11 @@ impl RenderOnce for ListSearch {
             .items_center()
             .min_w_0()
             .gap(rems(GAP))
-            // The hero around the field drags as a whole, which a press in the field must not do.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_action(move |_: &Dismiss, window, cx| {
                 closing.update(cx, |toolbar, cx| toolbar.close(window, cx));
             });
 
-        // A field clicked where it stands open counts as opened for as long as it has the focus,
-        // so it stays open when it folds. Its button takes the focus before it takes the click.
         let focused = input.read(cx).focus_handle(cx).is_focused(window);
         let folds = self.folds.is_some();
         self.toolbar.update(cx, |toolbar, _| {
@@ -410,8 +392,6 @@ impl RenderOnce for ListSearch {
     }
 }
 
-/// Has the field in `element` answer the keys it has no use for by walking the page's list, and
-/// keep them from reaching the page, which would take the focus off the query.
 fn walking<E: InteractiveElement>(element: E) -> E {
     element
         .key_context(FILTER_CONTEXT)

@@ -88,7 +88,6 @@ const ISLAND_CLEAR: f32 = 1.5;
 /// The widest the island grows in every layout, so it stays a pill on a wide sheet rather than a
 /// bar.
 const ISLAND_MAX: f32 = 800.;
-/// How far the large cover stands in from the top and the foot of the bar's panel, in pads.
 const COVER_INSET: f32 = 1.5;
 /// How tall the seek bar's hit area stands, in pads, as `ui::Scrubber` lays it out. Its line
 /// sits in the middle of it.
@@ -101,10 +100,7 @@ const SEEK_SPRING: Duration = Duration::from_millis(420);
 const SEEK_BOUNCE: f32 = 0.2;
 /// How close to open or shut the seek line's spring has to come to count as landed.
 const SEEK_REST: f32 = 1e-3;
-/// How far the away strip stands off the foot of a bar with room under its controls.
 const STRIP_FOOT: Pixels = px(3.);
-/// What the minimal row's middle keeps for the cover, title and seek line before the away strip
-/// takes any of it, as a share of the cover metric.
 const AWAY_MIDDLE: f32 = 2.;
 
 /// How the bar draws its volume control.
@@ -131,16 +127,12 @@ pub(crate) struct BarParts {
     pub(crate) corner: AnyElement,
 }
 
-/// Where the strip that says another device plays stands in the bar.
 enum Away {
-    /// Under the right-hand controls, where the bar is tall enough, moving nothing.
     Under(AnyElement),
-    /// In the row before the right-hand controls.
     Beside(AnyElement),
 }
 
 impl Away {
-    /// Splits it into the strip in the row and the strip under the row.
     fn split(away: Option<Self>) -> (Option<AnyElement>, Option<Div>) {
         match away {
             Some(Self::Beside(strip)) => (Some(strip), None),
@@ -168,7 +160,6 @@ pub(crate) struct PlayerBar {
     settings: Entity<AppSettings>,
     track_menu: ItemMenu,
     sessions: Entity<SessionsButton>,
-    /// The next button and the panel that opens over it.
     next: Entity<NextPeek>,
     context_menu: Option<(music::Track, Point<Pixels>)>,
     popovers: Popovers,
@@ -408,13 +399,10 @@ impl PlayerBar {
             .into_any_element()
     }
 
-    /// The away strip as this bar stands it, `row` across inside its padding, or `None` when
-    /// music plays here or the layout has no room.
     fn away(&self, row: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Option<Away> {
         let layout = Self::layout(cx);
         let stacked = Self::stacked(window, layout);
         let floating = Self::floating(window, cx);
-        // Only the tall bars along the window's foot leave room under their controls.
         let under = !stacked
             && !floating
             && matches!(layout, PlayerBarLayout::Classic | PlayerBarLayout::Centered);
@@ -428,21 +416,16 @@ impl PlayerBar {
         })
     }
 
-    /// How wide the away strip may grow with `row` across inside the bar's padding. Under the
-    /// controls it has its side of the bar. In the row it has only what the title, the seek bar
-    /// and the volume leave over, and a stacked bar gives it room for its icon at most.
     fn away_room(row: Pixels, under: bool, window: &Window, cx: &App) -> Pixels {
         let layout = Self::layout(cx);
         let metrics = cx.theme().metrics;
         let rem = window.rem_size();
         let floating = Self::floating(window, cx);
         let right = Self::rising_side(window, cx);
-        // what the right-hand controls take with the volume drawn as `volume`
         let used = |volume: Volume| match volume {
             Volume::Slider(width) => right + rem * VOLUME_GAP + width,
             Volume::Rising => right,
         };
-        // the gap the rows here set between their parts, `gap_3`
         let gap = rem * WING_GAP;
         if Self::stacked(window, layout) {
             let seek = row - right - gap * 3.;
@@ -560,8 +543,6 @@ impl PlayerBar {
         )
     }
 
-    /// The button beside the heart that lists the playlists the song playing can go to, those it
-    /// is in checked.
     fn add_button(&self, track: &music::Track, cx: &App) -> Option<AnyElement> {
         let menu = self.track_menu.playlists_for(track, cx)?;
         let menus = self.track_menu.clone();
@@ -593,7 +574,6 @@ impl PlayerBar {
             true => t!("song-view-album"),
             false => SharedString::from(track.album.clone()),
         });
-        // The large cover curves with the panel it stands in. A thumbnail keeps the theme's own.
         let rounded = match Self::round_cover(window, cx) {
             true => Some(artwork / 2.),
             false => (artwork > theme.metrics.row + theme.metrics.pad).then(|| row_radius(cx)),
@@ -704,7 +684,6 @@ impl PlayerBar {
             || (layout == PlayerBarLayout::Minimal && !Self::stacked(window, layout))
     }
 
-    /// How tall the panel of `layout` stands in one row along the window's foot.
     fn row_height(layout: PlayerBarLayout, cx: &App) -> Pixels {
         let metrics = cx.theme().metrics;
         match layout {
@@ -724,7 +703,6 @@ impl PlayerBar {
         metrics.thumb.max(lines) + metrics.pad * (LINE_DROP + MINIMAL_INSET) * 2.
     }
 
-    /// How wide the row of the bar along the window's foot is inside its panel's padding.
     fn strip_row(window: &Window, cx: &App) -> Pixels {
         window.viewport_size().width
             - cx.theme().metrics.gutter * 2.
@@ -732,9 +710,6 @@ impl PlayerBar {
             - window.rem_size() * BAR_PAD
     }
 
-    /// The padding before what starts the bar along the window's foot: as far in as a large
-    /// cover stands from the panel's top and foot, so it sits evenly in the round corner, and
-    /// the inset of the other end before anything smaller.
     fn strip_lead(window: &Window, cx: &App) -> Pixels {
         let layout = Self::layout(cx);
         let large = !Self::stacked(window, layout)
@@ -780,8 +755,6 @@ impl PlayerBar {
         }
     }
 
-    /// How wide the transport stands: four icon buttons around the play button, all
-    /// `TRANSPORT_GAP` apart.
     fn transport_width(window: &Window, cx: &App) -> Pixels {
         px(ICON_BUTTON) * 4.
             + cx.theme().metrics.control * PLAY_SIDE
@@ -855,14 +828,9 @@ impl PlayerBar {
         wanted && !Self::stacked(window, layout) && room >= Self::island_least(layout, window, cx)
     }
 
-    /// How far below the middle of a full-height bar on the window's foot the fullscreen button
-    /// sits, negative where it sits higher, as it does in a panel standing a gutter off that foot.
-    /// The fullscreen player moves its own corner by as much, so the button stays under the
-    /// pointer when the player opens and closes.
     pub(crate) fn fullscreen_drop(window: &Window, cx: &gpui::App) -> Pixels {
         let theme = *cx.theme();
         let layout = Self::layout(cx);
-        // The island counts its clear space on both sides, and the panel only the gutter under it.
         let above = match Self::floating(window, cx) {
             true => Pixels::ZERO,
             false => theme.metrics.gutter,
@@ -912,9 +880,6 @@ impl PlayerBar {
         }
     }
 
-    /// The height of a bar along the window's foot in the layout it has at this width, with the
-    /// gutter under its panel. The narrow fullscreen player gives its own bar the same whether or
-    /// not the workspace's floats.
     pub(crate) fn strip_height(window: &Window, cx: &gpui::App) -> Pixels {
         let theme = *cx.theme();
         let layout = Self::layout(cx);
@@ -1054,13 +1019,6 @@ impl PlayerBar {
         Chrome::window_room(window).fits(Room::Snug)
     }
 
-    /// Gives `base` the bar's ground. Along the window's foot that is one of the workspace's glass
-    /// panels, a gutter in from the window's edges: `base` spans the whole foot, so the panel is
-    /// a child drawn before the bar's content and [`frame`](Self::frame) pads the content into
-    /// it. A floating island is a raised pill instead, frosted or solid as the settings pick,
-    /// edged all round and shadowed. Under square corners both are square too.
-    ///
-    /// On a plain page the pill is the same glass as the rest of the chrome that floats there.
     pub(crate) fn surface(base: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         let theme = *cx.theme();
         if !Self::floating(window, cx) {
@@ -1100,9 +1058,6 @@ impl PlayerBar {
         )
     }
 
-    /// Whether the island's cover stands round in the round end of the pill, nearly as tall as
-    /// the pill itself. It does on a page that runs to the window's edges, in every layout that
-    /// starts with the cover.
     fn round_cover(window: &Window, cx: &App) -> bool {
         Chrome::flush(cx)
             && Self::floating(window, cx)
@@ -1110,7 +1065,6 @@ impl PlayerBar {
             && cx.theme().radius > Pixels::ZERO
     }
 
-    /// How far a round cover stands in from the pill's top, foot and end alike.
     fn round_inset(cx: &App) -> Pixels {
         cx.theme().metrics.pad * MINIMAL_INSET
     }
@@ -1416,8 +1370,6 @@ impl Render for PlayerBar {
                             .h_full()
                             .flex()
                             .flex_col()
-                            // In the island the slim line keeps the inset under it that it has in
-                            // the other layouts, and the title and artist stand on it.
                             .map(|this| match floating {
                                 true => this.justify_end().pb(theme.metrics.pad * MINIMAL_INSET),
                                 false => this.justify_center(),
@@ -1435,8 +1387,6 @@ impl Render for PlayerBar {
                                     cx,
                                 )
                                 .w_full();
-                                // Over the island's slim line the two lines stand flush and fade
-                                // as it opens, its clocks taking their place.
                                 match floating {
                                     true => under_line(details.gap_0(), opened),
                                     false => details,
@@ -1570,8 +1520,6 @@ impl Render for PlayerBar {
     }
 }
 
-/// How wide each side of the centred bar stands with `row` across and `gap` between its three
-/// columns: a third, or more once the middle has its widest, and never under `least`.
 fn wing(row: Pixels, gap: Pixels, least: Pixels) -> Pixels {
     let shared = row - gap * 2.;
     let middle = (shared / 3.).min(px(SEEK_MAX));

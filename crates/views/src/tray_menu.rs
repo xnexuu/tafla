@@ -1,7 +1,3 @@
-//! The player and menu the tray icon opens on Windows, in place of the plain system menu. This
-//! is only what the window draws and what its keys do; `sonora` opens the window, places it by
-//! the tray and carries out what is chosen.
-
 use gpui::accesskit::{Role, Toggled};
 use gpui::prelude::*;
 use gpui::{
@@ -22,29 +18,19 @@ use crate::shared::ambient::Ambient;
 use crate::shared::seek;
 use crate::shared::transport::{self, PLAY_SIDE};
 
-/// The clear room around the panel, which its shadow falls in.
 const MARGIN: Pixels = px(20.);
-/// The panel's shadow: how far it drops, how wide it blurs and how dark it is. It has all but
-/// faded out by the end of `MARGIN`.
 const SHADOW_DROP: Pixels = px(3.);
 const SHADOW_BLUR: Pixels = px(7.);
 const SHADOW: f32 = 0.34;
-/// How wide the panel is, as a share of a page's cover.
 const WIDTH: f32 = 2.15;
-/// How thick the progress line is, as a share of a seek bar's track.
 const LINE: f32 = 0.75;
-/// How far the cover's colours are mixed into the page under a dark theme and under a light one,
-/// and the most saturation they keep.
 const VEIL_DARK: f32 = 0.4;
 const VEIL_LIGHT: f32 = 0.65;
 const SATURATION: f32 = 0.55;
-/// The contrast the text keeps against every colour under it, how far a colour that falls short
-/// moves towards the page per try and how many tries it gets.
 const READABLE: f32 = 6.8;
 const READABLE_STEP: f32 = 0.12;
 const READABLE_TRIES: usize = 24;
 
-/// What the keys walk while something plays, from top to bottom and left to right.
 const PLAYING: &[&[Spot]] = &[
     &[Spot::Song],
     &[
@@ -58,16 +44,12 @@ const PLAYING: &[&[Spot]] = &[
     &[Spot::Settings],
     &[Spot::Quit],
 ];
-/// What the keys walk while nothing does.
 const QUIET: &[&[Spot]] = &[&[Spot::Show], &[Spot::Settings], &[Spot::Quit]];
 const SPOTS: usize = Spot::Quit as usize + 1;
 
-/// What was chosen in the tray menu. The window is already on its way out by then. Playback is
-/// not here, since its buttons act on their own and leave the menu open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayChoice {
     Show,
-    /// The page of the song that is playing.
     Song,
     Settings,
     Quit,
@@ -75,7 +57,6 @@ pub enum TrayChoice {
 
 type Choose = Box<dyn Fn(TrayChoice)>;
 
-/// Everything in the menu the keyboard can reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Spot {
     Song,
@@ -89,7 +70,6 @@ enum Spot {
     Quit,
 }
 
-/// Where a key moves the keyboard from the spot it is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Up,
@@ -98,37 +78,25 @@ enum Step {
     Right,
     First,
     Last,
-    /// The next or the previous spot in reading order, which wraps around.
     Onward,
     Back,
 }
 
-/// The tray menu: the song that is playing with its transport, then the rows that show the main
-/// window, open its settings and quit. It closes its own window once it loses the focus, on
-/// Escape, on a press beside the panel and after a choice.
 pub struct TrayMenu {
     playback: Entity<Playback>,
     choose: Choose,
-    /// The window's own focus, held until a key moves it onto a spot.
     focus: FocusHandle,
     spots: [FocusHandle; SPOTS],
     seek: ScrubberState,
-    /// How far along the progress line was drawn last, in device pixels, so a position report
-    /// that moves it by less draws nothing.
     drawn: i64,
     scale: f32,
-    /// Whether the window was active once, since it opens before it is and only losing the
-    /// focus closes it.
     active: bool,
-    /// Keeps the theme on the cover while there is no main window to do it.
     _adaptive: Option<Entity<Adaptive>>,
 }
 
 impl TrayMenu {
-    /// The clear room between the window's edges and the panel.
     pub const MARGIN: Pixels = MARGIN;
 
-    /// Builds the menu for `window`. `choose` hears what is picked before the window goes.
     pub fn new(
         choose: impl Fn(TrayChoice) + 'static,
         window: &mut Window,
@@ -189,8 +157,6 @@ impl TrayMenu {
         }
     }
 
-    /// How large the window has to be for what the menu shows now, before the interface scale.
-    /// It changes as something starts or stops playing and with the text size.
     pub fn size(cx: &App) -> Size<Pixels> {
         let metrics = &cx.theme().metrics;
         let playing = Sonora::global(cx).playback.read(cx).has_shown_track(cx);
@@ -215,7 +181,6 @@ impl TrayMenu {
         &self.spots[spot as usize]
     }
 
-    /// The rows the keys walk now.
     fn lines(&self, cx: &App) -> &'static [&'static [Spot]] {
         match self.playback.read(cx).has_shown_track(cx) {
             true => PLAYING,
@@ -231,8 +196,6 @@ impl TrayMenu {
             .find(|spot| self.handle(*spot).is_focused(window))
     }
 
-    /// Takes the focus back when the spot that had it is no longer shown, so the keys still
-    /// reach the menu.
     fn follow_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.focused(window, cx).is_none() {
             self.focus.focus(window, cx);
@@ -259,7 +222,6 @@ impl TrayMenu {
         }
     }
 
-    /// How far through the song playback is, or `None` for a station, which has no end.
     fn progress(&self, cx: &App) -> Option<(f32, SharedString)> {
         let playback = self.playback.read(cx);
         if playback.shown_listen_mode(cx).live() {
@@ -269,7 +231,6 @@ impl TrayMenu {
         Some((seek::fraction(elapsed, total), clock(elapsed)))
     }
 
-    /// How many device pixels of the progress line are filled.
     fn reached(&self, cx: &App) -> i64 {
         let fraction = self.progress(cx).map_or(0., |(fraction, _)| fraction);
         let metrics = &cx.theme().metrics;
@@ -277,7 +238,6 @@ impl TrayMenu {
         (f32::from(width) * fraction * self.scale).round() as i64
     }
 
-    /// The cover, title and artists. A press opens the song's page, for a song that has one.
     fn song(&self, track: &Track, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = *cx.theme();
         let metrics = theme.metrics;
@@ -339,7 +299,6 @@ impl TrayMenu {
             )
     }
 
-    /// The thin line that shows how far through the song playback is. A station keeps its room.
     fn line(&self, cx: &App) -> Div {
         let theme = *cx.theme();
         div()
@@ -364,7 +323,6 @@ impl TrayMenu {
             })
     }
 
-    /// Previous, play and next as every player here has them, between shuffle and repeat.
     fn transport(&self, cx: &App) -> Div {
         let theme = *cx.theme();
         let waiting = transport::waiting(cx);
@@ -403,7 +361,6 @@ impl TrayMenu {
             .child(round(Spot::Repeat, repeat(playback, cx)))
     }
 
-    /// Lets the keys reach `button`, which then wears its hover fill.
     fn reached_by_keys(&self, spot: Spot, button: Button, cx: &App) -> Button {
         let fill = cx.theme().secondary_active;
         button
@@ -429,9 +386,6 @@ impl TrayMenu {
             .on_click(cx.listener(move |this, _, window, _| this.choose(choice, window)))
     }
 
-    /// The ground the panel stands on: the page, with the field the workspace floats over
-    /// standing still on it in the cover's colours. The window is clear around the panel, so
-    /// the field is laid down here rather than blurred out of what is behind.
     fn ground(theme: &Theme, cx: &App) -> Div {
         let radius = theme.metrics.row_radius;
         let page = Hsla {
@@ -467,9 +421,6 @@ impl TrayMenu {
                         .child(Waves::new(colors).stage(colors[4]).corner_radius(radius)),
                 )
             })
-            // The fill and hairline of `Glass::panel_surface`, without its blur. The field has
-            // nothing sharp in it to blur, and this close to the panel's edge the blur would
-            // pull the clear margin in and thin the edge out.
             .child(
                 div()
                     .absolute()
@@ -516,8 +467,6 @@ impl Render for TrayMenu {
                         BoxShadow::new(Pixels::ZERO, SHADOW_DROP, gpui::black().opacity(SHADOW))
                             .blur_radius(SHADOW_BLUR),
                     ])
-                    // The clear margin belongs to the window, so a press there never reaches
-                    // what is under it and has to close the menu itself.
                     .on_mouse_down_out(|_, window, _| window.remove_window())
                     .child(Self::ground(&theme, cx))
                     .map(|this| match &track {
@@ -626,7 +575,6 @@ fn lit(on: bool, theme: &Theme) -> Hsla {
     }
 }
 
-/// How round the rows and the cover are, so their corners run along the panel's.
 fn inner_radius(metrics: &Metrics) -> Pixels {
     metrics.row_radius - metrics.pad
 }
@@ -647,8 +595,6 @@ fn rule_height(metrics: &Metrics) -> Pixels {
     metrics.pad * 2.
 }
 
-/// `color` veiled towards the `page`, and on towards it until the theme's text reads on it under
-/// the panel's fill.
 fn calmed(color: Hsla, page: Hsla, theme: &Theme) -> Hsla {
     let veil = match theme.is_dark() {
         true => VEIL_DARK,
@@ -668,9 +614,6 @@ fn calmed(color: Hsla, page: Hsla, theme: &Theme) -> Hsla {
     calm
 }
 
-/// The spot `step` leads to from `from` over `lines`, `None` when there is nowhere to go. A line
-/// entered from above or below is entered in its middle. With no spot yet, a step forward
-/// starts at the first line and a step back at the last.
 fn walk(lines: &[&[Spot]], from: Option<Spot>, step: Step) -> Option<Spot> {
     let middle = |line: &&[Spot]| line.get(line.len() / 2).copied();
     let first = lines.first()?;

@@ -1,5 +1,3 @@
-//! The canvas of a track, the short looping clip or picture Spotify shows behind it.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -13,12 +11,8 @@ use spotifyapis::proto::canvaz::{Canvas as CanvasMessage, CanvasType};
 use crate::auth::sign_in_error;
 use crate::session::Session;
 
-/// How many tracks' answers are remembered, tracks without a canvas included. Past this a track
-/// that comes round again is only asked for again.
 const KEPT: usize = 256;
 
-/// Spotify's canvases, each track's answer kept for the rest of the session. A failed read is
-/// not kept, so the track is asked for again the next time.
 pub struct Canvases {
     session: Session,
     known: Mutex<HashMap<String, Option<Canvas>>>,
@@ -64,14 +58,11 @@ impl Feature for Canvases {
     }
 }
 
-/// Reads one canvas, or `None` for a type this build does not know and for an address that is not
-/// https.
 fn canvas_from(canvas: CanvasMessage) -> Option<Canvas> {
     if !canvas.url.starts_with("https://") {
         return None;
     }
     let kind = match CanvasType::try_from(canvas.r#type).ok()? {
-        // An absent type reads as the first one, so a clip is told by its address too.
         CanvasType::Image if canvas.url.ends_with(".mp4") => CanvasKind::Video,
         CanvasType::Image => CanvasKind::Image,
         CanvasType::Gif => CanvasKind::Gif,

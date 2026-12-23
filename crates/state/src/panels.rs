@@ -42,7 +42,6 @@ pub enum Item {
     Picks,
     Releases,
     History,
-    /// The page of what the listener played most.
     Statistics,
     Settings,
     Songs,
@@ -77,15 +76,9 @@ pub struct Panels {
     slots: [Vec<Item>; Slot::ALL.len()],
 }
 
-/// [`Panels`] as `settings.toml` keeps it: item ids by slot id, and under [`OFFERED`] the
-/// [`NEWCOMERS`] it has been given.
 pub(crate) type StoredPanels = BTreeMap<String, Vec<String>>;
 
-/// Items a stored arrangement gains once if it was made before they existed, each in its usual
-/// place. Any other new item waits on the customize page.
 const NEWCOMERS: [Item; 1] = [Item::Statistics];
-/// Where a stored arrangement lists the newcomers it was offered, so one the listener took out
-/// again stays out.
 const OFFERED: &str = "offered";
 
 impl Slot {

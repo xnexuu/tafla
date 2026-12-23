@@ -100,7 +100,6 @@ impl HomeView {
     pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.home
             .update(cx, |home, cx| home.set_visible(visible, cx));
-        // the greeting may have moved on to another part of the day since the page was last seen
         if visible {
             cx.notify();
         }
@@ -117,8 +116,6 @@ impl HomeView {
         home.is_loading(cx) || home.is_feeding()
     }
 
-    /// The greeting over the Quick picks tiles: what the provider lists as played lately and its
-    /// picks after them, skeletons while they are on their way.
     fn quick_picks(&mut self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let items = self.home.read(cx).quick_picks();
         let Tiling { columns, pages, .. } = Tiling::new(width, items.len());
@@ -144,8 +141,6 @@ impl HomeView {
             .into_any_element()
     }
 
-    /// The greeting over the first of Quick picks as posters, for a page that runs to the
-    /// window's edges. The rest of them follow in rails of their own.
     fn showcase(&self, width: Pixels, cx: &Context<Self>) -> AnyElement {
         let home = self.home.read(cx);
         Showcase::new(home.quick_picks(), self.playback.clone(), width)
@@ -224,7 +219,6 @@ impl Render for HomeView {
                 false => this.quick_picks(available, cx),
             })
         })
-        // the two are not the same height, so a change of style measures it again
         .revision(u64::from(flush));
         let sections = self.home.read(cx).sections();
         let feeding = self.home.read(cx).is_feeding();

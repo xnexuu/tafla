@@ -1,9 +1,3 @@
-//! What the people the account follows are playing, as the desktop client's Friend Activity
-//! lists it.
-//!
-//! The route and its JSON are read from public descriptions of the client and have not been
-//! checked against a live account.
-
 use anyhow::Result;
 use serde::Deserialize;
 
@@ -12,7 +6,6 @@ use crate::{Session, http};
 
 const ENDPOINT: &str = "/presence-view/v1/buddylist";
 
-/// Everyone the account follows who shares what they play.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BuddyList {
@@ -20,11 +13,9 @@ pub struct BuddyList {
     pub friends: Vec<Buddy>,
 }
 
-/// One followed listener and the last track they played.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Buddy {
-    /// When Spotify last heard of the track, in Unix milliseconds.
     #[serde(deserialize_with = "null_default")]
     pub timestamp: i64,
     #[serde(deserialize_with = "null_default")]
@@ -33,7 +24,6 @@ pub struct Buddy {
     pub track: BuddyTrack,
 }
 
-/// Who is listening.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BuddyUser {
@@ -45,7 +35,6 @@ pub struct BuddyUser {
     pub image_url: String,
 }
 
-/// The track or episode, with the collection it plays from.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BuddyTrack {
@@ -63,7 +52,6 @@ pub struct BuddyTrack {
     pub context: Named,
 }
 
-/// A Spotify uri and the name shown for it.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Named {
@@ -74,7 +62,6 @@ pub struct Named {
 }
 
 impl Session {
-    /// Reads what the people the account follows are playing.
     pub async fn buddy_list(&self) -> Result<BuddyList> {
         http::get_json(self, ENDPOINT, reqwest::header::HeaderMap::new()).await
     }

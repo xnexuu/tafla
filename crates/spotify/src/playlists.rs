@@ -17,7 +17,6 @@ use music::cover::{self, CoverLimits};
 use music::order;
 use music::{Contributor, ItemId, Playlist, PlaylistDetail, PlaylistPreview, Track, TrackId};
 
-/// The account that owns the playlists Spotify puts together itself.
 const SPOTIFY_OWNER: &str = "spotify";
 const TRACK_PREFIX: &str = "spotify:track:";
 const PLAYLIST_PREFIX: &str = "spotify:playlist:";
@@ -446,8 +445,6 @@ async fn hydrate_tracks(
     Ok(tracks)
 }
 
-/// Whether a playlist's tracks say who added them. Every playlist a person made does, one filled
-/// by its owner alone included. In Spotify's own there is nobody to name.
 fn credits_adders(playlist: &Playlist) -> bool {
     playlist.blend || playlist.owner_id != SPOTIFY_OWNER
 }
@@ -574,7 +571,6 @@ fn track_items(content: &ListEntity) -> impl Iterator<Item = &Attributes> + Clon
         .filter(|item| item.uri.starts_with(TRACK_PREFIX))
 }
 
-/// Reads the fields `list` names and every entry with who added it.
 pub(super) async fn snapshot(
     session: &Session,
     playlist_id: &str,

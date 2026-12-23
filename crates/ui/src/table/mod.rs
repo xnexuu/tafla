@@ -351,8 +351,6 @@ pub trait TableSource: 'static {
         Playing::Each
     }
 
-    /// Whether a button floats over the list that leads back to the playing row while that row
-    /// is off screen, for a list long enough to lose it in.
     fn leads_back(&self) -> bool {
         false
     }
@@ -578,7 +576,6 @@ impl<S: TableSource> TableDelegate<S> {
         true
     }
 
-    /// Has the next frame measure the column heads again, for a source that swapped its columns.
     pub fn remeasure(&mut self) {
         self.measured = None;
     }
@@ -3116,8 +3113,6 @@ impl<S: TableSource> Render for TableState<S> {
         }
         .map(|display| self.delegate.slot_of(display));
         let way_back = self.delegate.source.leads_back();
-        // The light over the playing row the scrollbar just led to. It fades through the pulse,
-        // which draws the table again without building every row.
         let flash = (self.bar.clone())
             .and_then(|bar| bar.update(cx, |bar, cx| bar.flash(cx)))
             .zip(playing_slot.filter(|_| placeholders == 0))
@@ -3659,10 +3654,8 @@ mod tests {
         (view, scroll, cx, row, head)
     }
 
-    /// The row of `Listed` that plays, an even one, which any search leaves out.
     const PLAYING: usize = 700;
 
-    /// A list like `Rows` with one row playing and the way back to it.
     struct Listed;
 
     impl TableSource for Listed {
@@ -3693,7 +3686,6 @@ mod tests {
         }
     }
 
-    /// A page that scrolls a table of `Listed` and nothing else.
     struct ListPage {
         table: Entity<TableState<Listed>>,
         bar: Entity<Scrollbar>,
@@ -3748,7 +3740,6 @@ mod tests {
             cx.run_until_parked();
         };
 
-        // A search that leaves the row out leaves nothing to lead back to.
         let search = |query: &str, cx: &mut VisualTestContext| {
             table.update(cx, |table, cx| {
                 table.delegate.set_query(query, cx);
@@ -3769,7 +3760,6 @@ mod tests {
             "row {PLAYING} at {top:?} is out of sight at {shown:?}"
         );
 
-        // In sight it needs no way back, so the button is gone.
         press(cx);
         assert_eq!(-scroll.offset().y, shown);
     }

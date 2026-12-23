@@ -158,7 +158,6 @@ playlist-again-title = Dodać ponownie?
 playlist-again-confirm = Ten utwór jest już w „{ $name }”. Dodać kopię?
 playlist-again-add = Dodaj ponownie
 
-# station editor
 station-create = Nowa stacja
 station-create-title = Nowa stacja radiowa
 station-edit-title = Edytuj stację radiową

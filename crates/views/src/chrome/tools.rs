@@ -29,7 +29,6 @@ impl Sliders {
     }
 }
 
-/// The control that sorts a list, as a small icon for the title bar.
 pub(crate) fn sorts(
     group: &Popovers,
     axes: Vec<SortAxis>,
@@ -39,15 +38,12 @@ pub(crate) fn sorts(
     Tool::new(SORTS, sort_picker(group, axes, false, rank, cx))
 }
 
-/// What a list sorted along `axes` is ordered by, in the listener's language.
 pub(crate) fn sorted_by(axes: &[SortAxis]) -> SharedString {
     axes.iter()
         .find(|axis| axis.order.is_some())
         .map_or_else(|| i18n::t!("sort-list-order"), |axis| axis.label.clone())
 }
 
-/// The menu that sorts a list. `named` has its trigger say what the list is ordered by rather
-/// than show an icon alone.
 pub(crate) fn sort_picker(
     group: &Popovers,
     axes: Vec<SortAxis>,
@@ -88,7 +84,6 @@ pub(crate) fn sort_picker(
     }))
 }
 
-/// The control that filters a list, as a small icon for the title bar.
 pub(crate) fn filters(
     group: &Popovers,
     sliders: &Sliders,
@@ -99,7 +94,6 @@ pub(crate) fn filters(
     Tool::new(FILTERS, filter_picker(group, sliders, axes, filter_fn, cx))
 }
 
-/// The menu that narrows a list along `axes`, lit while it does.
 pub(crate) fn filter_picker(
     group: &Popovers,
     sliders: &Sliders,

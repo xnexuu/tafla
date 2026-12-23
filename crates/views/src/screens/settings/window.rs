@@ -1,7 +1,3 @@
-//! The window settings open in: a pane of dense glass in the middle of the app, over the blurred
-//! and dimmed page the listener came from. It holds whichever settings destination is current and
-//! goes away with the last one, so nothing but the navigation trail says whether it shows.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -25,35 +21,21 @@ use crate::chrome::{PlayerBar, panel_radius};
 use crate::screens::equalizer::EqualizerView;
 use crate::shells::shell_context;
 
-/// How wide the window grows at most.
 const WIDTH: Pixels = px(980.);
-/// How much of the app's height the window takes where there is plenty of it.
 const SHARE: f32 = 0.82;
-/// How tall the window still is where that share would leave it too short to read, as far as the
-/// app has the height.
 const LEAST: Pixels = px(620.);
-/// How hard the app under the window blurs.
 const BLUR: Pixels = px(28.);
-/// How much of the overlay colour dims the blurred app. With the blur off it takes all of it.
 const DIM: f32 = 0.6;
-/// How much of the popover colour the pane keeps over the blurred app, dense enough that text on
-/// it always reads. With the blur off it takes all of it.
 const FILL: f32 = 0.9;
-/// How much smaller than its size the window starts as it opens.
 const ZOOM: f32 = 0.02;
 
-/// The settings window, with every view it shows. The root draws it over the workspace while it
-/// is open, under the dialogs, menus and toasts.
 pub(crate) struct SettingsWindow {
     settings: Entity<SettingsView>,
     equalizer: Entity<EqualizerView>,
     header: Entity<SettingsHeader>,
     focus: FocusHandle,
     open: bool,
-    /// The fade and zoom the window opens with, while it runs.
     entrance: Option<Entrance>,
-    /// Whether a menu or the search panel was open as the pointer went down outside the window,
-    /// which puts that away and leaves the window open.
     floated: Rc<Cell<bool>>,
 }
 
@@ -83,9 +65,6 @@ impl SettingsWindow {
         self.open
     }
 
-    /// Follows a move to `destination`, a settings page or not. The equalizer reads its meters
-    /// only while it is the page on show and the previews run only while settings are open, so
-    /// every move comes here.
     pub(crate) fn follow(&mut self, destination: &Destination, cx: &mut Context<Self>) {
         let equalizer = matches!(destination, Destination::Equalizer);
         self.equalizer
@@ -110,13 +89,10 @@ impl SettingsWindow {
         self.focus.clone()
     }
 
-    /// The search field, which the keyboard shortcut for the page's filter focuses.
     pub(crate) fn search(&self, cx: &App) -> Entity<Input> {
         self.settings.read(cx).search()
     }
 
-    /// Takes one step back for an Escape nothing inside took: whatever is open over the page
-    /// goes first, then the search, then the window itself.
     pub(crate) fn escape(&mut self, cx: &mut Context<Self>) {
         let stepped = match router::trail(cx).read(cx).current() {
             Destination::Equalizer => {
@@ -135,7 +111,6 @@ impl SettingsWindow {
         }
     }
 
-    /// How much of the window its entrance still hides, asking for the next frame while it runs.
     fn hidden(&mut self, window: &Window, cx: &Context<Self>) -> f32 {
         let Some(entrance) = self.entrance.filter(|_| !cx.reduce_motion()) else {
             self.entrance = None;
@@ -150,8 +125,6 @@ impl SettingsWindow {
     }
 }
 
-/// Lets the mouse's side buttons step through the trail from over the window, whose surfaces
-/// keep the pointer from the root's own listeners.
 fn stepping<E: InteractiveElement>(element: E) -> E {
     element
         .on_mouse_down(
@@ -174,9 +147,6 @@ impl Render for SettingsWindow {
         let arriving = hidden > 0.;
         let blurred = blurring(cx) && effects();
 
-        // The pages and the header are cached at rest, so the app moving under the window leaves
-        // them be. The equalizer redraws part of itself all the time and caches its own parts.
-        // While the window arrives as a layer of its own nothing in it is replayed.
         let page = match router::trail(cx).read(cx).current() {
             Destination::Equalizer => self.equalizer.clone().into_any_element(),
             _ if arriving => self.settings.clone().into_any_element(),
@@ -196,8 +166,6 @@ impl Render for SettingsWindow {
             false => self.header.clone().into_any_element(),
         };
 
-        // The blur belongs to the scrim rather than to the pane. The renderer drops a backdrop
-        // inside a layer, which the pane is while it arrives, and one blur serves both.
         let scrim = Shield::new("settings-scrim")
             .absolute()
             .top_0()
@@ -243,8 +211,6 @@ impl Render for SettingsWindow {
             })
             .text_color(theme.popover_foreground)
             .shadow_lg()
-            // A middle press held to scroll ends on its release, which the root cannot hear from
-            // under the window.
             .capture_any_mouse_up(|event, window, cx| {
                 if event.button == MouseButton::Middle && MiddleScroll::release(event.position, cx)
                 {
@@ -259,9 +225,7 @@ impl Render for SettingsWindow {
                     .rounded(radius)
                     .child(page),
             )
-            // The header comes after the page, so it paints over what scrolls under it.
             .child(div().absolute().top_0().left_0().right_0().child(header))
-            // The hairline is drawn over the page and takes no room from its layout.
             .child(
                 div()
                     .absolute()
@@ -294,8 +258,6 @@ impl Render for SettingsWindow {
     }
 }
 
-/// The size of the settings window inside the app as it stands now, which everything in settings
-/// measures its room by.
 pub(super) fn extent(window: &Window, cx: &App) -> Size<Pixels> {
     let metrics = cx.theme().metrics;
     let viewport = window.viewport_size();
@@ -307,9 +269,6 @@ pub(super) fn extent(window: &Window, cx: &App) -> Size<Pixels> {
     size(snapped(pane.width, window), snapped(pane.height, window))
 }
 
-/// How much of the app's foot the window and its blur leave clear for the player bar, so the
-/// music stays at hand and a change to the bar shows on the bar itself. Nothing in an app too
-/// narrow or too short to hold both.
 fn clear_bar(window: &Window, cx: &App) -> Pixels {
     let viewport = window.viewport_size();
     let bar = PlayerBar::height(window, cx);
@@ -320,9 +279,6 @@ fn clear_bar(window: &Window, cx: &App) -> Pixels {
     }
 }
 
-/// The settings window's size in an app of `viewport` whose lowest `bar` stays clear, keeping
-/// `margin` on every side. A narrow app gives it all the height too, since there it reads as a
-/// page rather than a window.
 fn fitted(viewport: Size<Pixels>, bar: Pixels, margin: Pixels) -> Size<Pixels> {
     let room = size(
         (viewport.width - margin * 2.).max(Pixels::ZERO),

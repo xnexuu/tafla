@@ -220,21 +220,13 @@ pub trait PlaylistVisibility: Send + Sync {
     async fn set_playlist_public(&self, playlist_id: &str, public: bool) -> Result<()>;
 }
 
-/// The provider tells who takes part in a playlist several people share.
 #[async_trait]
 pub trait PlaylistMembers: Send + Sync {
-    /// Who takes part in `playlist_id`. The owner and everyone who added something are always
-    /// there, and [`Participants::complete`] says whether anyone else could be missing.
     async fn playlist_members(&self, playlist_id: &str) -> Result<Participants>;
 }
 
-/// The listener can leave a playlist of someone else's that they take part in. They cannot undo
-/// it alone, since coming back takes a new invitation.
 #[async_trait]
 pub trait PlaylistLeaving: Send + Sync {
-    /// Leaves `playlist_id`, which only ever follows the listener's own request for that one
-    /// playlist. The request is sent at most once and never for a playlist they own. An error
-    /// means the provider turned it down or was never asked, so nothing changed.
     async fn leave_playlist(&self, playlist_id: &str) -> Result<Departure>;
 }
 
@@ -451,21 +443,13 @@ pub trait SongPages: Send + Sync {
     async fn song_track(&self, track_id: &str) -> Result<Track>;
 }
 
-/// The provider tells what the people the listener follows are playing, as Spotify's Friend
-/// Activity does.
 #[async_trait]
 pub trait FriendFeed: Send + Sync {
-    /// What each of them is playing or last played, the most recent first. Only people who share
-    /// it are listed, so an empty answer is no error.
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>>;
 }
 
-/// The provider has a short looping clip or a picture to show behind a playing track, as
-/// Spotify's Canvas is.
 #[async_trait]
 pub trait Canvases: Send + Sync {
-    /// The canvas of the track `track_id`, or `None` for one without any. The provider remembers
-    /// its answers, so asking again for a track costs nothing.
     async fn canvas(&self, track_id: &str) -> Result<Option<Canvas>>;
 }
 

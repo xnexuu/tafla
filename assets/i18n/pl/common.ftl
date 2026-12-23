@@ -88,7 +88,6 @@ nav-pinned = Przypięte
 nav-unpin = Odepnij
 nav-pin-hint = Upuść tutaj, aby przypiąć
 
-# customizing the bars
 panels-customize = Dostosuj panele
 panels-title = Dostosuj panele
 panels-offers = Elementy do dodania
@@ -217,7 +216,6 @@ tool-filters = Filtry
 tool-account = Konto
 sort-list-order = Kolejność listy
 
-# the toolbar of a playlist
 list-search = Szukaj na liście
 list-person-only = Pokaż tylko utwory dodane przez: { $name }
 list-person-clear = Widać utwory dodane przez: { $name }. Pokaż utwory wszystkich

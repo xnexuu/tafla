@@ -26,38 +26,24 @@ use crate::shared::hero::release_date_label;
 use crate::shared::page::Page;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 
-/// The page title's size as a share of the display size, and how tight its letters stand.
 const TITLE: f32 = 1.33;
 const TITLE_TIGHT: f32 = -0.035;
-/// How tall the time listened and the poster beside it stand, and how wide that poster is.
 const LEAD: Pixels = px(340.);
 const POSTER: Pixels = px(300.);
-/// The space between two tiles and the room inside one.
 const GAP: Pixels = px(16.);
 const PAD: Pixels = px(24.);
-/// How round a tile is, the same as a poster.
 const RADIUS: Pixels = px(36.);
-/// The time listened as a share of the display size at most, how wide its letters run as a share
-/// of their size, and how tight they stand.
 const TOTAL: f32 = 1.9;
 const TOTAL_RUN: f32 = 0.58;
 const TOTAL_TIGHT: f32 = -0.03;
-/// How tall the bars of the chart and of the hours of the day stand.
 const CHART: Pixels = px(120.);
 const HOURS: Pixels = px(40.);
-/// How many hours lie between two named ones under the hours of the day.
 const HOURS_STEP: usize = 6;
-/// How many days lie between two named ones under a month.
 const DAYS_STEP: i8 = 5;
-/// The most months a chart names one by one. A longer one names its years.
 const NAMED_MONTHS: usize = 12;
-/// How wide the rank before a song is.
 const RANK: Pixels = px(24.);
-/// The fewest cards in a row for one row of them to be enough.
 const FULL_ROW: usize = 4;
 
-/// What the listener played most this week, month and year and ever: how long, when, and whom.
-/// It reads only what this computer has kept.
 pub(crate) struct StatisticsView {
     statistics: Entity<Statistics>,
     playback: Entity<Playback>,
@@ -99,8 +85,6 @@ impl StatisticsView {
         }
     }
 
-    /// Has the report made anew once it is out of date. The page asks as it draws, so nothing is
-    /// added up while nobody looks.
     fn catch_up(&self, cx: &mut Context<Self>) {
         if !self.statistics.read(cx).due() {
             return;
@@ -109,7 +93,6 @@ impl StatisticsView {
         cx.defer(move |cx| statistics.update(cx, |statistics, cx| statistics.load(cx)));
     }
 
-    /// The page's title with the periods to choose from at its end, or under it.
     fn header(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let view = cx.entity().downgrade();
@@ -148,7 +131,6 @@ impl StatisticsView {
             )
     }
 
-    /// Everything one period adds up to.
     fn body(
         &self,
         summary: &Summary,
@@ -197,7 +179,6 @@ impl StatisticsView {
         .collect()
     }
 
-    /// The most played song as a poster `width` wide.
     fn favourite(&self, summary: &Summary, width: Pixels, cx: &App) -> Option<AnyElement> {
         let first = summary.top_songs.first()?;
         let track = &first.item;
@@ -219,8 +200,6 @@ impl StatisticsView {
         )
     }
 
-    /// The card of the song at `place` in the ranking, which a press plays with the rest of the
-    /// ranking after it, or pauses and resumes while it is the one playing.
     fn song(
         &self,
         id: impl Into<gpui::ElementId>,
@@ -349,7 +328,6 @@ impl StatisticsView {
         )
     }
 
-    /// The ranking of songs, in two columns where there is room for both.
     fn songs(&self, summary: &Summary, room: Room, cx: &App) -> Option<AnyElement> {
         let theme = *cx.theme();
         let count = summary.top_songs.len();
@@ -413,8 +391,6 @@ impl StatisticsView {
         Some(section("songs", t!("statistics-top-songs"), list).into_any_element())
     }
 
-    /// What the page says in place of the numbers while it has too few of them, or could not
-    /// read them.
     fn note(&self, cx: &App) -> AnyElement {
         if self.statistics.read(cx).failed() {
             let statistics = self.statistics.clone();
@@ -475,7 +451,6 @@ impl Render for StatisticsView {
     }
 }
 
-/// The ground every group of numbers stands on.
 fn tile(cx: &App) -> Div {
     let theme = cx.theme();
     div()
@@ -484,12 +459,10 @@ fn tile(cx: &App) -> Div {
         .bg(theme.secondary)
 }
 
-/// The time listened over its chart, on a tile `width` wide.
 fn total(summary: &Summary, width: Pixels, cx: &App) -> Div {
     let theme = *cx.theme();
     let total = spell(summary.listened);
     let letters = total.chars().count().max(1) as f32;
-    // A long time on a narrow page takes smaller letters rather than a second line.
     let large = (theme.text(Text::Display) * TOTAL)
         .min((width - PAD * 2.) / (letters * TOTAL_RUN))
         .max(theme.text(Text::Title));
@@ -541,7 +514,6 @@ fn total(summary: &Summary, width: Pixels, cx: &App) -> Div {
         ))
 }
 
-/// How many plays, how many songs and at what hour, each on a tile of its own.
 fn facts(summary: &Summary, room: Room, cx: &App) -> impl IntoElement {
     let counted = |id: &'static str, count: usize, label: SharedString| {
         tile(cx)
@@ -606,7 +578,6 @@ fn facts(summary: &Summary, room: Room, cx: &App) -> impl IntoElement {
     }
 }
 
-/// A number with what it counts under it, read as one line.
 fn figure(id: &'static str, value: String, label: SharedString, cx: &App) -> gpui::Stateful<Div> {
     let theme = *cx.theme();
     div()
@@ -630,7 +601,6 @@ fn figure(id: &'static str, value: String, label: SharedString, cx: &App) -> gpu
         )
 }
 
-/// A heading over what it names.
 fn section(tag: &'static str, title: SharedString, content: impl IntoElement) -> Div {
     div()
         .flex()
@@ -644,8 +614,6 @@ fn section(tag: &'static str, title: SharedString, content: impl IntoElement) ->
         .child(content)
 }
 
-/// How many of `count` cards a ranking shows on a page `width` wide: a row of them, or two rows
-/// where only a few fit side by side.
 fn shown(count: usize, width: Pixels, window: &Window, cx: &App) -> usize {
     let columns = CardGrid::layout(width, window, cx).columns.max(1);
     let rows = match columns < FULL_ROW {
@@ -655,7 +623,6 @@ fn shown(count: usize, width: Pixels, window: &Window, cx: &App) -> usize {
     count.min(columns * rows)
 }
 
-/// A ranking as rows of cards under its `title`, nothing when it ranks nothing.
 fn grid(
     tag: &'static str,
     title: SharedString,
@@ -697,8 +664,6 @@ fn grid(
     Some(section(tag, title, list).into_any_element())
 }
 
-/// The picture of an artist: the one the library holds, or the one the provider names, which is
-/// asked for once.
 fn picture(id: &music::ItemId, cx: &mut Context<StatisticsView>) -> Option<String> {
     let sonora = Sonora::global(cx);
     let kept = sonora
@@ -716,7 +681,6 @@ fn picture(id: &music::ItemId, cx: &mut Context<StatisticsView>) -> Option<Strin
     })
 }
 
-/// The quiet lines at the page's foot that say what is counted and since when.
 fn footnote(report: Option<&Report>, cx: &App) -> impl IntoElement {
     let theme = *cx.theme();
     let since = report.and_then(|report| report.since);
@@ -755,7 +719,6 @@ fn listened_label(period: Period) -> SharedString {
     }
 }
 
-/// How this period compares with the same part of the one before, `None` without one to compare.
 fn change(summary: &Summary) -> Option<SharedString> {
     let period = match summary.period {
         Period::Week => "week",
@@ -772,7 +735,6 @@ fn change(summary: &Summary) -> Option<SharedString> {
     })
 }
 
-/// A bar of the chart of `period`, one of `count`.
 fn column(bar: &Bar, period: Period, count: usize) -> Column {
     let from = bar.from;
     let (label, when) = match period {
@@ -807,7 +769,6 @@ fn column(bar: &Bar, period: Period, count: usize) -> Column {
     }
 }
 
-/// What a bar of the time `heard` in the day, month or hour `when` says.
 fn said(when: &str, heard: Duration) -> SharedString {
     let time = spell(heard);
     t!("statistics-bar", when = when, time = &time)
@@ -833,12 +794,10 @@ fn month_label(day: Date) -> SharedString {
     i18n::lookup(&format!("month-{}", day.month()), None)
 }
 
-/// The hour that starts at `hour`, such as "21:00–22:00".
 fn hour_span(hour: usize) -> String {
     format!("{hour}:00–{}:00", (hour + 1) % 24)
 }
 
-/// A time listened in hours and minutes, such as "12 h 34 min".
 fn spell(time: Duration) -> SharedString {
     let total = minutes(time);
     match total / 60 {
@@ -847,7 +806,6 @@ fn spell(time: Duration) -> SharedString {
     }
 }
 
-/// Whole minutes, the nearest.
 fn minutes(time: Duration) -> u64 {
     (time.as_secs() + 30) / 60
 }
@@ -860,7 +818,6 @@ mod tests {
     fn a_time_rounds_to_the_nearest_minute() {
         assert_eq!(minutes(Duration::from_secs(29)), 0);
         assert_eq!(minutes(Duration::from_secs(30)), 1);
-        // never "1 h 60 min"
         assert_eq!(minutes(Duration::from_secs(2 * 3600 - 20)), 120);
     }
 

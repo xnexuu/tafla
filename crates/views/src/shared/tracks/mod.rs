@@ -292,8 +292,6 @@ fn forget(
 }
 
 type Whence = Rc<dyn Fn(&App) -> Option<Origin>>;
-/// Does something with a person picked from a list of them, as narrowing a playlist to what they
-/// added.
 pub(crate) type PickPerson = Rc<dyn Fn(Arc<Contributor>, &mut App)>;
 
 pub(crate) struct TrackSource {
@@ -318,7 +316,6 @@ pub(crate) struct TrackSource {
     table: Option<WeakEntity<TableState<TrackSource>>>,
     sieve: TrackSieve,
     spread: RefCell<Option<Spread>>,
-    /// The songs the list holds more than once, found while the Repeated filter is on.
     repeats: HashSet<(String, String)>,
     /// The first row the playing track sits on, kept for the rows and the track it was found for.
     playing: RefCell<Option<(Stamp, TrackId, Option<usize>)>>,
@@ -590,8 +587,6 @@ impl TrackSource {
         }
     }
 
-    /// Finds the songs the list holds more than once again, after its rows changed. It does
-    /// nothing while the Repeated filter is off.
     pub(crate) fn count_repeats(&mut self, cx: &App) {
         self.repeats = match self.sieve.repeated {
             true => sieve::repeats(self.provider.tracks(cx).iter()),
@@ -624,12 +619,10 @@ impl TrackSource {
         self
     }
 
-    /// Whose tracks alone the rows show, `None` for everyone's.
     pub(crate) fn person(&self) -> Option<&Arc<Contributor>> {
         self.sieve.person.as_ref()
     }
 
-    /// Keeps the rows to the tracks `person` added, which the next rebuild of the table shows.
     pub(crate) fn set_person(&mut self, person: Option<Arc<Contributor>>) {
         self.sieve.person = person;
     }
@@ -1128,8 +1121,6 @@ impl TableSource for TrackSource {
         Playing::One(self.current_row(cx).map(|(sole, _)| sole))
     }
 
-    /// An artist's page lists only a few songs above its albums, and the radio stations are not
-    /// tracks, so neither offers the way back to the one playing.
     fn leads_back(&self) -> bool {
         self.artist.is_none() && !self.stations
     }

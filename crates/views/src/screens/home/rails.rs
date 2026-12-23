@@ -12,16 +12,11 @@ use crate::shared::album_grid::CardGrid;
 use crate::shared::cards;
 use crate::shared::shelves::CardRail;
 
-/// How round the large covers are.
 const COVER_RADIUS: Pixels = px(28.);
-/// How many shelves stand in while the feed is on its way, how wide their headings are and the
-/// space between their covers.
 const PENDING: usize = 3;
 const HEADING: Pixels = px(140.);
 const GAP: Pixels = px(16.);
 
-/// The shelves of the feed as sideways rails of large covers, each built only while it is on
-/// screen. They reach past the content by the page inset on either side, where the cards fade.
 pub(super) fn rails(
     sections: Rc<Vec<GenreSection>>,
     playback: &Entity<Playback>,
@@ -36,7 +31,6 @@ pub(super) fn rails(
             let rail = Lazy::new(("home-rail", place), move |_, _| {
                 rail(place, sections, playback, width)
             })
-            // another width makes another height, on screen or off it
             .revision(u64::from((width / px(1.)).to_bits()));
             ui::held(("home-row", place), div().mx(-inset).child(rail)).into_any_element()
         })
@@ -69,10 +63,8 @@ fn rail(
         .into_any_element()
 }
 
-/// Skeletons of the shelves, for a feed with nothing to show yet.
 pub(super) fn pending(width: Pixels, window: &Window, cx: &App) -> Vec<AnyElement> {
     let theme = *cx.theme();
-    // as many covers across as a featured rail shows
     let columns = (CardGrid::layout(width, window, cx).columns * 2 / 3).max(1);
     let card = (width - GAP * (columns - 1) as f32) / columns as f32;
 
@@ -96,7 +88,6 @@ pub(super) fn pending(width: Pixels, window: &Window, cx: &App) -> Vec<AnyElemen
         .collect()
 }
 
-/// The page a shelf's heading opens.
 fn destination(link: &SectionLink) -> Destination {
     match link {
         SectionLink::Releases => Destination::Releases,

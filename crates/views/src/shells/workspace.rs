@@ -18,7 +18,7 @@ use ui::{
 
 use crate::chrome::{
     AppNotice, Chrome, Footing, Held, PlayerBar, SidebarLeft, SidebarRight, SwipeCue,
-    TitleBarOptions, foot_fade, foot_radius, panel_radius,
+    TitleBarOptions, foot_radius, panel_radius,
 };
 use crate::shells::Shell;
 
@@ -29,16 +29,8 @@ const SLIDE: Duration = Duration::from_millis(200);
 /// How close the island's shift between the sheet's centre and the window's, or its glide on
 /// from where the pointer held it, has to come to its end to count as landed.
 const SHIFT_REST: f32 = 0.002;
-/// How tall the band the page fades out through under the island stands, as a multiple of what
-/// the island covers of it.
-const ISLAND_FADE: f32 = 2.;
-/// How much of a sidebar's glass fill the page's panel keeps, so what lies on it stands on a
-/// fainter pane than the chrome around it.
 const PAGE_FILL: f32 = 0.4;
 
-/// The shell around the pages. It draws itself as panels here and as the capsule in
-/// `shells::capsule`, from the same parts either way, so a change of style keeps the page, the
-/// player bar and the right sidebar as they are.
 pub(crate) struct Workspace {
     sidebar: Entity<SidebarLeft>,
     pub(super) player_bar: Entity<PlayerBar>,
@@ -182,13 +174,10 @@ impl Workspace {
         self.focus.clone()
     }
 
-    /// Whether the shell wears the capsule rather than the panels.
     fn capsuled(&self, cx: &App) -> bool {
         self.settings.read(cx).style() == AppStyle::Capsule
     }
 
-    /// Shows or hides the left sidebar. The capsule has none, so there it opens the library, which
-    /// is what the sidebar holds.
     pub fn toggle_sidebar(&self, cx: &mut Context<Self>) {
         match self.capsuled(cx) {
             true => navigate(Destination::Library(LibraryTab::Playlists), cx),
@@ -196,7 +185,6 @@ impl Workspace {
         }
     }
 
-    /// Puts the sheet over the page away and says whether there was one to put away.
     pub fn dismiss_sheet(&self, cx: &mut Context<Self>) -> bool {
         let open = self.capsuled(cx) && self.sidebar_right.read(cx).is_open();
         if open {
@@ -220,7 +208,6 @@ impl Workspace {
             .update(cx, |panel, cx| panel.reveal(tab, cx));
     }
 
-    /// Shows a page.
     pub fn set_content(&mut self, content: AnyView, cx: &mut Context<Self>) {
         self.content = content;
         cx.notify();
@@ -258,11 +245,7 @@ impl Workspace {
         transition.hidden()
     }
 
-    /// The shell's own node, which fills what the root gives it, takes the keyboard's fallback
-    /// and hands list keys to the listing on show. Either style lays its parts out in it.
     pub(super) fn frame(&self) -> Stateful<Div> {
-        // The full height matters only where the root lays the workspace out cached, on its own,
-        // and leaves it no flex line to grow in.
         div()
             .id("workspace")
             .role(Role::Main)
@@ -287,9 +270,6 @@ impl Workspace {
             .on_action(on_listing::<Remove>(Listing::remove))
     }
 
-    /// The page as it stands this frame, fading in while a move to it plays, in a box that fills
-    /// a column. `sliding` says the room beside it is changing, which draws it uncached, and
-    /// `round` rounds the scrim that fades it to what the page lies on.
     pub(super) fn page(
         &mut self,
         sliding: bool,
@@ -298,32 +278,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         let hidden = self.hidden(window, cx);
-        // The scrim is what fades the outgoing page: it is the page's own colour at
-        // full strength, so covering the content with it costs no layout and the
-        // content view keeps its cache. A see-through window has no such colour. The
-        // scrim would be one more translucent layer over the one the root already
-        // paints, and the content area would sit visibly darker than the chrome
-        // around it for the length of the transition — a quad can only add coverage,
-        // never replace it. There the content carries the fade itself, which is the
-        // same curve at the price of leaving the cached layout path while it runs.
         let dissolving = cx.theme().transparent;
         let scrim = match dissolving {
             true => 0.,
             false => hidden,
         };
-        // That price has to be paid for real, not merely accepted: opacity is baked
-        // into a primitive as it is painted, and a cached view replays its primitives
-        // until something notifies it, so a fading page that stayed cached would be
-        // recorded on the first frame, nearly clear, and replayed that way long after
-        // the transition had ended. While it carries its own fade the content is
-        // rendered uncached. Every screen sizes its root `size_full`, so the layout
-        // is the one the cache would have used, and only the frames of the
-        // transition pay for the render.
-        // A sliding sidebar renders the page uncached too. A cached page would only learn of
-        // the width published above after this frame, and would be laid out again at the new
-        // size with the widths it worked out for an earlier one.
-        // A cached page draws alone as it scrolls or changes, while the workspace around it
-        // replays, since nothing here reads the page's state.
         let content = match (dissolving && hidden > 0.) || sliding {
             true => self.content.clone().into_any_element(),
             false => self
@@ -365,9 +324,6 @@ impl Workspace {
             })
     }
 
-    /// Where the island stands this frame while the bar floats, as its left edge and its width
-    /// with clear space, over a sheet `sheet` across from `start`. `page` centres it on that sheet
-    /// while it fits there, and otherwise it stands in the middle of the window.
     pub(super) fn island(
         &mut self,
         (start, sheet): (Pixels, Pixels),
@@ -376,8 +332,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(Pixels, Pixels)> {
         let island = PlayerBar::floating(window, cx).then(|| {
-            // Off the page the island stands at the window's centre, so turning the page on
-            // glides it over from there.
             let target = match page && PlayerBar::island_fits(sheet, window, cx) {
                 true => 0.,
                 false => 1.,
@@ -399,10 +353,6 @@ impl Workspace {
         island
     }
 
-    /// The right sidebar's panel in the `shown` stretch it has slid out to. It is cached out at
-    /// rest too, laid out as its panel lays itself out, so the page scrolling beside it or the
-    /// lyrics sheet redrawing inside it leaves the rest of it be. Its render reads what the
-    /// island covers, whose change refreshes the window.
     pub(super) fn right_panel(&self, shown: Pixels, cx: &App) -> AnyElement {
         let breadth = self.sidebar_right.read(cx).breadth();
         let panel = self
@@ -418,7 +368,6 @@ impl Workspace {
         )
     }
 
-    /// The player bar along the window's foot, or floating over it where `island` stands it.
     pub(super) fn bar(&self, island: Option<(Pixels, Pixels)>, window: &Window, cx: &App) -> Div {
         div()
             .relative()
@@ -426,8 +375,6 @@ impl Workspace {
                 Some((left, width)) => bar.absolute().bottom_0().left(left).w(width),
                 None => bar,
             })
-            // The bar draws alone as its clocks tick. The workspace reads nothing of its
-            // state but whether the pointer holds the island, which the bar announces.
             .child(
                 self.player_bar
                     .clone()
@@ -440,15 +387,10 @@ impl Workspace {
             )
     }
 
-    /// The cue that follows a two-finger swipe across the page through its history, as in a
-    /// browser.
     pub(super) fn cue(&self) -> Entity<SwipeCue> {
         self.swipe_cue.clone()
     }
 
-    /// The card at the window's foot that tells of something about the app. It is deferred so it
-    /// sits above the sidebars' resize grips. The root draws the dialogs after the shell, so
-    /// those still cover it.
     pub(super) fn notice(&self) -> impl IntoElement {
         deferred(self.notice.clone())
     }
@@ -460,7 +402,6 @@ impl Shell for Workspace {
             navigation: true,
             sidebar_open: self.sidebar.read(cx).is_open(),
             sidebar_right: Some(self.sidebar_right.read(cx).is_open()),
-            // The bar has no edge of its own: it stands on the ground the panels float over.
             border: false,
             sheet: true,
             content,
@@ -518,22 +459,15 @@ impl Render for Workspace {
         let theme = *cx.theme();
         let gutter = theme.metrics.gutter;
 
-        // While a sidebar slides the page fills its panel on every frame and is laid out again at
-        // its width, as it is while the window is resized. Every width here counts the gutter
-        // between a sidebar and the window's edge, and `Chrome` takes off the page's own two.
         Chrome::publish((left, left_target), (right, right_target), reserved, cx);
         let covered = self.sidebar_right.read(cx).covers_content(window);
         let bar_height = PlayerBar::height(window, cx);
         let floating = PlayerBar::floating(window, cx);
-        // The page and the sidebars stop above a bar along the window's foot. A floating island
-        // has none to stop them at, so they run on under it to a gutter off that foot, and the
-        // island covers all of its own height but that gutter.
         let bottom = match floating {
             true => bar_height - gutter,
             false => Pixels::ZERO,
         };
         Chrome::set_bottom(bottom, cx);
-        let corners = Chrome::sheet_corners(cx);
         let round = panel_radius(cx);
         // A cached view is laid out from the style given here and its own root
         // style is never consulted, so it can only be cached while it is in the
@@ -558,10 +492,6 @@ impl Render for Workspace {
             true => self.sidebar_right.clone().into_any_element(),
             false => self.right_panel(right, cx),
         };
-        // An island centred on the page stands over it as it is this frame, sliding with it as a
-        // sidebar comes and goes, and reaches over a sidebar only when the page is too narrow for
-        // it. One centred on the window takes the whole window for its page. A bar runs along the
-        // window's whole foot.
         let viewport = window.viewport_size().width;
         let page = self.settings.read(cx).player_bar_island_page();
         let sheet = match page {
@@ -577,13 +507,10 @@ impl Render for Workspace {
         let (start, end) = (overlay_width + left, viewport - right);
         let over = island.is_some_and(|(at, width)| at < start || at + width > end);
         Chrome::set_island_clear(island.is_some() && !over, cx);
-        let backdrop = theme.background;
         let sliding = left != left_target || right != right_target;
         let page = self.page(sliding, round, window, cx);
 
         self.frame()
-            // The ground the panels float over. The root lays none under a see-through workspace,
-            // and the title bar paints its own strip of it.
             .bg(theme.background)
             .rounded_b(foot_radius(window, cx))
             .child(
@@ -601,13 +528,8 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            // The page keeps a gutter on either side whatever stands beside it, so
-                            // a sidebar only brings the one between it and the window's edge.
                             .mx(gutter)
                             .mb(gutter)
-                            // The page lies on a pane of its own. GPUI cannot clip it to the pane's
-                            // corners, so what a page paints up to its edges takes their curve from
-                            // `Chrome::sheet_corners`.
                             .rounded(round)
                             .bg(theme.panel_fill().opacity(PAGE_FILL))
                             .when(covered, |this| this.hidden())
@@ -620,21 +542,7 @@ impl Render for Workspace {
                                 }
                             })
                             .child(page)
-                            .when(floating, |this| {
-                                // the page blurs and fades under the island, as it passes
-                                // behind it rather than through it
-                                this.child(foot_fade(
-                                    bottom * ISLAND_FADE,
-                                    bottom,
-                                    backdrop,
-                                    corners,
-                                    window,
-                                    cx,
-                                ))
-                            })
                             .child(self.swipe_cue.clone())
-                            // The pane's hairline is drawn over the page, so nothing a page paints
-                            // to its edge covers it, and takes no room from its layout.
                             .child(
                                 div()
                                     .absolute()
@@ -653,10 +561,6 @@ impl Render for Workspace {
     }
 }
 
-/// Stands a sidebar's panel, `breadth` wide, in the `shown` stretch of the row it has slid out
-/// to, `leading` for the left one. The stretch counts the `gutter` between the panel and the
-/// window's edge, and the panel holds to the end facing the page, so it slides in from past that
-/// edge and nothing has to cut it: a cut would square off its corners and its resize grip.
 fn slid(
     sidebar: AnyElement,
     shown: Pixels,

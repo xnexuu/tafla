@@ -85,7 +85,6 @@ pub(super) struct BreakItem {
     pub(super) shut: Pixels,
     /// Whether the sheet reads from the right, which puts the dots against that edge.
     pub(super) mirrored: bool,
-    /// Whether the lines around the dots stand in the middle of their column.
     pub(super) centred: bool,
     /// Whether the dots glow where sung words do.
     pub(super) glow: bool,
@@ -115,7 +114,6 @@ pub(super) struct CreditItem {
     /// The submitter line and the profile it opens.
     pub(super) submitter: Option<(SharedString, SharedString)>,
     pub(super) by: Option<SharedString>,
-    /// Whether the credit stands in the middle of the column.
     pub(super) centred: bool,
     pub(super) translation: Pixels,
 }

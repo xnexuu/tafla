@@ -309,7 +309,6 @@ impl EqualizerGraph {
             .update(cx, |equalizer, cx| equalizer.set_curve(curve, cx));
     }
 
-    /// Plays `curve`, a step of a drag made elsewhere on this screen, gliding to it.
     pub(super) fn glide(&mut self, curve: Curve, cx: &mut Context<Self>) {
         self.graph.edited(&curve);
         self.equalizer

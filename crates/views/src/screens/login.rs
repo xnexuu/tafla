@@ -21,24 +21,17 @@ use ui::{
     Theme, ThemeKind, ThemeOverrides, Themed,
 };
 
-/// How wide the sign-in card stands, how round it is and the room inside it.
 const CARD: Pixels = px(440.);
 const CARD_RADIUS: Pixels = px(48.);
 const CARD_PAD: Pixels = px(32.);
-/// How much of the card is white, over whatever colours lie behind it, and how hard it blurs
-/// them.
 const CARD_FILL: f32 = 0.82;
 const FROST: Pixels = px(40.);
-/// The app icon over the headline.
 const ICON: Pixels = px(92.);
 /// The app icon as this platform shows it, registered by the binary's asset source.
 const APP_ICON: &str = "brand/sonora.svg";
-/// The headline's size as a share of the display size, its line height and how tight its letters
-/// stand.
 const HEADLINE: f32 = 1.2;
 const HEADLINE_LEADING: f32 = 1.1;
 const TIGHT: f32 = -0.035;
-/// The provider the card offers first, with a button of its own.
 const LEAD: ProviderMark = ProviderMark::Spotify;
 /// A provider's mark in its row.
 const MARK: Pixels = px(22.);
@@ -47,24 +40,17 @@ const ROW_GAP: Pixels = px(4.);
 /// How tall the bands are where the provider list fades out at its ends when the window is
 /// too short to show it whole.
 const FADE: Pixels = px(16.);
-/// How tall everything around the open provider list stands, in list rows, which grow with the
-/// text the way it does. Each notice the card also shows takes one more. The list gets the rest
-/// of the window, and never less than `LIST_LEAST` rows of it.
 const AROUND: f32 = 8.5;
 const LIST_LEAST: f32 = 2.;
 /// How wide a sign-in choice or code dialog stands, as on the settings page.
 const DIALOG: Pixels = px(420.);
 /// How many buttons tall the sign-in choice stands, however few it lists.
 const CHOICES: f32 = 3.;
-/// The soft colours behind the card where no ambient field lies there: the ground from corner to
-/// corner, then a wash from either side. Each is a hue, a saturation and an opacity, drawn at the
-/// lightness `GROUND_LIGHT` or `GROUND_DARK` to suit the theme.
 const GROUND: [(f32, f32, f32); 2] = [(0.72, 0.62, 1.), (0.06, 0.7, 1.)];
 const WASHES: [(f32, (f32, f32, f32)); 2] = [(60., (0.49, 0.5, 0.75)), (245., (0.61, 0.75, 0.8))];
 const GROUND_ANGLE: f32 = 160.;
 const GROUND_LIGHT: f32 = 0.8;
 const GROUND_DARK: f32 = 0.24;
-/// Where along its way a wash has faded out.
 const WASH_END: f32 = 0.65;
 
 pub struct LoginView {
@@ -78,13 +64,10 @@ pub struct LoginView {
     choosing: Option<(&'static str, &'static str)>,
     /// Whether a method picked in that dialog is running, so the dialog closes once it settles.
     choice_running: bool,
-    /// Whether the listener opened the other ways in under the first provider's button.
     others: bool,
     scrollbar: Entity<Scrollbar>,
 }
 
-/// The sign-in card, built only as it is laid out, so everything in it reads the light theme it
-/// wears rather than the window's.
 #[derive(IntoElement)]
 struct LoginCard(Entity<LoginView>);
 
@@ -232,8 +215,6 @@ impl LoginView {
         cx.notify();
     }
 
-    /// The Sonora icon, the headline and the line under it saying how signing in goes or what the
-    /// screen is waiting on. The open provider list takes the icon's room.
     fn welcome(&self, status: SharedString, icon: bool, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
         div()
@@ -267,7 +248,6 @@ impl LoginView {
             )
     }
 
-    /// Starts signing in to a provider, or calls off the sign-in it is `busy` with.
     fn press(&mut self, slug: &'static str, busy: bool, cx: &mut Context<Self>) {
         match busy {
             true => self.abandon(cx),
@@ -275,7 +255,6 @@ impl LoginView {
         }
     }
 
-    /// The button of the provider the card offers first, the width of the card.
     fn lead(
         &self,
         info: &ProviderInfo,
@@ -301,7 +280,6 @@ impl LoginView {
             .on_click(cx.listener(move |this, _, _, cx| this.press(slug, busy, cx)))
     }
 
-    /// The quiet button that shows and hides the other ways in.
     fn toggle(&self, open: bool, cx: &mut Context<Self>) -> Button {
         Button::new("login-others")
             .ghost()
@@ -362,7 +340,6 @@ impl LoginView {
                 .on_click(cx.listener(move |this, _, _, cx| this.press(slug, busy, cx)))
                 .into_any_element()
         });
-        // The list stands as tall as its rows, a definite height the scroller can fill.
         let tall = theme.metrics.list_row * count as f32 + ROW_GAP * count.saturating_sub(1) as f32;
         div()
             .id("login-providers")
@@ -577,8 +554,6 @@ impl LoginView {
             .on_cancel(cx.listener(|this, _, _, cx| this.abandon(cx)))
     }
 
-    /// The providers the screen offers, each once: through the account that is signing in or
-    /// failed to, else the first one listed.
     fn offered(&self, cx: &App) -> Vec<ProviderInfo> {
         let mut providers: Vec<ProviderInfo> = Vec::new();
         for info in self.session.read(cx).providers() {
@@ -591,15 +566,11 @@ impl LoginView {
         providers
     }
 
-    /// The provider and name of the cookie paste that is up, while the sign-in asks for one.
     fn pasting(&self, state: &SessionState) -> Option<(&'static str, &'static str)> {
         self.manual_secret
             .filter(|_| matches!(state, SessionState::Authorizing(Some(SignInPrompt::Secret))))
     }
 
-    /// The card: the first provider's button, and under it the other providers and the offline
-    /// way in, folded away until they are asked for. They stand open where the first provider is
-    /// not on offer, and while one of them is signing in.
     fn card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let state = self.session.read(cx).state().clone();
@@ -668,7 +639,6 @@ impl LoginView {
             .when_some(url, |this, url| this.child(self.url_prompt(url)))
             .when_some(lead, |this, info| {
                 this.child(self.lead(&info, pending, waiting, cx))
-                    // nothing to fold away while the list has to stay open
                     .when(!forced, |this| this.child(self.toggle(open, cx)))
             })
             .when(open, |this| {
@@ -718,9 +688,7 @@ impl Render for LoginView {
             .size_full()
             .overflow_hidden()
             .when_some(radius, |this, radius| this.rounded(radius))
-            // the ambient field stays off this screen, so the backdrop is always its own
             .map(|this| this.children(backdrop(theme.is_dark(), radius)))
-            // A window too short for the card scrolls it.
             .child(
                 div()
                     .id("login-page")
@@ -758,8 +726,6 @@ impl Render for LoginView {
     }
 }
 
-/// The light theme the card wears whatever the window does, with the listener's own radius and
-/// text size.
 fn paper(cx: &App) -> Theme {
     let settings = Sonora::global(cx).settings.read(cx);
     let overrides = settings.theme_overrides();
@@ -777,8 +743,6 @@ fn paper(cx: &App) -> Theme {
     )
 }
 
-/// The layers of soft colour behind the card, deep under a dark theme and pale under a light one,
-/// so the window controls over them read either way.
 fn backdrop(dark: bool, radius: Option<Pixels>) -> Vec<Div> {
     let light = match dark {
         true => GROUND_DARK,

@@ -26,10 +26,7 @@ use super::sheet::{
 };
 use super::words::{LetterLook, Lettering, Words};
 
-/// How a row falls out of focus with its distance from the line being sung. Above 1 the lines
-/// next to it stay close to sharp, and most of the haze lies towards the edges of the view.
 const HAZE: f32 = 1.3;
-/// How much of itself a row at an edge of the view loses to the haze.
 const VEIL: f32 = 0.45;
 /// How many steps the veil of a row takes from clear to opaque: one per level of a colour
 /// channel, finer than any colour can show. A row that glides keeps its colours from one frame to
@@ -40,11 +37,7 @@ const VEIL_STEPS: f32 = 255.;
 pub(super) const HAZE_LEAST: Pixels = px(0.3);
 /// How wide the soft edge of the karaoke fill is, relative to the verse size.
 const REVEAL: f32 = 1.2;
-/// How much larger the line being sung is drawn, as a share of its resting size. Lines wrap at
-/// this size whether they are sung or not, so growing never moves a word to another row.
 const ACTIVE_VERSE_GROWTH: f32 = 0.04;
-/// How long a line takes to come into focus as it starts being sung, and to fall out of it once
-/// it is left, before the listener's pace stretches either.
 const ARRIVE: Duration = Duration::from_millis(400);
 const LEAVE: Duration = Duration::from_millis(320);
 const FULLSCREEN_VERSE_GROWTH: Pixels = px(3.);
@@ -64,7 +57,6 @@ const HAZE_STEP: Pixels = px(0.25);
 const LANDING: f32 = 0.2;
 /// How far a sung letter of a karaoke verse stands above its line, relative to the verse size.
 const LETTER_RISE: f32 = 0.07;
-/// The most it stands above it, however large the verse.
 const LETTER_RISE_MOST: f32 = 2.;
 /// The shortest time, in seconds, a word takes to rise. A word starts its rise the moment the
 /// sweep reaches it, and a syllable held longer than this stretches its rise to match.
@@ -155,7 +147,6 @@ pub(super) trait Haze: Styled + Sized {
 
 impl<E: Styled> Haze for E {}
 
-/// Where a line of lyrics stands across its column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Lean {
     Start,
@@ -163,9 +154,7 @@ pub(super) enum Lean {
     End,
 }
 
-/// Puts an element of the lyrics sheet where its line leans.
 pub(super) trait Leaning: Styled + Sized {
-    /// Aligns the text of an element that spans the column.
     fn lean_text(self, lean: Lean) -> Self {
         match lean {
             Lean::Start => self,
@@ -174,7 +163,6 @@ pub(super) trait Leaning: Styled + Sized {
         }
     }
 
-    /// Places what a flex row holds.
     fn lean_row(self, lean: Lean) -> Self {
         match lean {
             Lean::Start => self,
@@ -183,7 +171,6 @@ pub(super) trait Leaning: Styled + Sized {
         }
     }
 
-    /// Places what a flex column holds, and aligns its text with it.
     fn lean_column(self, lean: Lean) -> Self {
         match lean {
             Lean::Start => self,
@@ -196,7 +183,6 @@ pub(super) trait Leaning: Styled + Sized {
 impl<E: Styled> Leaning for E {}
 
 impl Sung {
-    /// Where a line by `voice` leans on a sheet of these lyrics.
     pub(super) fn lean(&self, voice: Voice) -> Lean {
         match (self.centred, hugs_end(voice, self.mirrored)) {
             (true, _) => Lean::Middle,
@@ -206,34 +192,26 @@ impl Sung {
     }
 }
 
-/// Where in the view a sheet holds the line it follows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Pin {
-    /// How far down the view, as a share of its height.
     share: f32,
-    /// How much of the line itself stands above that point, as a share of the line's height.
     above: f32,
 }
 
 impl Pin {
-    /// The line starts in the upper part of the view, with more of what comes than of what went.
     pub(super) const UPPER: Self = Self {
         share: 0.3,
         above: 0.,
     };
-    /// The middle of the line stands in the middle of the view.
     pub(super) const MIDDLE: Self = Self {
         share: 0.5,
         above: 0.5,
     };
 
-    /// How far below the top of a view `height` tall a line `line` tall is held.
     pub(super) fn drop(self, height: Pixels, line: Pixels) -> Pixels {
         height * self.share - line * self.above
     }
 
-    /// The room a view `height` tall needs above the first line and below one `last` tall, for
-    /// either to reach the pin.
     pub(super) fn slack(self, height: Pixels, last: Pixels) -> (Pixels, Pixels) {
         (
             height * self.share,
@@ -1347,7 +1325,6 @@ pub(super) fn ramp(at: Instant, window: &mut Window) -> f32 {
     ease_out_expo(elapsed(at, Motion::Base.span(), window))
 }
 
-/// How long a line takes to come into focus, and to fall out of it, at the listener's pace.
 pub(super) fn arrive_span() -> Duration {
     motion::paced(ARRIVE)
 }
@@ -1356,19 +1333,14 @@ pub(super) fn leave_span() -> Duration {
     motion::paced(LEAVE)
 }
 
-/// How far a line that started being sung `at` has come into focus, from 0 to 1, asking for
-/// frames while it still does.
 pub(super) fn arrival(at: Instant, window: &mut Window) -> f32 {
     settled(elapsed(at, arrive_span(), window))
 }
 
-/// How far a line left `at` has fallen out of focus, from 0 to 1, the same way.
 pub(super) fn departure(at: Instant, window: &mut Window) -> f32 {
     settled(elapsed(at, leave_span(), window))
 }
 
-/// Where a soft spring with no bounce stands `progress` of the way through its run. What little
-/// it has left at the end is too small to see.
 fn settled(progress: f32) -> f32 {
     match progress < 1. {
         true => {
@@ -1380,7 +1352,6 @@ fn settled(progress: f32) -> f32 {
     }
 }
 
-/// `spring` slowed down or hurried by the listener's pace, with the same bounce.
 pub(super) fn paced_spring(spring: SpringConfig) -> SpringConfig {
     let scale = motion::paced(Duration::from_secs(1)).as_secs_f32();
     SpringConfig::new(
@@ -1825,8 +1796,6 @@ fn wrap_fragment_widths(widths: &[Pixels], breaks: &[bool], width: Pixels) -> Ve
     rows
 }
 
-/// The scroll offset that holds the line at `item` as far below the top of the `view` as `drop`
-/// says, on a sheet that scrolls as far as `reach`.
 pub(super) fn anchored_lyrics_offset(
     view: Pixels,
     item: Pixels,
@@ -1981,7 +1950,6 @@ impl<'a> LaidRows<'a> {
         }
     }
 
-    /// Measures how far rows stand from `pin` rather than from the upper one.
     pub(super) fn held_at(mut self, pin: Pin) -> Self {
         self.pin = pin;
         self
@@ -2045,9 +2013,6 @@ impl<'a> LaidRows<'a> {
         place.travel.abs().powf(HAZE)
     }
 
-    /// How far `row` rests from the pin towards the edge of `view` that rows come in from, from 0
-    /// for the pinned line and all that went before it to 1 at that edge. The further along, the
-    /// later a row sets out as the sheet moves on.
     pub(super) fn along(&self, row: usize, view: Bounds<Pixels>, downward: bool) -> f32 {
         let Some(place) = self.place(row, view, px(0.)) else {
             return 0.;
@@ -2148,7 +2113,6 @@ pub(super) fn wordless(key: &'static str, icon: &'static str) -> gpui::AnyElemen
         .into_any_element()
 }
 
-/// Whether more than one voice sings `lines`, which then answer each other from either side.
 pub(super) fn duet(lines: &[LyricsLine]) -> bool {
     lines
         .first()
@@ -2331,7 +2295,6 @@ mod tests {
         let reach = over + rows + under - view;
         let offset = anchored_lyrics_offset(px(0.), over, Pin::MIDDLE.drop(view, first), reach);
         assert_eq!(over + offset + first / 2., view / 2.);
-        // the last line stands there with the sheet scrolled as far as it goes
         let top = over + rows - last;
         let offset = anchored_lyrics_offset(px(0.), top, Pin::MIDDLE.drop(view, last), reach);
         assert_eq!(top + offset + last / 2., view / 2.);
@@ -2587,7 +2550,6 @@ mod tests {
 
     #[test]
     fn the_last_row_sets_out_no_later_than_the_stagger_allows() {
-        // a row carried `LAG_TRAIL` of the way back trails a moving sheet by its spring's lag
         let trail = |along: f32| {
             let (frequency, ratio) = lag_spring(along).canonical();
             super::super::sheet::LAG_TRAIL * along * 2. * ratio / frequency

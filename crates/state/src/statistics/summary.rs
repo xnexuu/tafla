@@ -1,5 +1,3 @@
-//! What a stretch of listening adds up to.
-
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -12,64 +10,50 @@ use music::{ArtistRef, ItemId, Track, TrackId};
 use super::meter::counts;
 use super::period::{Bounds, Grain, Period, local};
 
-/// How many songs, artists and albums a ranking lists.
 const TOP: usize = 10;
-/// The fewest plays worth ranking.
 const ENOUGH: usize = 3;
 const HOURS: usize = 24;
 
-/// One song heard once.
 #[derive(Clone, Debug)]
 pub(super) struct Listen {
     pub(super) song: Arc<Track>,
-    /// In milliseconds since the Unix epoch.
     pub(super) started_at: i64,
     pub(super) heard: Duration,
 }
 
-/// Something in a ranking, with how much it was listened to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ranked<T> {
     pub item: T,
-    /// How many times it was played for long enough to count.
     pub plays: usize,
     pub listened: Duration,
 }
 
-/// An album in a ranking, as its songs name it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RankedAlbum {
     pub id: Option<ItemId>,
     pub name: Arc<str>,
-    /// Who the most recently heard song of it is by.
     pub artists: Arc<str>,
     pub artist_refs: Arc<[ArtistRef]>,
     pub cover: Option<Arc<str>>,
 }
 
-/// How long the listener listened on one day or in one month.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bar {
-    /// The day, or the first one of the month.
     pub from: Date,
     pub listened: Duration,
 }
 
-/// What one period adds up to.
 #[derive(Clone, Debug)]
 pub struct Summary {
     pub period: Period,
-    /// All the time music sounded, songs skipped before they counted as played included.
     pub listened: Duration,
     pub plays: usize,
     pub songs: usize,
-    /// The time listened in the same part of the period before, when the log covers all of it.
     pub before: Option<Duration>,
     pub top_songs: Vec<Ranked<Arc<Track>>>,
     pub top_artists: Vec<Ranked<ArtistRef>>,
     pub top_albums: Vec<Ranked<RankedAlbum>>,
     pub bars: Vec<Bar>,
-    /// How long the listener listened in songs started within each hour of the day.
     pub hours: [Duration; HOURS],
 }
 
@@ -78,33 +62,25 @@ impl Summary {
         self.period.grain()
     }
 
-    /// Whether too little was played to rank anything.
     pub fn scant(&self) -> bool {
         self.plays < ENOUGH
     }
 
-    /// The hour of the day with the most listening, the earlier of two alike.
     pub fn peak(&self) -> Option<usize> {
         let most = self.hours.iter().max().filter(|most| !most.is_zero())?;
         self.hours.iter().position(|hour| hour == most)
     }
 }
 
-/// Every period's summary, all as of one moment.
 #[derive(Clone, Debug)]
 pub struct Report {
     summaries: [Summary; Period::ALL.len()],
-    /// The day of the first listen.
     pub since: Option<Date>,
-    /// The day up to which the time listened is a guess made from the play history.
     pub estimated: Option<Date>,
-    /// The day it was made, which decides where every period starts.
     pub(super) today: Date,
 }
 
 impl Report {
-    /// Adds up `listens`, given newest first, as of `now`. `estimated` is when the last one of a
-    /// guessed length started.
     pub(super) fn new(listens: &[Listen], estimated: Option<i64>, now: &ZonedDateTime) -> Self {
         let zone = now.time_zone();
         let since = listens
@@ -127,8 +103,6 @@ impl Report {
     }
 }
 
-/// A ranking in the making. Whatever is added first stands for its key, so listens go in
-/// newest first.
 struct Ranking<K, T> {
     places: HashMap<K, usize>,
     ranked: Vec<Ranked<T>>,
@@ -156,8 +130,6 @@ impl<K: Hash + Eq, T> Ranking<K, T> {
         ranked.listened += heard;
     }
 
-    /// The most played, then the longest heard, then the most recent, leaving out what was only
-    /// ever skipped.
     fn top(self) -> Vec<Ranked<T>> {
         let mut ranked = self.ranked;
         ranked.retain(|ranked| ranked.plays > 0);
@@ -167,14 +139,12 @@ impl<K: Hash + Eq, T> Ranking<K, T> {
     }
 }
 
-/// What tells one artist from another: the id, or the name of one the provider gave none.
 #[derive(PartialEq, Eq, Hash)]
 enum Credit<'a> {
     Id(&'a ItemId),
     Name(&'a str),
 }
 
-/// What tells one album from another. Without an id its artists tell apart two of one name.
 #[derive(PartialEq, Eq, Hash)]
 enum Release<'a> {
     Id(&'a ItemId),
@@ -258,8 +228,6 @@ fn summarise(period: Period, listens: &[Listen], bounds: &Bounds, now: &ZonedDat
     }
 }
 
-/// Hands `add` every artist of `song` once. A song that names its artists only as one line
-/// counts for that line.
 fn credit<'a>(song: &'a Track, mut add: impl FnMut(Credit<'a>, ArtistRef)) {
     let named: Vec<&ArtistRef> = song
         .artist_refs
@@ -285,8 +253,6 @@ fn credit<'a>(song: &'a Track, mut add: impl FnMut(Credit<'a>, ArtistRef)) {
     }
 }
 
-/// The time listened in the same part of the period before, or `None` when the log began within
-/// it, since what is missing would read as listening less.
 fn before(listens: &[Listen], bounds: &Bounds) -> Option<Duration> {
     let previous = bounds.previous.as_ref()?;
     let first = listens.last()?;
@@ -378,7 +344,6 @@ mod tests {
         let albums: Vec<_> = week.top_albums.iter().map(|album| album.plays).collect();
         assert_eq!(albums, [3, 1]);
         assert_eq!((week.plays, week.songs), (4, 3));
-        // the skipped song counts for no play, but it did sound
         assert_eq!(week.listened, Duration::from_secs(385));
         assert_eq!(week.peak(), Some(11));
         assert!(!week.scant());
@@ -418,7 +383,6 @@ mod tests {
             listen(&song, monday, 12, 60),
             late,
         ]);
-        // what was heard last Friday lies past the point this week has reached
         assert_eq!(known.of(Period::Week).before, Some(Duration::from_secs(60)));
         assert_eq!(known.of(Period::All).before, None);
     }

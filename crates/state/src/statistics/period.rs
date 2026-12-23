@@ -1,28 +1,22 @@
-//! The stretches of the calendar the statistics add up, in the listener's own time zone.
-
 use std::ops::Range;
 
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp, ZonedDateTime};
 
-/// The fewest months the chart of all time shows, so a young log is not one lone bar.
 const LEAST_MONTHS: usize = 6;
 
-/// How far back the statistics look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Period {
     Week,
     Month,
     Year,
-    /// Everything since the log began.
     All,
 }
 
 impl Period {
     pub const ALL: [Self; 4] = [Self::Week, Self::Month, Self::Year, Self::All];
 
-    /// What one bar of the period's chart stands for.
     pub fn grain(self) -> Grain {
         match self {
             Self::Week | Self::Month => Grain::Day,
@@ -31,28 +25,21 @@ impl Period {
     }
 }
 
-/// What one bar of a chart adds up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grain {
     Day,
     Month,
 }
 
-/// A period as of some moment: its bounds in milliseconds since the Unix epoch, those of the
-/// same part of the period before it, and the days or months its chart shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Bounds {
     pub(super) current: Range<i64>,
-    /// The period before, up to the point this one has reached, so a week half over is held
-    /// against half a week. `None` for all time.
     pub(super) previous: Option<Range<i64>>,
-    /// The first day of each bar of the chart.
     pub(super) bars: Vec<Date>,
     grain: Grain,
 }
 
 impl Bounds {
-    /// The bounds of `period` around `now`, for a log that began at `since`.
     pub(super) fn of(period: Period, now: &ZonedDateTime, since: Date) -> Self {
         let zone = now.time_zone();
         let today = now.date();
@@ -110,7 +97,6 @@ impl Bounds {
         }
     }
 
-    /// The bar that `day` belongs to.
     pub(super) fn bar(&self, day: Date) -> Option<usize> {
         let first = *self.bars.first()?;
         let place = match self.grain {
@@ -121,12 +107,10 @@ impl Bounds {
     }
 }
 
-/// `at`, in milliseconds since the Unix epoch, on the clocks of `zone`.
 pub(super) fn local(at: i64, zone: &TimeZone) -> DateTime {
     zone.to_datetime(Timestamp::from_millisecond(at).unwrap_or_default())
 }
 
-/// When `day` begins, which is not midnight where the clocks skip it.
 fn start_of(day: Date, zone: &TimeZone) -> i64 {
     moment(day.to_datetime(jiff::civil::Time::midnight()), zone)
 }
@@ -136,8 +120,6 @@ fn moment(at: DateTime, zone: &TimeZone) -> i64 {
         .map_or(i64::MAX, |at| at.as_millisecond())
 }
 
-/// The moment `span` before `now` by the calendar, or the end of that month when it has no such
-/// day, so the 31st is held against the whole of a shorter month.
 fn reached(now: DateTime, span: Span, zone: &TimeZone) -> i64 {
     let Ok(then) = now.checked_sub(span) else {
         return i64::MIN;
@@ -157,7 +139,6 @@ fn on(day: Date, span: Span) -> Date {
     day.checked_add(span).unwrap_or(Date::MAX)
 }
 
-/// How many months after the month of `first` the month of `day` comes.
 fn months(first: Date, day: Date) -> usize {
     let count = |day: Date| i32::from(day.year()) * 12 + i32::from(day.month());
     usize::try_from(count(day) - count(first)).unwrap_or_default()
@@ -189,7 +170,6 @@ mod tests {
 
     #[test]
     fn a_week_starts_on_monday() {
-        // the 27th of December 2026 is a Sunday
         for day in [date(2026, 12, 21), date(2026, 12, 23), date(2026, 12, 27)] {
             let week = bounds(Period::Week, &at(day, 12));
             assert_eq!(
@@ -219,7 +199,6 @@ mod tests {
             Some(ms(date(2025, 1, 1), 0)..ms(date(2025, 12, 23), 15))
         );
         assert_eq!(bounds(Period::All, &now).previous, None);
-        // February has no 31st, so the whole of it counts
         assert_eq!(
             bounds(Period::Month, &at(date(2026, 3, 31), 9)).previous,
             Some(ms(date(2026, 2, 1), 0)..ms(date(2026, 3, 1), 0))
@@ -228,7 +207,6 @@ mod tests {
 
     #[test]
     fn the_clocks_changing_moves_no_midnight() {
-        // in Warsaw the 29th of March 2026 lasts 23 hours and the 25th of October 25
         let spring = bounds(Period::Week, &at(date(2026, 3, 29), 12)).current;
         assert_eq!(spring.end - spring.start, (7 * 24 - 1) * HOUR);
         let autumn = bounds(Period::Week, &at(date(2026, 10, 25), 12)).current;

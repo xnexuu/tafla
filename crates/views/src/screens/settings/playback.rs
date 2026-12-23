@@ -228,9 +228,6 @@ impl SettingsView {
         let current = self.playback.read(cx).quality().within(offers);
         let mut ladder = offers.to_vec();
         ladder.sort_by_key(|offer| offer.quality);
-        // Sonora's own Spotify player stops short of lossless, which only Soloist streams. The
-        // level is offered all the same, and picking it opens Soloist's setup, or switches
-        // Soloist back on when it is set up already.
         let soloist = self.soloist.read(cx);
         let beyond = (soloist.shown(cx) && !soloist.in_use())
             .then(|| {

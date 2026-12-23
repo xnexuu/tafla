@@ -136,9 +136,7 @@ pub(crate) struct DetailView {
     context_menu: Option<Point<Pixels>>,
     cover_viewer: Entity<CoverViewer>,
     countdown_tick: Option<Task<()>>,
-    /// Whether the table is too narrow for the names of who added each track.
     narrow: bool,
-    /// Who shares the playlist on show, the owner first, or nobody.
     people: Vec<Arc<Contributor>>,
     toolbar: Entity<Toolbar>,
     popovers: Popovers,
@@ -331,7 +329,6 @@ impl DetailView {
         cx.observe(&cover_viewer, |_, _, cx| cx.notify()).detach();
 
         let me = cx.entity();
-        // A playlist draws the toolbar of its list under its hero, and an album in the title bar.
         let toolbar = match section {
             "playlist" => Toolbar::docked(&me, "list-search", Searchable::search, cx),
             _ => Toolbar::searchable(&me, cx),
@@ -363,7 +360,6 @@ impl DetailView {
         view
     }
 
-    /// What picking a person does: the list keeps to the tracks they added.
     fn picks_person(view: WeakEntity<Self>) -> PickPerson {
         Rc::new(move |person, cx| {
             view.update(cx, |this, cx| this.keep_to(Some(person), cx))
@@ -371,7 +367,6 @@ impl DetailView {
         })
     }
 
-    /// Shows only the tracks `person` added, or everyone's again for `None`.
     fn keep_to(&mut self, person: Option<Arc<Contributor>>, cx: &mut Context<Self>) {
         self.table.update(cx, |table, cx| {
             let delegate = table.delegate_mut();
@@ -382,7 +377,6 @@ impl DetailView {
         cx.notify();
     }
 
-    /// Whether the playlist on show is one several people take part in.
     fn shared(&self, cx: &App) -> bool {
         self.detail
             .read(cx)
@@ -391,8 +385,6 @@ impl DetailView {
             || !self.people.is_empty()
     }
 
-    /// Keeps the columns, and who shares the playlist, in step with its rows and the table's
-    /// width.
     fn retune(&mut self, cx: &mut Context<Self>) {
         if self.section != "playlist" {
             return;
@@ -649,7 +641,6 @@ impl DetailView {
             })
     }
 
-    /// Gives an album's `hero` its buttons, with those there is no room for in the menu.
     fn actions(
         &self,
         hero: PageHero,
@@ -659,10 +650,6 @@ impl DetailView {
         window: &Window,
         cx: &App,
     ) -> PageHero {
-        // Buttons whose action the overflow menu also offers fold into it from the right when
-        // the row runs out of room, Download first and Shuffle last. Play and More always show.
-        // A hero beside the table leaves the room it stands in out of `width`, and always has
-        // enough of its own for the whole row.
         let folds = Page::column(window, cx) == Pixels::ZERO;
         let mut spare = match menu.is_some() && folds {
             true => {
@@ -701,7 +688,6 @@ impl DetailView {
             .actions(overflow)
     }
 
-    /// The toolbar of a playlist's list, which its hero carries.
     fn bar(
         &self,
         play: HeroPlayButton,
@@ -745,7 +731,6 @@ impl DetailView {
             })
     }
 
-    /// The faces and names of the people who share the playlist, `None` when nobody does.
     fn people_line(&self, name: SharedString, cx: &App) -> Option<PeopleLine> {
         if self.people.is_empty() {
             return None;
@@ -757,8 +742,6 @@ impl DetailView {
         })
     }
 
-    /// What opens the window of the people who share the playlist called `name`, on a service
-    /// that tells who they are.
     fn opens_people(
         &self,
         name: SharedString,
@@ -995,7 +978,6 @@ impl DetailView {
         )
     }
 
-    /// What stands under the head of a playlist's table once a search or a filter left no row.
     fn unmatched(&self, cx: &App) -> Option<Vacancy> {
         let detail = self.detail.read(cx);
         let emptied = self.section == "playlist"
@@ -1082,8 +1064,6 @@ impl Render for DetailView {
                     .pt(inset)
                     .pb(inset)
                     .headed(stage, self.header(window, cx), window, cx)
-                    // The countdown keeps its place while it is away, so the table keeps its own
-                    // and its rows are measured from the same child each frame.
                     .child(div().when_some(countdown, |this, pill| {
                         this.flex().px(inset).pb_6().child(pill)
                     }))

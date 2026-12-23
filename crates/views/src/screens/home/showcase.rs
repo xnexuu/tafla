@@ -13,25 +13,18 @@ use crate::chrome::softened;
 use crate::shared::cards;
 use crate::shared::shelves::CardRail;
 
-/// The greeting's size as a share of the display size.
 const GREETING: f32 = 1.6;
-/// How tall a poster stands, the space between two, the least one narrows to before the row
-/// drops one, and the most a row holds.
 const HEIGHT: Pixels = px(288.);
 const GAP: Pixels = px(20.);
 const LEAST: Pixels = px(270.);
 const MOST: usize = 3;
-/// How round the skeleton of a poster and the covers of the rails are.
 const POSTER_RADIUS: Pixels = px(36.);
 const COVER_RADIUS: Pixels = px(24.);
 
-/// How many posters stand across a page `width` wide.
 pub(super) fn posters(width: Pixels) -> usize {
     (((width + GAP) / (LEAST + GAP)).floor().max(1.) as usize).min(MOST)
 }
 
-/// The top of Home on a page that runs to the window's edges: a large greeting over the first of
-/// Quick picks as posters, each its cover from edge to edge.
 #[derive(IntoElement)]
 pub(super) struct Showcase {
     items: Rc<Vec<GenreItem>>,
@@ -54,7 +47,6 @@ impl Showcase {
         }
     }
 
-    /// Stands skeletons in for the posters while there are none to show yet.
     pub(super) fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -114,9 +106,6 @@ impl RenderOnce for Showcase {
     }
 }
 
-/// The rails under the posters that carry on with Quick picks from the item at `from`: what was
-/// played lately, the first `recents` of them, and the picks after it. One with nothing left to
-/// show is left out.
 pub(super) fn rails(
     items: &Rc<Vec<GenreItem>>,
     from: usize,
@@ -151,8 +140,6 @@ pub(super) fn rails(
     .collect()
 }
 
-/// What a poster of `item` says: the large words over its cover, which for a song are the album
-/// it is from, and the line under its name.
 fn words(item: &GenreItem) -> (SharedString, SharedString) {
     let (headline, caption) = match item {
         GenreItem::Track(track) => {

@@ -133,12 +133,9 @@ pub(crate) struct ItemMenu {
     playlist_scrollbar: Entity<Scrollbar>,
     playlist_search: MenuSearch,
     folder_search: MenuSearch,
-    /// The playlists last added to when the menu opened, newest first. They lead the playlists
-    /// offered, and hold still while the menu is up so no row moves under the pointer.
     recent: Rc<RefCell<Vec<String>>>,
 }
 
-/// The playlists songs were last added to, newest first.
 fn recent_playlists(cx: &App) -> Vec<String> {
     let settings = Sonora::global(cx).settings.read(cx);
     settings.filled_playlists().to_vec()
@@ -219,7 +216,6 @@ impl ItemMenu {
         {
             return self.build(tracks, None, None, None, columns, cx);
         }
-        // The provider takes out every copy of a song, so the item says so where there are more.
         let picked: HashSet<&TrackId> = ids.iter().collect();
         let copies = detail
             .read(cx)
@@ -426,7 +422,6 @@ impl ItemMenu {
         }
     }
 
-    /// The playlists `track` can go to as a menu of its own, or `None` for one no playlist takes.
     pub(crate) fn playlists_for(&self, track: &Track, cx: &App) -> Option<Menu> {
         let id = track.id.clone()?;
         let shelf = match id.is_local() {

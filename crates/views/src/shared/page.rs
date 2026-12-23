@@ -25,14 +25,9 @@ pub(crate) const TABLE_BORDER: Pixels = px(1.);
 /// the gap between two frames of a slow scroll.
 const SCROLL_HOLD: Duration = Duration::from_millis(120);
 
-/// How wide a hero standing beside its table is at most, and the space between the two.
 pub(super) const COLUMN: Pixels = px(340.);
 const COLUMN_GAP: Pixels = px(52.);
-/// How much of the window's height such a hero keeps for the text and the buttons under its
-/// cover, in covers of the usual size. A low window shrinks the cover for them.
 const COLUMN_TEXT: f32 = 1.4;
-/// How much more of it a hero that carries the toolbar of its list keeps, for the search field
-/// and the sort under the buttons.
 const COLUMN_BAR: f32 = 0.75;
 
 /// Draws the page's table once the page knows how it stands, see [`bleed`].
@@ -68,7 +63,6 @@ pub(crate) struct Page {
     frame_table: bool,
     /// The hero pinned over the top of the page.
     sticky: Option<Sticky>,
-    /// The hero that stands still in a column beside the table, see [`Page::headed`].
     beside: Option<PageHero>,
 }
 
@@ -86,8 +80,6 @@ struct Frame {
     framed: bool,
     /// Whether a hero is pinned over the page.
     pinned: bool,
-    /// Whether the frame draws its border. On a page that runs to the window's edges it only
-    /// keeps its room, and the rows' own rules are all there is.
     edged: bool,
     /// How round a framed table's top corners are.
     top: Pixels,
@@ -179,9 +171,6 @@ impl Page {
         self
     }
 
-    /// Heads a page that is about its table. A page that runs to the window's edges and is wide
-    /// enough stands `hero` still in a column beside the table, its cover large, with no `stage`
-    /// behind it. Any other pins it over the top, as [`sticky_header`](Self::sticky_header) does.
     pub(crate) fn headed(
         mut self,
         stage: Stage,
@@ -198,8 +187,6 @@ impl Page {
         }
     }
 
-    /// How much of its width a page headed with [`headed`](Self::headed) gives the hero beside
-    /// its table and the space after it, nothing while the hero is pinned over the page.
     pub(crate) fn column(window: &Window, cx: &App) -> Pixels {
         let taken = COLUMN + COLUMN_GAP;
         let room = Room::of(Chrome::page(window, cx) - taken);
@@ -315,7 +302,6 @@ impl Page {
         wanted
     }
 
-    /// What the hero standing beside the table takes of the page's width, if there is one.
     fn taken(&self, window: &Window, cx: &App) -> Pixels {
         match self.beside.is_some() {
             true => Self::column(window, cx),
@@ -323,10 +309,6 @@ impl Page {
         }
     }
 
-    /// Fits the table to the page, less what a hero beside it takes, and tells it which of its
-    /// rows show below the `covered` top of the viewport, which floating chrome and a pinned hero
-    /// take. Answers how far below that the table's top stands, which goes negative once the
-    /// table passes under them.
     fn follow_table(
         &self,
         place: usize,
@@ -393,8 +375,6 @@ impl RenderOnce for Page {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let framed = self.frame_table || Self::framed(window, cx);
         let lead = self.lead(window);
-        // The hero folds against the foot of the floating chrome rather than the window's top, so
-        // its fold is worked out below that and only drawn that much lower.
         let floats = Chrome::top(cx);
         if floats > Pixels::ZERO {
             self.scroller.style().padding.top = Some((lead + floats).into());

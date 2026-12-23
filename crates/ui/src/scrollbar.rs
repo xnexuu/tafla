@@ -18,11 +18,8 @@ use crate::tooltip::{Perch, Tipped as _};
 use crate::way_back::{Toward, WayBack};
 
 const BAR: Pixels = px(6.);
-/// How wide the thumb swells while the pointer is on the bar, and how wide a strip along the edge
-/// answers it, so a bar this thin is easy to catch.
 const BAR_HELD: Pixels = px(11.);
 const HIT: Pixels = px(16.);
-/// How long the swell takes.
 const SWELL: Duration = Duration::from_millis(180);
 /// The thickness of the tick that marks the playing row.
 const TICK: Pixels = px(2.);
@@ -36,9 +33,7 @@ const TICK_GROUP: &str = "scrollbar-tick";
 /// How many screens long a region must be before it marks the playing row, since a shorter one
 /// reaches the row in a flick of the wheel.
 const TICK_SCREENS: f32 = 3.;
-/// How many screens long a region must be before a button leads back to the playing row.
 const WAY_BACK_SCREENS: f32 = 1.5;
-/// How far that button floats above whatever covers the region's foot.
 const WAY_BACK_LIFT: Pixels = px(12.);
 /// How far the bar's hit area reaches past the region's side edge.
 pub(crate) const REACH: Pixels = px(2.);
@@ -175,13 +170,10 @@ pub struct RowMarker {
     pub covered_top: Pixels,
     /// How much of the bottom of the region chrome such as a see-through player bar covers.
     pub covered_bottom: Pixels,
-    /// Whether a button floats over the region that leads back to the row while it is off screen.
     pub way_back: bool,
 }
 
 impl RowMarker {
-    /// Which way the row lies from what a region scrolled to `offset` shows of itself in
-    /// `viewport`, or `None` while the row is in sight.
     fn toward(&self, offset: Pixels, viewport: Pixels) -> Option<Toward> {
         Toward::of(
             self.center,
@@ -208,7 +200,6 @@ pub struct Scrollbar {
     passive: bool,
     /// The playing row a table asked to mark, if any.
     marker: Option<RowMarker>,
-    /// The light over the playing row once the region has been taken to it.
     flash: Flash,
     track_inset: Pixels,
     /// How far the thumb stands in from the region's side edge.
@@ -225,7 +216,6 @@ pub struct Scrollbar {
     woken: Instant,
     /// How far the bar has faded in, springing towards shown while it is awake.
     fade: Sprung,
-    /// How far the thumb has swollen under the pointer, from 0 to 1.
     swell: Sprung,
     glide: Glide,
     following: bool,
@@ -348,8 +338,6 @@ impl Scrollbar {
         self
     }
 
-    /// Glides on `spring` from the next aim on, for a region whose glide follows the listener's
-    /// pace.
     pub fn set_spring(&mut self, spring: SpringConfig) {
         self.glide.set_spring(spring);
     }
@@ -459,8 +447,6 @@ impl Scrollbar {
         self.following = true;
     }
 
-    /// Takes the region to the playing row, `goal` down from its top, and flashes the row once it
-    /// is there. It glides, or lands at once under reduced motion.
     pub fn go_to_playing(&mut self, goal: Pixels, window: &mut Window, cx: &mut Context<Self>) {
         self.stirred();
         match cx.reduce_motion() {
@@ -474,8 +460,6 @@ impl Scrollbar {
         cx.notify();
     }
 
-    /// How lit the playing row is after [`Self::go_to_playing`], or `None` while it is not. The
-    /// view that draws the row asks once a frame, and draws again while this answers a level.
     pub fn flash(&mut self, cx: &App) -> Option<f32> {
         self.flash.level(self.glide.gliding(), cx)
     }
@@ -1289,12 +1273,9 @@ impl Render for Scrollbar {
             .children(mark);
 
         match way_back {
-            // The button floats over the region the bar stands in, so the two share a box as
-            // large as the region, which takes no pointer of its own.
             Some(way_back) => div()
                 .absolute()
                 .inset_0()
-                // Deferred so it stands over whatever a page fades out along its foot.
                 .child(deferred(way_back))
                 .child(strip)
                 .into_any_element(),

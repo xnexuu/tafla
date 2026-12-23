@@ -12,7 +12,6 @@
 #endif
 ; x64compatible for the x64 build, arm64 for the ARM one
 #define Arch GetEnv("SONORA_ARCH")
-; Tafla-Setup for the x64 build, Tafla-Setup-arm64 for the ARM one
 #define SetupName GetEnv("SONORA_SETUP")
 
 [Setup]
@@ -36,7 +35,6 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=commandline
 WizardStyle=modern dark windows11 hidebevels
 WizardSizePercent=115
-; The app's own colours behind every page, with its mark in the corner
 WizardBackColor=#0c1024
 WizardBackImageFile=setup-back.png
 WizardImageFile=
@@ -271,7 +269,6 @@ Root: HKA; Subkey: "Software\Classes\Tafla.m3u8\DefaultIcon"; ValueType: string;
 Root: HKA; Subkey: "Software\Classes\Tafla.m3u8\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: string; ValueName: ".m3u8"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Tafla\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m3u8"; ValueData: "Tafla.m3u8"; Flags: uninsdeletevalue
-; tafla, which no other app claims, so Tafla owns the scheme outright
 Root: HKA; Subkey: "Software\Classes\tafla"; ValueType: string; ValueName: ""; ValueData: "URL:Tafla Link"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\tafla"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\tafla\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"

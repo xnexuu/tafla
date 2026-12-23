@@ -43,7 +43,6 @@ pub enum Section {
     Playback,
     Navigation,
     View,
-    /// Shortcuts heard while another app has the keyboard.
     System,
 }
 
@@ -81,27 +80,18 @@ enum Scope {
     /// Only where no text field, list, menu, form, search or powerbar has the keys, so the page
     /// keeps its own use of arrow keys. Keys a list takes for moving through rows stay with it.
     Browsing,
-    /// Everywhere on the desktop, whichever app is in front. The system listens for the key, so
-    /// it takes no binding in the app.
     #[cfg_attr(not(windows), allow(dead_code))]
     System,
 }
 
-/// The id of the shortcut that brings the window forward with the quick search open. It has no
-/// key until the listener gives it one, and only Windows has it.
 pub const SUMMON: &str = "summon-powerbar";
 
-/// What became of the last key the system was asked to listen for, which settings show beside
-/// the shortcut.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SystemKey {
-    /// No key is set.
     #[default]
     Off,
     Heard,
-    /// Another app, or the system itself, already has the key.
     Taken,
-    /// The system cannot listen for the key at all.
     Refused,
 }
 
@@ -153,13 +143,10 @@ impl Shortcut {
             .collect()
     }
 
-    /// Whether the system listens for the shortcut whichever app is in front.
     pub fn system(&self) -> bool {
         self.scope == Scope::System
     }
 
-    /// Whether `keystroke` can be the shortcut's key. One the system listens for is taken from
-    /// every other app, so it needs Ctrl, Alt or the system's own key held.
     pub fn accepts(&self, keystroke: &str) -> bool {
         !self.system() || !plain(keystroke)
     }
@@ -601,7 +588,6 @@ fn same(left: &str, right: &str) -> bool {
     }
 }
 
-/// Whether `keystroke` holds no modifier that makes it a command, so it would type into a field.
 fn plain(keystroke: &str) -> bool {
     !keystroke
         .split('-')

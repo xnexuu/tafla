@@ -28,35 +28,26 @@ use crate::shared::adaptive;
 
 /// How many colours make up the field.
 const COLORS: usize = 5;
-/// The colours of the field in the order the shader lays them down, then its stage.
 const PAINTS: usize = COLORS + 1;
-/// How the field looks behind fullscreen, under black that holds lyrics readable over it.
 const VIVID: Mood = Mood {
     veil: 0.55,
     saturation: 0.6,
     red: 0.45,
     least: 0.,
 };
-/// How the field looks behind the workspace, where it is on screen all day: veiled halfway into
-/// the page colour and never glaring, reds least of all.
 const CALM: Mood = Mood {
     veil: 0.36,
     saturation: 0.55,
     red: 0.36,
     least: 0.,
 };
-/// `CALM` under a light theme, a stronger veil over colours lifted clear of grey.
 const CALM_LIGHT: Mood = Mood {
     veil: 0.65,
     least: 0.5,
     ..CALM
 };
-/// How far around the colour wheel from pure red a hue still counts as partly red.
 const RED_REACH: f32 = 1. / 9.;
-/// The contrast the theme's text keeps against every colour of the field behind the workspace,
-/// a panel's white included. Secondary text, which is dimmer, then still clears 4.5.
 const READABLE: f32 = 6.8;
-/// How far `readable` moves a colour's lightness per try.
 const READABLE_STEP: f32 = 0.01;
 /// Time constant of the exponential ease onto a new palette, in seconds. The
 /// field lands within a few percent of the target after about three of these.
@@ -77,21 +68,13 @@ const WASH_TICKS: u32 = 4;
 /// counts as done.
 const SETTLED: f32 = 1. / 255.;
 
-/// How strongly the field shows its colours. The veil is folded into the colours rather than
-/// painted as a sheet of its own, which over an opaque field is the same picture and leaves a
-/// see-through window's alpha alone.
 struct Mood {
-    /// How far every colour is mixed into the ground it lies on.
     veil: f32,
-    /// The most saturation a colour keeps, and the most a pure red does.
     saturation: f32,
     red: f32,
-    /// The least lightness a colour starts from.
     least: f32,
 }
 
-/// The flowing colour field. One sits behind the whole window, and a preview can hold another of
-/// its own made with `Ambient::framed`.
 pub(crate) struct Ambient {
     /// How far the drift has run, in seconds. It only moves while the field drifts, so a field
     /// that stood still picks up from where it stopped.
@@ -110,7 +93,6 @@ pub(crate) struct Ambient {
     washing: bool,
     /// Whether a wait for the next drift frame is already running.
     pacing: Option<Task<()>>,
-    /// Whether the window shows fullscreen, where the field is stronger than behind the workspace.
     fullscreen: bool,
     /// The palette of the cover a framed field follows, `None` for the one behind the window.
     framed: Option<Sampled>,
@@ -205,10 +187,6 @@ impl Ambient {
         }
     }
 
-    /// Follows the window into or out of fullscreen. A field that stays behind both shells washes
-    /// from one look into the other. One that only now comes into view lands its colours outright,
-    /// so entering fullscreen never washes in from whatever played before, and its drift picks up
-    /// where it stood when the field was last drawn, whatever time passed unseen.
     pub(crate) fn set_fullscreen(&mut self, fullscreen: bool, cx: &mut Context<Self>) {
         self.fullscreen = fullscreen;
         if fullscreen && !live(cx) {
@@ -219,7 +197,6 @@ impl Ambient {
         cx.notify();
     }
 
-    /// The colours to show for `theme`, veiled the way the place the field lies in asks for.
     fn paints(&self, theme: &Theme, cx: &App) -> [Hsla; PAINTS] {
         let page = Hsla {
             a: 1.,
@@ -235,8 +212,6 @@ impl Ambient {
             .read(cx)
             .theme_variant()
             .is_some();
-        // A cover leaves no bare stage, or the field would stand in dark pools between its
-        // colours. A theme file's own page colour is the stage it was drawn for.
         let (colors, stage) = match owned {
             true => (house(theme), page),
             false => {
@@ -251,8 +226,6 @@ impl Ambient {
         layered(colors, stage).map(|color| readable(veiled(color, page, mood), page, theme))
     }
 
-    /// Whether the field lies behind the workspace, where it follows the theme, rather than under
-    /// the black of fullscreen or in a preview of it.
     fn calm(&self, cx: &App) -> bool {
         self.framed.is_none() && !self.fullscreen && live(cx)
     }
@@ -434,15 +407,10 @@ impl Render for Ambient {
                 0.
             }
         };
-        // Behind fullscreen alone the field stands in for the page rather than sitting on it, so
-        // it carries the window's own opacity and `Root` paints no background beneath it. A field
-        // under the whole window is what makes it opaque.
         let clarity = match theme.transparent && !live(cx) {
             true => theme.background.a,
             false => 1.,
         };
-        // The field reaches into the corners the chrome or its frame rounds, and gpui clips to
-        // neither, so it takes that radius itself.
         let radius = match self.framed {
             None => window_radius(window, cx),
             Some(_) => Some(cx.theme().radius),
@@ -523,7 +491,6 @@ pub(crate) fn shown(cx: &App) -> bool {
     Sonora::global(cx).settings.read(cx).ambient()
 }
 
-/// Whether the field lies under the whole window, the workspace included.
 fn live(cx: &App) -> bool {
     Sonora::global(cx).settings.read(cx).live_field()
 }
@@ -539,16 +506,11 @@ fn window_radius(_window: &Window, _cx: &App) -> Option<Pixels> {
     None
 }
 
-/// The colours in the order the field lays them down, the runner-up last, then the stage. Each
-/// pool covers the ones under it, so drawn third it sank beneath the two shadows and a cover's
-/// second colour barely showed.
 fn layered(colors: [Hsla; COLORS], stage: Hsla) -> [Hsla; PAINTS] {
     let [base, highlight, second, shadow, deep] = colors;
     [base, highlight, shadow, deep, second, stage]
 }
 
-/// The field's colours out of a theme file's own: pools of its selection sinking into its page,
-/// lit by a little of its primary. They come in the order `Ambient::colors` gives them.
 fn house(theme: &Theme) -> [Hsla; COLORS] {
     let opaque = |color: Hsla| Hsla { a: 1., ..color };
     let pool = opaque(theme.selection);
@@ -562,7 +524,6 @@ fn house(theme: &Theme) -> [Hsla; COLORS] {
     ]
 }
 
-/// `color` held to the saturation `mood` allows and mixed into `ground` by its veil.
 fn veiled(color: Hsla, ground: Hsla, mood: &Mood) -> Hsla {
     let hue = color.h.rem_euclid(1.);
     let redness = (1. - hue.min(1. - hue) / RED_REACH).max(0.);
@@ -575,9 +536,6 @@ fn veiled(color: Hsla, ground: Hsla, mood: &Mood) -> Hsla {
     ui::mix(held, ground, mood.veil)
 }
 
-/// `color` moved towards the lightness of the `page` until the theme's text reads on it, under a
-/// panel's white as well as bare. It stops at the page's own lightness, since a theme file whose
-/// text is faint on its own page would otherwise drain the field of colour.
 fn readable(mut color: Hsla, page: Hsla, theme: &Theme) -> Hsla {
     let panel = theme.panel_fill();
     let reads = |color: Hsla| {

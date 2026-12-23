@@ -30,8 +30,6 @@ use std::time::{Duration, Instant};
 const FILE_PREFIX: &str = "file://";
 
 const FALLBACK_ICON: &str = "icons/music.svg";
-/// The tile that stands for the favorites, the one cover the app draws itself: its colours from
-/// corner to corner and the angle they run at.
 const ACCENT_TILE: [u32; 2] = [0xe3a6e6, 0x3f6ff0];
 const ACCENT_ANGLE: f32 = 145.;
 /// How much of a veiled cover its glyph spans, and the least it may be.
@@ -1599,7 +1597,6 @@ fn refined<T: Styled + InteractiveElement>(mut element: T, mut caller: Interacti
     element
 }
 
-/// Lays the favorites' colours over a blank tile.
 fn accented(tile: Div) -> Div {
     let [from, to] = ACCENT_TILE;
     tile.bg(linear_gradient(

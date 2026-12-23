@@ -1,7 +1,3 @@
-//! The people who share a playlist: the line of their faces and names under its title, and the
-//! window that lists every one of them, narrows the page to what one added and leaves a playlist
-//! of someone else's.
-
 use std::sync::Arc;
 
 use gpui::accesskit::Role;
@@ -27,21 +23,14 @@ use crate::shared::person_row::person_row;
 use crate::shared::tracks::PickPerson;
 use crate::shared::trouble;
 
-/// How many faces the line under a title stacks, how large they are beside its text and how much
-/// of a face the next one covers.
 const FACES: usize = 4;
 const FACE: f32 = 1.6;
 const OVERLAP: f32 = 0.3;
-/// How thick the ring that parts one face from the one under it is.
 const RING: Pixels = px(1.5);
-/// How many covers wide the window is.
 const WIDTH: f32 = 3.;
-/// How many rows stand in for the people while they are read.
 const PENDING: usize = 3;
 const PENDING_NAME: Pixels = px(140.);
 
-/// Who shares the playlist `detail` shows, as far as its rows tell: its owner, then whoever
-/// added tracks to it, the most first. It is empty for a playlist nobody else takes part in.
 pub(crate) fn sharers(detail: &Detail) -> Vec<Arc<Contributor>> {
     let owner = detail.header().and_then(|header| header.owner.as_ref());
     let adders = detail
@@ -66,7 +55,6 @@ fn ranked<'a>(
         return Vec::new();
     }
     let owns = |person: &Contributor| owner.is_some_and(|owner| owner.id == person.id);
-    // an owner who added nothing takes part all the same
     if let Some(owner) = owner
         && !found.iter().any(|(person, _)| owns(person))
     {
@@ -76,8 +64,6 @@ fn ranked<'a>(
     found.into_iter().map(|(person, _)| person).collect()
 }
 
-/// The faces and the names of the people who share a playlist, on one line of its hero. Given
-/// something to open it is a button.
 #[derive(IntoElement)]
 pub(crate) struct PeopleLine {
     people: Vec<Arc<Contributor>>,
@@ -103,8 +89,6 @@ impl RenderOnce for PeopleLine {
         let text = theme.text(Text::Small);
         let size = snapped(text * FACE, window);
         let names = names(&self.people);
-        // The faces stand taller than the line they are on and hand the difference back, so the
-        // hero keeps the height its text gives it.
         let outer = size + snapped(RING, window) * 2.;
         let spill = ((outer - window.pixel_snap(text * LEADING)) / 2.).max(Pixels::ZERO);
         let line = div()
@@ -129,7 +113,6 @@ impl RenderOnce for PeopleLine {
     }
 }
 
-/// The names of the first two people and how many more there are.
 fn names(people: &[Arc<Contributor>]) -> SharedString {
     match people {
         [] => SharedString::default(),
@@ -148,9 +131,6 @@ fn names(people: &[Arc<Contributor>]) -> SharedString {
     }
 }
 
-/// The first faces of `people`, each `size` across and partly over the one before it, ringed in
-/// `ring`, the colour behind them. They are placed by hand, since flex layout leaves a negative
-/// margin out of its width.
 fn stack(
     people: &[Arc<Contributor>],
     size: Pixels,
@@ -179,20 +159,15 @@ fn stack(
         }))
 }
 
-/// The playlist the window is open for.
 #[derive(Clone)]
 struct Subject {
     playlist: ItemId,
     name: SharedString,
 }
 
-/// The window that lists the people of a playlist. It is one window-wide entity, drawn by the
-/// root over whichever shell is up. `state::PlaylistMembers` reads the people and leaves.
 pub(crate) struct ParticipantsWindow {
     subject: Option<Subject>,
-    /// Narrows the playlist's page to what one of them added.
     pick: Option<PickPerson>,
-    /// The name of the playlist being left, for the toast that says how it went.
     leaving: SharedString,
     members: Entity<PlaylistMembers>,
     focus: ModalFocus,
@@ -208,7 +183,6 @@ impl ParticipantsWindow {
             let members = Sonora::global(cx).playlist_members.clone();
             let window = cx.new(|cx| {
                 cx.observe(&members, |this: &mut Self, members, cx| {
-                    // The people go once the account signs out or the playlist is left.
                     let held = members.read(cx).playlist().cloned();
                     if this.subject.as_ref().map(|subject| &subject.playlist) != held.as_ref() {
                         this.subject = None;
@@ -239,8 +213,6 @@ impl ParticipantsWindow {
         cx.global::<Installed>().0.clone()
     }
 
-    /// Whether anything can tell who takes part in `playlist`, and so whether to offer the
-    /// window.
     pub(crate) fn offered(playlist: &ItemId, cx: &App) -> bool {
         Sonora::global(cx)
             .playlist_members
@@ -248,8 +220,6 @@ impl ParticipantsWindow {
             .available(playlist, cx)
     }
 
-    /// Opens the window on the people of `playlist`, called `name`. `pick` runs with the one the
-    /// listener picks to see only their tracks.
     pub(crate) fn open(
         playlist: ItemId,
         name: SharedString,
@@ -258,7 +228,6 @@ impl ParticipantsWindow {
         cx: &mut App,
     ) {
         Self::entity(cx).update(cx, |this, cx| {
-            // people read before stay up while they are read again, since tracks come and go
             this.members.update(cx, |members, cx| {
                 match members.playlist() == Some(&playlist) {
                     true => members.reload(cx),
@@ -279,7 +248,6 @@ impl ParticipantsWindow {
         cx.notify();
     }
 
-    /// Asks before leaving the playlist, since only a new invitation brings the listener back.
     fn ask_to_leave(&mut self, cx: &mut Context<Self>) {
         let Some(subject) = self.subject.clone() else {
             return;
@@ -308,8 +276,6 @@ impl ParticipantsWindow {
         );
     }
 
-    /// The way out of someone else's playlist: leaving it, or its page on the service where
-    /// leaving it is not offered here. The listener's own playlist has none.
     fn way_out(
         &self,
         subject: &Subject,
@@ -349,8 +315,6 @@ impl ParticipantsWindow {
         )
     }
 
-    /// One person: their face, their name and role, how much they added and the way to their
-    /// profile. A press shows only their tracks.
     fn row(
         &self,
         member: &PlaylistMember,
@@ -421,7 +385,6 @@ impl ParticipantsWindow {
                         navigate(profile.clone(), cx);
                     })),
             );
-        // nobody's list of nothing is worth showing
         let Some(pick) = self.pick.clone().filter(|_| member.added > 0) else {
             return row.role(Role::ListItem).into_any_element();
         };
@@ -437,7 +400,6 @@ impl ParticipantsWindow {
             .into_any_element()
     }
 
-    /// The people as rows, stepped out so their faces line up with the title above them.
     fn list(&self, subject: &Subject, found: &Participants, cx: &mut Context<Self>) -> AnyElement {
         let pad = cx.theme().metrics.pad;
         let muted = cx.theme().muted_foreground;
@@ -475,7 +437,6 @@ impl ParticipantsWindow {
             .into_any_element()
     }
 
-    /// Rows standing in for the people while they are read.
     fn pending(&self, cx: &App) -> AnyElement {
         let theme = *cx.theme();
         div()
@@ -547,8 +508,6 @@ impl Render for ParticipantsWindow {
     }
 }
 
-/// The Fluent key of what someone is to the playlist. Someone the service no longer names is
-/// still a contributor while their tracks are there, and unnamed otherwise.
 fn role_key(member: &PlaylistMember) -> Option<&'static str> {
     match member.role {
         MemberRole::Owner => Some("participants-creator"),
@@ -559,7 +518,6 @@ fn role_key(member: &PlaylistMember) -> Option<&'static str> {
     }
 }
 
-/// What a toast says about how leaving a playlist went.
 fn said(outcome: &Result<Departure, String>) -> (Outcome, &'static str) {
     match outcome {
         Ok(Departure::Left) => (Outcome::Done, "toast-playlist-left"),

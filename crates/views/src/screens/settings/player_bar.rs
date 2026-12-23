@@ -13,7 +13,6 @@ use super::{Group, Row, SettingsView, Slot};
 /// How much of the page a transparent bar's miniature lets through. The real bar is far more
 /// solid, but at a thumbnail's size only a thin fill shows that the page runs on under it.
 const SEE_THROUGH: f32 = 0.55;
-/// The border an option card draws around its miniature.
 const CARD_EDGE: Pixels = px(1.);
 
 impl SettingsView {
@@ -344,8 +343,6 @@ fn sketch(
             ))
     });
 
-    // The card does not clip to its corners, and a bar this short could not round its own as far
-    // as the card does, so the whole miniature is cut to the curve inside the card's border.
     div()
         .relative()
         .size_full()

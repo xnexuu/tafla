@@ -80,7 +80,6 @@ struct RowLook {
     recommended: bool,
     /// Whether the row is part of the picked selection, which a drag moves together.
     picked: bool,
-    /// How lit the row is after the way back led to it.
     flash: Option<f32>,
 }
 
@@ -352,8 +351,6 @@ impl QueuePanel {
             )
     }
 
-    /// The songs a playlist made of the queue holds: the one playing and those to come, each
-    /// once. Local files and stations stay out, since no streamed playlist takes them.
     fn kept_tracks(&self, cx: &App) -> Vec<TrackId> {
         let mut seen = HashSet::new();
         self.queue_tracks(cx)
@@ -361,7 +358,6 @@ impl QueuePanel {
             .collect()
     }
 
-    /// Whether the queue has a song `kept_tracks` would keep and an account to keep it on.
     fn savable(&self, cx: &App) -> bool {
         let session = Sonora::global(cx).session.read(cx);
         session.client_of(Shelf::Streaming).is_some() && self.queue_tracks(cx).next().is_some()
@@ -808,8 +804,6 @@ impl QueuePanel {
         )
     }
 
-    /// The way back to the now-playing row while it is out of sight, or to the top while nothing
-    /// is playing, once the queue has drifted far enough from it to want one.
     pub(super) fn recall(&self, window: &Window, cx: &App) -> Option<Div> {
         let sections = self.playback.read(cx).shown_queue(cx).sections;
         let goal = self.resting_offset(&sections, window, cx)?;
@@ -837,7 +831,6 @@ impl QueuePanel {
         };
 
         let perch = self.panel.raise_perch(perch, cx);
-        // At the panel's right edge the way back also stands clear of the fullscreen corner.
         Some(match self.panel.bar_clearance {
             clearance if sections.current && clearance > Pixels::ZERO => {
                 perch.bottom(clearance + cx.theme().metrics.pad * 1.5)

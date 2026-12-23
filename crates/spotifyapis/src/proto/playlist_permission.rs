@@ -1,8 +1,3 @@
-//! Who may see and change a playlist, member by member.
-//!
-//! The messages follow `playlist_permission.proto` as librespot extracted it from Spotify's
-//! desktop client. The routes are the ones Spotify's own clients call.
-
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -14,7 +9,6 @@ use crate::{Session, http};
 
 const ENDPOINT: &str = "/playlist-permission/v1/playlist";
 
-/// The members of a playlist by username. Its owner is not among them.
 #[derive(prost::Message)]
 pub struct GetMemberPermissionsResponse {
     #[prost(map = "string, message", tag = "1")]
@@ -23,13 +17,10 @@ pub struct GetMemberPermissionsResponse {
 
 #[derive(PartialEq, prost::Message)]
 pub struct Permission {
-    // #[prost(bytes = "bytes", optional, tag = "1")]
-    // pub revision: Option<Bytes>,
     #[prost(enumeration = "PermissionLevel", optional, tag = "2")]
     pub permission_level: Option<i32>,
 }
 
-/// What a member may do with a playlist. A level this build does not know reads as `Unknown`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, prost::Enumeration)]
 pub enum PermissionLevel {
     Unknown = 0,
@@ -40,8 +31,6 @@ pub enum PermissionLevel {
 }
 
 impl Session {
-    /// Reads the members of a playlist. Spotify answers with an empty body when it lists none,
-    /// which it also does for somebody else's playlist the account is no member of.
     pub async fn playlist_member_permissions(
         &self,
         id: &str,
@@ -50,9 +39,6 @@ impl Session {
         http::get(self, &path, http::proto_headers(http::PROTOBUF)).await
     }
 
-    /// Takes the signed-in account out of a playlist it is a member of. It is sent once, to one
-    /// host, and never again on a failure. Spotify also answers with success for an account that
-    /// was no member, so the caller checks the playlist's capabilities before and after.
     pub async fn cancel_playlist_membership(&self, id: &str) -> Result<()> {
         let headers = header::HeaderMap::from_iter([
             (
@@ -86,7 +72,6 @@ mod tests {
 
     #[test]
     fn members_decode_from_the_wire() {
-        // two map entries, each a username and a permission with a revision and a level
         let body: &[u8] = &[
             0x0a, 0x0d, 0x0a, 0x03, b'a', b'n', b'n', 0x12, 0x06, 0x0a, 0x02, 0x34, 0xc5, 0x10,
             0x03, // ann, CONTRIBUTOR

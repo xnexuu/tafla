@@ -17,19 +17,13 @@ const KEY: &str = "sessions";
 /// How many faces the Members item shows, and how much of a small control each one fills.
 const MEMBER_FACES: usize = 3;
 const MEMBER_FACE: f32 = 0.7;
-/// The key of the popover the away strip opens, beside the button's own.
 const AWAY_KEY: &str = "away";
-/// How tall the away strip stands. It fits between the classic bar's controls and its foot.
 pub(crate) const STRIP_HEIGHT: Pixels = px(22.);
-/// The room the strip needs for its icon alone, for the device's name beside it and for the
-/// button that plays here after the name. It grows no wider than `STRIP_MAX`.
 const STRIP_ICON: Pixels = px(32.);
 const STRIP_NAMED: Pixels = px(130.);
 const STRIP_WHOLE: Pixels = px(250.);
 const STRIP_MAX: Pixels = px(380.);
-/// What the button that plays here takes of the strip.
 const STRIP_HERE: Pixels = px(90.);
-/// How strongly the strip's ground takes the primary colour.
 const STRIP_GROUND: f32 = 0.12;
 
 /// The player bar's Sessions button, for listening elsewhere and together: the account's other
@@ -44,23 +38,16 @@ pub(crate) struct SessionsButton {
     jams: SubmenuState,
     /// Turns the button's icon while playback is being handed to another device.
     spin: Spin,
-    /// Turns the away strip's loader during the same handoff.
     strip_spin: Spin,
 }
 
-/// How much of the away strip fits the room it is given.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Strip {
-    /// The device's icon alone.
     Icon,
-    /// The icon and the line naming the device, `width` at most, with the button that plays here
-    /// when `here`.
     Named { width: Pixels, here: bool },
 }
 
 impl Strip {
-    /// What stands in `room`, or `None` when not even the icon does. `can_here` says whether
-    /// there is a button that plays here to make room for.
     fn fitting(room: Pixels, can_here: bool) -> Option<Self> {
         if room < STRIP_ICON {
             return None;
@@ -97,9 +84,6 @@ impl SessionsButton {
         self.popovers.shows(KEY)
     }
 
-    /// The strip that says which other device plays, or is being handed playback, in `room` at
-    /// most. It opens the same menu as the button. `None` while music plays on this computer or
-    /// there is no room. A Soloist player is this computer, so it never raises the strip.
     pub(crate) fn away_strip(
         &mut self,
         room: Pixels,
@@ -116,13 +100,11 @@ impl SessionsButton {
             .filter(|_| state.available())
             .map(|device| (device.name.clone(), device.kind));
         let connecting = connecting.is_some();
-        // Soloist is no transfer target, so there playback is fetched back rather than sent.
         let fetches = state.observes();
         let can_here = match fetches {
             true => state.away().is_some(),
             false => state.can_transfer_here(),
         };
-        // An icon alone would only repeat the button beside it, which shows the same device.
         let doubled = Sonora::global(cx)
             .settings
             .read(cx)
@@ -132,7 +114,6 @@ impl SessionsButton {
             Strip::fitting(room, can_here).filter(|strip| !(doubled && *strip == Strip::Icon));
         let Some(((name, kind), strip)) = shown.zip(fitting) else {
             self.strip_spin.stop();
-            // a menu left open on a strip that went would reopen with the next one
             if self.popovers.shows(AWAY_KEY) {
                 self.popovers.close();
             }
@@ -209,10 +190,7 @@ impl SessionsButton {
         )
     }
 
-    /// Everything the menu lists: the devices, the Jam, the people and the Sonora Session.
     fn menu_items(&mut self, window: &Window, cx: &App) -> Vec<MenuItem> {
-        // An item of the submenu closes the whole menu with the pointer still over it, which
-        // the submenu never hears of, so it would come back open the next time.
         if !self.popovers.shows(KEY) && !self.popovers.shows(AWAY_KEY) {
             self.jams.reset();
         }

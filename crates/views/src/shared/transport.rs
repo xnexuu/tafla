@@ -8,11 +8,8 @@ use ui::{ActiveTheme as _, Button, Side};
 use crate::chrome::NextPeek;
 use crate::shared::ambient;
 
-/// How large the play button of a player bar's transport stands, as a share of a control's height.
 pub(crate) const PLAY_SIDE: f32 = 1.25;
-/// How much of that button its glyph takes, so play stands out from the buttons around it.
 const PLAY_GLYPH: f32 = 0.65;
-/// How far that glyph fades while the button is off, as `ui::Button` fades its own.
 const PLAY_FADED: f32 = 0.55;
 
 /// The heart that shows whether `track` is saved. A click toggles the track shown at click time.
@@ -111,7 +108,6 @@ impl Transport {
         self
     }
 
-    /// Stands `peek` in for the next button, which it draws with a look ahead at the queue.
     pub(crate) fn peek(mut self, peek: &Entity<NextPeek>) -> Self {
         self.peek = Some(peek.clone());
         self
@@ -127,7 +123,6 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
-    /// Whether moving on to the next song waits as well.
     pub(crate) fn holds_next(&self) -> bool {
         self.moving_on
     }

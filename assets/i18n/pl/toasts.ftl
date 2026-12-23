@@ -113,7 +113,6 @@ toast-nothing-available = Żadnego z tych utworów nie można streamować
 toast-playback-stopped = Odtwarzanie zatrzymane, bo kilku kolejnych utworów nie udało się odtworzyć
 toast-track-timed-out = Przekroczono czas oczekiwania na { $name }. Sprawdź połączenie
 toast-playback-timed-out = Odtwarzanie zatrzymane, bo kilku kolejnych utworów nie udało się odtworzyć. Ostatni przekroczył czas oczekiwania, więc sprawdź połączenie
-# Only SoundCloud turns Tafla down this way, and only on Windows and macOS
 toast-track-unverified = SoundCloud nie pozwala Tafli odtworzyć { $name } w systemach Windows i macOS
 toast-playback-unverified = Odtwarzanie zatrzymane. SoundCloud nie pozwala Tafli odtwarzać tych utworów w systemach Windows i macOS
 toast-widevine-failed = Odtwarzanie nie powiodło się

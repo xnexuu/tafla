@@ -205,7 +205,6 @@ pub(super) struct PreviewFrame {
 }
 
 impl PreviewFrame {
-    /// How round the frame's corners are.
     pub(super) fn radius(cx: &App) -> Pixels {
         cx.theme().radius
     }

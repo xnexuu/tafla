@@ -21,8 +21,6 @@ use crate::shared::trouble;
 
 /// How many results the powerbar lists, taken from the top of the ranked search.
 const MAX_HITS: usize = 8;
-/// How many of those the listener's own library takes at most while the provider has results to
-/// follow it with.
 const MINE_HITS: usize = 5;
 /// How far down the room under the title bar the panel hangs, as a share of that room.
 const PERCH: f32 = 0.14;
@@ -62,8 +60,6 @@ pub(crate) struct Powerbar {
     playback: Entity<Playback>,
     playback_status: PlaybackStatus,
     hits: Vec<Hit>,
-    /// How many of the hits at the top are the listener's own, or `None` while the list stands in
-    /// one piece, as the search history and the answer to a pasted link do.
     mine: Option<usize>,
     cursor: Cursor,
     restore: Option<FocusHandle>,
@@ -188,7 +184,6 @@ impl Powerbar {
         cx.global::<Installed>().0.clone()
     }
 
-    /// Opens the panel, or hands the keyboard back to its field when it is open already.
     pub fn reveal(window: &mut Window, cx: &mut App) {
         let Some(bar) = cx.try_global::<Installed>().map(|i| i.0.clone()) else {
             return;
@@ -254,7 +249,6 @@ impl Powerbar {
         let found = search.hits().iter().filter(|hit| hit.opens());
         let (hits, mine): (Vec<Hit>, _) = match search.query().trim().is_empty() {
             true => (recent(cx), None),
-            // a pasted link stays ahead of whatever else goes by its name
             false if search.linked_query().is_some() => {
                 (found.take(MAX_HITS).cloned().collect(), None)
             }
@@ -493,8 +487,6 @@ impl Powerbar {
             .collect()
     }
 
-    /// What stands over the result at `at` when it starts a group: the listener's own library, or
-    /// the service the rest came from.
     fn heading(&self, at: usize, cx: &App) -> Option<SharedString> {
         let mine = self.mine?;
         if at == 0 && mine > 0 {
@@ -788,14 +780,10 @@ impl Render for Powerbar {
     }
 }
 
-/// How tall the heading over a group of results stands.
 fn heading_height(window: &Window, cx: &App) -> Pixels {
     snapped(cx.theme().metrics.control_small, window)
 }
 
-/// The results the panel lists out of the listener's own and the `others`, each best first, and
-/// how many at the top are the listener's. Their library leads, and leaves the others the last
-/// rows as far as they have anything to put there.
 fn gathered<T>(mut mine: Vec<T>, others: Vec<T>) -> (Vec<T>, usize) {
     mine.truncate(MAX_HITS - others.len().min(MAX_HITS - MINE_HITS));
     let led = mine.len();

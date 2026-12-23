@@ -369,7 +369,6 @@ settings-stay-awake-detail = Prevent sleep while playing and keep the display on
 settings-sleep-off = Off
 settings-sleep-end-of-track = End of track
 settings-sleep-minutes = { $count } mins
-# SoundCloud refuses Tafla on Windows and macOS even with the module
 -protected-tracks = { PLATFORM() ->
     [windows] Apple Music tracks
     [macos] Apple Music tracks

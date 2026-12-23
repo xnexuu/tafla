@@ -47,8 +47,6 @@ impl Waves {
         }
     }
 
-    /// Whether the field lies under dark text. It then keeps its light: nothing is pressed back
-    /// below the ceiling and no corner darkens, either of which would turn a light field grey.
     pub fn pale(mut self, pale: bool) -> Self {
         self.pale = pale;
         self

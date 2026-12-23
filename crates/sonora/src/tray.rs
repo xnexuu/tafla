@@ -40,7 +40,6 @@ pub enum Event {
     Next,
     Shuffle,
     Repeat,
-    /// Open the menu of our own by the icon, which Windows has in place of the native one.
     #[cfg(windows)]
     Menu(popup::Anchor),
     #[cfg(windows)]
@@ -152,9 +151,6 @@ impl Tray {
                 if this.upgrade().is_none() {
                     break;
                 }
-                // Every event is a click on the icon or a choice made in the menu, and either
-                // one puts the menu away. A second right click then opens it afresh by the
-                // pointer.
                 #[cfg(windows)]
                 if let Some(menu) = menu.take() {
                     menu.close(cx);
@@ -166,8 +162,6 @@ impl Tray {
                         Err(error) => {
                             log::warn!("tray: cannot open the tray menu: {error:#}");
                             let icon = this.update(cx, |this, _| this.icon.handle());
-                            // The native menu holds this thread until it closes, so it opens
-                            // while nothing here is borrowed.
                             if let Ok(Some(icon)) = icon {
                                 icon.show_menu();
                             }

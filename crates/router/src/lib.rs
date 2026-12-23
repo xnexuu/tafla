@@ -176,9 +176,6 @@ impl Screen {
     }
 }
 
-/// One page of settings. The first thirteen are sections of the tabs, each tab showing its sections
-/// one after another on one scrolling page, and the rest are drill-ins that open from a row
-/// on their parent page. The equalizer's tab has no pages here, since it draws a screen of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPage {
     Providers,
@@ -361,8 +358,6 @@ impl SettingsTab {
         }
     }
 
-    /// The pages the tab shows, top to bottom. The first is the one the tab opens on. The
-    /// equalizer's tab has none.
     pub fn sections(self) -> &'static [SettingsPage] {
         match self {
             Self::General => &[
@@ -387,12 +382,10 @@ impl SettingsTab {
         }
     }
 
-    /// The page the tab opens on, at its top, or `None` for the equalizer's.
     pub fn lead(self) -> Option<SettingsPage> {
         self.sections().first().copied()
     }
 
-    /// Where choosing the tab goes.
     pub fn destination(self) -> Destination {
         self.lead()
             .map_or(Destination::Equalizer, Destination::Settings)
@@ -403,7 +396,6 @@ impl SettingsTab {
 pub enum Destination {
     Home,
     History,
-    /// What the listener played most, by week, month, year and ever.
     Statistics,
     /// The new releases of the followed artists, day by day.
     Releases,
@@ -424,7 +416,6 @@ pub enum Destination {
     Radio,
     Search,
     Settings(SettingsPage),
-    /// The equalizer's tab of settings.
     Equalizer,
     Fullscreen,
     /// The page that arranges the title bar, the sidebar and the player bar. The bars stand
@@ -469,8 +460,6 @@ impl Destination {
         }
     }
 
-    /// The settings tab this destination shows in, a drill-in in its parent's. `None` for a page
-    /// outside settings.
     pub fn settings_tab(&self) -> Option<SettingsTab> {
         match self {
             Destination::Equalizer => Some(SettingsTab::Equalizer),
@@ -530,7 +519,6 @@ pub fn up(parent: Destination, cx: &mut App) {
     trail(cx).update(cx, |navigation, cx| navigation.up(parent, cx));
 }
 
-/// Closes settings and returns to the page they stand over.
 pub fn close_settings(cx: &mut App) {
     trail(cx).update(cx, |navigation, cx| navigation.close_settings(cx));
 }

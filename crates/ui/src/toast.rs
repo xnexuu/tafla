@@ -19,9 +19,7 @@ use crate::spinner::Spinner;
 use crate::theme::ActiveTheme as _;
 
 const ICON: Pixels = px(16.);
-/// How strongly the disc behind the icon takes the icon's own colour.
 const ICON_GROUND: f32 = 0.16;
-/// How much of the text's ink the line under a name keeps, so it hints at a link quietly.
 const LINK_UNDERLINE_INK: f32 = 0.35;
 /// The card's border width, which the height it reports has to count on both edges.
 const BORDER: Pixels = px(1.);

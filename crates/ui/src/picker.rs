@@ -101,7 +101,6 @@ impl Picker {
         }
     }
 
-    /// A trigger the caller draws as a button of its own shape, opening the same kind of menu.
     pub fn face(key: &'static str, group: &Popovers, button: Button) -> Self {
         Self {
             face: Face::Button(Box::new(button)),

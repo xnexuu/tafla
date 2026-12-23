@@ -113,7 +113,6 @@ impl Usage {
     }
 
     pub fn asking(&self) -> bool {
-        // Tafla is a fork, so it neither asks nor counts itself among Sonora's installs.
         false
     }
 

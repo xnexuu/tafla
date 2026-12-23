@@ -246,9 +246,6 @@ pub struct LibraryView {
     /// The tables, by section slot, whose rows changed since they were last read. Only the
     /// shown section reads its rows again, and the others wait until they are shown.
     stale: [bool; 4],
-    /// What the title bar's filter field holds, and the tables, by section slot, that have not
-    /// been filtered by it yet. Only the shown section filters as the listener types, and the
-    /// others catch up when they are shown. The songs have a search of their own.
     query: String,
     unqueried: [bool; 4],
     /// The album cards drawn as views of their own, shared with the deck that draws them.
@@ -260,9 +257,7 @@ pub struct LibraryView {
     playlists: Entity<TableState<PlaylistSource>>,
     artists: Entity<TableState<ArtistSource>>,
     context_menu: Option<(LibraryMenu, Point<Pixels>)>,
-    /// What the title bar shows for the albums, the playlists and the artists.
     toolbar: Entity<Toolbar>,
-    /// The search of the songs, which their page draws under its hero.
     songs_toolbar: Entity<Toolbar>,
     popovers: Popovers,
     sliders: [Sliders; 4],
@@ -692,7 +687,6 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// The toolbar of the songs, which their hero carries.
     fn songs_bar(&self, window: &Window, cx: &App) -> ListBar {
         let inset = cx.theme().metrics.inset;
         let room = Page::table_width(window, cx) - Page::column(window, cx) - inset * 2.;
@@ -1399,7 +1393,6 @@ impl Searchable for LibraryView {
 }
 
 impl LibraryView {
-    /// Finds songs on the page that lists them.
     fn search_songs(&mut self, query: &str, cx: &mut Context<Self>) {
         self.table(Section::Songs).set_query(query, cx);
         cx.notify();

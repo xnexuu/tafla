@@ -1,6 +1,3 @@
-//! The log of what was heard, in `state.sqlite`. It keeps every listen for good, unlike the play
-//! history, whose plays seed it once and whose removals reach it too.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,20 +13,14 @@ use storage::Database;
 use super::meter::Heard;
 use super::summary::Listen;
 
-/// Every column of `listens`, in the order a [`Row`] holds them.
 const COLUMNS: &str = "scope, provider, track_id, started_at, ended_at, heard_ms, estimated, \
                        name, artists, artist_refs, album, album_id, cover, duration_ms, explicit";
 const COLUMN_COUNT: usize = 15;
-/// How far from a listen a play of the history may lie and still be the same one, in
-/// milliseconds. A provider times a play by when it heard of it.
 const SAME_PLAY_MS: i64 = 5 * 60 * 1_000;
-/// The most a play of a song of unknown length is taken to have lasted while seeding.
 const UNKNOWN_LENGTH_MS: i64 = 3 * 60 * 1_000;
 
-/// One `listens` row as stored, so a removed listen goes back exactly as it was.
 pub(crate) type Row = Vec<Value>;
 
-/// Which listen a write is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Key {
     pub(super) scope: String,
@@ -38,25 +29,24 @@ pub(super) struct Key {
     pub(super) started_at: i64,
 }
 
-/// A write to the log. They run one after another, in the order they were made.
 pub(super) enum Write {
-    /// Fills the log of the account from its play history unless that was done before. Plays
-    /// from the given time on are left out, since the log hears those itself.
-    Seed { scope: String, before: i64 },
-    /// Notes a listen that just began.
+    Seed {
+        scope: String,
+        before: i64,
+    },
     Begin {
         key: Key,
         track: Box<Track>,
         heard: Heard,
     },
-    /// Notes how long a listen has lasted by now. One removed meanwhile stays removed.
-    Heard { key: Key, heard: Heard },
+    Heard {
+        key: Key,
+        heard: Heard,
+    },
 }
 
-/// Every listen of an account, newest first.
 pub(super) struct Listens {
     pub(super) listens: Vec<Listen>,
-    /// When the last listen started whose length is a guess, in milliseconds since the Unix epoch.
     pub(super) estimated: Option<i64>,
 }
 
@@ -74,7 +64,6 @@ impl Log {
         self.database.open().context("cannot open the listen log")
     }
 
-    /// Runs `writes` in order. One that fails is logged and the rest go on.
     pub(super) fn write(&self, writes: Vec<Write>) {
         let mut connection = match self.open() {
             Ok(connection) => connection,
@@ -97,7 +86,6 @@ impl Log {
         }
     }
 
-    /// Reads every listen of the account, after seeding its log if that was never done.
     pub(super) fn read(&self, scope: &str, before: i64) -> Result<Listens> {
         let mut connection = self.open()?;
         seed(&mut connection, scope, before)?;
@@ -115,7 +103,6 @@ impl Log {
             .query(params![scope])
             .context("cannot read the listen log")?;
 
-        // A song is read whole from its newest listen alone, and every other one shares it.
         let mut songs: HashMap<String, Arc<Track>> = HashMap::new();
         let mut listens = Vec::new();
         let mut estimated = None;
@@ -144,8 +131,6 @@ impl Log {
     }
 }
 
-/// Takes the listen that the play of `track_id` at `played_at` stands for out of the log and
-/// returns its row. That is the one under way then, or the nearest one around it.
 pub(crate) fn take(
     transaction: &Transaction<'_>,
     scope: &str,
@@ -180,7 +165,6 @@ pub(crate) fn take(
     Ok(Some(row))
 }
 
-/// Writes back a row that [`take`] returned.
 pub(crate) fn put(transaction: &Transaction<'_>, row: &Row) -> Result<()> {
     transaction
         .execute(
@@ -194,7 +178,6 @@ pub(crate) fn put(transaction: &Transaction<'_>, row: &Row) -> Result<()> {
     Ok(())
 }
 
-/// Deletes every listen of the account up to `at`, and keeps its log from being seeded later.
 pub(crate) fn wipe(transaction: &Transaction<'_>, scope: &str, at: i64) -> Result<()> {
     transaction
         .execute(
@@ -215,10 +198,6 @@ fn mark_seeded(transaction: &Transaction<'_>, scope: &str, at: i64) -> Result<()
     Ok(())
 }
 
-/// Fills the log of an account with the plays its history kept before there was a log, once.
-/// Nobody timed those, so each is taken to have lasted until the next one started, and at most
-/// its own length. Plays from `before` on, or from the first listen the log already holds, are
-/// left out, since the log heard them itself.
 fn seed(connection: &mut Connection, scope: &str, before: i64) -> Result<()> {
     if seeded(connection, scope)? {
         return Ok(());
@@ -226,7 +205,6 @@ fn seed(connection: &mut Connection, scope: &str, before: i64) -> Result<()> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .context("cannot start seeding the listen log")?;
-    // Another connection may have seeded it while this one waited for the lock.
     if seeded(&transaction, scope)? {
         return Ok(());
     }
@@ -287,8 +265,6 @@ fn seeded(connection: &Connection, scope: &str) -> Result<bool> {
         .context("cannot read whether the listen log was seeded")
 }
 
-/// How long a play nobody timed is taken to have lasted, in milliseconds: until the `next` one,
-/// and at most the `length` of the song.
 fn estimate(played_at: i64, length: i64, next: Option<i64>) -> i64 {
     let whole = match length > 0 {
         true => length,
@@ -357,7 +333,6 @@ fn update(connection: &Connection, key: &Key, heard: &Heard) -> Result<()> {
     Ok(())
 }
 
-/// The song of a row read by [`Log::read`].
 fn song(row: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     let artist_refs: Arc<[ArtistRef]> =
         serde_json::from_str(row.get_ref(6)?.as_str()?).unwrap_or_default();
@@ -365,7 +340,6 @@ fn song(row: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     Ok(Track {
         id: Some(TrackId::from(row.get::<_, String>(0)?)),
         name: row.get(4)?,
-        // Whether it still plays shows once it is pressed.
         playable: true,
         artists: row.get(5)?,
         artist_refs,
@@ -404,7 +378,6 @@ mod tests {
             }
         }
 
-        /// Puts a play into the history, as an older version of the app did.
         fn played(&self, id: &str, at: i64, length: i64) {
             self.log
                 .open()
@@ -425,7 +398,6 @@ mod tests {
             }]);
         }
 
-        /// The listens as `(song, start, seconds)`, oldest first.
         fn listens(&self, before: i64) -> Vec<(String, i64, u64)> {
             let mut listens: Vec<_> = self
                 .log
@@ -487,7 +459,6 @@ mod tests {
         let home = Home::new();
         home.played("a", 0, 3 * MINUTE);
         home.played("b", MINUTE, 3 * MINUTE);
-        // made in this run, so the log hears it itself
         home.played("c", 60 * MINUTE, 3 * MINUTE);
 
         let seeded = [("a".to_owned(), 0, 60), ("b".to_owned(), MINUTE, 180)];
@@ -521,7 +492,6 @@ mod tests {
     #[test]
     fn removing_a_play_takes_its_own_listen_and_undo_brings_it_back() {
         let home = Home::new();
-        // one song three times in a row, two minutes each
         for at in [0, 2 * MINUTE, 4 * MINUTE] {
             home.heard("a", at, 119);
         }
@@ -534,7 +504,6 @@ mod tests {
         let left = [("a".to_owned(), 0, 119), ("a".to_owned(), 4 * MINUTE, 119)];
         assert_eq!(home.listens(0), left);
 
-        // a listen removed while it still goes on stays removed
         home.log.write(vec![Write::Heard {
             key: key("a", 2 * MINUTE),
             heard: heard("a", 2 * MINUTE, 150),
@@ -545,7 +514,6 @@ mod tests {
         put(&transaction, &row).unwrap();
         transaction.commit().unwrap();
         assert_eq!(home.listens(0).len(), 3);
-        // far from any listen of the song there is nothing to take
         let transaction = connection.transaction().unwrap();
         assert!(
             take(&transaction, SCOPE, "a", 60 * MINUTE)

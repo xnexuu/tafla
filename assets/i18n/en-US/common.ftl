@@ -215,7 +215,6 @@ tool-filters = Filters
 tool-account = Account
 sort-list-order = List order
 
-# the toolbar of a playlist
 list-search = Search in this list
 list-person-only = Show only songs added by { $name }
 list-person-clear = Showing songs added by { $name }. Show everyone's

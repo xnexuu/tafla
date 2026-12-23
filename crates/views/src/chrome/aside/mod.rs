@@ -134,8 +134,6 @@ impl Aside {
         self.reframe(cx, |frame, _| frame.set_bar_clearance(clearance));
     }
 
-    /// Stands the lyrics alone in the middle of the fullscreen player rather than in a panel
-    /// beside its cover. The queue is laid out the same either way.
     pub(crate) fn set_centred(&mut self, centred: bool, cx: &mut Context<Self>) {
         self.sheet
             .update(cx, |sheet, cx| sheet.set_centred(centred, cx));
@@ -151,7 +149,6 @@ impl Aside {
     pub(crate) fn scrollbar_active(&self, cx: &App) -> bool {
         match self.tab {
             SideTab::Lyrics => self.sheet.read(cx).scrollbar_active(cx),
-            // the others are never drawn here, but by panels of their own
             SideTab::Members | SideTab::Comments | SideTab::Friends | SideTab::Playing => false,
             SideTab::Queue => self.queue.read(cx).scrollbar_active(cx),
         }
@@ -386,8 +383,6 @@ impl Render for Aside {
     }
 }
 
-/// Opens the fullscreen player with the lyrics alone in the middle of it. Leaving it comes back
-/// to the page and the panel the listener was on.
 pub(super) fn centre_lyrics(window: &mut Window, cx: &mut App) {
     let settings = Sonora::global(cx).settings.clone();
     settings.update(cx, |settings, cx| {

@@ -26,8 +26,6 @@ const GAP: f32 = 1.5;
 
 pub(crate) struct CustomizeView {
     settings: Entity<AppSettings>,
-    /// The item a click added last and the slot it went to, which the line under the buttons
-    /// names until the arrangement changes some other way.
     added: Option<(Item, Slot)>,
 }
 
@@ -51,7 +49,6 @@ impl CustomizeView {
         }
     }
 
-    /// The line that says how items are added, or where the one just clicked went.
     fn hint(&self, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
         let text = match self.added {

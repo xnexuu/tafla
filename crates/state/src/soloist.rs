@@ -242,9 +242,6 @@ impl Soloist {
         self.in_use && self.shown(cx)
     }
 
-    /// Whether nothing the listener hears can pass through Tafla's own equalizer: Soloist plays
-    /// the service, Spotify refuses the account the built-in player, and there are no music
-    /// folders whose files would play through it. The equalizer is not offered then.
     pub fn bypasses_equalizer(&self, cx: &App) -> bool {
         self.plays(cx) && soloist::wanted() && self.session.read(cx).local_paths().is_empty()
     }

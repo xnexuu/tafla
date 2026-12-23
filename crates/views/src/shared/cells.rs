@@ -38,8 +38,6 @@ pub(crate) const TRAILING: Pixels = px(72.);
 pub(crate) const DATE: Pixels = px(112.);
 pub(crate) const YEAR: Pixels = px(64.);
 pub(crate) const HIT: Pixels = px(18.);
-/// How large the face of whoever added a track is, and the narrowest cell with room for their
-/// name beside it.
 const ADDER_FACE: Pixels = px(24.);
 const ADDER_NAMED: Pixels = px(72.);
 
@@ -378,8 +376,6 @@ impl RenderOnce for LinkCell {
     }
 }
 
-/// Whoever added a row, as their face and their name. A cell too narrow for the name shows the
-/// face alone and names them on hover. A click opens `to`, their profile.
 #[derive(IntoElement)]
 pub(crate) struct AdderCell {
     base: Div,
@@ -439,7 +435,6 @@ impl RenderOnce for AdderCell {
                 .aria_label(name)
                 .cursor_pointer()
                 .hover(|style| style.underline())
-                // the press opens a person, not the row under them
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();

@@ -112,9 +112,6 @@ impl Stage {
     /// Whether a stage given something to lay behind its hero draws it, which is when the hero
     /// should take `PageHero::shadowed`.
     pub(crate) fn shown(cx: &App) -> bool {
-        // The cover's field already colours the whole window, so a page without a picture needs
-        // no wash of its own, nor the room above its hero that goes with one. A plain page stays
-        // plain.
         !cx.theme().field
             && !cx.theme().plain
             && Sonora::global(cx).settings.read(cx).backdrops()
@@ -147,7 +144,6 @@ impl RenderOnce for Stage {
             return stage.children(self.hero);
         };
         let span = Chrome::content(window, cx);
-        // The banner bleeds up to the page's own top, under whatever chrome floats over it.
         let lead = inset + Chrome::top(cx);
         let (height, hero) = (lead + rise + metrics.cover, lead + rise);
         let sides = Chrome::sides(Pixels::ZERO, window, cx);
@@ -280,8 +276,6 @@ pub(crate) struct StickyHero {
     pad: Pixels,
     /// Whether the page stands centred with its table framed.
     centred: bool,
-    /// How far down the page the chrome floating over its top reaches, below which the hero
-    /// stands and over which its ground runs on.
     floats: Pixels,
 }
 
@@ -306,8 +300,6 @@ impl StickyHero {
         }
     }
 
-    /// Stands the hero below chrome that floats `floats` down over the page's top, with its
-    /// ground reaching up behind that chrome.
     pub(crate) fn below(mut self, floats: Pixels) -> Self {
         self.floats = floats;
         self
@@ -354,8 +346,6 @@ impl RenderOnce for StickyHero {
         let rest_left = self.sides.left + inset;
         let rest_right = self.sides.right + inset;
 
-        // A page that runs to the window's edges draws no frame around its table, so the ground
-        // has none to carry on.
         let rule = match Chrome::flush(cx) {
             true => gpui::transparent_black(),
             false => theme.border,

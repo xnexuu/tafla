@@ -373,7 +373,6 @@ settings-stay-awake-detail = Blokuj uśpienie podczas odtwarzania i nie wygaszaj
 settings-sleep-off = Wył.
 settings-sleep-end-of-track = Na końcu utworu
 settings-sleep-minutes = { $count } min
-# SoundCloud refuses Tafla on Windows and macOS even with the module
 -protected-tracks = { PLATFORM() ->
     [windows] Utwory Apple Music
     [macos] Utwory Apple Music
@@ -583,14 +582,12 @@ settings-team = Zespół
 settings-role-lead-maintainer = Główny developer
 settings-role-maintainer = Developer
 settings-role-contributor = Współtwórca
-# Under the team, beside the faces of a few of them.
 settings-team-others = { $count ->
     [one] i { $count } inny współtwórca
     [few] i { $count } innych współtwórców
     [many] i { $count } innych współtwórców
    *[other] i { $count } innych współtwórców
 }
-# Under the team, a link to the page about how the project uses AI tools.
 settings-ai = Zobacz, jak używamy AI przy tworzeniu aplikacji
 settings-notice = Copyright © 2026 Tafla Contributors. Tafla jest dostarczana bez żadnej gwarancji. To wolne oprogramowanie, które możesz rozpowszechniać na warunkach GNU General Public License w wersji 3 lub nowszej. Tafla jest nieoficjalnym klientem.
 

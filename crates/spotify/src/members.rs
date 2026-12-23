@@ -1,5 +1,3 @@
-//! Who takes part in a Spotify playlist, and leaving one that belongs to someone else.
-
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -16,7 +14,6 @@ use crate::auth::sign_in_error;
 use crate::session::Session;
 use crate::{playlists, profiles};
 
-/// What a playlist says about the account's own place in it.
 const STANDING: &[AttributeKind] = &[AttributeKind::OwnerUsername, AttributeKind::Capabilities];
 
 pub struct Members {
@@ -28,7 +25,6 @@ impl Members {
         Self { session }
     }
 
-    /// Reads who owns the playlist and what the account may do with it, without its entries.
     async fn standing(&self, playlist_id: &str) -> Result<Attributes> {
         let projection = ListProjection {
             list: STANDING,
@@ -100,7 +96,6 @@ impl PlaylistLeaving for Members {
                 return Err(sign_in_error(error)).context("Spotify did not let you leave");
             }
         };
-        // only a read, so asking says nothing more to Spotify about leaving
         let still = match self.standing(playlist_id).await {
             Ok(after) => after
                 .capabilities
@@ -114,8 +109,6 @@ impl PlaylistLeaving for Members {
     }
 }
 
-/// Everyone who takes part, by username alone. `listed` holds the members Spotify named, or is
-/// `None` when that could not be read.
 fn participants(
     content: &ListEntity,
     listed: Option<&HashMap<String, Permission>>,
@@ -154,7 +147,6 @@ fn participants(
             .map(Permission::permission_level)
     };
     for id in listed.into_iter().flat_map(HashMap::keys) {
-        // someone blocked takes no part, unless what they added is still there
         if level(id) != Some(PermissionLevel::Blocked) {
             added.entry(id).or_default();
         }
@@ -168,7 +160,6 @@ fn participants(
                 _ if id == owner => MemberRole::Owner,
                 Some(PermissionLevel::Contributor) => MemberRole::Contributor,
                 Some(PermissionLevel::Viewer) => MemberRole::Viewer,
-                // the playlist itself says what the listener may do
                 None if id == me && can_edit => MemberRole::Contributor,
                 None if id == me && member => MemberRole::Viewer,
                 _ => MemberRole::Unknown,
@@ -189,14 +180,11 @@ fn participants(
     });
     Ok(Participants {
         people,
-        // Spotify may name nobody to anyone but the owner, and does not say that it held back
         complete: owned && listed.is_some(),
         can_leave: member,
     })
 }
 
-/// Why the account must not ask to leave the playlist, or `None` when it may. Only Spotify's own
-/// word that it can leave counts.
 fn refusal(playlist: &Attributes, me: &str) -> Option<Departure> {
     if playlist.owner_username == me {
         return Some(Departure::Owned);
@@ -209,7 +197,6 @@ fn refusal(playlist: &Attributes, me: &str) -> Option<Departure> {
     (!allowed).then_some(Departure::NotAllowed)
 }
 
-/// Whether a failed request may still have reached Spotify and been carried out.
 fn answer_lost(error: &anyhow::Error) -> bool {
     match error.downcast_ref::<reqwest::Error>() {
         Some(error) => match error.status() {
@@ -220,13 +207,10 @@ fn answer_lost(error: &anyhow::Error) -> bool {
     }
 }
 
-/// Whether an unsuccessful answer leaves open what Spotify did, unlike a plain refusal.
 fn may_have_acted(status: reqwest::StatusCode) -> bool {
     status.is_server_error() || status == reqwest::StatusCode::REQUEST_TIMEOUT
 }
 
-/// What became of a request to leave. `still` says whether Spotify lists the account as a member
-/// afterwards, and is `None` when that cannot be read, as for a private playlist just left.
 fn departure(accepted: bool, still: Option<bool>) -> Departure {
     match (accepted, still) {
         (_, Some(true)) | (false, None) => Departure::Unconfirmed,

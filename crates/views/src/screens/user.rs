@@ -53,7 +53,6 @@ impl UserView {
         }
     }
 
-    /// Whether the page is the signed-in listener's own.
     fn own(&self, cx: &Context<Self>) -> bool {
         let session = Sonora::global(cx).session.read(cx);
         let shown = self.profile.read(cx).id();

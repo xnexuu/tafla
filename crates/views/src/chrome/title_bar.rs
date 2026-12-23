@@ -36,18 +36,14 @@ use state::{
     AppSettings, Item, ProviderInfo, Session, Shelf, SideTab, Slot, Sonora, Source, Variant,
 };
 
-/// Where Spotify keeps the plan, the payments and the password of an account.
 const SPOTIFY_ACCOUNT: &str = "https://www.spotify.com/account/overview/";
 const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
 /// The rule between the current screen's controls and the account and sidebar segment.
 const SEGMENT_RULE: Pixels = px(1.);
 /// The room between the back, forward and refresh buttons.
 const HISTORY_GAP: Rems = Rems(panels::TITLE_SPACING);
-/// The widest the way to search in the middle of the bar gets, in controls of the bar.
 const SEARCH_SPAN: f32 = 9.5;
-/// The shortcut whose key the search field shows, as `input::shortcuts` names it.
 const QUICK_SEARCH: &str = "toggle-powerbar";
-/// How far the search field's icon stands in from its round end, in pads.
 const SEARCH_INSET: f32 = 2.25;
 /// The branch a debug build was compiled from, as `build.rs` found it, or `None` when it found none.
 /// An empty `SONORA_BRANCH` set for the build reaches rustc as it is, so it counts as none.
@@ -86,20 +82,14 @@ pub(crate) struct TitleBarOptions {
     pub sidebar_open: bool,
     pub sidebar_right: Option<bool>,
     pub border: bool,
-    /// Has the bar paint its strip of the ground even in a see-through window, for a shell whose
-    /// panels float over a ground of its own.
     pub sheet: bool,
     pub content: Option<AnyView>,
     /// Lets the fullscreen ambient background show through behind the controls.
     pub transparent: bool,
-    /// Has the bar float over the shell's page rather than take a strip above it, as the capsule
-    /// that navigates between quiet corner buttons, with the page's tabs and tools under it.
     pub floating: bool,
 }
 
 impl TitleBarOptions {
-    /// How tall the bar stands with these options, which for a floating one is how far down the
-    /// page it reaches.
     pub(crate) fn height(&self, window: &Window, cx: &App) -> Pixels {
         let height = match self.floating {
             true => capsule::reach(capsule::shelved(self.content.is_some(), cx), cx),
@@ -150,12 +140,9 @@ pub(crate) struct TitleBar {
     providers: HashMap<&'static str, SubmenuState>,
     /// Where a right click on the bar opened its menu.
     context_menu: Option<Point<Pixels>>,
-    /// The library's tab last on show, which the capsule leads back to.
     library: LibraryTab,
 }
 
-/// The window controls Sonora draws itself, at the end of the bar the settings put them, and how
-/// far past macOS's own the bar's content starts.
 struct Controls {
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
@@ -193,7 +180,6 @@ impl TitleBar {
         // and Comments while a song can carry them
         cx.observe(&Sonora::global(cx).comments.clone(), |_, _, cx| cx.notify())
             .detach();
-        // The floating bar has a button for who listens along only while someone does.
         cx.observe(&Sonora::global(cx).listening.clone(), |this, _, cx| {
             if this.options.floating {
                 cx.notify();
@@ -285,7 +271,6 @@ impl TitleBar {
                 .children(tiles)
                 .into_any_element();
         }
-        // The capsule has segments of its own for these.
         let floating = self.options.floating;
         let drawn = panels::items(slot, cx)
             .into_iter()
@@ -312,8 +297,6 @@ impl TitleBar {
             .into_any_element()
     }
 
-    /// A button the bar always has, whatever its slots hold: `item`'s own from `slot`, unless a
-    /// slot of the bar holds the item already or it has nothing to show.
     fn fixed(item: Item, slot: Slot, window: &Window, cx: &App) -> Option<AnyElement> {
         let placed = [Slot::TitleStart, Slot::TitleCenter, Slot::TitleEnd]
             .into_iter()
@@ -325,8 +308,6 @@ impl TitleBar {
         Some(Self::held(button).into_any_element())
     }
 
-    /// The button that shows what the listener's friends play, on a provider that tells and in a
-    /// window with room for the right sidebar. It is lit while the sidebar shows them.
     fn friends(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let available = Sonora::global(cx).friends.read(cx).available(cx);
         if !available || !SidebarRight::available(window) {
@@ -358,16 +339,12 @@ impl TitleBar {
         Some(Self::held(button).into_any_element())
     }
 
-    /// The way to search in the middle of the bar, drawn as the field it leads to: a press opens
-    /// the search page with its own field focused. `None` while the center slot holds the
-    /// working field itself.
     fn search_way(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         if panels::items(Slot::TitleCenter, cx).contains(&Item::Search) {
             return None;
         }
         let theme = *cx.theme();
         let side = theme.metrics.title_control;
-        // A narrow bar keeps what room the field has for its words.
         let quick = quick_search_key(&self.settings, cx)
             .filter(|_| Chrome::window_room(window).fits(Room::Roomy));
         let field = Button::new("title-search")
@@ -383,7 +360,6 @@ impl TitleBar {
             .px(theme.metrics.pad * SEARCH_INSET)
             .rounded(crate::chrome::softened(side / 2., cx))
             .panel_surface(cx)
-            // the key opens the quick search, which finds things without leaving the page
             .when_some(quick, |field, key| {
                 field.aside(Kbd::new(key).spoken("title-search-key"))
             })
@@ -397,7 +373,6 @@ impl TitleBar {
         )
     }
 
-    /// Keeps a press on `control` from moving the window, which every other spot of the bar does.
     fn held(control: impl IntoElement) -> Div {
         div()
             .flex()
@@ -408,7 +383,6 @@ impl TitleBar {
             .child(control)
     }
 
-    /// Stands `control`, a menu's trigger, on a round pane of glass like the bar's own buttons.
     fn pane(control: impl IntoElement, cx: &App) -> Div {
         let side = cx.theme().metrics.title_control;
         Self::held(control)
@@ -510,9 +484,6 @@ impl TitleBar {
         }
     }
 
-    /// The account button and the menu it opens: the listener's own page and what they played
-    /// most, the connected services to switch between, a stored guest session, offline, a way to
-    /// manage them, then Settings. Guest mode itself starts from its provider's sign-in.
     fn account(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let session = Sonora::global(cx).session.clone();
         let mut infos: Vec<ProviderInfo> = Vec::new();
@@ -623,7 +594,6 @@ impl TitleBar {
             .icon("icons/chart-column.svg")
             .on_click(|_, _, cx| navigate(Destination::Statistics, cx));
 
-        // The plan, payments and password live on Spotify's own site, never in here.
         let spotify = infos
             .iter()
             .any(|info| info.stored && info.kind == "spotify")
@@ -637,8 +607,6 @@ impl TitleBar {
             Picker::icon("account", &self.popovers, "icons/circle-user-round.svg")
                 .tooltip("tool-account")
                 .name(t!("tool-account"))
-                // a row that opens a submenu carries a tick and a chevron beside the
-                // provider's name, so the menu widens just enough for them
                 .fit()
                 .items(own)
                 .item(statistics)
@@ -676,7 +644,6 @@ impl TitleBar {
             .bg(theme.border)
     }
 
-    /// The window controls for a bar `height` tall.
     fn controls(&self, height: Pixels, window: &Window, cx: &App) -> Controls {
         let caption = cx.theme().metrics.control;
         let window_fullscreen = window.is_fullscreen();
@@ -686,8 +653,6 @@ impl TitleBar {
             matches!(window.window_decorations(), Decorations::Client { .. }) && !window_fullscreen;
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let controls = settings.window_controls() && !window_fullscreen;
-        // Fullscreen hides the traffic lights, so the toggle sits as far from the left edge as
-        // the right sidebar's toggle does from the right.
         let inset =
             traffic_lights_inset(settings, height, window.zoom()).filter(|_| !window_fullscreen);
         let decorated = cfg!(not(target_os = "macos")) && controls;
@@ -718,8 +683,6 @@ impl TitleBar {
         }
     }
 
-    /// Makes `bar` the grip that moves the window, zooms it on a double click and opens the
-    /// bar's menu on a right one.
     fn grip(bar: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
         bar.window_control_area(gpui::WindowControlArea::Drag)
             .on_mouse_down(
@@ -751,13 +714,9 @@ impl TitleBar {
             }))
     }
 
-    /// The bar as it floats over the page: the capsule in the middle of the window, the bar's
-    /// own buttons quiet in the corners beside it, and under it the library's tabs and the tools
-    /// of the page on show. Only the band the capsule stands in takes the pointer from the page.
     fn floating(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let room = Chrome::window_room(window);
         let turn = self.turn(window, cx);
-        // The narrowest window has room for the way back alone beside the capsule.
         let start = match room.fits(Room::Roomy) || panels::tiled(cx) {
             true => self.items(Slot::TitleStart, turn, window, cx),
             false => panels::control(Item::Back, Slot::TitleStart, Variant::Compact, window, cx)
@@ -797,8 +756,6 @@ impl TitleBar {
         let tabs = capsule::library_tabs(window, cx);
         let tools = self.options.content.clone();
         let sides = Chrome::sides(metrics.inset, window, cx);
-        // Everything but the window controls, which hang from the window's top edge, stands level
-        // with the capsule.
         let row = || div().flex().items_center().gap(between).mt(capsule::TOP);
 
         let band = Self::grip(div().id("title-bar"), cx)
@@ -907,8 +864,6 @@ impl Render for TitleBar {
         self.slots.settle();
         let home = Self::fixed(Item::Home, Slot::TitleCenter, window, cx);
         let search = self.search_way(window, cx);
-        // The releases, the friends and the people listening along are the first to go in a
-        // narrow window.
         let extra: Vec<AnyElement> = match Chrome::window_room(window).fits(Room::Wide) {
             true => [
                 Self::fixed(Item::Releases, Slot::TitleEnd, window, cx),
@@ -949,8 +904,6 @@ impl Render for TitleBar {
             .h(height)
             .flex_none()
             .when_some(radius, |this, radius| this.rounded_t(radius))
-            // The bar stands on the page colour. A see-through window gets it from the root under
-            // every shell but one that lays its own ground, where the bar paints its strip of it.
             .when(
                 !self.options.transparent && (self.options.sheet || !theme.transparent),
                 |this| this.bg(theme.background),
@@ -984,7 +937,6 @@ impl Render for TitleBar {
                     .min_w_0()
                     .gap(between)
                     .items_center()
-                    // The sidebar toggle follows the history buttons, quieter than their glass.
                     .when(navigation, |this| this.child(start).child(self.toggle()))
                     .when(dev_badge_shown(), |this| {
                         this.child(div().min_w_0().child(dev_badge()))
@@ -1151,7 +1103,6 @@ fn titlebar_double_click(window: &Window) {
     window.zoom_window();
 }
 
-/// The key that opens the quick search as the listener has it, or `None` when it has none.
 fn quick_search_key(settings: &Entity<AppSettings>, cx: &App) -> Option<SharedString> {
     input::shown(QUICK_SEARCH, settings.read(cx).keybinds()).map(SharedString::from)
 }

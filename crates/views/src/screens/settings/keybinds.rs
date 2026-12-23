@@ -160,8 +160,6 @@ impl SettingsView {
         let Some(spelled) = input::keystroke_of(keystroke) else {
             return;
         };
-        // a key the system listens for would be lost to every other app without a modifier, so
-        // the recording goes on until one is held
         if input::shortcut(id).is_some_and(|shortcut| !shortcut.accepts(&spelled)) {
             Toasts::show(Outcome::Info, "toast-keybind-needs-modifier", cx);
             return;

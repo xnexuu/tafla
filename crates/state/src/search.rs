@@ -146,9 +146,6 @@ impl Hit {
         }
     }
 
-    /// Whether the hit is the listener's own: saved or listed on a shelf of the library, a file of
-    /// the music folder or one of their radio stations. An artist counts once a song of theirs is
-    /// in the library.
     pub fn is_mine(&self, library: &Library) -> bool {
         match self {
             Hit::Song(track) => track.id.as_ref().is_some_and(|id| {

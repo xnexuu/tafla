@@ -1,6 +1,3 @@
-//! The window the tray icon opens on a right click on Windows. It draws `views::TrayMenu` and
-//! lives only while it is open, so a closed one costs nothing.
-
 use anyhow::{Context as _, Result};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, DisplayId, Pixels, Size, Subscription,
@@ -25,8 +22,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::Event;
 
-/// Where the tray icon was asked for its menu, in physical screen pixels: how far along the
-/// taskbar, and the icon's top and bottom, which the menu stays clear of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Anchor {
     x: i32,
@@ -35,9 +30,6 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    /// The place a right click on the icon asks for a menu at, `None` for any other event. The
-    /// keyboard asks with the same event and leaves the pointer elsewhere, so the icon's middle
-    /// then stands in for it.
     pub fn asked(event: &TrayIconEvent) -> Option<Self> {
         let TrayIconEvent::Click {
             button: MouseButton::Right,
@@ -64,7 +56,6 @@ impl Anchor {
     }
 }
 
-/// The part of a monitor the taskbar leaves free, in physical pixels, and how it scales.
 #[derive(Clone, Copy)]
 struct Screen {
     id: DisplayId,
@@ -73,7 +64,6 @@ struct Screen {
 }
 
 impl Screen {
-    /// The monitor the tray icon at `anchor` is on.
     fn under(anchor: Anchor) -> Result<Self> {
         let at = POINT {
             x: anchor.x,
@@ -84,8 +74,6 @@ impl Screen {
             ..Default::default()
         };
         let (mut across, mut down) = (0, 0);
-        // SAFETY: both calls only write to the locals they are handed, and a monitor that is
-        // gone by now makes them fail.
         let monitor = unsafe {
             let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
             GetMonitorInfoW(monitor, &mut info)
@@ -103,18 +91,12 @@ impl Screen {
     }
 }
 
-/// An open tray menu. Dropping it leaves the window up, so whoever holds it closes it.
 pub struct Popup {
     window: AnyWindowHandle,
-    /// Fits the window to its content again when a song starts or stops under it.
     _fit: Subscription,
 }
 
 impl Popup {
-    /// Opens the menu by the tray icon at `anchor` and hands it the keyboard. What is chosen in
-    /// it goes to `sender`. The window is laid out and drawn before it is shown, so it never
-    /// comes up blank. It must not run while the app is borrowed, since Windows calls back into
-    /// it as the window moves.
     pub async fn open(
         anchor: Anchor,
         sender: UnboundedSender<Event>,
@@ -126,7 +108,6 @@ impl Popup {
             cx.open_window(options(bounds, screen), move |window, cx| {
                 let zoom = Sonora::global(cx).settings.read(cx).interface_scale();
                 window.set_zoom(zoom, cx);
-                // The panel rounds its own corners inside a clear window.
                 crate::set_corner_preference(window, ui::Rounding::Square);
                 cx.new(|cx| {
                     TrayMenu::new(
@@ -148,8 +129,6 @@ impl Popup {
         shown
     }
 
-    /// Turns the hidden window into a bare one over everything else, puts it in place and brings
-    /// it up.
     fn show(
         window: WindowHandle<TrayMenu>,
         anchor: Anchor,
@@ -160,21 +139,11 @@ impl Popup {
         let handle = handle.context("the tray menu has no window handle")?;
         let bounds =
             cx.update(|cx| placed(anchor, needed(screen, cx), margin(screen, cx), screen.work));
-        // SAFETY: the handle belongs to the window opened above, on this thread. A window with a
-        // caption would come with the system's own shadow, border and opening animation.
         unsafe { SetWindowLongPtrW(handle, GWL_STYLE, WS_POPUP.0 as isize) };
-        // Crossing onto a monitor of another scale resizes the window for it, so the second
-        // call is the one that settles the size.
         fit(handle, bounds, SWP_FRAMECHANGED)?;
         fit(handle, bounds, SET_WINDOW_POS_FLAGS(0))?;
-        // SAFETY: the same live window. Being shown makes gpui draw it, so its first picture is
-        // the menu. The answer only says whether it was visible before.
         let _ = unsafe { ShowWindow(handle, SW_SHOWNA) };
-        // Nothing moves here unless Windows held the change of scale back until now.
         fit(handle, bounds, SET_WINDOW_POS_FLAGS(0))?;
-        // SAFETY: the same live window. Windows lets the owner of a clicked tray icon take the
-        // foreground. Without it the menu would hear neither keys nor a click elsewhere, so
-        // gpui asks again its own, more insistent way.
         if !unsafe { SetForegroundWindow(handle) }.as_bool() {
             window.update(cx, |_, window, _| window.activate_window())?;
         }
@@ -186,7 +155,6 @@ impl Popup {
                 if std::mem::replace(&mut last, bounds) == bounds {
                     return;
                 }
-                // Moving a window calls back into the app, which is borrowed here.
                 cx.spawn(async move |_| {
                     if let Err(error) = fit(handle, bounds, SET_WINDOW_POS_FLAGS(0)) {
                         log::warn!("tray: cannot fit the menu to its content: {error:#}");
@@ -201,7 +169,6 @@ impl Popup {
         })
     }
 
-    /// Closes the menu, if it has not closed itself by now.
     pub fn close(self, cx: &mut AsyncApp) {
         close(self.window, cx);
     }
@@ -213,7 +180,6 @@ fn close(window: AnyWindowHandle, cx: &mut AsyncApp) {
         .ok();
 }
 
-/// What the tray does about a choice made in the menu.
 fn asked(choice: TrayChoice) -> Event {
     match choice {
         TrayChoice::Show => Event::Show,
@@ -234,7 +200,6 @@ fn options(bounds: RECT, screen: Screen) -> WindowOptions {
             ),
         ))),
         display_id: Some(screen.id),
-        // A pop-up is a topmost tool window, which has no button in the taskbar.
         kind: WindowKind::PopUp,
         titlebar: Some(TitlebarOptions {
             title: Some("Tafla".into()),
@@ -242,7 +207,6 @@ fn options(bounds: RECT, screen: Screen) -> WindowOptions {
             ..Default::default()
         }),
         window_background: WindowBackgroundAppearance::Transparent,
-        // `Popup::show` brings it up once it is in place and drawn.
         show: false,
         focus: false,
         is_movable: false,
@@ -252,7 +216,6 @@ fn options(bounds: RECT, screen: Screen) -> WindowOptions {
     }
 }
 
-/// How many physical pixels the menu needs on `screen` for what it shows now.
 fn needed(screen: Screen, cx: &App) -> (i32, i32) {
     let Size { width, height } = TrayMenu::size(cx);
     (physical(width, screen, cx), physical(height, screen, cx))
@@ -267,9 +230,6 @@ fn physical(side: Pixels, screen: Screen, cx: &App) -> i32 {
     (f32::from(side) * zoom * screen.scale).round() as i32
 }
 
-/// Where a window of `width` by `height` goes: over the icon with the panel, which starts
-/// `margin` in, beginning at the pointer. It goes under the icon when there is no room over it,
-/// as with a taskbar along the top, and always lies wholly inside `work`.
 fn placed(anchor: Anchor, (width, height): (i32, i32), margin: i32, work: RECT) -> RECT {
     let width = width.min(work.right - work.left);
     let height = height.min(work.bottom - work.top);
@@ -288,10 +248,7 @@ fn placed(anchor: Anchor, (width, height): (i32, i32), margin: i32, work: RECT) 
     }
 }
 
-/// Puts the window at `bounds` over every other window, without handing it the keyboard. Never
-/// call it while the app is borrowed.
 fn fit(handle: HWND, bounds: RECT, flags: SET_WINDOW_POS_FLAGS) -> Result<()> {
-    // SAFETY: a handle whose window is gone makes the call fail and nothing else.
     unsafe {
         SetWindowPos(
             handle,

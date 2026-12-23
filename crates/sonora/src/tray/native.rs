@@ -17,8 +17,6 @@ const TEMPLATES: [&[u8]; 2] = [
     artwork!("tray/template-36.png"),
 ];
 const MENU_ON_CLICK: bool = cfg!(target_os = "macos");
-/// Whether the system opens this menu on a right click. Windows opens a window of our own there
-/// and keeps this menu for when that one cannot open.
 const MENU_ON_RIGHT_CLICK: bool = cfg!(not(windows));
 #[cfg(target_os = "macos")]
 const TEMPLATE_POINTS: f64 = 18.;
@@ -137,8 +135,6 @@ impl Icon {
         Ok(())
     }
 
-    /// The status item itself, `None` until it first goes into the tray, for opening its menu
-    /// while the tray is not borrowed.
     #[cfg(windows)]
     pub fn handle(&self) -> Option<TrayIcon> {
         self.icon.clone()

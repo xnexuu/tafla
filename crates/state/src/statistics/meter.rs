@@ -1,31 +1,19 @@
-//! How long a song was really heard, worked out from what plays at each moment.
-
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use music::TrackId;
 
-/// How long a song has to be heard to count as played, unless half of it is less.
 const LEAST: Duration = Duration::from_secs(30);
-/// The most one sighting adds to the time heard. They come several times a second while music
-/// plays, so a longer gap means the computer slept or the app stood still, not that it was heard.
 const LAPSE: Duration = Duration::from_secs(5);
-/// How long the player may hold another song that does not sound, or none at all, before the one
-/// heard last is over. A song moved to another device leaves the player for a moment.
 const HANDOVER: Duration = Duration::from_secs(30);
-/// How close to its end a song on another device has to have been, and how close to its start it
-/// has to be now, for it to have started over rather than been sought in.
 const WRAP: Duration = Duration::from_secs(10);
 
-/// Whether hearing `heard` of a song `length` long counts as playing it.
 pub(super) fn counts(heard: Duration, length: Duration) -> bool {
     heard >= LEAST || (!length.is_zero() && heard * 2 >= length)
 }
 
-/// One moment, on the clock that never jumps and on the calendar's.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Moment {
     pub(super) instant: Instant,
-    /// In milliseconds since the Unix epoch.
     pub(super) wall: i64,
 }
 
@@ -42,47 +30,32 @@ impl Moment {
     }
 }
 
-/// The song in the player at one moment, wherever it plays.
 #[derive(Clone, Debug)]
 pub(super) struct Sighting {
     pub(super) id: TrackId,
-    /// Whether it sounds, rather than loads or stands paused.
     pub(super) playing: bool,
-    /// Where another device is in the song and how long the song is. `None` for one playing here,
-    /// whose engine says itself when it ends.
     pub(super) away: Option<(Duration, Duration)>,
 }
 
-/// One song heard from its start until something else took its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Heard {
     pub(super) id: TrackId,
     pub(super) started_at: i64,
-    /// When it was last heard.
     pub(super) ended_at: i64,
     pub(super) heard: Duration,
 }
 
-/// What a sighting changed.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Turn {
-    /// The song that is over.
     pub(super) finished: Option<Heard>,
-    /// Whether another one began.
     pub(super) began: bool,
 }
 
-/// Adds up the time songs sound. It follows one song at a time by its id and not by its device,
-/// so a song that moves from the phone to this computer goes on as the same play, and two devices
-/// never count at once.
 #[derive(Debug, Default)]
 pub(super) struct Meter {
     current: Option<Heard>,
-    /// When the current song was last seen sounding, `None` while it does not.
     sounding: Option<Instant>,
-    /// Where another device last was in the current song.
     away: Option<Duration>,
-    /// When the current song left the player, while it is not known to be over.
     gone: Option<Instant>,
 }
 
@@ -95,9 +68,6 @@ impl Meter {
         self.sounding.is_some()
     }
 
-    /// Takes in what is in the player `now`. A song begins once it sounds, so one restored
-    /// paused at launch is no play yet. It is over once another one sounds, or once the player
-    /// has held something else for longer than a [`HANDOVER`] takes.
     pub(super) fn see(&mut self, seen: Option<&Sighting>, now: Moment) -> Turn {
         let mut turn = Turn::default();
         let ours = seen.filter(|seen| {
@@ -137,7 +107,6 @@ impl Meter {
         turn
     }
 
-    /// Ends the current song, which played out or gave way to another.
     pub(super) fn end(&mut self, now: Moment) -> Option<Heard> {
         self.accrue(now);
         self.sounding = None;
@@ -146,7 +115,6 @@ impl Meter {
         self.current.take()
     }
 
-    /// Adds the time since the last sighting, if the song sounded then.
     fn accrue(&mut self, now: Moment) {
         let (Some(current), Some(since)) = (self.current.as_mut(), self.sounding) else {
             return;
@@ -155,8 +123,6 @@ impl Meter {
         current.ended_at = now.wall.max(current.started_at);
     }
 
-    /// Whether another device plays the same song over from its start after playing it out, as
-    /// it does while it repeats one song. No other sign of that reaches this app.
     fn wrapped(&self, seen: &Sighting) -> bool {
         let (Some(before), Some((position, length))) = (self.away, seen.away) else {
             return false;
@@ -171,7 +137,6 @@ mod tests {
 
     const LENGTH: Duration = Duration::from_secs(200);
 
-    /// A clock that only moves when told to, with a meter that hears about every step.
     struct Room {
         meter: Meter,
         now: Moment,
@@ -213,7 +178,6 @@ mod tests {
                 .extend(finished.map(|done| (done.id.to_string(), done.heard.as_secs())));
         }
 
-        /// Sounds `id` for `seconds`, seen twice a second, from `at` when it plays elsewhere.
         fn play(&mut self, id: &str, seconds: u64, at: Option<u64>) {
             for half in 0..=seconds * 2 {
                 let position = |at| Duration::from_secs(at) + Duration::from_millis(half * 500);
@@ -267,7 +231,6 @@ mod tests {
     fn a_seek_neither_adds_nor_takes() {
         let mut room = Room::new();
         room.play("a", 10, Some(0));
-        // forward past most of the song, then back again
         room.play("a", 10, Some(150));
         room.play("a", 10, Some(60));
         assert_eq!(room.heard(), 30);
@@ -278,7 +241,6 @@ mod tests {
     fn a_song_that_changes_device_is_one_play() {
         let mut room = Room::new();
         room.play("a", 40, Some(0));
-        // the phone lets go, and this app still shows what it had paused before
         room.see(None);
         room.pass(Duration::from_secs(1));
         room.see(Some(here("b", false)));

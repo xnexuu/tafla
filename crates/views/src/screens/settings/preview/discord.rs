@@ -48,7 +48,6 @@ const BAR_FILL: u32 = 0xdbdee1;
 const BUTTON: u32 = 0x4e5058;
 const BUTTON_HOVER: u32 = 0x6d6f78;
 const BUTTON_TEXT: u32 = 0xffffff;
-/// The application icon, which Discord shows in place of art the status leaves out.
 const APP_ICON: &str = "brand/sonora.svg";
 /// The badge's disc is the provider's own colour with its mark in white on it.
 const BADGE_MARK: u32 = 0xffffff;
@@ -670,7 +669,6 @@ impl RenderOnce for Shaded {
     }
 }
 
-/// Tafla's application icon at `size`, rounded by `radius`.
 fn app_icon(size: Pixels, radius: Pixels) -> AnyElement {
     img(APP_ICON)
         .size(size)

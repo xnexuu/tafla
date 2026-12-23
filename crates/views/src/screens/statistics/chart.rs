@@ -7,33 +7,22 @@ use ui::{ActiveTheme as _, Motion, Motioned as _, Perch, Text, Tipped as _, tabu
 
 use crate::chrome::softened;
 
-/// The widest a bar grows, so a chart of a few does not turn into blocks.
 const WIDEST: Pixels = px(44.);
-/// How round the top of a bar is.
 const RADIUS: Pixels = px(4.);
-/// How tall a bar of nothing stands, which keeps its place in the row visible, and the least one
-/// of something does.
 const NOTHING: Pixels = px(2.);
 const LEAST: Pixels = px(5.);
-/// The space between two bars, and between two of a chart with a great many.
 const GAP: Pixels = px(4.);
 const TIGHT: Pixels = px(2.);
 const MANY: usize = 40;
-/// How much of its colour a bar keeps next to the tallest one, and a bar of nothing.
 const QUIET: f32 = 0.38;
 const EMPTY: f32 = 0.14;
 
-/// One bar of a [`Chart`].
 pub(super) struct Column {
     pub(super) value: Duration,
-    /// What stands under the bar. A chart with many bars names only some.
     pub(super) label: Option<SharedString>,
-    /// What the bar's tooltip and a screen reader say.
     pub(super) said: SharedString,
 }
 
-/// Time as a row of bars that grow out of their baseline, the tallest one in full colour. A
-/// chart with a new id grows again.
 #[derive(IntoElement)]
 pub(super) struct Chart {
     id: SharedString,
@@ -43,7 +32,6 @@ pub(super) struct Chart {
 }
 
 impl Chart {
-    /// A chart `height` tall without its labels. `name` is what screen readers call it.
     pub(super) fn new(
         id: impl Into<SharedString>,
         name: impl Into<SharedString>,
@@ -113,7 +101,6 @@ impl RenderOnce for Chart {
                     .aria_label(column.said.clone())
                     .aria_position_in_set(index + 1)
                     .aria_size_of_set(count)
-                    // The whole column answers the pointer, since a short bar is hard to hit.
                     .tip_label(column.said, Perch::Above)
                     .flex_1()
                     .min_w_0()
@@ -147,7 +134,6 @@ impl RenderOnce for Chart {
     }
 }
 
-/// How tall the bar of `value` stands in a chart `height` tall whose tallest is `most`.
 fn stature(value: Duration, most: Duration, height: Pixels) -> Pixels {
     if value.is_zero() || most.is_zero() {
         return NOTHING;

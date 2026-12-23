@@ -39,18 +39,13 @@ const PLAYING_GLYPH: &str = "icons/audio-lines.svg";
 /// The room between a card's title and its caption in rems, the `gap_1p5` of a track row.
 const TEXT_GAP: f32 = 0.375;
 
-/// How round a poster and the strip of glass at its foot are, and how far the strip stands in
-/// from the poster's edges.
 const POSTER_RADIUS: Pixels = px(36.);
 const STRIP_RADIUS: Pixels = px(26.);
 const STRIP_INSET: Pixels = px(12.);
-/// How tall that strip stands, the padding before its text and the side of its play button.
 const STRIP: Pixels = px(68.);
 const STRIP_PAD: Pixels = px(20.);
 const STRIP_PLAY: Pixels = px(44.);
 const STRIP_GLYPH: Pixels = px(20.);
-/// Where a poster's headline stands, its size as a share of the poster's width between the least
-/// and the most, and how much of that a longer and a very long one keep.
 const HEADLINE_LEFT: Pixels = px(28.);
 const HEADLINE_TOP: Pixels = px(24.);
 const HEADLINE_SHARE: f32 = 0.125;
@@ -61,22 +56,15 @@ const HEADLINE_LONGER: (usize, f32) = (32, 0.55);
 const HEADLINE_LINES: usize = 2;
 const HEADLINE_TIGHT: f32 = -0.045;
 const HEADLINE_LEADING: f32 = 1.;
-/// How light the cover of a poster is on the whole before its words turn from white to black.
 const POSTER_LIGHT: f32 = 0.62;
-/// The veil over the headline of a poster, in the shade its words are not: how much of the cover
-/// it takes away, how far down the poster it holds and where it has faded out. Large text reads
-/// through it on a cover of any colour.
 const HEADLINE_VEIL: f32 = 0.45;
 const VEIL_HOLDS: f32 = 0.42;
 const VEIL_ENDS: f32 = 0.8;
-/// How much of that same shade the strip mixes into the cover it blurs, and how much it lays
-/// over it with the blur off, which small text reads on.
 const STRIP_FILL: f32 = 0.55;
 const STRIP_FLAT: f32 = 0.72;
 const STRIP_BLUR: Pixels = px(18.);
 const STRIP_SATURATION: f32 = 1.8;
 const STRIP_EDGE: f32 = 0.24;
-/// How much of itself a poster's play button keeps under the pointer.
 const STRIP_HOVER: f32 = 0.85;
 
 pub const CARD_GROUP: &str = "card";
@@ -87,15 +75,9 @@ type DragStart = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type Warm = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 type Ahead = Box<dyn Fn(bool, &mut App) + 'static>;
 
-/// What a card shows as a poster: its cover from edge to edge, a large headline over it and a
-/// strip of glass at its foot with a play button.
 pub struct Poster {
-    /// How large the poster stands.
     pub size: Size<Pixels>,
-    /// The large words over the cover, such as the album a song is from.
     pub headline: SharedString,
-    /// The line under the card's title in the strip. A title the headline already says is left
-    /// out, and this stands alone.
     pub caption: SharedString,
 }
 
@@ -222,8 +204,6 @@ impl Card {
         self
     }
 
-    /// Draws the card as a `poster`. It keeps the card's title, cover, press, play and menu, and
-    /// shows none of its other parts.
     pub fn poster(mut self, poster: Poster) -> Self {
         self.poster = Some(poster);
         self
@@ -493,8 +473,6 @@ impl InteractiveElement for Card {
 impl StatefulInteractiveElement for Card {}
 
 impl Card {
-    /// The card as a poster. Its words are white or black, whichever the cover leaves readable,
-    /// and a veil of the other shade under them keeps them so where the cover turns against them.
     fn draw_poster(self, poster: Poster, cx: &App) -> Stateful<Div> {
         let Self {
             mut base,
@@ -537,7 +515,6 @@ impl Card {
             false => Pixels::ZERO,
         };
         let radius = round(POSTER_RADIUS);
-        // Like a card's meta line, the caption is drawn only, so it is read as the description.
         let about = description.or_else(|| Some(caption.clone()).filter(|text| !text.is_empty()));
 
         let letters = headline.chars().count();
@@ -1225,8 +1202,6 @@ mod tests {
     use super::*;
     use crate::theme::contrast;
 
-    /// What the shades of a poster's words and veil leave readable at the worst: the words over
-    /// a cover of their own colour, under `veil` of the other shade.
     fn worst(ink: f32, veil: f32) -> f32 {
         let grey = |l: f32| Hsla {
             h: 0.,

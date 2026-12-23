@@ -32,11 +32,7 @@ const COVER_FOOT: Rems = rems(1.5);
 const LINE_GAP: Rems = rems(0.5);
 /// The room the actions keep above them at rest, on top of the space between the lines.
 const ACTIONS_LIFT: Rems = rems(0.25);
-/// How round the large cover of an upright hero is.
 const UPRIGHT_RADIUS: Pixels = px(36.);
-/// The title of an upright hero as a share of the display size, one short enough for a line of
-/// the column and one longer, how many letters still count as short, how tight the letters stand
-/// and how many lines a long title may take.
 const UPRIGHT_TITLE: f32 = 1.4;
 const UPRIGHT_TITLE_LONG: f32 = 1.;
 const UPRIGHT_SHORT: usize = 14;
@@ -66,9 +62,7 @@ const TEXT_SHADOW_STRENGTH: f32 = 0.5;
 /// The room the title's clip leaves around its line, so the widest shadow fades out before the
 /// clip cuts it.
 const SHADOW_ROOM: Pixels = px(TEXT_SHADOW[1] * 2.);
-/// The room under a hero's list bar at rest.
 const BAR_FOOT: Rems = rems(1.);
-/// How much of a round Play button its glyph takes.
 const ROUND_GLYPH: f32 = 0.44;
 /// The space between the buttons in a row of hero actions.
 pub(crate) const ACTION_GAP: Rems = rems(0.5);
@@ -285,9 +279,7 @@ pub(crate) struct HeroPlayButton {
     listing: Listing,
     shuffled: bool,
     playback: Entity<Playback>,
-    /// How wide a round Play button without its label is, `None` for one that says it.
     round: Option<Pixels>,
-    /// Whether Shuffle goes without its outline.
     quiet: bool,
 }
 
@@ -307,13 +299,11 @@ impl HeroPlayButton {
         }
     }
 
-    /// Draws Play as a round icon `side` across, with its label in the tooltip.
     pub(crate) fn round(mut self, side: Pixels) -> Self {
         self.round = Some(side);
         self
     }
 
-    /// Draws Shuffle without its outline, for a row of quiet buttons.
     pub(crate) fn quiet(mut self) -> Self {
         self.quiet = true;
         self
@@ -504,9 +494,7 @@ pub(crate) struct PageHero {
     /// How far the hero has folded into a page's compact header when it is pinned over one, and
     /// the room it keeps above its cover at rest.
     fold: Option<(f32, Pixels)>,
-    /// How large the cover of an upright hero is, see [`PageHero::upright`].
     upright: Option<Pixels>,
-    /// The toolbar of the page's list, see [`PageHero::bar`].
     bar: Option<ListBar>,
 }
 
@@ -575,15 +563,11 @@ impl PageHero {
         }
     }
 
-    /// Gives the hero the toolbar of the page's list in place of actions of its own. At rest it
-    /// stands under the cover, across the page. A folded hero keeps its buttons and the search
-    /// against the right edge, and an upright one stacks it under the text.
     pub(crate) fn bar(mut self, bar: ListBar) -> Self {
         self.bar = Some(bar);
         self
     }
 
-    /// Whether the hero carries the toolbar of the page's list.
     pub(super) fn barred(&self) -> bool {
         self.bar.is_some()
     }
@@ -730,8 +714,6 @@ impl PageHero {
         self
     }
 
-    /// Stands the hero upright in a column of its own: a cover `cover` across, and under it the
-    /// title, as many lines of it as it needs, the meta and the actions.
     pub(super) fn upright(mut self, cover: Pixels) -> Self {
         self.upright = Some(cover);
         self
@@ -748,7 +730,6 @@ impl PageHero {
             false => Pixels::ZERO,
         };
         let mut folding = Folding::of(lines, window, theme);
-        // the bar stands on the hero's foot, and folds away with the room there
         folding.foot += snapped(bar, window);
         folding
     }
@@ -796,8 +777,6 @@ impl RenderOnce for PageHero {
             })
         });
 
-        // The bar draws once a frame, whichever way the hero stands, since its search field is one
-        // entity. Part of the way through the fold it draws nowhere.
         let mut bar = self.bar;
         let mut resting_bar = None;
         let mut edge_bar = Vec::new();
@@ -1164,8 +1143,6 @@ struct Actions {
     width: Option<Pixels>,
     /// Where the row reports its width once laid out, when it is not known up front.
     measured: Option<Entity<Option<Pixels>>>,
-    /// Whether the row only ever stands at the right edge, as a list bar's does, whose buttons
-    /// have a row of their own at rest.
     edge_only: bool,
 }
 
@@ -1424,7 +1401,6 @@ impl Actions {
         }
     }
 
-    /// Keeps the row out of the hero at rest.
     fn edge_only(mut self) -> Self {
         self.edge_only = true;
         self

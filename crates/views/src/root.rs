@@ -88,7 +88,6 @@ struct Screens {
     genres: Entity<Genres>,
     genre: Option<Entity<GenreView>>,
     genre_detail: Option<Entity<GenreDetails>>,
-    /// The window settings open in, over the page they were opened from.
     settings: Entity<SettingsWindow>,
 }
 
@@ -210,8 +209,6 @@ pub struct Root {
     toasts: Entity<ToastStack>,
     shells: Shells,
     view: RootView,
-    /// The page the workspace holds, which a settings window or the fullscreen player over it
-    /// leaves as it is, `None` once it has to be shown afresh.
     page: Option<Destination>,
     signing_in: bool,
     toolbar: Option<Entity<Toolbar>>,
@@ -651,16 +648,12 @@ impl Root {
         self.open_search(cx);
     }
 
-    /// Opens the quick search from outside the window, as the system-wide shortcut does. The
-    /// sign-in screen has nothing to search.
     pub fn summon_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.signing_in {
             Powerbar::reveal(window, cx);
         }
     }
 
-    /// Focuses the filter of the page on show. In settings that is the settings search, and a page
-    /// with nothing to filter opens the search page instead, as the fullscreen player does.
     fn open_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = router::trail(cx).read(cx).current();
         if current.in_settings() {
@@ -755,7 +748,6 @@ impl Root {
         }
     }
 
-    /// Whether the settings window stands over the workspace.
     fn settings_shown(&self, cx: &App) -> bool {
         matches!(self.view, RootView::Workspace) && self.screens.settings.read(cx).is_open()
     }
@@ -790,7 +782,6 @@ impl Root {
             return;
         }
         let current = router::trail(cx).read(cx).current();
-        // The sheet lies over the page, so it goes before anything the page has to put away.
         let sheet = !current.in_settings()
             && self
                 .shells
@@ -814,7 +805,6 @@ impl Root {
     }
 
     fn options(&self, cx: &Context<Self>) -> TitleBarOptions {
-        // a page that draws its own toolbar leaves the title bar without one
         let content = self
             .toolbar
             .clone()
@@ -827,7 +817,6 @@ impl Root {
         }
     }
 
-    /// Opens settings on the page they last showed, in their window over the workspace.
     fn open_settings(&mut self, cx: &mut Context<Self>) {
         router::open_settings(cx);
     }
@@ -1160,17 +1149,12 @@ impl Root {
         self.pending = pending;
     }
 
-    /// Whether a move to `destination` only opens or closes settings, or steps from one of their
-    /// pages to the next, over a page the workspace holds already. That page is left alone then,
-    /// so it keeps its scroll position and nothing in it loads again.
     fn keeps_page(&self, destination: &Destination, cx: &App) -> bool {
         let over = destination.in_settings() || self.screens.settings.read(cx).is_open();
         over && *destination != Destination::Fullscreen
             && self.page.as_ref() == Some(&router::trail(cx).read(cx).page())
     }
 
-    /// Moves to `destination`. A settings page shows in the settings window, over the page
-    /// settings were opened from, which goes into the workspace unless it is there already.
     fn show(&mut self, destination: Destination, cx: &mut Context<Self>) {
         let kept = self.keeps_page(&destination, cx);
         let opening = matches!(destination, Destination::Fullscreen);
@@ -1220,7 +1204,6 @@ impl Root {
 
         let mut toolbar = None;
         let content: AnyView = match page {
-            // `Navigation::page` never answers with either: settings stand over a page.
             Destination::Fullscreen | Destination::Equalizer | Destination::Settings(_) => return,
             Destination::Home => self.screens.home.clone().into(),
             Destination::History => {
@@ -1490,9 +1473,6 @@ impl Render for Root {
             },
             false => self.options(cx),
         };
-        // A floating bar lies over the workspace's page, which then starts at the window's top and
-        // keeps its content clear of the bar. Fullscreen has a bar in a strip of its own, and
-        // meanwhile the page behind it stays as it was laid out.
         let floating = options.floating;
         let bar_height = options.height(window, cx);
         if matches!(self.view, RootView::Workspace) && !show_sign_in {
@@ -1508,10 +1488,6 @@ impl Render for Root {
         let theme = *cx.theme();
         window.set_rem_size(theme.font_size);
         window.set_zoom(Sonora::global(cx).settings.read(cx).interface_scale(), cx);
-        // An image or the ambient field behind the window covers it whole, so the desktop never
-        // shows through and the window is opaque to it however thin its fills are. A live field
-        // lies under both shells from the one place the image would, so a move between them
-        // leaves it where it is and only the shells trade places over it.
         let live = Sonora::global(cx).settings.read(cx).live_field();
         let backed = self.wallpaper.follow(window, cx) || live;
         ui::Backed::set(backed, cx);
@@ -1688,14 +1664,10 @@ impl Render for Root {
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
         let parted = self.parted.unwrap_or(theme);
         let bar = ui::snapped(theme.metrics.title_bar, window);
-        // The strip the workspace leaves over itself for the title bar, which a bar floating over
-        // its page needs none of.
         let strip = match Chrome::flush(cx) {
             true => Pixels::ZERO,
             false => bar,
         };
-        // How much a shell's own ground covers of what the two shells stand on. Over a live field
-        // neither brings one, so they simply cross-fade.
         let ground = |theme: &Theme| match live {
             true => 0.,
             false => theme.background.a,
@@ -1741,9 +1713,6 @@ impl Render for Root {
         let settings = self
             .settings_shown(cx)
             .then(|| self.screens.settings.clone());
-        // What is deferred inside the settings window, its own dialogs, takes the pointer over
-        // everything deferred beside the window. The toasts are deferred as deep while it is open,
-        // so one shown over such a dialog can still be pressed.
         let toasts = deferred(self.toasts.clone()).with_priority(TOAST_LAYER);
         let toasts = match settings.is_some() {
             true => deferred(toasts),
@@ -1810,7 +1779,6 @@ impl Render for Root {
                             bar,
                             radius,
                             match (live, ambient::shown(cx)) {
-                                // A live field is under both shells already.
                                 (true, _) => None,
                                 (false, true) => Some(Ground::Field(self.ambient.clone())),
                                 // The root lays no page colour under a see-through workspace,
@@ -1821,8 +1789,6 @@ impl Render for Root {
                         )),
                 )
             })
-            // Deferred so it covers the title bar, the player bar and the sidebars' grips, and
-            // ahead of the dialogs, which are deferred too and so draw over it.
             .children(settings.map(deferred))
             // Deferred above the dialogs, which are deferred too, so a toast raised while one is
             // open shows over it and its backdrop.
@@ -1837,14 +1803,9 @@ impl Render for Root {
         // Whether the page colour goes down under everything. The ambient field, the ground
         // fading in under an opening player and a see-through workspace each bring their own.
         let paged = !ambient && !opening && !grounded;
-        // The bar only changes when it is told to, so a frame drawn for the lyrics or the
-        // progress bar replays it rather than building it again.
         let title_bar = div()
             .w_full()
             .flex_none()
-            // A see-through workspace's bar paints its own ground, so it fades in with
-            // the rest of the workspace rather than standing whole under the player
-            // leaving.
             .when(hidden > 0. && grounded, |this| {
                 this.opacity(stacked(hidden, ground(&parted)))
             })
@@ -1953,8 +1914,6 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ShowMembers, _, cx| this.reveal_side(SideTab::Members, cx)),
             )
-            // The background image or the live field lies under all of it and takes the page
-            // colour over itself. The sign-in screen covers the window with a field of its own.
             .when(backed, |this| {
                 this.child(self.wallpaper.layer(
                     radius,
@@ -1968,7 +1927,6 @@ impl Render for Root {
                     this.show_side(SideTab::Comments, cx)
                 }),
             )
-            // Fullscreen's own ambient background sits behind everything, title bar included.
             .when(ambient && !opening && !live, |this| {
                 this.child(self.ambient.clone())
             })
