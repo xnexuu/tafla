@@ -60,6 +60,20 @@ pub enum VisualizerStyle {
 impl VisualizerStyle {
     pub const ALL: [Self; 4] = [Self::None, Self::Bars, Self::Wave, Self::Both];
 
+    pub fn choices(wave_only: bool) -> &'static [Self] {
+        match wave_only {
+            true => &[Self::None, Self::Wave],
+            false => &Self::ALL,
+        }
+    }
+
+    pub fn drawn(self, wave_only: bool) -> Self {
+        match wave_only && self.shown() {
+            true => Self::Wave,
+            false => self,
+        }
+    }
+
     pub fn shown(self) -> bool {
         self != Self::None
     }
@@ -683,5 +697,21 @@ fn polygon(points: &[Point<Pixels>], color: impl Into<Background>, window: &mut 
     match builder.build() {
         Ok(path) => window.paint_path(path, color),
         Err(error) => log::warn!("visualizer: cannot build a bar: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VisualizerStyle;
+
+    #[test]
+    fn a_source_with_loudness_alone_draws_only_the_wave() {
+        for style in VisualizerStyle::ALL {
+            assert_eq!(style.drawn(false), style);
+            assert!(VisualizerStyle::choices(true).contains(&style.drawn(true)));
+        }
+        assert_eq!(VisualizerStyle::Bars.drawn(true), VisualizerStyle::Wave);
+        assert_eq!(VisualizerStyle::Both.drawn(true), VisualizerStyle::Wave);
+        assert_eq!(VisualizerStyle::None.drawn(true), VisualizerStyle::None);
     }
 }

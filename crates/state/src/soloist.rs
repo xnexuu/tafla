@@ -246,6 +246,14 @@ impl Soloist {
         self.plays(cx) && soloist::wanted() && self.session.read(cx).local_paths().is_empty()
     }
 
+    pub fn metered(&self, cx: &App) -> bool {
+        soloist::METERED && self.plays(cx)
+    }
+
+    pub fn hides_visualizer(&self, cx: &App) -> bool {
+        !soloist::METERED && self.bypasses_equalizer(cx)
+    }
+
     /// Reads what is on disk: whether the setup is complete and which build is installed. Once a
     /// run, a newer build Spotify publishes replaces the installed one quietly, since the
     /// listener agreed to the download when they set it up.

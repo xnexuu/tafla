@@ -9,6 +9,7 @@ use gpui::{
     div,
 };
 use music::{Listening, Spectrum};
+use state::Sonora;
 use ui::{Levels, Visualizer, VisualizerStyle};
 
 /// How long the drawn levels take to close 63% of the gap to the analyzer's. A time constant
@@ -321,6 +322,12 @@ impl Render for SpectrumView {
                 .bottom_0(),
         )
     }
+}
+
+pub fn wave_only(cx: &App) -> bool {
+    let sonora = Sonora::global(cx);
+    let followed = sonora.playback.read(cx).follows_loudness();
+    followed.unwrap_or_else(|| sonora.soloist.read(cx).metered(cx))
 }
 
 /// A presence resting at `position`.

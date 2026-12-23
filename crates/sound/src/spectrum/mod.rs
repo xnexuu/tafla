@@ -14,9 +14,11 @@ use feed::{Feed, Heard, Listener};
 
 pub(crate) use analyzer::Probe;
 pub use analyzer::{Analyzer, Level, Watch};
+pub use loudness::Loudness;
 
 mod analyzer;
 mod feed;
+mod loudness;
 
 const N_BANDS: usize = 32;
 const FFT_SIZE: usize = 2048;
@@ -94,6 +96,7 @@ pub struct Spectrum {
     listeners: Arc<AtomicUsize>,
     /// The analyzer threads, which park while nobody listens and are woken by `listen`.
     analyzers: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    loudness: bool,
 }
 
 /// Keeps the taps feeding the analyzer while held. Dropping the last one stops them.
@@ -113,6 +116,7 @@ impl Spectrum {
             absolute: Arc::new(AtomicBool::new(false)),
             listeners: Arc::new(AtomicUsize::new(0)),
             analyzers: Arc::default(),
+            loudness: false,
         }
     }
 

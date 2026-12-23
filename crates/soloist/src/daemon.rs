@@ -325,6 +325,10 @@ pub(super) struct Daemon {
 }
 
 impl Daemon {
+    pub(super) fn id(&self) -> Option<u32> {
+        self.child.id()
+    }
+
     /// Watches until exit. A reported login refusal returns no exit status.
     pub(super) async fn wait(
         &mut self,

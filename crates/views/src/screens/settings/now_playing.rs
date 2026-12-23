@@ -6,6 +6,7 @@ use ui::{Button, MenuItem, Picker, Switch, VisualizerStyle};
 
 use super::{Group, Row, SettingsView, Slot};
 use crate::shared::row_button::RowButton as _;
+use crate::shared::visualizer::wave_only;
 
 /// The views of the fullscreen player the visualizer can be drawn in, with the id each one's
 /// menu item goes by and the key of its name. `None` is the cover alone.
@@ -30,7 +31,7 @@ impl SettingsView {
     /// fills the view and how the spectrum draws, then how the controls and the window behave.
     /// The preview shows every choice, so none needs a picture of its own.
     pub(super) fn now_playing_groups(&self, cx: &App) -> Vec<Group> {
-        let heard = !self.soloist.read(cx).bypasses_equalizer(cx);
+        let heard = !self.soloist.read(cx).hides_visualizer(cx);
         let shown = heard && self.settings.read(cx).visualizer_style().shown();
         vec![
             Group::untitled()
@@ -95,24 +96,29 @@ impl SettingsView {
     /// stands before the picker, saying the moment the pointer reaches it that the visualizer
     /// follows local files only, since Soloist's sound never passes through Sonora.
     pub(super) fn visualizer_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.settings.read(cx).visualizer_style();
+        let wave_only = wave_only(cx);
+        let chosen = self.settings.read(cx).visualizer_style().drawn(wave_only);
 
         let picker = Picker::new(VISUALIZER, &self.popovers, chosen.label())
             .width(Picker::NARROW)
-            .items(VisualizerStyle::ALL.map(|style| {
+            .items(VisualizerStyle::choices(wave_only).iter().map(|&style| {
                 MenuItem::new(style.id(), style.label())
                     .selected(style == chosen)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings
-                            .update(cx, |settings, cx| settings.set_visualizer_style(style, cx));
+                        this.settings.update(cx, |settings, cx| match wave_only {
+                            true => settings.set_visualizer_shown(style.shown(), cx),
+                            false => settings.set_visualizer_style(style, cx),
+                        });
                         this.popovers.close();
                         cx.notify();
                     }))
             }));
 
         let row = Row::picker(t!("settings-visualizer"), picker);
-        match self.local_only(cx) {
+        let metered = self.soloist.read(cx).metered(cx);
+        match self.local_only(cx).filter(|_| !metered) {
             Some(note) => row.warning(note),
+            None if wave_only => row.detail(t!("settings-visualizer-loudness-detail")),
             None => row,
         }
         .into_any_element()

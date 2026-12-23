@@ -15,6 +15,7 @@ use super::PreviewFrame;
 use super::Stage;
 use crate::screens::settings::Layout;
 use crate::shared::ambient::Landed;
+use crate::shared::visualizer::wave_only;
 
 /// How tall the miniature stands for its width, the shape of a window.
 const ASPECT: f32 = 0.5;
@@ -162,8 +163,8 @@ impl Render for NowPlayingPreview {
         let cover = sample.large_cover(cx);
         let settings = Sonora::global(cx).settings.read(cx);
         let ambient = settings.ambient();
-        let style = settings.visualizer_style();
-        let heard = !Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx);
+        let style = settings.visualizer_style().drawn(wave_only(cx));
+        let heard = !Sonora::global(cx).soloist.read(cx).hides_visualizer(cx);
 
         let field = ambient.then(|| self.stage.ambient(cover.clone(), cx));
         // over the field the miniature wears what fullscreen would, not the theme around it

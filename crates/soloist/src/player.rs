@@ -18,9 +18,9 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::daemon::{Daemon, RUNNING, launch};
 use super::desk::{Bridge, Desk, Order, Write, Written};
-use super::{binary, data, key, prefs, recheck};
+use super::{METERED, binary, data, key, prefs, recheck};
 use music::connect::{Collection, QueueWindow, Repeat};
-use music::{PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, TrackId};
+use music::{Loudness, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Spectrum, TrackId};
 
 /// How often the port file is looked for while the daemon starts.
 const CONNECT_POLL: Duration = Duration::from_millis(250);
@@ -46,6 +46,8 @@ pub fn start(
     let quality = config.tuning.ask.quality;
     let interval = config.position_interval;
     let volume = level(config.gain);
+    let (spectrum, loudness) = METERED.then(|| Spectrum::of_loudness(config.gain)).unzip();
+    let metered = loudness.clone();
     let thread = std::thread::Builder::new()
         .name("soloist".into())
         .spawn(move || {
@@ -90,6 +92,7 @@ pub fn start(
                         data: &data,
                         flags: &flags,
                         child: &mut child,
+                        loudness: metered.as_ref(),
                     },
                     desk,
                     bridge,
@@ -111,6 +114,8 @@ pub fn start(
     }
     let player = Remote {
         orders,
+        spectrum,
+        loudness,
         _stop: stop,
     };
     (Box::new(player), Box::new(Events(heard)))
@@ -122,6 +127,7 @@ struct Supervised<'a> {
     data: &'a Path,
     flags: &'a [&'a OsStr],
     child: &'a mut Option<Daemon>,
+    loudness: Option<&'a Loudness>,
 }
 
 /// Keeps the daemon running and talks to each one it starts until the player is dropped. Says
@@ -246,7 +252,13 @@ async fn supervise(
         data,
         flags,
         child,
+        loudness,
     } = supervised;
+    let meter = |process| {
+        if let Some(loudness) = loudness {
+            loudness.set_process(process);
+        }
+    };
     let mut delay = RETRY_FIRST;
     let mut refreshed = false;
     let mut refused_before = false;
@@ -257,12 +269,14 @@ async fn supervise(
         let exit = match launch(api_key, data, flags).await {
             Ok(daemon) => {
                 launched.send_modify(|launches| *launches += 1);
+                meter(daemon.id());
                 let daemon = child.insert(daemon);
                 loop {
                     tokio::select! {
                         exit = daemon.wait(|_| {}) => break exit.map_err(anyhow::Error::from),
                         Some(()) = stalls.recv() => {
                             if let Ok(Some(_)) = tokio::task::spawn_blocking(binary::earlier).await {
+                                meter(None);
                                 daemon.stop().await;
                                 *child = None;
                                 match tokio::task::spawn_blocking(binary::roll_back)
@@ -282,6 +296,7 @@ async fn supervise(
             }
             Err(error) => Err(error),
         };
+        meter(None);
         if started.elapsed() >= RETRY_LAST {
             delay = RETRY_FIRST;
             refreshed = false;
@@ -373,6 +388,8 @@ fn level(gain: f32) -> u8 {
 /// stops the daemon.
 struct Remote {
     orders: mpsc::UnboundedSender<Order>,
+    spectrum: Option<Spectrum>,
+    loudness: Option<Loudness>,
     _stop: oneshot::Sender<()>,
 }
 
@@ -450,7 +467,14 @@ impl Player for Remote {
     }
 
     fn set_gain(&self, gain: f32) {
+        if let Some(loudness) = &self.loudness {
+            loudness.set_gain(gain);
+        }
         self.send(Order::Volume(level(gain)));
+    }
+
+    fn spectrum(&self) -> Option<Spectrum> {
+        self.spectrum.clone()
     }
 }
 
