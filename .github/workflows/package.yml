@@ -24,6 +24,8 @@ env:
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
   VERSION: ${{ inputs.version }}
+  SONORA_VERSION: ${{ inputs.version }}
+  SONORA_CHANNEL: stable
 
 jobs:
   version:
