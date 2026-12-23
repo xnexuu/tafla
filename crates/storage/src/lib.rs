@@ -190,6 +190,7 @@ pub(crate) struct File {
     migrate: Option<fn(&Connection) -> Result<()>>,
     /// Names the database in the errors a caller sees.
     what: &'static str,
+    renewable: bool,
     /// `None` until a connection prepared the file, then whether it runs in write-ahead mode.
     prepared: Mutex<Option<bool>>,
     /// Connections a [`Pooled`] gave back, ready for the next caller.
@@ -208,9 +209,15 @@ impl File {
             schema,
             migrate,
             what,
+            renewable: false,
             prepared: Mutex::new(None),
             idle: Mutex::new(Vec::new()),
         }
+    }
+
+    pub(crate) fn renewable(mut self) -> Self {
+        self.renewable = true;
+        self
     }
 
     /// A new connection of its own, set up for this file. The first one this process opens
@@ -227,7 +234,13 @@ impl File {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("cannot create the {} directory", self.what))?;
         }
-        let connection = self.open()?;
+        let mut connection = self.open()?;
+        if self.renewable && damaged(&connection) {
+            log::warn!("storage: {} was damaged and starts anew", self.what);
+            drop(connection);
+            self.discard()?;
+            connection = self.open()?;
+        }
         // The journal mode is stored in the file, so switching once per process is enough. A
         // switch that fails leaves the rollback journal in place.
         let ahead = match connection
@@ -270,6 +283,20 @@ impl File {
             connection: Some(connection),
             file: self.clone(),
         })
+    }
+
+    fn discard(&self) -> Result<()> {
+        for suffix in ["", "-wal", "-shm"] {
+            let mut path = self.path.clone().into_os_string();
+            path.push(suffix);
+            match std::fs::remove_file(path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error).with_context(|| format!("cannot renew {}", self.what));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn open(&self) -> Result<Connection> {
@@ -322,6 +349,17 @@ impl Drop for Pooled {
         if idle.len() < IDLE {
             idle.push(connection);
         }
+    }
+}
+
+fn damaged(connection: &Connection) -> bool {
+    let checked = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0));
+    match checked {
+        Ok(verdict) => verdict != "ok",
+        Err(error) => matches!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+        ),
     }
 }
 

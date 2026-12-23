@@ -68,7 +68,7 @@ impl Cache {
 
     pub fn at(path: PathBuf) -> Self {
         Self {
-            file: Arc::new(File::new(path, SCHEMA, Some(migrate), "the cache")),
+            file: Arc::new(File::new(path, SCHEMA, Some(migrate), "the cache").renewable()),
         }
     }
 
