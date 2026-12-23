@@ -514,8 +514,8 @@ mod tests {
     #[test]
     #[ignore = "plays a very quiet tone through ffplay"]
     fn a_playing_program_goes_through_the_equalizer() {
-        const HZ: f64 = 1_000.;
-        const SENT: f64 = 0.0004;
+        const HZ: f64 = 60.;
+        const SENT: f64 = 0.01;
         const RATE: u32 = 48_000;
         let _apartment = Apartment::enter().unwrap();
         let devices: IMMDeviceEnumerator =
@@ -627,9 +627,7 @@ mod tests {
         let _apartment = Apartment::enter().unwrap();
         let mut player = std::process::Command::new("ffplay")
             .args(["-nodisp", "-loglevel", "quiet", "-f", "lavfi", "-i"])
-            .arg(
-                "aevalsrc=if(lt(mod(t\\,0.5)\\,0.1)\\,0.0004*sin(2*PI*1000*t)\\,0):s=48000:c=stereo",
-            )
+            .arg("aevalsrc=if(lt(mod(t\\,0.5)\\,0.1)\\,0.01*sin(2*PI*60*t)\\,0):s=48000:c=stereo")
             .spawn()
             .unwrap();
         let id = player.id();
@@ -669,7 +667,7 @@ mod tests {
                 let mut quiet = 0;
                 let mut found = Vec::new();
                 for (at, frame) in heard.chunks_exact(CHANNELS).enumerate() {
-                    match frame[0].abs() > 0.0001 {
+                    match frame[0].abs() > 0.001 {
                         true => {
                             if quiet > RATE as usize / 5 {
                                 found.push(at as f64 * 1_000. / f64::from(RATE));
