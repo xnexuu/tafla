@@ -25,6 +25,7 @@ use crate::shared::pins::Pinned as _;
 use crate::shared::stage::Stage;
 use crate::shared::station_editor::{StationEdit, StationEditor};
 use crate::shared::station_menu::{export, station_menu};
+use crate::shared::text::holds;
 use crate::shared::tracks::{STATION_COLUMNS, TrackSource, TrackTable as _, Tracks};
 
 /// The key the page's choice of cards or list is kept under.
@@ -171,15 +172,13 @@ impl RadioView {
 
     /// The stations whose name or address holds what the toolbar's filter holds.
     fn shown(&self, cx: &App) -> Vec<Listed> {
-        let query = self.query.trim().to_lowercase();
+        let query = self.query.trim();
         self.stations
             .read(cx)
             .stations()
             .iter()
             .filter(|listed| {
-                query.is_empty()
-                    || listed.station.name.to_lowercase().contains(&query)
-                    || listed.station.address.to_lowercase().contains(&query)
+                holds(&listed.station.name, query) || holds(&listed.station.address, query)
             })
             .cloned()
             .collect()

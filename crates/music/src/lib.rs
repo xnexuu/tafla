@@ -15,6 +15,7 @@ pub mod escape;
 pub mod features;
 pub mod hls;
 mod item_id;
+pub mod letters;
 pub mod link;
 mod models;
 pub mod order;

@@ -255,6 +255,7 @@ toast-link-sign-in = Zaloguj się do { $name }, aby otworzyć ten link
 toast-downloads-locked = Pobrane utwory są zablokowane. Uruchom Taflę ponownie i pozwól jej użyć pęku kluczy.
 toast-keybind-taken = { $name } nie ma już tego skrótu
 toast-keybind-needs-modifier = Przytrzymaj też Ctrl, Alt lub klawisz Windows
+toast-keybind-types = Ctrl+Alt z literą to to samo co prawy Alt, czyli polskie znaki. Wybierz inny skrót.
 toast-system-key-taken = Skrótu do szybkiego wyszukiwania używa już inna aplikacja. Wybierz inny w ustawieniach.
 toast-system-key-refused = Windows nie obsługuje skrótu wybranego do szybkiego wyszukiwania. Wybierz inny w ustawieniach.
 toast-link-unreadable = Ten link nie prowadzi do niczego, co Tafla potrafi otworzyć

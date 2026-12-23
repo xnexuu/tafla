@@ -281,7 +281,15 @@ struct Query {
 
 impl Query {
     fn new(query: &str) -> Self {
-        let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let terms: Vec<String> = query
+            .split_whitespace()
+            .map(
+                |term| match music::letters::plain(term).collect::<String>() {
+                    bare if bare.is_empty() => term.to_lowercase(),
+                    bare => bare,
+                },
+            )
+            .collect();
         Self {
             whole: terms.join(" "),
             terms,
@@ -315,8 +323,7 @@ struct Folded {
 }
 
 impl Folded {
-    /// Trims and lowercases each of `values` exactly as `str::to_lowercase` would, returning
-    /// them in the same order.
+    /// Trims, lowercases and strips the marks of each of `values`, returning them in order.
     fn fold<'a>(&mut self, values: impl ExactSizeIterator<Item = &'a str>) -> &[String] {
         let count = values.len();
         if self.fields.len() < count {
@@ -328,11 +335,8 @@ impl Folded {
             if value.is_ascii() {
                 into.push_str(value);
                 into.make_ascii_lowercase();
-            } else if value.contains('Σ') {
-                // only a capital sigma lowercases by its place in a word
-                into.push_str(&value.to_lowercase());
             } else {
-                into.extend(value.chars().flat_map(char::to_lowercase));
+                into.extend(music::letters::plain(value));
             }
         }
         &self.fields[..count]
@@ -1653,14 +1657,13 @@ fn fit(fields: &[(u32, &str)], query: &Query, folded: &mut Folded) -> Option<u32
 }
 
 /// Whether `value` lowercased could contain the lowercased `term`, told without lowercasing it.
-/// An ASCII term can only lie in the ASCII runs of the value, since outside ASCII only `İ` and the
-/// Kelvin sign lowercase to ASCII letters. A term with other letters never lies in an ASCII value.
+/// A value outside ASCII may lose its marks and hold any term, and a term with other letters
+/// never lies in an ASCII value.
 fn may_hold(value: &str, term: &str) -> bool {
     match (term.is_ascii(), value.is_ascii()) {
         (true, true) => holds_ascii(value, term),
-        (true, false) => value.contains(['\u{130}', '\u{212A}']) || holds_ascii(value, term),
+        (_, false) => true,
         (false, true) => false,
-        (false, false) => true,
     }
 }
 

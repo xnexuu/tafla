@@ -15,7 +15,7 @@ mod throttle;
 
 pub use shortcuts::{
     SUMMON, Section, Shortcut, SystemKey, assign, clear, keystroke_of, reset, shortcut, shortcuts,
-    shown,
+    shown, types,
 };
 pub use throttle::Throttle;
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, img, px};
 use i18n::t;
-use state::{Channel, Contributor, Contributors, UpdateState};
+use state::{Contributor, Contributors, UpdateState};
 use ui::{ActiveTheme as _, Avatar, Button, Glowing as _, Label, Switch, Text};
 
 use super::rows::Row;
@@ -77,10 +77,7 @@ const MEMBERS: [Member; 5] = [
 
 impl SettingsView {
     pub(super) fn about_groups(&self) -> Vec<Group> {
-        let itself = state::updates_itself()
-            .then_some([Slot::AutoUpdate, Slot::Channel])
-            .into_iter()
-            .flatten();
+        let itself = state::updates_itself().then_some(Slot::AutoUpdate);
         vec![
             Group::new("settings-group-updates")
                 .rows([Slot::Version, Slot::Updates].into_iter().chain(itself)),
@@ -190,24 +187,6 @@ impl SettingsView {
             })),
         )
         .into_any_element()
-    }
-
-    pub(super) fn channel_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.settings.read(cx).update_channel();
-
-        let choices = ui::TabBar::segmented(
-            "update-channel",
-            Channel::ALL.map(|channel| (channel, channel.label())),
-            current,
-            cx.listener(|this, channel: &Channel, _, cx| {
-                let channel = *channel;
-                this.settings
-                    .update(cx, |settings, cx| settings.set_update_channel(channel, cx));
-            }),
-        )
-        .flex_none();
-
-        Row::tabs(t!("settings-update-channel"), choices).into_any_element()
     }
 
     /// The row that opens a copy of the current log file in whatever the system reads text

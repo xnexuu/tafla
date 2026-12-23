@@ -43,9 +43,9 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
 /// Held while an update is prepared or cleared away.
 static STAGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) const AGENT: &str = concat!(
-    "sonora/",
+    "tafla/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/sonorahq/sonora)"
+    " (https://github.com/xnexuu/tafla)"
 );
 
 /// The builds Sonora updates to. Stable follows tagged releases, and Nightly follows the build

@@ -6,7 +6,7 @@ mod summary;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Entity, Task};
+use gpui::{App, Context, Entity, Task};
 use jiff::ZonedDateTime;
 use music::{Track, TrackId};
 use storage::Database;
@@ -16,7 +16,7 @@ use self::log::{Key, Log, Write};
 use self::meter::{Heard, Meter, Moment, Sighting};
 use crate::history::{HistoryEvent, account_scope};
 use crate::playback::PlaybackEvent;
-use crate::{History, Io, Playback, PlaybackState, Session, SessionEvent, join};
+use crate::{History, Io, Playback, PlaybackState, Session, SessionEvent, SessionState, join};
 
 pub use self::period::{Grain, Period};
 pub use self::summary::{Bar, Ranked, RankedAlbum, Report, Summary};
@@ -44,6 +44,7 @@ pub struct Statistics {
     entry: Option<Entry>,
     born: i64,
     seeded: Option<String>,
+    former: Vec<String>,
     orders: mpsc::UnboundedSender<Order>,
     _hearing: Task<()>,
     report: Option<Arc<Report>>,
@@ -64,7 +65,11 @@ impl Statistics {
         cx.subscribe(&session, |this, _, event, cx| {
             this.follow(cx);
             match event {
-                SessionEvent::SignedIn | SessionEvent::SignedOut => this.forget(cx),
+                SessionEvent::SignedIn => this.forget(cx),
+                SessionEvent::SignedOut => {
+                    this.former.clear();
+                    this.forget(cx);
+                }
                 SessionEvent::Reconnected | SessionEvent::LocalChanged => {
                     this.failed = false;
                     cx.notify();
@@ -97,6 +102,19 @@ impl Statistics {
 
         let log = Log::new(database);
         let (orders, landed) = writer(&io, log.clone());
+        let kept = log.clone();
+        let found = io.spawn_blocking(move || kept.scopes());
+        cx.spawn(async move |this, cx| {
+            let found = match join(found).await {
+                Ok(found) => found,
+                Err(error) => {
+                    ::log::warn!("statistics: cannot read whose listens are kept: {error:#}");
+                    return;
+                }
+            };
+            this.update(cx, |this, cx| this.recall(found, cx)).ok();
+        })
+        .detach();
         let mut statistics = Self {
             session,
             playback,
@@ -106,6 +124,7 @@ impl Statistics {
             entry: None,
             born: Moment::now().wall,
             seeded: None,
+            former: Vec::new(),
             orders,
             _hearing: hear(landed, cx),
             report: None,
@@ -129,20 +148,42 @@ impl Statistics {
         self.failed
     }
 
-    pub fn due(&self) -> bool {
-        self.loading.is_none()
-            && !self.failed
-            && self
-                .report
-                .as_ref()
-                .is_none_or(|report| self.stale || report.today != ZonedDateTime::now().date())
+    pub fn due(&self, cx: &App) -> bool {
+        if self.loading.is_some() || self.failed {
+            return false;
+        }
+        let Some(report) = &self.report else {
+            return true;
+        };
+        (self.stale || report.today != ZonedDateTime::now().date()) && self.scope(cx).is_some()
+    }
+
+    fn scope(&self, cx: &App) -> Option<String> {
+        let session = self.session.read(cx);
+        account_scope(session).or_else(|| match session.state() {
+            SessionState::Offline(_) | SessionState::Restoring | SessionState::Authorizing(_) => {
+                last_of(&self.former, session.playback_slug()?).cloned()
+            }
+            _ => None,
+        })
+    }
+
+    fn recall(&mut self, found: Vec<String>, cx: &mut Context<Self>) {
+        for scope in found {
+            if !self.former.contains(&scope) {
+                self.former.push(scope);
+            }
+        }
+        self.failed = false;
+        self.follow(cx);
+        cx.notify();
     }
 
     pub fn load(&mut self, cx: &mut Context<Self>) {
         if self.loading.is_some() {
             return;
         }
-        let Some(scope) = account_scope(self.session.read(cx)) else {
+        let Some(scope) = self.scope(cx) else {
             self.failed = self.report.is_none();
             cx.notify();
             return;
@@ -162,7 +203,7 @@ impl Statistics {
             let made = join(made).await;
             this.update(cx, |this, cx| {
                 this.loading = None;
-                if account_scope(this.session.read(cx)).as_ref() != Some(&scope) {
+                if this.scope(cx).as_ref() != Some(&scope) {
                     return;
                 }
                 match made {
@@ -194,7 +235,13 @@ impl Statistics {
 
     fn follow(&mut self, cx: &mut Context<Self>) {
         let now = Moment::now();
-        let scope = account_scope(self.session.read(cx));
+        if let Some(live) = account_scope(self.session.read(cx))
+            && self.former.first() != Some(&live)
+        {
+            self.former.retain(|scope| *scope != live);
+            self.former.insert(0, live);
+        }
+        let scope = self.scope(cx);
         if scope.is_some() && scope != self.seeded {
             self.seeded = scope.clone();
             if let Some(scope) = scope.clone() {
@@ -349,6 +396,14 @@ impl Statistics {
     }
 }
 
+fn last_of<'a>(scopes: &'a [String], provider: &str) -> Option<&'a String> {
+    scopes.iter().find(|scope| {
+        scope
+            .split_once(':')
+            .is_some_and(|(slug, _)| slug == provider)
+    })
+}
+
 fn writer(io: &Io, log: Log) -> (mpsc::UnboundedSender<Order>, mpsc::UnboundedReceiver<()>) {
     let (orders, mut ordered) = mpsc::unbounded_channel();
     let (land, landed) = mpsc::unbounded_channel();
@@ -388,4 +443,17 @@ fn hear(mut landed: mpsc::UnboundedReceiver<()>, cx: &mut Context<Statistics>) -
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_of;
+
+    #[test]
+    fn an_offline_account_is_the_last_one_of_its_provider() {
+        let scopes = ["local:local", "spotify:new", "spotify:old"].map(str::to_owned);
+        assert_eq!(last_of(&scopes, "spotify"), Some(&scopes[1]));
+        assert_eq!(last_of(&scopes, "local"), Some(&scopes[0]));
+        assert_eq!(last_of(&scopes, "spot"), None);
+    }
 }

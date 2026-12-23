@@ -148,7 +148,7 @@ impl Shortcut {
     }
 
     pub fn accepts(&self, keystroke: &str) -> bool {
-        !self.system() || !plain(keystroke)
+        !self.system() || !(plain(keystroke) || types(keystroke))
     }
 
     /// Whether the user changed the shortcut's keys from its defaults.
@@ -588,6 +588,12 @@ fn same(left: &str, right: &str) -> bool {
     }
 }
 
+pub fn types(keystroke: &str) -> bool {
+    let holds = |name: &str| keystroke.split('-').any(|part| part == name);
+    let key = keystroke.rsplit('-').next().unwrap_or_default();
+    holds("ctrl") && holds("alt") && !holds("win") && key.chars().count() <= 1
+}
+
 fn plain(keystroke: &str) -> bool {
     !keystroke
         .split('-')
@@ -772,6 +778,8 @@ mod tests {
         assert!(summon.defaults().is_empty(), "it is off out of the box");
         assert!(!summon.accepts("k") && !summon.accepts("shift-k"));
         assert!(summon.accepts("ctrl-shift-k"));
+        assert!(!summon.accepts("ctrl-alt-l") && !summon.accepts("ctrl-alt-shift-l"));
+        assert!(summon.accepts("ctrl-alt-f9") && summon.accepts("alt-l"));
 
         let mut overrides = BTreeMap::new();
         assign(&mut overrides, SUMMON, "ctrl-shift-k");

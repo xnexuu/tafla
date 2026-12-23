@@ -46,6 +46,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The visualizer draws a wave that follows how loud Spotify plays through Soloist.
 - The large cards on the Capsule home show different albums, with titles that read over any cover.
 - The floating player bar blurs only what lies under it, not the whole foot of the page.
+- Search and filters find words typed without their accents, so zolw finds żółw.
+- Friends' activity is not asked for while the window is hidden.
 - The volume slider follows Spotify's scale, which is louder than before anywhere below full.
 - The progress on the Windows taskbar button goes away while paused instead of turning yellow.
 - The library's pages moved from a row of icons into the menu beside its sort button.
@@ -54,6 +56,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Spotify works again after a long sleep without a restart.
+- Lyrics from LRCLIB no longer go missing when a file leaves a list empty.
+- Sessions connects again when its server goes silent.
+- Statistics count what you play offline, and the page rests instead of redrawing.
+- Dropping a pinned entry into the library offers Undo.
+- A system-wide shortcut can no longer take over letters typed with the right Alt key.
+- Updates no longer offer a nightly channel that Tafla does not have.
 - Output devices stay listed while Direct to hardware holds a DAC on Linux.
 - Plain lyrics scroll smoothly instead of a pixel at a time.
 - Stay awake while playing keeps Linux Mint and MATE from suspending.

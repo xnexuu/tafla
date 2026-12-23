@@ -161,7 +161,11 @@ impl SettingsView {
             return;
         };
         if input::shortcut(id).is_some_and(|shortcut| !shortcut.accepts(&spelled)) {
-            Toasts::show(Outcome::Info, "toast-keybind-needs-modifier", cx);
+            let reason = match input::types(&spelled) {
+                true => "toast-keybind-types",
+                false => "toast-keybind-needs-modifier",
+            };
+            Toasts::show(Outcome::Info, reason, cx);
             return;
         }
         self.stop_recording(cx);

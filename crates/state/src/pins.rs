@@ -75,7 +75,7 @@ pub struct Pins {
     /// that brings the playlist back brings its pin back to the same slot.
     parted: HashMap<ItemId, Parted>,
     /// The toast reporting the last unpin, and the pin it reports.
-    unpinned: Option<(usize, Pin)>,
+    unpinned: Option<(usize, Parted)>,
 }
 
 /// A pin as it was stored, with its provider and its slot in the dragged order.
@@ -402,14 +402,10 @@ impl Pins {
         let shown: Vec<String> = self.library(cx).iter().map(shelf_key).collect();
         let order = moved(shown, shelf_key(&pin), gap);
         self.keep_order(order, cx);
-        if self.holds(&pin, cx)
-            && let Some(slug) = self.slug_of(&pin, cx)
-        {
-            self.settings
-                .update(cx, |settings, cx| settings.unpin(slug, &pin, cx));
-            self.tell(&pin, false, cx);
+        match self.holds(&pin, cx) {
+            true => self.unpin(pin, cx),
+            false => self.changed(cx),
         }
-        self.changed(cx);
     }
 
     fn keep_order(&self, mut order: Vec<String>, cx: &mut Context<Self>) {
@@ -444,7 +440,7 @@ impl Pins {
                 pins.update(cx, |this, cx| this.restore(back.clone(), cx))
                     .ok();
             });
-        self.unpinned = Some((Toasts::post(toast, cx), parted.pin));
+        self.unpinned = Some((Toasts::post(toast, cx), parted));
     }
 
     /// The stored pin matching `pin` with the slot it holds, or `None` when it is not pinned.
@@ -541,16 +537,20 @@ impl Pins {
         let Some(slug) = self.slug_of(&pin, cx) else {
             return;
         };
-        if !attempted && let Some((toast, unpinned)) = self.unpinned.take() {
-            match unpinned.same(&pin) {
-                true => Toasts::close(toast, cx),
-                false => self.unpinned = Some((toast, unpinned)),
+        let mut gap = None;
+        if !attempted && let Some((toast, parted)) = self.unpinned.take() {
+            match parted.pin.same(&pin) {
+                true => {
+                    Toasts::close(toast, cx);
+                    gap = Some(parted.gap);
+                }
+                false => self.unpinned = Some((toast, parted)),
             }
         }
         let slugs = self.slugs(cx);
         self.settings.update(cx, |settings, cx| match attempted {
             true => settings.unpin(slug, &pin, cx),
-            false => settings.pin(slug, pin, None, &slugs, cx),
+            false => settings.pin(slug, pin, gap, &slugs, cx),
         });
         self.changed(cx);
     }

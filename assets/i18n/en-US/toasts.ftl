@@ -225,6 +225,7 @@ toast-link-sign-in = Sign in to { $name } to open this link
 toast-downloads-locked = Your downloads are locked. Restart Tafla and let it use the system keychain.
 toast-keybind-taken = { $name } no longer has that shortcut
 toast-keybind-needs-modifier = Hold Ctrl, Alt or the Windows key as well
+toast-keybind-types = Ctrl+Alt with a letter types special characters on some keyboards. Choose a different shortcut.
 toast-system-key-taken = Another app already uses the shortcut for quick search. Choose a different one in Settings.
 toast-system-key-refused = Windows cannot use the shortcut chosen for quick search. Choose a different one in Settings.
 toast-link-unreadable = That link does not lead anywhere Tafla can open

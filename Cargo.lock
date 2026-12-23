@@ -4631,6 +4631,7 @@ dependencies = [
  "sound",
  "tempfile",
  "tokio",
+ "unicode-normalization",
  "widevine",
 ]
 

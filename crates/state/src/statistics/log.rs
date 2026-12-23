@@ -86,6 +86,18 @@ impl Log {
         }
     }
 
+    pub(super) fn scopes(&self) -> Result<Vec<String>> {
+        let connection = self.open()?;
+        let mut query = connection
+            .prepare("SELECT scope FROM listens GROUP BY scope ORDER BY MAX(started_at) DESC")
+            .context("cannot prepare a read of listening accounts")?;
+        query
+            .query_map([], |row| row.get(0))
+            .context("cannot read listening accounts")?
+            .collect::<rusqlite::Result<_>>()
+            .context("cannot read a listening account")
+    }
+
     pub(super) fn read(&self, scope: &str, before: i64) -> Result<Listens> {
         let mut connection = self.open()?;
         seed(&mut connection, scope, before)?;

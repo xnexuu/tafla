@@ -1911,7 +1911,7 @@ impl AppSettings {
     }
 
     pub fn update_channel(&self) -> Channel {
-        Channel::from_id(&self.values.updates.channel)
+        Channel::running()
     }
 
     pub fn check_updates(&self) -> bool {
@@ -2742,11 +2742,6 @@ impl AppSettings {
         cx: &mut Context<Self>,
     ) {
         self.values.keybinds = keybinds;
-        self.schedule_save(cx);
-    }
-
-    pub fn set_update_channel(&mut self, channel: Channel, cx: &mut Context<Self>) {
-        self.values.updates.channel = channel.id().to_owned();
         self.schedule_save(cx);
     }
 

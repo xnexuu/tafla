@@ -86,7 +86,7 @@ impl StatisticsView {
     }
 
     fn catch_up(&self, cx: &mut Context<Self>) {
-        if !self.statistics.read(cx).due() {
+        if !self.statistics.read(cx).due(cx) {
             return;
         }
         let statistics = self.statistics.clone();

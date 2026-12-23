@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use gpui::SharedString;
 use i18n::t;
+use music::letters::plain;
 
 /// Below this a lapse is worth a decimal, above it the fraction says nothing.
 const FINE: u64 = 10;
@@ -47,11 +48,11 @@ const BOUNDARY: u32 = 2;
 /// at the least. A word found whole scores above one found scattered, and a letter that starts
 /// a word of the haystack counts extra, so "tray" ranks Close to tray above Traffic lights.
 pub(crate) fn fuzzy(haystack: &str, needle: &str) -> Option<u32> {
-    let hay: Vec<char> = haystack.chars().flat_map(char::to_lowercase).collect();
+    let hay: Vec<char> = plain(haystack).collect();
     needle
         .split_whitespace()
         .map(|word| {
-            let word: Vec<char> = word.chars().flat_map(char::to_lowercase).collect();
+            let word: Vec<char> = plain(word).collect();
             word_score(&hay, &word)
         })
         .sum()
@@ -120,8 +121,8 @@ fn boundary(hay: &[char], at: usize) -> u32 {
 }
 
 fn starts(haystack: &str, needle: &str) -> bool {
-    let mut lowered = haystack.chars().flat_map(char::to_lowercase);
-    let mut wanted = needle.chars();
+    let mut lowered = plain(haystack);
+    let mut wanted = plain(needle);
 
     loop {
         match (lowered.next(), wanted.next()) {

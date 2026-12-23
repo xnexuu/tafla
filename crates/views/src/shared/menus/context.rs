@@ -34,6 +34,7 @@ use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 use crate::shared::shelved::Shelved;
 use crate::shared::smart_playlist::{SmartEdit, SmartPlaylistEditor};
 use crate::shared::tag_editor::TagEditor;
+use crate::shared::text::holds;
 
 /// The narrowest the menu of one song, album, artist or playlist gets, which is wide enough for
 /// English. A locale with longer labels widens the menu to fit them.
@@ -323,7 +324,7 @@ impl ItemMenu {
             let searching = !query.is_empty();
             let found: Vec<Playlist> = playlists
                 .into_iter()
-                .filter(|playlist| playlist.name.to_lowercase().contains(&query))
+                .filter(|playlist| holds(&playlist.name, &query))
                 .collect();
             let unmatched = found.is_empty();
             Menu::new("playlist-submenu")
@@ -1668,7 +1669,7 @@ fn move_to_folder_item(entry: Filed, menus: &ItemMenu, cx: &App) -> Option<MenuI
     let searching = !query.is_empty();
     let found: Vec<(ItemId, String)> = targets
         .iter()
-        .filter(|(_, name)| name.to_lowercase().contains(&query))
+        .filter(|(_, name)| holds(name, &query))
         .cloned()
         .collect();
     let rows = Menu::new("folder-submenu")

@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, Pixels, Render, StyleRefinement, Window, div, px};
+use gpui::{App, Context, Entity, Pixels, Render, StyleRefinement, Subscription, Window, div, px};
 use router::Destination;
 use state::{AppSettings, AppStyle, Playback, Queue, SideTab, Sonora};
 use ui::{ActiveTheme as _, Entrance, Glass as _, MIN_CONTENT, Panel, Room, Side, Veiled as _};
@@ -29,6 +29,8 @@ pub(crate) struct SidebarRight {
     resize: super::SidebarResize,
     roomy: bool,
     on_show: bool,
+    visible: bool,
+    visibility: Option<Subscription>,
     /// The entrance of the tab the open sidebar just switched to, the one a page makes as the
     /// listener moves to it, while it plays.
     entrance: Option<Entrance>,
@@ -105,6 +107,8 @@ impl SidebarRight {
             resize: Default::default(),
             roomy: true,
             on_show,
+            visible: true,
+            visibility: None,
             entrance: None,
         };
         sidebar.attend(cx);
@@ -286,7 +290,8 @@ impl SidebarRight {
     }
 
     fn attend(&self, cx: &mut App) {
-        let friends = self.open && self.roomy && self.on_show && self.tab == SideTab::Friends;
+        let friends =
+            self.open && self.roomy && self.on_show && self.visible && self.tab == SideTab::Friends;
         self.friends
             .update(cx, |panel, cx| panel.set_shown(friends, cx));
         let shown = self.open && self.tab == SideTab::Comments;
@@ -306,6 +311,15 @@ impl SidebarRight {
 
 impl Render for SidebarRight {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.visibility.is_none() {
+            self.visibility = Some(cx.observe_window_visibility(
+                window,
+                |this, visibility, _, cx| {
+                    this.visible = visibility.is_visible();
+                    this.attend(cx);
+                },
+            ));
+        }
         let roomy = Self::available(window);
         if std::mem::replace(&mut self.roomy, roomy) != roomy {
             self.attend(cx);

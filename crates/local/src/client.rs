@@ -781,7 +781,7 @@ impl MusicApi for LocalClient {
     }
 
     async fn search(&self, query: &str) -> Result<Vec<Track>> {
-        let query = query.to_lowercase();
+        let query: String = music::letters::plain(query).collect();
         let mut folded = String::new();
         Ok(self
             .scanned
@@ -797,7 +797,7 @@ impl MusicApi for LocalClient {
     }
 
     async fn search_albums(&self, query: &str) -> Result<Vec<Album>> {
-        let query = query.to_lowercase();
+        let query: String = music::letters::plain(query).collect();
         let mut folded = String::new();
         Ok(self
             .scanned
@@ -813,12 +813,12 @@ impl MusicApi for LocalClient {
     }
 
     async fn search_playlists(&self, query: &str) -> Result<Vec<Playlist>> {
-        let query = query.to_lowercase();
+        let query: String = music::letters::plain(query).collect();
         Ok(self
             .playlists()
             .await?
             .into_iter()
-            .filter(|playlist| playlist.name.to_lowercase().contains(&query))
+            .filter(|playlist| holds(&playlist.name, &query, &mut String::new()))
             .collect())
     }
 
@@ -1252,19 +1252,19 @@ fn resolve<'a>(known: &HashSet<&'a Path>) -> HashMap<PathBuf, &'a Path> {
         .collect()
 }
 
-/// Whether `text` holds `query`, which is already lowercase, as `text.to_lowercase()` would.
+/// Whether `text` holds `query`, which is already plain, whatever marks and case `text` has.
 /// ASCII text, which is most of a library, is lowercased into `folded`, a buffer one search
 /// reuses for every title, artist and album, so a keystroke allocates nothing for it.
 fn holds(text: &str, query: &str, folded: &mut String) -> bool {
+    folded.clear();
     match text.is_ascii() {
         true => {
-            folded.clear();
             folded.push_str(text);
             folded.make_ascii_lowercase();
-            folded.contains(query)
         }
-        false => text.to_lowercase().contains(query),
+        false => folded.extend(music::letters::plain(text)),
     }
+    folded.contains(query)
 }
 
 #[cfg(test)]
