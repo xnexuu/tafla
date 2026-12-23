@@ -548,10 +548,16 @@ impl PlayerBar {
     fn add_button(&self, track: &music::Track, cx: &App) -> Option<AnyElement> {
         let menu = self.track_menu.playlists_for(track, cx)?;
         let menus = self.track_menu.clone();
+        let theme = *cx.theme();
+        let add = Button::new("add-playing-picker")
+            .ghost()
+            .backgroundless()
+            .icon("icons/plus.svg");
         Some(
-            Picker::icon("add-playing", &self.popovers, "icons/plus.svg")
+            Picker::face("add-playing", &self.popovers, add)
                 .tooltip_above("player-add-to-playlist")
-                .tint(cx.theme().muted_foreground)
+                .tint(theme.muted_foreground)
+                .ml(-theme.metrics.control_small * 0.3)
                 .left()
                 .sticky()
                 .menu(menu)
