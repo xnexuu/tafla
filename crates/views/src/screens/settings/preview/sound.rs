@@ -153,11 +153,12 @@ pub(in crate::screens::settings) fn preview(
             detail: Some(sound_name(view.settings.read(cx))),
         });
     }
-    let heard: Vec<String> = Sonora::global(cx)
-        .effects
-        .read(cx)
+    let effects = Sonora::global(cx).effects.read(cx);
+    let heard: Vec<String> = effects
         .heard()
-        .map(|effect| effect_name(effect).to_string())
+        .map(effect_name)
+        .chain(effects.knob_parked().then(|| t!("equalizer-knob")))
+        .map(|name| name.to_string())
         .collect();
     if !heard.is_empty() && !direct {
         steps.push(Step {

@@ -6,11 +6,15 @@ use music::effects::{Dose, Doses, Effect, EffectsWriter};
 use crate::{AppSettings, Reloaded};
 
 const GLIDE_STORE: Duration = Duration::from_millis(300);
+const LINGER: Duration = Duration::from_secs(5);
 
 pub struct Effects {
     settings: Entity<AppSettings>,
     writer: EffectsWriter,
     store: Option<Task<()>>,
+    hold: bool,
+    parked: bool,
+    leaving: Option<Task<()>>,
     _reloaded: Subscription,
 }
 
@@ -28,6 +32,9 @@ impl Effects {
             writer,
             settings,
             store: None,
+            hold: false,
+            parked: false,
+            leaving: None,
             _reloaded: reloaded,
         }
     }
@@ -55,7 +62,91 @@ impl Effects {
     }
 
     pub fn engaged(&self) -> bool {
-        self.on_count() > 0
+        self.writer.engaged()
+    }
+
+    pub fn idle(&self) -> bool {
+        self.on_count() == 0 && !self.parked
+    }
+
+    pub fn turn_all_off(&mut self, cx: &mut Context<Self>) {
+        let off = self.doses().map(|dose| Dose::new(false, dose.strength()));
+        self.writer.set_all(off);
+        self.save(cx);
+        self.centre_knob(cx);
+    }
+
+    pub fn knob(&self) -> f32 {
+        self.writer.knob()
+    }
+
+    pub fn holds_knob(&self) -> bool {
+        self.hold
+    }
+
+    pub fn knob_parked(&self) -> bool {
+        self.parked
+    }
+
+    pub fn turn_knob(&mut self, place: f32, cx: &mut Context<Self>) {
+        if place != self.knob() {
+            self.writer.turn_knob(place);
+            cx.notify();
+        }
+    }
+
+    pub fn park_knob(&mut self, place: f32, cx: &mut Context<Self>) {
+        self.writer.turn_knob(place);
+        self.parked = self.knob() != 0.;
+        cx.notify();
+    }
+
+    pub fn let_go_of_knob(&mut self, cx: &mut Context<Self>) {
+        match self.hold {
+            true => self.park_knob(self.knob(), cx),
+            false => self.centre_knob(cx),
+        }
+    }
+
+    pub fn centre_knob(&mut self, cx: &mut Context<Self>) {
+        if self.knob() != 0. || self.parked {
+            self.parked = false;
+            self.writer.return_knob();
+            cx.notify();
+        }
+    }
+
+    pub fn hold_knob(&mut self, hold: bool, cx: &mut Context<Self>) {
+        self.hold = hold;
+        cx.notify();
+        if !hold {
+            self.centre_knob(cx);
+        }
+    }
+
+    pub fn stand_by(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.leaving = None;
+            if !self.writer.standing_by() {
+                self.writer.stand_by(true);
+                cx.notify();
+            }
+            return;
+        }
+        if !self.parked {
+            self.centre_knob(cx);
+        }
+        if self.writer.standing_by() && self.leaving.is_none() {
+            self.leaving = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LINGER).await;
+                this.update(cx, |this, cx| {
+                    this.leaving = None;
+                    this.writer.stand_by(false);
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
     }
 
     pub fn set_on(&mut self, effect: Effect, on: bool, cx: &mut Context<Self>) {
@@ -64,12 +155,15 @@ impl Effects {
         self.save(cx);
     }
 
-    pub fn take(&mut self, carried: &[(Effect, f32)], cx: &mut Context<Self>) {
+    pub fn take(&mut self, carried: &[(Effect, f32)], turn: Option<f32>, cx: &mut Context<Self>) {
         if carried.is_empty() {
             return;
         }
         for &(effect, strength) in carried {
             self.writer.set(effect, Dose::new(true, strength));
+        }
+        if let Some(turn) = turn {
+            self.writer.set_turn(turn);
         }
         self.save(cx);
     }

@@ -40,6 +40,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Find the sound you like by picking between A and B while your music plays.
 - Look inside any day, month or hour of your statistics, and at earlier periods.
 - Play the top songs of a period or save them as a playlist.
+- Add deep bass, a kick-driven pump, karaoke or night mode to your music.
+- Sweep a DJ filter over the music with one knob.
 - Choose whether Tafla may count its users anonymously, off until you agree.
 
 ### Changed

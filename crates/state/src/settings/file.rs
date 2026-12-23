@@ -586,6 +586,38 @@ mod tests {
     }
 
     #[test]
+    fn newer_effects_come_back_and_older_files_leave_them_off() {
+        use music::effects::{Dose, Effect, SILENT};
+
+        let mut values = Values::default();
+        let newer = [
+            (Effect::Subwoofer, 0.25),
+            (Effect::NightMode, 0.7),
+            (Effect::Karaoke, 1.),
+            (Effect::Pump, 0.),
+        ];
+        for (effect, strength) in newer {
+            values.effects.0[effect as usize] = Dose::new(true, strength);
+        }
+        let text = write(&values, "").unwrap();
+        assert_eq!(read(&text).unwrap().effects.0, values.effects.0);
+        assert!(unknown(&text).is_empty());
+
+        let edited =
+            "[effects]\nnight_mode = true\nnight_mode_strength = 300\npump_strength = -9\n";
+        let doses = read(edited).unwrap().effects.0;
+        assert_eq!(doses[Effect::NightMode as usize], Dose::new(true, 1.));
+        assert_eq!(doses[Effect::Pump as usize], Dose::new(false, 0.));
+
+        let older = "[effects]\ncircling = true\ncircling_strength = 80\nreverb = false\nreverb_strength = 40\nnext_door = false\nnext_door_strength = 80\nlofi = true\nlofi_strength = 10\n";
+        let doses = read(older).unwrap().effects.0;
+        assert_eq!(doses[Effect::LoFi as usize], Dose::new(true, 0.1));
+        for (effect, _) in newer {
+            assert_eq!(doses[effect as usize], SILENT[effect as usize]);
+        }
+    }
+
+    #[test]
     fn a_save_keeps_the_users_comments_and_drops_defaults() {
         let previous = "\
 [discord]

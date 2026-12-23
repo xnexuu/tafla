@@ -1,22 +1,31 @@
 mod circling;
+mod karaoke;
+mod knob;
 mod lofi;
 mod next_door;
+mod night_mode;
 mod parts;
+mod pump;
 mod reverb;
 mod shared;
 mod stage;
+mod subwoofer;
 mod tank;
 
 use circling::Circling;
+use karaoke::Karaoke;
 use lofi::LoFi;
 use next_door::NextDoor;
+use night_mode::NightMode;
 use parts::Sounding;
+use pump::Pump;
 use reverb::Reverb;
+use subwoofer::Subwoofer;
 
 pub use shared::{Effects, EffectsWriter};
 pub(crate) use stage::EffectsStage;
 
-pub const COUNT: usize = 4;
+pub const COUNT: usize = 8;
 pub const TURN: f32 = 8.;
 pub const TURNS: std::ops::RangeInclusive<f32> = 3. ..=20.;
 
@@ -26,12 +35,45 @@ pub enum Effect {
     Reverb,
     NextDoor,
     LoFi,
+    Subwoofer,
+    NightMode,
+    Karaoke,
+    Pump,
 }
 
 impl Effect {
-    pub const ALL: [Self; COUNT] = [Self::Circling, Self::Reverb, Self::NextDoor, Self::LoFi];
+    pub const ALL: [Self; COUNT] = [
+        Self::Circling,
+        Self::Reverb,
+        Self::NextDoor,
+        Self::LoFi,
+        Self::Subwoofer,
+        Self::NightMode,
+        Self::Karaoke,
+        Self::Pump,
+    ];
 
-    const IN_ORDER: [Self; COUNT] = [Self::LoFi, Self::NextDoor, Self::Circling, Self::Reverb];
+    pub const SHOWN: [Self; COUNT] = [
+        Self::Subwoofer,
+        Self::Circling,
+        Self::Reverb,
+        Self::NextDoor,
+        Self::LoFi,
+        Self::Pump,
+        Self::Karaoke,
+        Self::NightMode,
+    ];
+
+    const IN_ORDER: [Self; COUNT] = [
+        Self::Karaoke,
+        Self::Subwoofer,
+        Self::NightMode,
+        Self::Pump,
+        Self::LoFi,
+        Self::NextDoor,
+        Self::Circling,
+        Self::Reverb,
+    ];
 
     pub const fn id(self) -> &'static str {
         match self {
@@ -39,6 +81,10 @@ impl Effect {
             Self::Reverb => "reverb",
             Self::NextDoor => "next_door",
             Self::LoFi => "lofi",
+            Self::Subwoofer => "subwoofer",
+            Self::NightMode => "night_mode",
+            Self::Karaoke => "karaoke",
+            Self::Pump => "pump",
         }
     }
 
@@ -48,11 +94,15 @@ impl Effect {
             Self::Reverb => 0.4,
             Self::NextDoor => 0.8,
             Self::LoFi => 0.6,
+            Self::Subwoofer => 0.4,
+            Self::NightMode => 0.6,
+            Self::Karaoke => 0.9,
+            Self::Pump => 0.45,
         }
     }
 
     fn needs_stereo(self) -> bool {
-        matches!(self, Self::Circling)
+        matches!(self, Self::Circling | Self::Karaoke)
     }
 
     fn sound(self) -> Box<dyn Sounding> {
@@ -61,6 +111,10 @@ impl Effect {
             Self::Reverb => Box::new(Reverb::new()),
             Self::NextDoor => Box::new(NextDoor::new()),
             Self::LoFi => Box::new(LoFi::new()),
+            Self::Subwoofer => Box::new(Subwoofer::new()),
+            Self::NightMode => Box::new(NightMode::new()),
+            Self::Karaoke => Box::new(Karaoke::new()),
+            Self::Pump => Box::new(Pump::new()),
         }
     }
 }
@@ -116,10 +170,20 @@ pub const SILENT: Doses = [
     Dose::off(Effect::Reverb),
     Dose::off(Effect::NextDoor),
     Dose::off(Effect::LoFi),
+    Dose::off(Effect::Subwoofer),
+    Dose::off(Effect::NightMode),
+    Dose::off(Effect::Karaoke),
+    Dose::off(Effect::Pump),
 ];
 
 pub fn render(samples: &mut [f32], rate: u32, channels: u16, doses: Doses) {
-    let mut stage = EffectsStage::new(EffectsWriter::new(doses).reader());
+    render_turned(samples, rate, channels, doses, 0.);
+}
+
+pub fn render_turned(samples: &mut [f32], rate: u32, channels: u16, doses: Doses, knob: f32) {
+    let mut writer = EffectsWriter::new(doses);
+    writer.turn_knob(knob);
+    let mut stage = EffectsStage::new(writer.reader());
     stage.set_format(rate, channels);
     for frame in samples.chunks_mut(usize::from(channels).max(1)) {
         stage.begin();
@@ -135,15 +199,15 @@ mod tests {
 
     use super::*;
 
-    const RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
+    pub(super) const RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
 
-    fn only(effect: Effect, strength: f32) -> Doses {
+    pub(super) fn only(effect: Effect, strength: f32) -> Doses {
         let mut doses = SILENT;
         doses[effect as usize] = Dose::new(true, strength);
         doses
     }
 
-    fn sine(rate: u32, hz: f32, amplitude: f32, seconds: f32) -> Vec<f32> {
+    pub(super) fn sine(rate: u32, hz: f32, amplitude: f32, seconds: f32) -> Vec<f32> {
         (0..(seconds * rate as f32) as usize)
             .flat_map(|at| {
                 let turns = (f64::from(hz) * at as f64 / f64::from(rate)).fract() as f32;
@@ -153,21 +217,32 @@ mod tests {
             .collect()
     }
 
-    fn noise(frames: usize, seed: u32) -> Vec<f32> {
+    pub(super) fn noise(frames: usize, seed: u32) -> Vec<f32> {
         let mut noise = parts::Noise::new(seed);
         (0..frames * 2).map(|_| noise.signed()).collect()
     }
 
-    fn power(samples: &[f32]) -> f32 {
+    pub(super) fn power(samples: &[f32]) -> f32 {
         samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32
     }
 
-    fn decibels(ratio: f32) -> f32 {
+    pub(super) fn decibels(ratio: f32) -> f32 {
         10. * ratio.log10()
     }
 
-    fn channel(samples: &[f32], channel: usize) -> Vec<f32> {
+    pub(super) fn channel(samples: &[f32], channel: usize) -> Vec<f32> {
         samples.iter().skip(channel).step_by(2).copied().collect()
+    }
+
+    pub(super) fn tone(samples: &[f32], rate: u32, hz: f32) -> f32 {
+        let turn = std::f64::consts::TAU * f64::from(hz) / f64::from(rate);
+        let (mut a, mut b) = (0f64, 0f64);
+        for (at, sample) in samples.iter().enumerate() {
+            let (sin, cos) = (turn * at as f64).sin_cos();
+            a += f64::from(*sample) * sin;
+            b += f64::from(*sample) * cos;
+        }
+        (a.hypot(b) * 2. / samples.len() as f64) as f32
     }
 
     fn passed(effect: Effect, hz: f32) -> f32 {
@@ -254,7 +329,7 @@ mod tests {
                 loud.extend(noise(rate as usize, 3));
                 loud.extend([f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX]);
                 loud.extend(sine(rate, 90., 1., 1.));
-                render(&mut loud, rate, channels, all);
+                render_turned(&mut loud, rate, channels, all, -0.4);
                 let most = loud.iter().fold(0f32, |most, sample| {
                     assert!(sample.is_finite());
                     most.max(sample.abs())
@@ -271,7 +346,7 @@ mod tests {
         let dry = noise(9_600, 5);
         let mut wet = dry.clone();
         render(&mut wet, 48_000, 6, SILENT.map(|_| Dose::new(true, 1.)));
-        for (wet, dry) in wet.chunks_exact(6).zip(dry.chunks_exact(6)) {
+        for (wet, dry) in wet.as_chunks::<6>().0.iter().zip(dry.as_chunks::<6>().0) {
             assert_eq!(wet[2..], dry[2..]);
         }
         assert_ne!(wet, dry);
@@ -281,7 +356,9 @@ mod tests {
     fn the_circling_moves_around_and_holds_its_loudness() {
         let rate = 48_000;
         let mut wet: Vec<f32> = noise(rate as usize * 8, 11)
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .scan([0f32; 3], |held, pair| {
                 let [both, left, right] = held;
                 *both += (pair[0] - *both) * 0.05;
@@ -367,7 +444,9 @@ mod tests {
         let rough = |samples: &[f32]| {
             power(
                 &samples[rate..rate * 2]
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|pair| pair[0] - pair[1])
                     .collect::<Vec<_>>(),
             )
@@ -390,7 +469,7 @@ mod tests {
                     assert_eq!(stage.process(channel, 0.), 0.);
                 }
             }
-            for sample in noise(rate as usize / 4, 9).chunks_exact(2) {
+            for sample in noise(rate as usize / 4, 9).as_chunks::<2>().0 {
                 stage.begin();
                 stage.process(0, sample[0]);
                 stage.process(1, sample[1]);

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use sound::effects::{Dose, Doses, Effect, SILENT, render};
+use sound::effects::{Dose, Effect, SILENT, render_turned};
 
 const RATE: u32 = 48_000;
 const SECONDS: usize = 20;
@@ -18,20 +18,22 @@ fn main() -> Result<()> {
         doses[effect as usize] = Dose::new(true, effect.usual_strength());
         doses
     };
-    let cases: [(&str, Doses); 6] = [
-        ("dry", SILENT),
-        ("circling", only(Effect::Circling)),
-        ("reverb", only(Effect::Reverb)),
-        ("next-door", only(Effect::NextDoor)),
-        ("lofi", only(Effect::LoFi)),
-        ("all", SILENT.map(|_| Dose::new(true, 1.))),
+    let usual = Effect::ALL.map(|effect| (effect.id(), only(effect), 0.));
+    let every = SILENT.map(|_| Dose::new(true, 1.));
+    let others = [
+        ("dry", SILENT, 0.),
+        ("knob_left", SILENT, -0.8),
+        ("knob_right", SILENT, 0.8),
+        ("all", every, 0.),
+        ("all_and_knob", every, -0.3),
     ];
-    for (name, doses) in cases {
+    for (name, doses, knob) in usual.into_iter().chain(others) {
         let mut samples = music.clone();
         let started = Instant::now();
-        render(&mut samples, RATE, 2, doses);
+        render_turned(&mut samples, RATE, 2, doses, knob);
         let spent = started.elapsed().as_secs_f64() * 1_000. / SECONDS as f64;
-        println!("{name}: {spent:.3} ms for each second of sound");
+        let change = 10. * (power(&samples) / power(&music)).log10();
+        println!("{name}: {spent:.3} ms for each second of sound, {change:+.1} dB");
         fs::write(folder.join(format!("{name}.wav")), wav(&samples))?;
     }
     println!("written to {}", folder.display());
@@ -62,6 +64,13 @@ fn music() -> Vec<f32> {
             [left, right].map(|side| (fade * (kick * 0.35 + hat * 0.08 + side * 0.09)) as f32)
         })
         .collect()
+}
+
+fn power(samples: &[f32]) -> f64 {
+    samples
+        .iter()
+        .map(|sample| f64::from(*sample).powi(2))
+        .sum()
 }
 
 fn wav(samples: &[f32]) -> Vec<u8> {

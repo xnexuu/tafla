@@ -2,7 +2,7 @@ use std::f64::consts::SQRT_2;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use music::effects::{Doses, Effect};
+use music::effects::{Doses, Effect, TURNS};
 use music::equalizer::{Curve, Filter, Kind, MAX_FILTERS, Preamp, Width};
 use sha2::{Digest as _, Sha256};
 
@@ -21,12 +21,14 @@ const WIDTH_Q: u8 = 0;
 const WIDTH_OCTAVES: u8 = 1;
 const WIDTH_BAND: u8 = 2;
 const WHOLE: f32 = 100.;
+const TURN: u8 = 128;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundCode {
     pub name: String,
     pub curve: Curve,
     pub effects: Vec<(Effect, f32)>,
+    pub turn: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +39,7 @@ pub enum BadCode {
 }
 
 impl SoundCode {
-    pub fn new(name: &str, curve: Curve, doses: &Doses) -> Self {
+    pub fn new(name: &str, curve: Curve, doses: &Doses, turn: f32) -> Self {
         let effects = Effect::ALL
             .into_iter()
             .filter_map(|effect| {
@@ -49,6 +51,7 @@ impl SoundCode {
             name: clean(name),
             curve,
             effects,
+            turn: doses[Effect::Circling as usize].on().then(|| turn.round()),
         }
     }
 
@@ -67,10 +70,13 @@ impl SoundCode {
         for filter in self.curve.filters() {
             write_filter(&mut body, filter);
         }
-        body.push(self.effects.len() as u8);
+        body.push((self.effects.len() + usize::from(self.turn.is_some())) as u8);
         for (effect, strength) in &self.effects {
             body.push(number(*effect));
             body.push((strength * WHOLE).round().clamp(0., WHOLE) as u8);
+        }
+        if let Some(turn) = self.turn {
+            body.extend_from_slice(&[TURN, turn as u8]);
         }
         seal(body)
     }
@@ -124,9 +130,15 @@ impl SoundCode {
             .map(|_| reader.filter())
             .collect::<Option<Vec<_>>>()?;
         let mut effects: Vec<(Effect, f32)> = Vec::new();
+        let mut turn = None;
         for _ in 0..reader.byte()? {
             let id = reader.byte()?;
             let percent = f32::from(reader.byte()?);
+            if id == TURN {
+                turn = TURNS.contains(&percent).then_some(percent);
+                turn?;
+                continue;
+            }
             let Some(effect) = Effect::ALL.into_iter().find(|effect| number(*effect) == id) else {
                 continue;
             };
@@ -140,6 +152,7 @@ impl SoundCode {
             name: clean(name),
             curve: Curve::new(preamp, filters).ok()?,
             effects,
+            turn,
         })
     }
 }
@@ -228,6 +241,10 @@ fn number(effect: Effect) -> u8 {
         Effect::Reverb => 2,
         Effect::NextDoor => 3,
         Effect::LoFi => 4,
+        Effect::Subwoofer => 5,
+        Effect::NightMode => 6,
+        Effect::Karaoke => 7,
+        Effect::Pump => 8,
     }
 }
 
@@ -287,7 +304,7 @@ mod tests {
         doses[Effect::Reverb as usize] = Dose::new(true, 0.35);
         let filters = vec![band(62.5, 4.5), band(8_000., -2.)];
         let curve = Curve::new(Preamp::Manual(-4.5), filters).unwrap();
-        SoundCode::new("Nocny bas", curve, &doses)
+        SoundCode::new("Nocny bas", curve, &doses, 8.)
     }
 
     fn body(name: &[u8], rest: &[u8]) -> Vec<u8> {
@@ -325,7 +342,8 @@ mod tests {
             doses[effect as usize] = Dose::new(true, effect.usual_strength());
         }
         let curve = Curve::new(Preamp::Auto, filters).unwrap();
-        let sound = SoundCode::new("Żółta łódź 🎧", curve, &doses);
+        let sound = SoundCode::new("Żółta łódź 🎧", curve, &doses, 5.);
+        assert_eq!(sound.turn, Some(5.));
         assert_eq!(SoundCode::read(&sound.write()), Ok(sound));
     }
 
@@ -392,6 +410,8 @@ mod tests {
             body(b"x", &[AUTO, 0, 255]),
             body(b"x", &[AUTO, 0, 1, 2, 101]),
             body(b"x", &[AUTO, 0, 0, 7]),
+            body(b"x", &[AUTO, 0, 1, TURN, 0]),
+            body(b"x", &[AUTO, 0, 1, TURN, 21]),
             body(&[0xff, 0xfe], &[AUTO, 0, 0]),
             vec![VERSION, 200, b'x'],
         ];

@@ -3,7 +3,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, SharedString, Window, div, svg};
 use i18n::t;
 use music::effects::{COUNT, Effect, TURNS};
-use ui::{ActiveTheme as _, Label, Room, Scrubber, ScrubberState, Switch, Text, tabular};
+use ui::{ActiveTheme as _, Button, Label, Room, Scrubber, ScrubberState, Switch, Text, tabular};
 
 use super::{EqualizerView, Reach, surface};
 use crate::screens::settings;
@@ -41,6 +41,26 @@ fn face(effect: Effect) -> Face {
             "equalizer-effect-lofi",
             "equalizer-effect-lofi-detail",
         ),
+        Effect::Subwoofer => (
+            "icons/volume-2.svg",
+            "equalizer-effect-subwoofer",
+            "equalizer-effect-subwoofer-detail",
+        ),
+        Effect::NightMode => (
+            "icons/moon.svg",
+            "equalizer-effect-night-mode",
+            "equalizer-effect-night-mode-detail",
+        ),
+        Effect::Karaoke => (
+            "icons/mic-vocal.svg",
+            "equalizer-effect-karaoke",
+            "equalizer-effect-karaoke-detail",
+        ),
+        Effect::Pump => (
+            "icons/arrow-up-down.svg",
+            "equalizer-effect-pump",
+            "equalizer-effect-pump-detail",
+        ),
     };
     Face { icon, name, detail }
 }
@@ -50,10 +70,11 @@ pub(crate) fn effect_name(effect: Effect) -> SharedString {
 }
 
 pub(crate) fn effects_text() -> SharedString {
-    Effect::ALL
+    Effect::SHOWN
         .into_iter()
         .map(face)
         .flat_map(|face| [face.name, face.detail])
+        .chain(["equalizer-knob", "equalizer-knob-detail"])
         .map(|key| i18n::lookup(key, None).to_string())
         .collect::<Vec<_>>()
         .join(" ")
@@ -94,13 +115,15 @@ impl EqualizerView {
             .flex()
             .flex_col()
             .gap_3()
+            .child(self.knob.clone())
             .child(
                 div()
                     .grid()
                     .grid_cols(columns)
                     .gap_3()
-                    .children(Effect::ALL.map(|effect| self.effect_card(effect, cx))),
+                    .children(Effect::SHOWN.map(|effect| self.effect_card(effect, cx))),
             )
+            .child(self.all_off(cx))
             .when(reaches, |this| {
                 this.child(
                     Label::new(t!("equalizer-effects-spotify"))
@@ -110,6 +133,20 @@ impl EqualizerView {
                 )
             })
             .into_any_element()
+    }
+
+    fn all_off(&self, cx: &mut Context<Self>) -> Div {
+        div().flex().justify_end().child(
+            Button::new("equalizer-effects-off")
+                .ghost()
+                .small()
+                .label(t!("equalizer-effects-off"))
+                .disabled(self.effects.read(cx).idle())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.effects
+                        .update(cx, |effects, cx| effects.turn_all_off(cx))
+                })),
+        )
     }
 
     fn effect_card(&self, effect: Effect, cx: &mut Context<Self>) -> Div {

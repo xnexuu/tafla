@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use super::knob::Knob;
 use super::parts::{Frame, Glide, Sounding, blend, calm};
 use super::shared::Effects;
 use super::{COUNT, Effect};
@@ -15,6 +16,7 @@ pub(crate) struct EffectsStage {
     ramp: u32,
     entry: f32,
     voices: [Voice; COUNT],
+    knob: Knob,
     active: bool,
     primed: bool,
     mix: f32,
@@ -27,6 +29,7 @@ struct Voice {
     sound: Box<dyn Sounding>,
     presence: Glide,
     strength: Glide,
+    waiting: u32,
     used: bool,
 }
 
@@ -39,6 +42,7 @@ impl EffectsStage {
             ramp: 1,
             entry: 1.,
             voices: Effect::IN_ORDER.map(Voice::new),
+            knob: Knob::new(),
             active: false,
             primed: false,
             mix: 0.,
@@ -63,6 +67,8 @@ impl EffectsStage {
             voice.settle(rate, amount);
             self.active |= amount > 0.;
         }
+        self.knob.settle(rate, place(&self.reader, self.width).0);
+        self.active |= self.knob.turned();
         self.mix = f32::from(u8::from(self.active));
         self.primed = self.active;
         self.incoming = [0.; 2];
@@ -79,6 +85,9 @@ impl EffectsStage {
                 voice.aim(amount, self.ramp);
                 self.active |= amount > 0.;
             }
+            let (place, returning) = place(&self.reader, self.width);
+            self.knob.aim(place, returning);
+            self.active |= self.knob.turned();
         }
         if !self.active {
             return;
@@ -87,6 +96,7 @@ impl EffectsStage {
             .voices
             .iter_mut()
             .fold(false, |sounding, voice| voice.advance() | sounding);
+        let sounding = self.knob.advance() | sounding;
         self.mix = match (sounding, self.primed) {
             (true, true) => (self.mix + self.entry).min(1.),
             (true, false) => self.mix,
@@ -124,6 +134,7 @@ impl EffectsStage {
         for voice in &mut self.voices {
             voice.forget();
         }
+        self.knob.forget();
         self.outgoing = [0.; 2];
     }
 
@@ -133,10 +144,11 @@ impl EffectsStage {
             true => [self.incoming[0]; 2],
             false => self.incoming,
         };
-        let [left, right] = self
+        let shaped = self
             .voices
             .iter_mut()
             .fold(heard, |frame, voice| voice.run(frame));
+        let [left, right] = self.knob.run(shaped);
         match mono {
             true => [(left + right) / 2., 0.],
             false => [left, right],
@@ -152,6 +164,13 @@ fn amount(reader: &Effects, effect: Effect, width: usize) -> f32 {
     }
 }
 
+fn place(reader: &Effects, width: usize) -> (f32, bool) {
+    match width {
+        0 => (0., false),
+        _ => reader.knob(),
+    }
+}
+
 impl Voice {
     fn new(effect: Effect) -> Self {
         Self {
@@ -159,6 +178,7 @@ impl Voice {
             sound: effect.sound(),
             presence: Glide::at(0.),
             strength: Glide::at(0.),
+            waiting: 0,
             used: false,
         }
     }
@@ -167,12 +187,14 @@ impl Voice {
         self.forget();
         self.sound.set_rate(rate);
         self.sound.tune(amount);
+        self.waiting = 0;
         self.strength = Glide::at(amount);
         self.presence = Glide::at(f32::from(u8::from(amount > 0.)));
     }
 
     fn aim(&mut self, amount: f32, steps: u32) {
         if amount <= 0. {
+            self.waiting = 0;
             self.presence.aim(0., steps);
             return;
         }
@@ -180,6 +202,7 @@ impl Voice {
             true => {
                 self.strength = Glide::at(amount);
                 self.sound.tune(amount);
+                self.waiting = self.sound.lead();
             }
             false => self.strength.aim(amount, steps),
         }
@@ -187,7 +210,10 @@ impl Voice {
     }
 
     fn advance(&mut self) -> bool {
-        self.presence.advance();
+        match self.waiting {
+            0 => _ = self.presence.advance(),
+            _ => self.waiting -= 1,
+        }
         if self.strength.advance() {
             self.sound.tune(self.strength.value());
         }
@@ -201,7 +227,7 @@ impl Voice {
     #[inline]
     fn run(&mut self, frame: Frame) -> Frame {
         let presence = self.presence.value();
-        if presence == 0. {
+        if presence == 0. && self.waiting == 0 {
             return frame;
         }
         self.used = true;

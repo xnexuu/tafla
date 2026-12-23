@@ -493,6 +493,10 @@ mod tests {
     use crate::equalizer::{Curve, EqualizerWriter};
 
     fn played(effects: &EffectsWriter, samples: &[f32]) -> Vec<f32> {
+        played_through(effects, samples, Spectrum::new())
+    }
+
+    fn played_through(effects: &EffectsWriter, samples: &[f32], spectrum: Spectrum) -> Vec<f32> {
         let equalizer = EqualizerWriter::new(false, false, Curve::bands(&[]));
         let chain = Chain {
             volume: Volume::new(1.),
@@ -500,7 +504,7 @@ mod tests {
             equalizer: equalizer.reader(),
             effects: effects.reader(),
             audition: Default::default(),
-            spectrum: Spectrum::new(),
+            spectrum,
             meter: Meter::default(),
         };
         let (rate, channels) = (NonZero::new(48_000).unwrap(), NonZero::new(2).unwrap());
@@ -523,5 +527,32 @@ mod tests {
         let shaped = played(&every, &loud);
         assert_ne!(shaped, loud);
         assert!(shaped.iter().all(|sample| sample.abs() <= 1.));
+    }
+
+    #[test]
+    fn effects_do_not_hear_how_far_the_music_was_turned_down() {
+        const DOWN: f32 = 0.125;
+        let usual: Vec<f32> = (0..192_000)
+            .map(|at| {
+                let time = (at / 2) as f32 / 48_000.;
+                let kick = (time * 345.).sin() * (-(time % 0.5) * 14.).exp();
+                0.2 * kick + 0.05 * (time * (4_000. + (at % 2) as f32 * 700.)).sin()
+            })
+            .collect();
+        let quiet: Vec<f32> = usual.iter().map(|sample| sample * DOWN).collect();
+        for effect in crate::effects::Effect::ALL {
+            let mut writer = EffectsWriter::new(SILENT);
+            writer.set(effect, Dose::new(true, 1.));
+            let turned_down = Spectrum::new();
+            turned_down.set_lift(1. / DOWN);
+            let loud = played(&writer, &usual);
+            let soft = played_through(&writer, &quiet, turned_down);
+            for (loud, soft) in loud.iter().zip(&soft) {
+                assert!(
+                    (loud * DOWN - soft).abs() < 1e-5,
+                    "{effect:?}: {loud}, {soft}"
+                );
+            }
+        }
     }
 }

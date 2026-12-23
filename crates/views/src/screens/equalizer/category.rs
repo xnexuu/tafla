@@ -49,13 +49,21 @@ impl EqualizerView {
         if category != self.category {
             self.escape(cx);
             self.category = category;
+            self.stand_by(cx);
             cx.notify();
         }
     }
 
+    pub(super) fn stand_by(&self, cx: &mut Context<Self>) {
+        let shown = self.watch.is_some() && self.category == Category::Effects;
+        self.effects
+            .update(cx, |effects, cx| effects.stand_by(shown, cx));
+    }
+
     pub(super) fn categories(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
-        let on = Sonora::global(cx).effects.read(cx).on_count();
+        let effects = Sonora::global(cx).effects.read(cx);
+        let on = effects.on_count() + usize::from(effects.knob_parked());
         let segments = Category::ALL.map(|category| {
             let marked = category == Category::Effects && on > 0;
             Button::new(("equalizer-category", category as usize))

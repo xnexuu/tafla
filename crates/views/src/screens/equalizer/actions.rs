@@ -80,7 +80,8 @@ impl EqualizerView {
     }
 
     fn copy_code(&mut self, name: &str, curve: Curve, cx: &mut Context<Self>) {
-        let code = SoundCode::new(name, curve, self.effects.read(cx).doses()).write();
+        let effects = self.effects.read(cx);
+        let code = SoundCode::new(name, curve, effects.doses(), effects.turn()).write();
         cx.write_to_clipboard(ClipboardItem::new_string(code));
         Toasts::show(Outcome::Done, "equalizer-code-copied", cx);
     }
@@ -112,8 +113,9 @@ impl EqualizerView {
                 equalizer.set_enabled(true, cx);
             }
         });
-        self.effects
-            .update(cx, |effects, cx| effects.take(&sound.effects, cx));
+        self.effects.update(cx, |effects, cx| {
+            effects.take(&sound.effects, sound.turn, cx)
+        });
         let shown = self.settings.read(cx).equalizer_profile_name().to_owned();
         let toast = match sound.effects.is_empty() {
             true => Toast::new(Outcome::Done, "equalizer-code-pasted").name(shown),

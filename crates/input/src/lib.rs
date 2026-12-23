@@ -90,6 +90,7 @@ pub const CHECKLIST_CONTEXT: &str = "Checklist";
 /// has no use for walk the list the page shows, so what the query narrowed can be picked and
 /// played without the query being left behind.
 pub const FILTER_CONTEXT: &str = "Filter";
+pub const KNOB_CONTEXT: &str = "Knob";
 
 /// Every key binding, in precedence order: GPUI prefers the deepest matching context and,
 /// within one, the binding registered last, so the macOS set at the end overrides the shared one.
@@ -248,6 +249,11 @@ fn shared() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", PreviousField, form),
         KeyBinding::new("space", Activate, Some(CHECKLIST_CONTEXT)),
         KeyBinding::new("enter", Submit, Some(CHECKLIST_CONTEXT)),
+        KeyBinding::new("left", SelectLeft, Some(KNOB_CONTEXT)),
+        KeyBinding::new("down", SelectLeft, Some(KNOB_CONTEXT)),
+        KeyBinding::new("right", SelectRight, Some(KNOB_CONTEXT)),
+        KeyBinding::new("up", SelectRight, Some(KNOB_CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(KNOB_CONTEXT)),
         KeyBinding::new("+", ZoomIn, Some(COVER_VIEWER_CONTEXT)),
         KeyBinding::new("=", ZoomIn, Some(COVER_VIEWER_CONTEXT)),
         KeyBinding::new("-", ZoomOut, Some(COVER_VIEWER_CONTEXT)),

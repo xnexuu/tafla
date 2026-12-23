@@ -14,7 +14,7 @@ fn holds(key: &str) -> bool {
 
 impl EqualizerView {
     pub(super) fn comparable(&self, cx: &App) -> bool {
-        self.equalizer.read(cx).enabled() || self.effects.read(cx).engaged()
+        self.equalizer.read(cx).enabled() || !self.effects.read(cx).idle()
     }
 
     pub(super) fn compare(&mut self, on: bool, cx: &mut Context<Self>) -> bool {

@@ -35,6 +35,7 @@ use category::Landing;
 use effects::Strengths;
 pub(crate) use effects::{effect_name, effects_text};
 use graph::{EqualizerGraph, EqualizerSpectrum};
+use knob::DjKnob;
 use matching::Hearing;
 use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
@@ -45,6 +46,7 @@ mod bands;
 mod category;
 mod effects;
 mod graph;
+mod knob;
 mod matching;
 mod meter;
 mod rows;
@@ -81,6 +83,7 @@ pub(crate) struct EqualizerView {
     match_focus: ModalFocus,
     category: Category,
     strengths: Strengths,
+    knob: Entity<DjKnob>,
     settings: Entity<AppSettings>,
     signal: Entity<Signal>,
     outputs: Entity<Outputs>,
@@ -145,6 +148,7 @@ struct Drawn {
     limiter: bool,
     doses: Doses,
     hearing: Option<Hearing>,
+    parked: bool,
     output: Option<OutputId>,
     port: Option<Port>,
     reach: Option<Reach>,
@@ -226,6 +230,8 @@ impl EqualizerView {
         cx.observe(&soloist, |this, _, cx| this.redraw(cx)).detach();
         cx.observe(&session, |this, _, cx| this.redraw(cx)).detach();
 
+        let knob = cx.new(|cx| DjKnob::new(effects.clone(), cx));
+
         let mut view = Self {
             equalizer,
             effects,
@@ -234,6 +240,7 @@ impl EqualizerView {
             keyed: false,
             matching: false,
             match_focus: ModalFocus::new(cx),
+            knob,
             category: Category::default(),
             strengths: Strengths::default(),
             settings,
@@ -305,6 +312,7 @@ impl EqualizerView {
             limiter: equalizer.limiter(),
             doses: *self.effects.read(cx).doses(),
             hearing: self.matching.then(|| self.hearing(cx)),
+            parked: self.effects.read(cx).knob_parked(),
             output: outputs.binding_key(),
             port: outputs
                 .playing_sink()
@@ -340,6 +348,7 @@ impl EqualizerView {
                 self.close_match(cx);
                 self.match_focus.clear();
             }
+            self.stand_by(cx);
             if visible {
                 self.outputs.update(cx, |outputs, cx| outputs.refresh(cx));
                 self.redraw(cx);
