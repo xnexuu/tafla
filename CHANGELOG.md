@@ -58,6 +58,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Spotify works again after a long sleep without a restart.
+- Lyrics are found for songs whose titles carry featured artists or version tags.
 - Lyrics from LRCLIB no longer go missing when a file leaves a list empty.
 - Sessions connects again when its server goes silent.
 - Statistics count what you play offline, and the page rests instead of redrawing.

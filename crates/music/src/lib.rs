@@ -56,7 +56,7 @@ pub use models::{
     PlaylistDetail, PlaylistFolder, PlaylistMember, Plays, RadioStation, ReleaseType,
     RomanizedText, SavedArtist, ScanDepth, ScanReport, SectionLink, SkipSegment, Station,
     StationDraft, Track, TrackKey, TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail,
-    UserProfile, Voice, WritingSystem, share_text,
+    UserProfile, Voice, WritingSystem, bare_title, share_text,
 };
 pub use redact::redact;
 pub use smart::{
