@@ -682,7 +682,7 @@ impl EqualizerView {
     fn fold(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = self.settings.read(cx).equalizer_advanced();
         let banded = Bands::of(self.equalizer.read(cx).curve()).is_some();
-        let toggle = Some(
+        let toggle = banded.then(|| {
             Button::new("equalizer-advanced-toggle")
                 .ghost()
                 .small()
@@ -700,11 +700,11 @@ impl EqualizerView {
                         settings.set_equalizer_advanced(!open, cx)
                     })
                 }))
-                .disabled(!banded)
-                .when(!banded, |button| button.invisible())
-                .into_any_element(),
-        );
-        heading("equalizer-advanced", FILTERS_ICON, toggle, cx).into_any_element()
+                .into_any_element()
+        });
+        heading("equalizer-advanced", FILTERS_ICON, toggle, cx)
+            .h(cx.theme().metrics.control_small)
+            .into_any_element()
     }
 
     fn controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
