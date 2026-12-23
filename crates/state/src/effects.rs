@@ -1,9 +1,10 @@
 use std::time::Duration;
 
 use gpui::{Context, Entity, Subscription, Task};
+use music::TrackId;
 use music::effects::{Dose, Doses, Effect, EffectsWriter};
 
-use crate::{AppSettings, Reloaded};
+use crate::{AppSettings, Playback, PlaybackState, Reloaded};
 
 const GLIDE_STORE: Duration = Duration::from_millis(300);
 const LINGER: Duration = Duration::from_secs(5);
@@ -15,7 +16,33 @@ pub struct Effects {
     hold: bool,
     parked: bool,
     leaving: Option<Task<()>>,
+    record: Record,
     _reloaded: Subscription,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Record {
+    track: Option<TrackId>,
+    seeks: u64,
+    turning: bool,
+}
+
+impl Record {
+    fn of(playback: &Playback) -> Self {
+        Self {
+            track: playback.track().and_then(|track| track.id.clone()),
+            seeks: playback.seeks(),
+            turning: *playback.state() == PlaybackState::Playing,
+        }
+    }
+
+    fn follow_on(&self, last: &Self, deck: &mut EffectsWriter) {
+        if self.track != last.track || self.seeks != last.seeks {
+            deck.renew_deck();
+        } else if !self.turning {
+            deck.drop_deck();
+        }
+    }
 }
 
 impl Effects {
@@ -35,6 +62,7 @@ impl Effects {
             hold: false,
             parked: false,
             leaving: None,
+            record: Record::default(),
             _reloaded: reloaded,
         }
     }
@@ -74,6 +102,45 @@ impl Effects {
         self.writer.set_all(off);
         self.save(cx);
         self.centre_knob(cx);
+        self.release_deck(cx);
+    }
+
+    pub(crate) fn follow(&mut self, playback: &Entity<Playback>, cx: &mut Context<Self>) {
+        self.record = Record::of(playback.read(cx));
+        cx.observe(playback, |this, playback, cx| {
+            let record = Record::of(playback.read(cx));
+            this.put_on(record, cx);
+        })
+        .detach();
+    }
+
+    fn put_on(&mut self, record: Record, cx: &mut Context<Self>) {
+        let held = self.holds_deck();
+        record.follow_on(&self.record, &mut self.writer);
+        self.record = record;
+        if held && !self.holds_deck() {
+            cx.notify();
+        }
+    }
+
+    pub fn holds_deck(&self) -> bool {
+        self.writer.holds_deck()
+    }
+
+    pub fn grab_deck(&mut self, cx: &mut Context<Self>) {
+        self.writer.grab_deck();
+        cx.notify();
+    }
+
+    pub fn move_deck(&mut self, seconds: f32) {
+        self.writer.move_deck(seconds);
+    }
+
+    pub fn release_deck(&mut self, cx: &mut Context<Self>) {
+        if self.holds_deck() {
+            self.writer.release_deck();
+            cx.notify();
+        }
     }
 
     pub fn knob(&self) -> f32 {
@@ -136,6 +203,7 @@ impl Effects {
         if !self.parked {
             self.centre_knob(cx);
         }
+        self.release_deck(cx);
         if self.writer.standing_by() && self.leaving.is_none() {
             self.leaving = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(LINGER).await;
@@ -204,5 +272,40 @@ impl Effects {
         self.settings
             .update(cx, |settings, cx| settings.set_effects(&doses, turn, cx));
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use music::effects::SILENT;
+
+    use super::*;
+
+    #[test]
+    fn a_pause_a_seek_and_another_song_take_the_hand_off_the_record() {
+        let playing = Record {
+            track: Some(TrackId::from("local:a")),
+            seeks: 3,
+            turning: true,
+        };
+        let mut deck = EffectsWriter::new(SILENT);
+        let mut held_after = |record: &Record| {
+            deck.grab_deck();
+            record.follow_on(&playing, &mut deck);
+            deck.holds_deck()
+        };
+        assert!(held_after(&playing));
+        assert!(!held_after(&Record {
+            turning: false,
+            ..playing.clone()
+        }));
+        assert!(!held_after(&Record {
+            seeks: 4,
+            ..playing.clone()
+        }));
+        assert!(!held_after(&Record {
+            track: Some(TrackId::from("local:b")),
+            ..playing.clone()
+        }));
     }
 }

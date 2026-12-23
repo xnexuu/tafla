@@ -444,6 +444,7 @@ pub fn init(
             cx,
         )
     });
+    effects.update(cx, |effects, cx| effects.follow(&playback, cx));
     let outputs = cx.new(|cx| Outputs::new(settings.clone(), playback.clone(), cx));
     let sponsorblock = cx.new(|cx| {
         sponsorblock::SponsorBlock::new(
