@@ -39,7 +39,7 @@ Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim p
 
 Klucz działa jak hasło, więc nikomu go nie pokazuj. Jeśli łączenie utknie, wyłącz na chwilę VPN.
 
-Przy Soloist korektor nie działa na muzykę ze Spotify, tylko na pliki z komputera. Wizualizator rysuje falę, która podąża za głośnością muzyki.
+Przy Soloist korektor nie działa na muzykę ze Spotify, tylko na pliki z komputera. Na Windows wizualizator rysuje falę, która podąża za głośnością muzyki, a na macOS i Linuksie jest wtedy ukryty.
 
 ## Podwójny status na Discordzie
 

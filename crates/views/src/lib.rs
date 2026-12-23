@@ -9,7 +9,7 @@ mod tray_menu;
 
 pub use chrome::ToastStack;
 #[cfg(target_os = "macos")]
-pub use chrome::traffic_lights;
+pub use chrome::{traffic_lights, traffic_lights_bar};
 pub use mini_player::MiniPlayer;
 pub use root::Root;
 use screens::artist::ArtistView;

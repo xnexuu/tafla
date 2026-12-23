@@ -17,9 +17,14 @@ use anyhow::{Context as _, Result, bail};
 use gpui::{App, AppContext as _, AsyncApp, Task};
 use music::vault::{MASTER, Vault};
 
+use crate::{Outcome, Toasts};
+
 /// The keychain entry the master key is stored under.
 const KEYCHAIN_URL: &str = "tafla://kept-tracks";
-const KEYCHAIN_USER: &str = "sonora";
+const KEYCHAIN_USER: &str = match cfg!(windows) {
+    true => "sonora",
+    false => "tafla",
+};
 /// How many gigabytes the cache of played tracks may take until the listener says otherwise.
 pub(crate) const CACHE_GB: u32 = 2;
 /// The bounds of that setting.
@@ -52,6 +57,12 @@ pub(crate) fn unlock(vault: Arc<Vault>, cx: &mut App) -> Task<()> {
         Err(error) => {
             vault.stay_locked();
             log::warn!("vault: stays locked, no track is kept or played from disk: {error:#}");
+            let sealed = cx
+                .background_spawn(async move { vault.holds_downloads() })
+                .await;
+            if sealed {
+                cx.update(|cx| Toasts::show(Outcome::Failed, "toast-downloads-locked", cx));
+            }
         }
     })
 }

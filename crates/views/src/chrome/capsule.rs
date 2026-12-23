@@ -226,6 +226,11 @@ pub(super) fn shelved(tools: bool, cx: &App) -> bool {
     tools || tab_shown(cx).is_some()
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn middle(cx: &App) -> Pixels {
+    TOP + PAD + cx.theme().metrics.title_control / 2.
+}
+
 pub(super) fn band(cx: &App) -> Pixels {
     TOP + cx.theme().metrics.title_control + PAD * 2.
 }

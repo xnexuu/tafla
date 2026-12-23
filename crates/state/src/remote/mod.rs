@@ -24,7 +24,7 @@ use self::souvlaki::Controls;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use mpris::Controls;
 
-const BUS_NAME: &str = "sonora";
+const BUS_NAME: &str = "tafla";
 const DISPLAY_NAME: &str = "Tafla";
 /// How far the position may stray from where steady playback would have put it before the
 /// widget is told the track was seeked.

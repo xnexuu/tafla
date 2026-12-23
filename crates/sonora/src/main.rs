@@ -120,7 +120,7 @@ fn main() -> ExitCode {
     let io = match state::Io::new() {
         Ok(io) => io,
         Err(error) => {
-            eprintln!("sonora: cannot start runtime: {error:#}");
+            eprintln!("tafla: cannot start runtime: {error:#}");
             return ExitCode::FAILURE;
         }
     };
@@ -614,7 +614,8 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
     let traffic_lights = {
         // AppKit places the buttons in screen points before the window takes its zoom.
         let zoom = settings.interface_scale();
-        views::traffic_lights(settings, cx.theme().metrics.title_bar, zoom).map(|side| side * zoom)
+        let bar = views::traffic_lights_bar(settings.style() == state::AppStyle::Capsule, cx);
+        views::traffic_lights(settings, bar, zoom).map(|side| side * zoom)
     };
     #[cfg(not(target_os = "macos"))]
     let traffic_lights = gpui::point(px(9.), px(9.));

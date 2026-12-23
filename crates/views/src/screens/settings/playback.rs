@@ -502,9 +502,10 @@ impl SettingsView {
             }
         };
         let on = self.soloist.read(cx).in_use();
-        let detail = match on {
-            true => t!("settings-soloist-on-detail"),
-            false => t!("settings-soloist-detail"),
+        let detail = match (on, soloist::METERED) {
+            (true, true) => t!("settings-soloist-on-detail"),
+            (true, false) => t!("settings-soloist-on-detail-silent"),
+            (false, _) => t!("settings-soloist-detail"),
         };
 
         let action = div()

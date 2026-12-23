@@ -40,7 +40,7 @@ pub(crate) use swipe_cue::SwipeCue;
 pub(crate) use theme_invite::ThemeInvite;
 pub(crate) use timeline::{Released, Timeline};
 #[cfg(target_os = "macos")]
-pub use title_bar::traffic_lights;
+pub use title_bar::{traffic_lights, traffic_lights_bar};
 pub(crate) use title_bar::{Busy, TitleBar, TitleBarEvent, TitleBarOptions};
 pub(crate) use toasts::Footing;
 pub use toasts::ToastStack;
@@ -338,6 +338,7 @@ pub(crate) struct Chrome {
     island_clear: bool,
     flush: bool,
     head: Pixels,
+    corner: Pixels,
 }
 
 struct Installed(Entity<Chrome>);
@@ -390,7 +391,7 @@ impl Chrome {
 
     pub fn sheet_corners(cx: &App) -> Corners<Pixels> {
         match Self::flush(cx) {
-            true => Corners::default(),
+            true => Corners::all(Self::get(cx).corner),
             false => Corners::all(panel_radius(cx)),
         }
     }
@@ -410,10 +411,10 @@ impl Chrome {
         }
     }
 
-    pub(crate) fn set_frame(flush: bool, head: Pixels, cx: &mut App) {
+    pub(crate) fn set_frame(flush: bool, head: Pixels, corner: Pixels, cx: &mut App) {
         Self::entity(cx).update(cx, |chrome, cx| {
-            if (chrome.flush, chrome.head) != (flush, head) {
-                (chrome.flush, chrome.head) = (flush, head);
+            if (chrome.flush, chrome.head, chrome.corner) != (flush, head, corner) {
+                (chrome.flush, chrome.head, chrome.corner) = (flush, head, corner);
                 cx.notify();
                 cx.refresh_windows();
             }
