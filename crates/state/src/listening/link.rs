@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures::{SinkExt as _, StreamExt as _};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::time::MissedTickBehavior;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::wire::{Reply, Request};
@@ -18,6 +19,9 @@ const PING: Duration = Duration::from_secs(5);
 /// first brought in step, and how far apart they are.
 const BURST: u32 = 10;
 const BURST_GAP: Duration = Duration::from_millis(150);
+/// How many pings after that burst may go unanswered in a row before the connection counts as
+/// gone. A phone that changes networks is never told that its old connection is dead.
+const UNANSWERED: u32 = 3;
 /// How long connecting may take before it counts as out of reach.
 const CONNECT: Duration = Duration::from_secs(10);
 
@@ -84,6 +88,7 @@ async fn run(
     let (mut sink, mut stream) = socket.split();
     let mut ping = tokio::time::interval(BURST_GAP);
     let mut pinged = 0;
+    let mut unanswered = 0;
     let mut pending = Some(first);
 
     loop {
@@ -98,6 +103,7 @@ async fn run(
                     }
                 },
                 message = stream.next() => {
+                    unanswered = 0;
                     match message {
                         Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
                             Ok(reply) => {
@@ -113,7 +119,14 @@ async fn run(
                     }
                     None
                 }
-                _ = ping.tick() => Some(Request::Ping { t: now() }),
+                _ = ping.tick() => {
+                    if unanswered >= UNANSWERED {
+                        log::warn!("listening: the server went silent");
+                        heard.send(Heard::Lost).ok();
+                        return;
+                    }
+                    Some(Request::Ping { t: now() })
+                }
             },
         };
         let Some(request) = request else {
@@ -123,6 +136,11 @@ async fn run(
             pinged += 1;
             if pinged == BURST {
                 ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
+                // an app that slept through several pings asks once, and not for each of them
+                ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            }
+            if pinged > BURST {
+                unanswered += 1;
             }
         }
         let text = match serde_json::to_string(&request) {
