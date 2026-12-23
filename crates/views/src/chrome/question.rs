@@ -28,7 +28,10 @@ const ARRIVE: SpringConfig = spring(0.55, 0.15);
 const ARRIVE_REST: f32 = 0.001;
 const SENT: [&str; 6] = [
     "usage-sent-id",
-    "usage-sent-version",
+    match cfg!(windows) {
+        true => "usage-sent-version",
+        false => "usage-sent-version-only",
+    },
     "usage-sent-playing",
     "usage-sent-style",
     "usage-sent-language",
@@ -260,9 +263,16 @@ fn sent(cx: &App) -> impl IntoElement {
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(SENT.len())
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap_3()
-                        .child(div().size(DOT).flex_none().rounded_full().bg(theme.primary))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .h(theme.text(Text::Small) * ui::LEADING)
+                                .child(div().size(DOT).rounded_full().bg(theme.primary)),
+                        )
                         .child(
                             div()
                                 .flex_1()

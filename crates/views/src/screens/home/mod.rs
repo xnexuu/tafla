@@ -143,7 +143,8 @@ impl HomeView {
 
     fn showcase(&self, width: Pixels, cx: &Context<Self>) -> AnyElement {
         let home = self.home.read(cx);
-        Showcase::new(home.quick_picks(), self.playback.clone(), width)
+        let items = showcase::varied(home.quick_picks(), home.recents());
+        Showcase::new(items, self.playback.clone(), width)
             .loading(home.is_loading(cx))
             .into_any_element()
     }
@@ -230,7 +231,8 @@ impl Render for HomeView {
         let leading = match flush {
             true => {
                 let home = self.home.read(cx);
-                let (items, recents) = (home.quick_picks(), home.recents());
+                let recents = home.recents();
+                let items = showcase::varied(home.quick_picks(), recents);
                 let from = showcase::posters(width).min(items.len());
                 showcase::rails(&items, from, recents, &self.playback, width, cx)
             }

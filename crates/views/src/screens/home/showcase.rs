@@ -25,6 +25,34 @@ pub(super) fn posters(width: Pixels) -> usize {
     (((width + GAP) / (LEAST + GAP)).floor().max(1.) as usize).min(MOST)
 }
 
+pub(super) fn varied(items: Rc<Vec<GenreItem>>, recents: usize) -> Rc<Vec<GenreItem>> {
+    let reach = match recents >= MOST {
+        true => recents.min(items.len()),
+        false => items.len(),
+    };
+    let names: Vec<SharedString> = items[..reach].iter().map(|item| words(item).0).collect();
+    let lead = distinct(&names, MOST);
+    if lead.iter().copied().eq(0..lead.len()) {
+        return items;
+    }
+    let rest = (0..items.len()).filter(|index| !lead.contains(index));
+    let order = lead.iter().copied().chain(rest);
+    Rc::new(order.map(|index| items[index].clone()).collect())
+}
+
+fn distinct(names: &[SharedString], most: usize) -> Vec<usize> {
+    let mut lead: Vec<usize> = Vec::with_capacity(most);
+    for (index, name) in names.iter().enumerate() {
+        if lead.len() == most {
+            break;
+        }
+        if !lead.iter().any(|held| names[*held] == *name) {
+            lead.push(index);
+        }
+    }
+    lead
+}
+
 #[derive(IntoElement)]
 pub(super) struct Showcase {
     items: Rc<Vec<GenreItem>>,
@@ -162,7 +190,7 @@ fn words(item: &GenreItem) -> (SharedString, SharedString) {
 mod tests {
     use gpui::px;
 
-    use super::posters;
+    use super::{distinct, posters};
 
     #[test]
     fn a_row_drops_posters_as_the_page_narrows() {
@@ -170,5 +198,12 @@ mod tests {
         assert_eq!(posters(px(850.)), 3);
         assert_eq!(posters(px(849.)), 2);
         assert_eq!(posters(px(300.)), 1);
+    }
+
+    #[test]
+    fn the_posters_lead_with_different_names() {
+        let names = ["Waves", "Waves", "Sun", "Waves", "Moss", "Dunes"].map(Into::into);
+        assert_eq!(distinct(&names, 3), [0, 2, 4]);
+        assert_eq!(distinct(&names[..2], 3), [0]);
     }
 }

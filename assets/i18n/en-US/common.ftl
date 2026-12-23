@@ -337,6 +337,7 @@ usage-no = No, thanks
 usage-what = What exactly does it send?
 usage-sent-id = A random number for this installation, made only after you say yes
 usage-sent-version = Tafla's version and whether you have Windows 10 or 11
+usage-sent-version-only = Tafla's version
 usage-sent-playing = Whether music is playing right now
 usage-sent-style = The chosen style: Panels or Capsule
 usage-sent-language = The app's language

@@ -358,6 +358,7 @@ usage-no = Nie, dzięki
 usage-what = Co dokładnie wysyła?
 usage-sent-id = Losowy numer tej instalacji, utworzony dopiero po twojej zgodzie
 usage-sent-version = Wersja Tafli i to, czy masz Windows 10, czy 11
+usage-sent-version-only = Wersja Tafli
 usage-sent-playing = Czy muzyka teraz gra
 usage-sent-style = Wybrany styl: Panele albo Kapsuła
 usage-sent-language = Język aplikacji

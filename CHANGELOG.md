@@ -44,6 +44,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Track lists have fainter lines, and grey text over the glass is easier to read.
 - The floating player bar is a little larger.
 - The visualizer draws a wave that follows how loud Spotify plays through Soloist.
+- The large cards on the Capsule home show different albums, with titles that read over any cover.
 - The floating player bar blurs only what lies under it, not the whole foot of the page.
 - The volume slider follows Spotify's scale, which is louder than before anywhere below full.
 - The progress on the Windows taskbar button goes away while paused instead of turning yellow.
