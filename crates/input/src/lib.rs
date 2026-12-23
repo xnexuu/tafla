@@ -256,6 +256,8 @@ fn shared() -> Vec<KeyBinding> {
         KeyBinding::new("right", SelectRight, Some(KNOB_CONTEXT)),
         KeyBinding::new("up", SelectRight, Some(KNOB_CONTEXT)),
         KeyBinding::new("home", SelectFirst, Some(KNOB_CONTEXT)),
+        KeyBinding::new("space", gpui::NoAction {}, Some(HOLD_CONTEXT)),
+        KeyBinding::new("enter", gpui::NoAction {}, Some(HOLD_CONTEXT)),
         KeyBinding::new("space", HoldRecord, Some(TURNTABLE_CONTEXT)),
         KeyBinding::new("enter", HoldRecord, Some(TURNTABLE_CONTEXT)),
         KeyBinding::new("left", SelectLeft, Some(TURNTABLE_CONTEXT)),
@@ -336,6 +338,13 @@ mod tests {
         assert_eq!(first("left", &record), name(&SelectLeft));
         assert_eq!(first("right", &record), name(&SelectRight));
         assert_eq!(first("ctrl-right", &record), name(&SongNext));
+        for key in ["space", "enter"] {
+            assert_ne!(
+                first(key, &[WORKSPACE_CONTEXT, HOLD_CONTEXT]),
+                name(&TogglePlayback),
+                "{key}"
+            );
+        }
         for contexts in [&[WORKSPACE_CONTEXT][..], &[WORKSPACE_CONTEXT, KNOB_CONTEXT]] {
             assert_eq!(first("space", contexts), name(&TogglePlayback));
         }
