@@ -78,8 +78,8 @@ const FIELD_FILL: f32 = 0.45;
 const FIELD_HEAD: f32 = 0.12;
 const FIELD_ACCENT_SATURATION: f32 = 0.42;
 const FIELD_ACCENT_LIGHT: f32 = 0.8;
-const FIELD_TEXT_DARK: f32 = 0.8;
-const FIELD_TEXT_LIGHT: f32 = 0.28;
+const FIELD_TEXT_DARK: f32 = 0.86;
+const FIELD_TEXT_LIGHT: f32 = 0.22;
 const FIELD_LIGHT_WEIGHT: f32 = 0.5;
 
 const PANEL_FILL_DARK: f32 = 0.12;
@@ -962,7 +962,7 @@ impl Theme {
         self.table_active = shade(0.17);
         self.table_head = shade(0.);
         self.border = shade(0.2);
-        self.table_row_border = shade(0.1);
+        self.table_row_border = shade(0.05);
         self.sidebar_border = shade(0.14);
         self.title_bar_border = shade(0.14);
 

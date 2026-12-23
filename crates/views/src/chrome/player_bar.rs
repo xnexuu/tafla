@@ -87,7 +87,8 @@ const MINIMAL_INSET: f32 = 1.;
 const ISLAND_CLEAR: f32 = 1.5;
 /// The widest the island grows in every layout, so it stays a pill on a wide sheet rather than a
 /// bar.
-const ISLAND_MAX: f32 = 800.;
+const ISLAND_MAX: f32 = 880.;
+const ISLAND_SCALE: f32 = 1.1;
 const COVER_INSET: f32 = 1.5;
 /// How tall the seek bar's hit area stands, in pads, as `ui::Scrubber` lays it out. Its line
 /// sits in the middle of it.
@@ -703,6 +704,10 @@ impl PlayerBar {
         metrics.thumb.max(lines) + metrics.pad * (LINE_DROP + MINIMAL_INSET) * 2.
     }
 
+    fn island_height(cx: &App) -> Pixels {
+        Self::slim_height(cx) * ISLAND_SCALE
+    }
+
     fn strip_row(window: &Window, cx: &App) -> Pixels {
         window.viewport_size().width
             - cx.theme().metrics.gutter * 2.
@@ -733,7 +738,7 @@ impl PlayerBar {
     /// than its transport needs between two sides as wide as its right one, which grows with
     /// every panel button.
     fn island_least(layout: PlayerBarLayout, window: &Window, cx: &App) -> Pixels {
-        let pill = Self::slim_height(cx);
+        let pill = Self::island_height(cx);
         let rem = window.rem_size();
         match layout {
             PlayerBarLayout::Minimal => {
@@ -862,7 +867,7 @@ impl PlayerBar {
     /// height otherwise.
     pub(crate) fn height(window: &Window, cx: &gpui::App) -> Pixels {
         match Self::floating(window, cx) {
-            true => ui::snapped(Self::slim_height(cx) + Self::clear(cx) * 2., window),
+            true => ui::snapped(Self::island_height(cx) + Self::clear(cx) * 2., window),
             false => Self::strip_height(window, cx),
         }
     }
@@ -873,7 +878,7 @@ impl PlayerBar {
     pub(crate) fn top(window: &Window, cx: &gpui::App) -> Pixels {
         match Self::floating(window, cx) {
             true => {
-                let pill = ui::snapped(Self::slim_height(cx), window);
+                let pill = ui::snapped(Self::island_height(cx), window);
                 (Self::height(window, cx) + pill) / 2.
             }
             false => Self::strip_height(window, cx),
@@ -991,7 +996,7 @@ impl PlayerBar {
     fn cover(window: &Window, cx: &App) -> Pixels {
         match (Self::floating(window, cx), Self::round_cover(window, cx)) {
             (true, true) => {
-                let side = Self::slim_height(cx) - Self::round_inset(cx) * 2.;
+                let side = Self::island_height(cx) - Self::round_inset(cx) * 2.;
                 ui::snapped(side, window)
             }
             (true, false) => ui::snapped(cx.theme().metrics.thumb, window),
@@ -1317,7 +1322,7 @@ impl Render for PlayerBar {
         let clear = Self::clear(cx);
         let (base, row) = match floating {
             true => {
-                let pill = ui::snapped(Self::slim_height(cx), window);
+                let pill = ui::snapped(Self::island_height(cx), window);
                 let pad = ui::snapped(Self::island_pad(pill, cx), window);
                 // Every layout but the minimal row starts the pill with the cover.
                 let lead = match (
