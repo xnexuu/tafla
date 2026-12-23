@@ -752,6 +752,7 @@ mod tests {
             volume: Volume::new(0.5),
             equalizer: writer.reader(),
             effects: Default::default(),
+            audition: Default::default(),
             spectrum: Spectrum::new(),
             meter: Meter::default(),
             analyzer: Analyzer::default(),

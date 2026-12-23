@@ -76,7 +76,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::devices::{collection_of, lined_up, recent_queue};
 use crate::{
-    AppSettings, Devices, Effects, Elsewhere, Equalizer, Io, Network, Outcome, QueueKind,
+    AppSettings, Audition, Devices, Effects, Elsewhere, Equalizer, Io, Network, Outcome, QueueKind,
     QueuePosition, Session, SessionEvent, SessionState, Shelf, Sonora, Target, Toast, Toasts,
 };
 
@@ -758,6 +758,7 @@ pub struct Playback {
     /// reaches the output without a restart.
     equalizer: music::Equalizer,
     effects: music::Effects,
+    audition: music::Audition,
     /// Shared with every engine like the equalizer's reader, and read only while watched.
     meter: Meter,
     /// Shared with every engine like the meter, so the equalizer screen can hear the music ahead
@@ -870,6 +871,7 @@ impl Playback {
         settings: Entity<AppSettings>,
         equalizer: &Entity<Equalizer>,
         effects: &Entity<Effects>,
+        audition: &Entity<Audition>,
         cx: &mut Context<Self>,
     ) -> Self {
         // An engine can run a program of its own, as Soloist does. Letting go of the engine
@@ -951,6 +953,7 @@ impl Playback {
         vault.set_caching(keep_tracks);
         let unlock = crate::vault::unlock(vault.clone(), cx);
         let effects = effects.read(cx).reader();
+        let audition = audition.read(cx).reader();
         let (equalizer, meter) = (equalizer.read(cx).reader(), equalizer.read(cx).meter());
         let repeat = settings.read(cx).repeat();
         let radio = settings.read(cx).radio();
@@ -984,6 +987,7 @@ impl Playback {
             measuring: None,
             equalizer,
             effects,
+            audition,
             meter,
             analyzer: Analyzer::default(),
             signals: VecDeque::new(),
@@ -4075,7 +4079,7 @@ impl Playback {
     }
 
     /// Whether the current track plays through the local engine.
-    pub(crate) fn local_active(&self) -> bool {
+    pub fn local_active(&self) -> bool {
         self.track
             .as_ref()
             .and_then(|track| track.id.as_ref())
@@ -4296,6 +4300,7 @@ impl Playback {
             gain: gain(self.level),
             equalizer: self.equalizer.clone(),
             effects: self.effects.clone(),
+            audition: self.audition.clone(),
             meter: self.meter.clone(),
             analyzer: self.analyzer.clone(),
             vault: Some(self.vault.clone()),

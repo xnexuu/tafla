@@ -107,7 +107,7 @@ impl SettingsWindow {
         let stepped = match router::trail(cx).read(cx).current() {
             Destination::Equalizer => {
                 self.equalizer.update(cx, |view, cx| {
-                    let open = view.escape();
+                    let open = view.escape(cx);
                     if open {
                         cx.notify();
                     }

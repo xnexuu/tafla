@@ -185,6 +185,7 @@ impl Engaged {
             analyzer: tools.analyzer.clone(),
             equalizer: tools.equalizer.clone(),
             effects: tools.effects.clone(),
+            audition: tools.audition.clone(),
             spectrum: tools.spectrum.clone(),
             meter: tools.meter.clone(),
         };
@@ -532,6 +533,7 @@ mod tests {
         let tools = Tools {
             equalizer: writer.reader(),
             effects: Default::default(),
+            audition: Default::default(),
             analyzer: Analyzer::default(),
             spectrum: spectrum.clone(),
             meter: Meter::default(),
@@ -637,6 +639,7 @@ mod tests {
         let tools = Tools {
             equalizer: writer.reader(),
             effects: Default::default(),
+            audition: Default::default(),
             analyzer: Analyzer::default(),
             spectrum: Spectrum::new(),
             meter: Meter::default(),

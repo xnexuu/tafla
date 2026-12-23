@@ -55,6 +55,7 @@ pub fn start(
             let tools = Tools {
                 equalizer: config.equalizer.clone(),
                 effects: config.effects.clone(),
+                audition: config.audition.clone(),
                 analyzer: config.analyzer.clone(),
                 spectrum,
                 meter: config.meter.clone(),

@@ -10,10 +10,10 @@ use gpui::{
 use ui::{FORM_CONTEXT, INPUT_CONTEXT, MENU_CONTEXT, TABLE_CONTEXT};
 
 use crate::{
-    CycleRepeat, DecreaseFontSize, IncreaseFontSize, NavigateBack, NavigateForward, OpenAlbums,
-    OpenArtists, OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio, OpenSearch,
-    OpenSettings, OpenSongs, POWERBAR_CONTEXT, Refresh, ResetFontSize, SEARCH_CONTEXT, SeekBack,
-    SeekForward, SongNext, SongPrevious, ToggleFullscreen, ToggleLyrics, TogglePlayback,
+    CycleRepeat, DecreaseFontSize, HOLD_CONTEXT, IncreaseFontSize, NavigateBack, NavigateForward,
+    OpenAlbums, OpenArtists, OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio,
+    OpenSearch, OpenSettings, OpenSongs, POWERBAR_CONTEXT, Refresh, ResetFontSize, SEARCH_CONTEXT,
+    SeekBack, SeekForward, SongNext, SongPrevious, ToggleFullscreen, ToggleLyrics, TogglePlayback,
     TogglePowerbar, ToggleQueue, ToggleShuffle, ToggleSidebar, ToggleWindowFullscreen, VolumeDown,
     VolumeUp, WORKSPACE_CONTEXT,
 };
@@ -633,7 +633,7 @@ fn bind<A: Action + Default>(
 /// form, search or powerbar in the focus path.
 fn browsing_context() -> String {
     format!(
-        "{WORKSPACE_CONTEXT} && !{INPUT_CONTEXT} && !{MENU_CONTEXT} && !{FORM_CONTEXT} && !{TABLE_CONTEXT} && !{SEARCH_CONTEXT} && !{POWERBAR_CONTEXT}"
+        "{WORKSPACE_CONTEXT} && !{INPUT_CONTEXT} && !{MENU_CONTEXT} && !{FORM_CONTEXT} && !{TABLE_CONTEXT} && !{SEARCH_CONTEXT} && !{POWERBAR_CONTEXT} && !{HOLD_CONTEXT}"
     )
 }
 
@@ -845,6 +845,7 @@ mod tests {
             FORM_CONTEXT,
             SEARCH_CONTEXT,
             POWERBAR_CONTEXT,
+            HOLD_CONTEXT,
         ];
         for binding in &predicates {
             let predicate = binding.predicate().expect("bound in a context");

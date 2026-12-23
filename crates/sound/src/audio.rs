@@ -6,6 +6,7 @@ use std::time::Duration;
 use rodio::source::SeekError;
 use rodio::{ChannelCount, SampleRate, Source};
 
+use crate::audition::{Audition, AuditionStage};
 use crate::effects::{Effects, EffectsStage};
 use crate::equalizer::{Equalizer, FilterStage, Limiter};
 use crate::spectrum::{Analyzer, Probe, Spectrum, Tap};
@@ -168,6 +169,7 @@ pub struct Chain {
     pub analyzer: Analyzer,
     pub equalizer: Equalizer,
     pub effects: Effects,
+    pub audition: Audition,
     pub spectrum: Spectrum,
     pub meter: Meter,
 }
@@ -197,6 +199,7 @@ pub(crate) struct Chained<I> {
     probe: Probe,
     equalizer: FilterStage,
     effects: EffectsStage,
+    audition: AuditionStage,
     limiter: Limiter,
     volume: Volume,
     tap: Tap,
@@ -242,6 +245,7 @@ impl<I: Source> Chained<I> {
             probe: chain.analyzer.probe(),
             equalizer: FilterStage::new(chain.equalizer.clone()),
             effects: EffectsStage::new(chain.effects.clone()),
+            audition: AuditionStage::new(chain.audition.clone()),
             limiter: Limiter::new(),
             volume: chain.volume.clone(),
             tap: chain.spectrum.attach(),
@@ -268,6 +272,7 @@ impl<I: Source> Chained<I> {
         let channels = self.frames.channels();
         self.equalizer.set_format(rate, channels);
         self.effects.set_format(rate, channels);
+        self.audition.set_format(rate, channels);
         self.limiter.set_format(rate, channels);
         self.probe.format(rate, channels);
         self.tap.format(rate, channels);
@@ -309,8 +314,10 @@ impl<I: Source> Iterator for Chained<I> {
         if place.channel == 0 {
             self.equalizer.begin();
             self.effects.begin();
-            self.limiter
-                .set(self.equalizer.limiting() || self.effects.active());
+            self.audition.begin(self.effects.active());
+            self.limiter.set(
+                self.equalizer.limiting() || self.effects.active() || self.audition.sounding(),
+            );
             self.unscaled = self.tap.begin();
             self.metering = self.metered();
             let requested = self.volume.get().max(0.0);
@@ -337,6 +344,7 @@ impl<I: Source> Iterator for Chained<I> {
             true => self.effects.process(channel, equalized * self.lift) / self.lift,
             false => self.effects.process(channel, equalized),
         };
+        let shaped = self.audition.process(channel, sample, shaped);
         let output = self.limiter.process(channel, shaped * self.current);
         let heard = match self.unscaled {
             true => shaped,
@@ -378,6 +386,7 @@ impl<I: Source> Source for Chained<I> {
         self.input.try_seek(position)?;
         self.equalizer.reset();
         self.effects.reset();
+        self.audition.reset();
         Ok(())
     }
 }
@@ -490,6 +499,7 @@ mod tests {
             analyzer: Analyzer::default(),
             equalizer: equalizer.reader(),
             effects: effects.reader(),
+            audition: Default::default(),
             spectrum: Spectrum::new(),
             meter: Meter::default(),
         };

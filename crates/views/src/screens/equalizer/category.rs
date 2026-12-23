@@ -47,7 +47,7 @@ impl EqualizerView {
 
     fn show_category(&mut self, category: Category, cx: &mut Context<Self>) {
         if category != self.category {
-            self.escape();
+            self.escape(cx);
             self.category = category;
             cx.notify();
         }
@@ -78,6 +78,7 @@ impl EqualizerView {
         TabBar::new("equalizer-categories")
             .name(t!("equalizer-categories"))
             .items(segments)
+            .flex_none()
             .max_w_full()
             .into_any_element()
     }
