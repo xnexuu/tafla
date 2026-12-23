@@ -226,6 +226,11 @@ pub trait PlaylistMembers: Send + Sync {
 }
 
 #[async_trait]
+pub trait PlaylistInvites: Send + Sync {
+    async fn playlist_invite(&self, playlist_id: &str) -> Result<String>;
+}
+
+#[async_trait]
 pub trait PlaylistLeaving: Send + Sync {
     async fn leave_playlist(&self, playlist_id: &str) -> Result<Departure>;
 }
@@ -560,6 +565,7 @@ impl Feature for dyn PlaylistOrder {}
 impl Feature for dyn PlaylistVisibility {}
 impl Feature for dyn PlaylistMembers {}
 impl Feature for dyn PlaylistLeaving {}
+impl Feature for dyn PlaylistInvites {}
 impl Feature for dyn PlaylistFolders {}
 impl Feature for dyn FolderEdits {}
 impl Feature for dyn SmartPlaylists {}

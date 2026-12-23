@@ -29,6 +29,7 @@ use crate::shared::confirm::Confirm;
 use crate::shared::copy_text;
 use crate::shared::local;
 use crate::shared::marks::ProviderMark;
+use crate::shared::participants;
 use crate::shared::pins::Pinned as _;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 use crate::shared::shelved::Shelved;
@@ -1465,12 +1466,20 @@ fn playlist_menu(
             actions,
             match imported {
                 true => Vec::new(),
-                false => vec![copy_link_item(
+                false => [copy_link_item(
                     "copy-playlist-link",
                     MediaKind::Playlist,
                     Some(Shelved::item(&copied)),
                     cx,
-                )],
+                )]
+                .into_iter()
+                .chain(participants::can_invite(&copied, cx).then(|| {
+                    let invited = copied.clone();
+                    MenuItem::new("invite-to-playlist", t!("playlist-invite"))
+                        .icon("icons/users-round-collaboration.svg")
+                        .on_click(move |_, _, cx| participants::invite(&invited, cx))
+                }))
+                .collect(),
             },
         ],
     )

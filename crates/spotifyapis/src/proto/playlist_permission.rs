@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use reqwest::{Method, header};
 
@@ -8,6 +8,7 @@ use super::component;
 use crate::{Session, http};
 
 const ENDPOINT: &str = "/playlist-permission/v1/playlist";
+const INVITE_LASTS_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
 
 #[derive(prost::Message)]
 pub struct GetMemberPermissionsResponse {
@@ -40,21 +41,40 @@ impl Session {
     }
 
     pub async fn cancel_playlist_membership(&self, id: &str) -> Result<()> {
-        let headers = header::HeaderMap::from_iter([
-            (
-                header::ACCEPT,
-                header::HeaderValue::from_static("application/json"),
-            ),
-            (
-                header::CONTENT_TYPE,
-                header::HeaderValue::from_static("application/json"),
-            ),
-        ]);
         let path = member_path(id, self.username());
-        http::send(self, Method::DELETE, &path, headers, Bytes::new())
+        http::send(self, Method::DELETE, &path, json(), Bytes::new())
             .await
             .map(drop)
     }
+
+    pub async fn playlist_invite(&self, id: &str) -> Result<String> {
+        let path = format!("{ENDPOINT}/{}/permission-grant", component(id));
+        let body = serde_json::json!({
+            "permission": { "permissionLevel": "CONTRIBUTOR" },
+            "ttlMs": INVITE_LASTS_MS,
+        });
+        let answer = http::send(self, Method::POST, &path, json(), body.to_string().into()).await?;
+        token(&answer)
+    }
+}
+
+fn json() -> header::HeaderMap {
+    let json = header::HeaderValue::from_static("application/json");
+    header::HeaderMap::from_iter([(header::ACCEPT, json.clone()), (header::CONTENT_TYPE, json)])
+}
+
+fn token(answer: &[u8]) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Grant {
+        token: String,
+    }
+    let grant: Grant =
+        serde_json::from_slice(answer).context("Spotify sent an unreadable playlist invite")?;
+    anyhow::ensure!(
+        !grant.token.is_empty(),
+        "Spotify sent an empty playlist invite"
+    );
+    Ok(grant.token)
 }
 
 fn member_path(id: &str, username: &str) -> String {
@@ -85,6 +105,13 @@ mod tests {
 
         let none = GetMemberPermissionsResponse::decode(&[][..]).unwrap();
         assert!(none.member_permissions.is_empty());
+    }
+
+    #[test]
+    fn an_invite_is_read_from_the_answer() {
+        assert_eq!(token(br#"{"token":"a1b2","extra":1}"#).unwrap(), "a1b2");
+        assert!(token(br#"{"token":""}"#).is_err());
+        assert!(token(b"").is_err());
     }
 
     #[test]

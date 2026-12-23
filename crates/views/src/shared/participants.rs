@@ -18,6 +18,7 @@ use ui::{
 use crate::chrome::jam;
 use crate::shared::cells;
 use crate::shared::confirm::{Confirm, Kind};
+use crate::shared::copy_text;
 use crate::shared::overlay::Overlay;
 use crate::shared::person_row::person_row;
 use crate::shared::tracks::PickPerson;
@@ -157,6 +158,22 @@ fn stack(
                 .border_color(ring)
                 .child(jam::adder_face(person, size))
         }))
+}
+
+pub(crate) fn can_invite(playlist: &ItemId, cx: &App) -> bool {
+    Sonora::global(cx)
+        .playlist_members
+        .read(cx)
+        .can_invite(playlist, cx)
+}
+
+pub(crate) fn invite(playlist: &ItemId, cx: &mut App) {
+    let members = Sonora::global(cx).playlist_members.clone();
+    let told = |link: Result<String, String>, cx: &mut App| match link {
+        Ok(link) => copy_text(link, "toast-playlist-invite-copied", cx),
+        Err(_) => Toasts::show(Outcome::Failed, "toast-playlist-invite-failed", cx),
+    };
+    members.update(cx, |members, cx| members.invite(playlist, told, cx));
 }
 
 #[derive(Clone)]
@@ -474,6 +491,14 @@ impl Render for ParticipantsWindow {
             return div().into_any_element();
         };
         let width = cx.theme().metrics.cover * WIDTH;
+        let invite = can_invite(&subject.playlist, cx).then(|| {
+            let playlist = subject.playlist.clone();
+            Button::new("invite-to-playlist")
+                .icon("icons/link.svg")
+                .label(t!("playlist-invite"))
+                .disabled(self.members.read(cx).inviting())
+                .on_click(move |_, _, cx| invite(&playlist, cx))
+        });
         let found = self.members.read(cx).participants().cloned();
         let error = self.members.read(cx).error().map(str::to_owned);
         let way_out = found
@@ -503,6 +528,7 @@ impl Render for ParticipantsWindow {
             .w(width)
             .child(body)
             .when_some(way_out, Modal::action)
+            .when_some(invite, Modal::action)
             .on_dismiss(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .into_any_element()
     }

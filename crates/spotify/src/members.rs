@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
 use async_trait::async_trait;
-use music::features::{PlaylistLeaving, PlaylistMembers};
+use music::features::{PlaylistInvites, PlaylistLeaving, PlaylistMembers};
 use music::{Contributor, Departure, MemberRole, Participants, PlaylistMember};
 use spotifyapis::proto::list_read_service::{
     AttributeKind, Attributes, ListEntity, ListProjection, ListQuery,
@@ -72,6 +72,29 @@ impl PlaylistMembers for Members {
         }
         Ok(found)
     }
+}
+
+#[async_trait]
+impl PlaylistInvites for Members {
+    async fn playlist_invite(&self, playlist_id: &str) -> Result<String> {
+        let token = self
+            .session
+            .api()
+            .playlist_invite(playlist_id)
+            .await
+            .map_err(sign_in_error)
+            .context("Spotify did not make an invite")?;
+        invite_link(playlist_id, &token)
+    }
+}
+
+fn invite_link(playlist_id: &str, token: &str) -> Result<String> {
+    let mut link = reqwest::Url::parse("https://open.spotify.com/playlist")?;
+    link.path_segments_mut()
+        .map_err(|()| anyhow::anyhow!("a playlist link takes no path"))?
+        .push(playlist_id);
+    link.query_pairs_mut().append_pair("pt", token);
+    Ok(link.into())
 }
 
 #[async_trait]
@@ -224,6 +247,14 @@ mod tests {
     use reqwest::StatusCode;
     use spotifyapis::proto::list_read_service::ListItem;
     use spotifyapis::proto::playlist_v2::Capabilities;
+
+    #[test]
+    fn an_invite_link_carries_its_token() {
+        assert_eq!(
+            invite_link("37i9", "a1&b").unwrap(),
+            "https://open.spotify.com/playlist/37i9?pt=a1%26b"
+        );
+    }
 
     fn playlist(owner: &str, can_edit: bool, can_leave: Option<bool>) -> Attributes {
         Attributes {

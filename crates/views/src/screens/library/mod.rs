@@ -283,6 +283,7 @@ impl LibraryView {
         let songs = cx.new(|cx| {
             let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(id));
             crate::shared::tracks::follow_downloads(cx);
+            crate::shared::tracks::follow_plays(cx);
             let source = TrackSource::new(
                 SONGS_COLUMNS,
                 ShelfTracks {

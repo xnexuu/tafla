@@ -176,6 +176,7 @@ column-random = Losowo
 column-added-by = Dodane przez
 column-modified = Zmodyfikowano
 column-length = Czas
+column-own-plays = Moje odtworzenia
 column-plays = Odtworzenia
 column-name = Nazwa
 column-owner = Właściciel

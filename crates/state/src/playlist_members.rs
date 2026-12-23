@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
-use music::features::{PlaylistLeaving, PlaylistMembers as Reading};
+use music::features::{PlaylistInvites, PlaylistLeaving, PlaylistMembers as Reading};
 use music::{Departure, ItemId, Participants};
 
 use crate::{Io, Library, Session, SessionEvent, Shelf};
@@ -21,6 +21,7 @@ pub struct PlaylistMembers {
     error: Option<String>,
     read: Option<Task<()>>,
     leaving: Option<(ItemId, Task<()>)>,
+    inviting: Option<Task<()>>,
 }
 
 impl EventEmitter<LeaveSettled> for PlaylistMembers {}
@@ -35,6 +36,7 @@ impl PlaylistMembers {
         cx.subscribe(&session, |this, _, event, cx| {
             if let SessionEvent::SignedOut = event {
                 this.leaving = None;
+                this.inviting = None;
                 this.close(cx);
             }
         })
@@ -48,6 +50,7 @@ impl PlaylistMembers {
             error: None,
             read: None,
             leaving: None,
+            inviting: None,
         }
     }
 
@@ -129,6 +132,55 @@ impl PlaylistMembers {
         self.playlist.as_ref() == Some(playlist)
             && self.found.as_ref().is_some_and(|found| found.can_leave)
             && self.leaver(playlist, cx).is_some()
+    }
+
+    pub fn can_invite(&self, playlist: &ItemId, cx: &App) -> bool {
+        self.inviter(playlist, cx).is_some()
+    }
+
+    pub fn inviting(&self) -> bool {
+        self.inviting.is_some()
+    }
+
+    pub fn invite(
+        &mut self,
+        playlist: &ItemId,
+        done: impl FnOnce(Result<String, String>, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.inviting.is_some() {
+            return;
+        }
+        let Some(inviter) = self.inviter(playlist, cx) else {
+            log::warn!("members: cannot invite to this playlist");
+            return;
+        };
+        let asked = playlist.clone();
+        self.inviting = Some(self.io.load(
+            async move { inviter.playlist_invite(asked.as_str()).await },
+            move |this: &mut Self, link, cx| {
+                this.inviting = None;
+                let link = crate::settled(link, cx);
+                if let Err(reason) = &link {
+                    log::warn!("members: cannot make an invite: {reason}");
+                }
+                cx.notify();
+                done(link, cx);
+            },
+            cx,
+        ));
+        cx.notify();
+    }
+
+    fn inviter(&self, playlist: &ItemId, cx: &App) -> Option<Arc<dyn PlaylistInvites>> {
+        self.library
+            .read(cx)
+            .playlist(playlist)
+            .filter(|known| known.owned)?;
+        self.session
+            .read(cx)
+            .features_of(Shelf::of(playlist))
+            .get::<dyn PlaylistInvites>()
     }
 
     pub fn leaving(&self) -> Option<&ItemId> {

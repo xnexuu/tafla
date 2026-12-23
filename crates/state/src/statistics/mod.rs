@@ -3,6 +3,7 @@ mod meter;
 mod period;
 mod summary;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -51,6 +52,9 @@ pub struct Statistics {
     stale: bool,
     failed: bool,
     loading: Option<Task<()>>,
+    plays: Option<(String, Arc<HashMap<String, u64>>)>,
+    recount: bool,
+    counting: Option<Task<()>>,
 }
 
 impl Statistics {
@@ -131,6 +135,9 @@ impl Statistics {
             stale: false,
             failed: false,
             loading: None,
+            plays: None,
+            recount: false,
+            counting: None,
         };
         statistics.follow(cx);
         statistics
@@ -177,6 +184,47 @@ impl Statistics {
         self.failed = false;
         self.follow(cx);
         cx.notify();
+    }
+
+    pub fn plays(&self) -> Option<&Arc<HashMap<String, u64>>> {
+        self.plays.as_ref().map(|(_, plays)| plays)
+    }
+
+    pub fn count_plays(&mut self, cx: &mut Context<Self>) {
+        if self.counting.is_some() {
+            return;
+        }
+        let scope = self.scope(cx);
+        let counted = self.plays.as_ref().map(|(counted, _)| counted);
+        if !self.recount && counted == scope.as_ref() {
+            return;
+        }
+        self.recount = false;
+        let Some(scope) = scope else {
+            self.plays = None;
+            return;
+        };
+        let (log, born, read) = (self.log.clone(), self.born, scope.clone());
+        let counted = self.io.spawn_blocking(move || log.plays(&read, born));
+        self.counting = Some(cx.spawn(async move |this, cx| {
+            let counted = join(counted).await;
+            this.update(cx, |this, cx| {
+                this.counting = None;
+                let plays = counted.unwrap_or_else(|error| {
+                    ::log::warn!("statistics: cannot count plays: {error:#}");
+                    HashMap::new()
+                });
+                let same = this
+                    .plays
+                    .as_ref()
+                    .is_some_and(|(held, known)| *held == scope && **known == plays);
+                if !same {
+                    this.plays = Some((scope, Arc::new(plays)));
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     pub fn load(&mut self, cx: &mut Context<Self>) {
@@ -230,6 +278,7 @@ impl Statistics {
 
     fn outdate(&mut self, cx: &mut Context<Self>) {
         self.stale = true;
+        self.recount = true;
         cx.notify();
     }
 

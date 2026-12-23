@@ -19,6 +19,7 @@ participants-added = { $count ->
 participants-profile = Open profile
 participants-incomplete = Someone who has not added anything may be missing here.
 participants-open-in = Open in { $service }
+playlist-invite = Copy invite link
 playlist-leave = Leave playlist
 
 # login

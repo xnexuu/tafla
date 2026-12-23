@@ -32,8 +32,8 @@ use crate::playback::Factory;
 use music::features::{
     AccountPages, AiMarks, ArtistBios, Canvases, CollectionRadio, DownloadGap, Downloads,
     EditorsPicks, FolderEdits, FriendFeed, IsrcLookup, Keeps, NewReleases, Pins, Playcounts,
-    PlaylistCovers, PlaylistFolders, PlaylistLeaving, PlaylistMembers, PlaylistOrder,
-    PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds, SmartShuffle,
+    PlaylistCovers, PlaylistFolders, PlaylistInvites, PlaylistLeaving, PlaylistMembers,
+    PlaylistOrder, PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds, SmartShuffle,
 };
 use music::{Features, MusicApi as _, MusicProvider, PlaybackFactory, ProviderSession, Shape};
 
@@ -97,7 +97,8 @@ impl SpotifyProvider {
             .with::<dyn PlaylistOrder>(client.clone())
             .with::<dyn PlaylistVisibility>(client.clone())
             .with::<dyn PlaylistMembers>(members.clone())
-            .with::<dyn PlaylistLeaving>(members)
+            .with::<dyn PlaylistLeaving>(members.clone())
+            .with::<dyn PlaylistInvites>(members)
             .with::<dyn PlaylistFolders>(client.clone())
             .with::<dyn FolderEdits>(client.clone())
             .with::<dyn IsrcLookup>(client.clone())

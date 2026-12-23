@@ -4,7 +4,7 @@ mod sort;
 
 use i18n::t;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{BuildHasher as _, DefaultHasher, Hash as _, Hasher as _, RandomState};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -322,6 +322,7 @@ pub(crate) struct TrackSource {
     /// Keys the Random sort, so the shuffle holds still until the page is opened again or
     /// refreshed.
     seed: RandomState,
+    counted: RefCell<Option<Arc<HashMap<String, u64>>>>,
 }
 
 struct Spread {
@@ -413,6 +414,7 @@ impl TrackSource {
             repeats: HashSet::new(),
             playing: RefCell::new(None),
             seed: RandomState::new(),
+            counted: RefCell::default(),
         }
     }
 
@@ -1225,6 +1227,12 @@ impl TableSource for TrackSource {
             )
             .text_color(detail)
             .into_any_element(),
+            TrackField::OwnPlays => {
+                let plays = own_plays(track, cx).map(format::count).unwrap_or_default();
+                TextCell::new(&cell, plays)
+                    .text_color(detail)
+                    .into_any_element()
+            }
             TrackField::Duration => TextCell::length(&cell, track.duration)
                 .text_color(detail)
                 .into_any_element(),
@@ -1314,6 +1322,9 @@ impl TableSource for TrackSource {
                         .hash_one((id, id.is_some_and(Option::is_none).then_some(row)))
                 })
             }
+            (TrackField::OwnPlays, _) => sort::ranked(rows, direction, |row| {
+                tracks.get(row).and_then(|track| own_plays(track, cx))
+            }),
             (TrackField::LikedAt, _) => sort::ranked(rows, direction, |row| {
                 tracks.get(row).and_then(|track| self.liked_at(track, cx))
             }),
@@ -1409,6 +1420,35 @@ fn download_mark(cell: &Cell<TrackField>, track: &Track, cx: &App) -> Option<Any
             .into_any_element(),
         false => ring.into_any_element(),
     })
+}
+
+fn own_plays(track: &Track, cx: &App) -> Option<u64> {
+    let id = track.id.as_ref()?.to_string();
+    let statistics = Sonora::global(cx).statistics.read(cx);
+    statistics.plays()?.get(&id).copied()
+}
+
+pub(crate) fn follow_plays(cx: &mut Context<TableState<TrackSource>>) {
+    let statistics = Sonora::global(cx).statistics.clone();
+    statistics.update(cx, |statistics, cx| statistics.count_plays(cx));
+    cx.observe(&statistics, |table, statistics, cx| {
+        statistics.update(cx, |statistics, cx| statistics.count_plays(cx));
+        let plays = statistics.read(cx).plays().cloned();
+        let before = table.delegate().source().counted.replace(plays.clone());
+        let same = match (&before, &plays) {
+            (Some(before), Some(plays)) => Arc::ptr_eq(before, plays),
+            (before, plays) => before.is_none() && plays.is_none(),
+        };
+        if same {
+            return;
+        }
+        let sorting = table.delegate().sorting();
+        match sorting.is_some_and(|sorting| sorting.column == columns::OWN_PLAYS.key) {
+            true => table.rebuild(cx),
+            false => table.refresh(cx),
+        }
+    })
+    .detach();
 }
 
 /// Redraws a track table whenever downloads move, so the marks on its rows keep up.

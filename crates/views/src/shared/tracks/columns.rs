@@ -17,6 +17,7 @@ pub(crate) enum TrackField {
     AddedBy,
     PlayedAt,
     Plays,
+    OwnPlays,
     Duration,
     Random,
 }
@@ -123,6 +124,15 @@ const PLAYS: ColumnSpec<TrackField> = ColumnSpec {
     ..COLUMN
 };
 
+pub(super) const OWN_PLAYS: ColumnSpec<TrackField> = ColumnSpec {
+    field: TrackField::OwnPlays,
+    key: "own-plays",
+    header: "column-own-plays",
+    optional: true,
+    first: Sort::Descending,
+    ..PLAYS
+};
+
 const DURATION: ColumnSpec<TrackField> = ColumnSpec {
     field: TrackField::Duration,
     key: "duration",
@@ -175,11 +185,15 @@ pub(crate) const LIBRARY_COLUMNS: &[ColumnSpec<TrackField>] = &[
 
 /// The songs of the library page, which alone can date the favorites apart from the catalog.
 pub(crate) const SONGS_COLUMNS: &[ColumnSpec<TrackField>] = &[
-    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_AT, LIKED_AT, DURATION, RANDOM,
+    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_AT, LIKED_AT, OWN_PLAYS, DURATION, RANDOM,
+];
+
+pub(crate) const PLAYLIST_COLUMNS: &[ColumnSpec<TrackField>] = &[
+    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_AT, OWN_PLAYS, DURATION,
 ];
 
 pub(crate) const PLAYLIST_COLUMNS_SHARED: &[ColumnSpec<TrackField>] = &[
-    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_BY, ADDED_AT, DURATION,
+    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_BY, ADDED_AT, OWN_PLAYS, DURATION,
 ];
 
 pub(crate) const PLAYLIST_COLUMNS_SHARED_NARROW: &[ColumnSpec<TrackField>] = &[
@@ -191,11 +205,12 @@ pub(crate) const PLAYLIST_COLUMNS_SHARED_NARROW: &[ColumnSpec<TrackField>] = &[
     GENRE,
     ADDED_BY_FACE,
     ADDED_AT,
+    OWN_PLAYS,
     DURATION,
 ];
 
 pub(crate) const PLAYLIST_COLUMNS_BLEND: &[ColumnSpec<TrackField>] = &[
-    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_BY, DURATION,
+    INDEX, COVER, TITLE, ARTISTS, ALBUM, GENRE, ADDED_BY, OWN_PLAYS, DURATION,
 ];
 
 pub(crate) const PLAYLIST_COLUMNS_BLEND_NARROW: &[ColumnSpec<TrackField>] = &[
@@ -206,6 +221,7 @@ pub(crate) const PLAYLIST_COLUMNS_BLEND_NARROW: &[ColumnSpec<TrackField>] = &[
     ALBUM,
     GENRE,
     ADDED_BY_FACE,
+    OWN_PLAYS,
     DURATION,
 ];
 
@@ -251,7 +267,7 @@ pub(crate) fn playlist_columns(
         (true, _, true) => PLAYLIST_COLUMNS_BLEND_NARROW,
         (false, true, false) => PLAYLIST_COLUMNS_SHARED,
         (false, true, true) => PLAYLIST_COLUMNS_SHARED_NARROW,
-        (false, false, _) => LIBRARY_COLUMNS,
+        (false, false, _) => PLAYLIST_COLUMNS,
     }
 }
 

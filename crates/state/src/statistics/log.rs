@@ -10,7 +10,7 @@ use rusqlite::{
 };
 use storage::Database;
 
-use super::meter::Heard;
+use super::meter::{Heard, counts};
 use super::summary::Listen;
 
 const COLUMNS: &str = "scope, provider, track_id, started_at, ended_at, heard_ms, estimated, \
@@ -87,6 +87,30 @@ impl Log {
                 log::warn!("statistics: {error:#}");
             }
         }
+    }
+
+    pub(super) fn plays(&self, scope: &str, before: i64) -> Result<HashMap<String, u64>> {
+        let mut connection = self.open()?;
+        seed(&mut connection, scope, before)?;
+        let mut query = connection
+            .prepare("SELECT track_id, heard_ms, duration_ms FROM listens WHERE scope = ?")
+            .context("cannot prepare a count of plays")?;
+        let mut rows = query.query(params![scope]).context("cannot count plays")?;
+        let mut plays = HashMap::new();
+        while let Some(row) = rows.next().context("cannot count a play")? {
+            let track_id = row.get_ref(0)?.as_str().context("cannot count a play")?;
+            let span = |ms: i64| Duration::from_millis(ms.max(0) as u64);
+            if !counts(span(row.get(1)?), span(row.get(2)?)) {
+                continue;
+            }
+            match plays.get_mut(track_id) {
+                Some(count) => *count += 1,
+                None => {
+                    plays.insert(track_id.to_owned(), 1);
+                }
+            }
+        }
+        Ok(plays)
     }
 
     pub(super) fn scopes(&self) -> Result<Vec<String>> {
@@ -599,5 +623,18 @@ mod tests {
         home.log
             .write(vec![Write::Accounts(vec!["spotify:new".to_owned()])]);
         assert_eq!(home.log.scopes().unwrap(), ["spotify:new", SCOPE]);
+    }
+
+    #[test]
+    fn plays_are_counted_per_song_without_skips() {
+        let home = Home::new();
+        home.heard("a", MINUTE, 60);
+        home.heard("a", 10 * MINUTE, 60);
+        home.heard("a", 20 * MINUTE, 2);
+        home.heard("b", 30 * MINUTE, 60);
+        let plays = home.log.plays(SCOPE, 0).unwrap();
+        assert_eq!((plays.get("a"), plays.get("b")), (Some(&2), Some(&1)));
+        assert_eq!(plays.len(), 2);
+        assert!(home.log.plays("spotify:other", 0).unwrap().is_empty());
     }
 }

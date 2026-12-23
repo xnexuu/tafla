@@ -20,6 +20,7 @@ participants-added = { $count ->
 participants-profile = Otwórz profil
 participants-incomplete = Może tu brakować osób, które niczego nie dodały.
 participants-open-in = Otwórz w { $service }
+playlist-invite = Kopiuj zaproszenie
 playlist-leave = Opuść playlistę
 
 # login

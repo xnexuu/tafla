@@ -175,6 +175,7 @@ column-random = Random
 column-added-by = Added by
 column-modified = Modified
 column-length = Length
+column-own-plays = My plays
 column-plays = Plays
 column-name = Name
 column-owner = Owner

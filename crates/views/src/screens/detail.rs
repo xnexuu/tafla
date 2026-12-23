@@ -162,6 +162,9 @@ impl DetailView {
         let table = cx.new(|cx| {
             let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(id));
             crate::shared::tracks::follow_downloads(cx);
+            if section == "playlist" {
+                crate::shared::tracks::follow_plays(cx);
+            }
             let source = TrackSource::new(
                 columns,
                 DetailTracks(detail.clone()),
