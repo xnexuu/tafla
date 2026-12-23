@@ -16,6 +16,7 @@ use super::summary::Listen;
 const COLUMNS: &str = "scope, provider, track_id, started_at, ended_at, heard_ms, estimated, \
                        name, artists, artist_refs, album, album_id, cover, duration_ms, explicit";
 const COLUMN_COUNT: usize = 15;
+const ACCOUNTS: &str = "listening-accounts";
 const SAME_PLAY_MS: i64 = 5 * 60 * 1_000;
 const UNKNOWN_LENGTH_MS: i64 = 3 * 60 * 1_000;
 
@@ -30,6 +31,7 @@ pub(super) struct Key {
 }
 
 pub(super) enum Write {
+    Accounts(Vec<String>),
     Seed {
         scope: String,
         before: i64,
@@ -74,6 +76,7 @@ impl Log {
         };
         for write in writes {
             let written = match write {
+                Write::Accounts(scopes) => keep(&connection, &scopes),
                 Write::Seed { scope, before } => seed(&mut connection, &scope, before),
                 Write::Begin { key, track, heard } => {
                     insert(&connection, &key, &track, &heard, false)
@@ -88,6 +91,9 @@ impl Log {
 
     pub(super) fn scopes(&self) -> Result<Vec<String>> {
         let connection = self.open()?;
+        if let Some(scopes) = kept(&connection)? {
+            return Ok(scopes);
+        }
         let mut query = connection
             .prepare("SELECT scope FROM listens GROUP BY scope ORDER BY MAX(started_at) DESC")
             .context("cannot prepare a read of listening accounts")?;
@@ -198,6 +204,36 @@ pub(crate) fn wipe(transaction: &Transaction<'_>, scope: &str, at: i64) -> Resul
         )
         .context("cannot clear the listen log")?;
     mark_seeded(transaction, scope, at)
+}
+
+fn kept(connection: &Connection) -> Result<Option<Vec<String>>> {
+    let kept: Option<String> = connection
+        .query_row(
+            "SELECT value FROM app_state WHERE key = ?",
+            params![ACCOUNTS],
+            |row| row.get(0),
+        )
+        .optional()
+        .context("cannot read the listening accounts")?;
+    Ok(kept.and_then(|kept| serde_json::from_str(&kept).ok()))
+}
+
+fn keep(connection: &Connection, scopes: &[String]) -> Result<()> {
+    let mut scopes = scopes.to_vec();
+    for former in kept(connection)?.unwrap_or_default() {
+        if !scopes.contains(&former) {
+            scopes.push(former);
+        }
+    }
+    let encoded = serde_json::to_string(&scopes).context("cannot encode the listening accounts")?;
+    connection
+        .execute(
+            "INSERT INTO app_state (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![ACCOUNTS, encoded],
+        )
+        .context("cannot keep the listening accounts")?;
+    Ok(())
 }
 
 fn mark_seeded(transaction: &Transaction<'_>, scope: &str, at: i64) -> Result<()> {
@@ -551,5 +587,17 @@ mod tests {
         assert!(home.listens(i64::MAX).is_empty());
         home.heard("c", 10 * MINUTE, 40);
         assert_eq!(home.listens(i64::MAX).len(), 1);
+    }
+
+    #[test]
+    fn the_account_last_signed_in_comes_first_even_without_listens() {
+        let home = Home::new();
+        home.heard("a", MINUTE, 60);
+        assert_eq!(home.log.scopes().unwrap(), [SCOPE]);
+        home.log
+            .write(vec![Write::Accounts(vec![SCOPE.to_owned()])]);
+        home.log
+            .write(vec![Write::Accounts(vec!["spotify:new".to_owned()])]);
+        assert_eq!(home.log.scopes().unwrap(), ["spotify:new", SCOPE]);
     }
 }

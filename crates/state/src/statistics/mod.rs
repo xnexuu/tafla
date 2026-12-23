@@ -240,6 +240,7 @@ impl Statistics {
         {
             self.former.retain(|scope| *scope != live);
             self.former.insert(0, live);
+            self.order(Write::Accounts(self.former.clone()));
         }
         let scope = self.scope(cx);
         if scope.is_some() && scope != self.seeded {
@@ -375,7 +376,7 @@ impl Statistics {
         };
         entry.written = Some(match &write {
             Write::Heard { heard, .. } | Write::Begin { heard, .. } => heard.heard,
-            Write::Seed { .. } => Duration::ZERO,
+            Write::Seed { .. } | Write::Accounts(_) => Duration::ZERO,
         });
         entry.at = at;
         self.order(write);
