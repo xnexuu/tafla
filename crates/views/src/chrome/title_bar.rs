@@ -771,13 +771,9 @@ impl TitleBar {
             .items_center()
             .w_full()
             .h(height)
-            .children(leading.map(|controls| {
-                div()
-                    .flex_none()
-                    .pl_2()
-                    .mt(CONTROLS_DROP)
-                    .child(controls)
-            }))
+            .children(
+                leading.map(|controls| div().flex_none().pl_2().mt(CONTROLS_DROP).child(controls)),
+            )
             .child(
                 row()
                     .flex_none()
@@ -805,13 +801,15 @@ impl TitleBar {
                     .children(extra)
                     .child(account),
             )
-            .children(trailing.map(|controls| match cfg!(target_os = "windows") {
-                true => controls,
-                false => div()
-                    .flex_none()
-                    .mt(CONTROLS_DROP)
-                    .child(controls)
-                    .into_any_element(),
+            .children(trailing.map(|controls| {
+                match cfg!(target_os = "windows") {
+                    true => controls,
+                    false => div()
+                        .flex_none()
+                        .mt(CONTROLS_DROP)
+                        .child(controls)
+                        .into_any_element(),
+                }
             }));
 
         div()

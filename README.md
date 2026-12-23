@@ -4,9 +4,9 @@
 
 **English** · [Polski](README.pl.md)
 
-An unofficial music player for Windows, macOS and Linux, written in Rust. It has the layout you know from desktop music apps, panels of clear glass, and a background that takes its colours from the cover of whatever is playing.
+An unofficial music player for Windows, written in Rust. It has the layout you know from desktop music apps, panels of clear glass, and a background that takes its colours from the cover of whatever is playing.
 
-**[Download Tafla](https://github.com/xnexuu/tafla/releases/latest)**
+**[Download Tafla-Setup.exe](https://github.com/xnexuu/tafla/releases/latest)**
 
 ## What it does
 
@@ -23,35 +23,11 @@ An unofficial music player for Windows, macOS and Linux, written in Rust. It has
 
 ## Install
 
-You need a **Spotify Premium** account. After installing, click **Connect Spotify** and sign in on Spotify's own page in your browser.
-
-### Windows 10 or 11
-
 1. Download **Tafla-Setup.exe** from the [latest release](https://github.com/xnexuu/tafla/releases/latest) and run it.
 2. Windows may warn about an unknown publisher, because the app has no paid signature. Check that the file comes from this repository, then choose **More info → Run anyway**.
+3. Click **Connect Spotify** and sign in on Spotify's own page in your browser.
 
-### macOS on Apple Silicon
-
-Tafla has no paid Apple signature and Apple has not checked it, so macOS blocks the first launch. You allow this one app, and the protection stays on for everything else.
-
-1. Download **Tafla-macos.dmg** from the [latest release](https://github.com/xnexuu/tafla/releases/latest), open it and drag **Tafla** into **Applications**.
-2. Open Tafla from Applications. macOS says it could not verify the app. Click **Done**, not **Move to Trash**.
-3. Open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** beside Tafla. The button stays there for about an hour after step 2.
-4. Confirm with your password. From then on Tafla opens like any other app.
-
-Do this only for a file from this repository. To check the download, run `shasum -a 256 ~/Downloads/Tafla-macos.dmg` in Terminal and compare the result with the line in **SHA256SUMS** on the release page. There is no version for Intel Macs.
-
-### Linux
-
-1. Download **Tafla-x86_64.AppImage**, or **Tafla-aarch64.AppImage** for an ARM computer, from the [latest release](https://github.com/xnexuu/tafla/releases/latest).
-2. Allow it to run and start it:
-
-```sh
-chmod +x Tafla-x86_64.AppImage
-./Tafla-x86_64.AppImage
-```
-
-You need a system with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12, and a Vulkan driver.
+You need Windows 10 or 11 and a **Spotify Premium** account.
 
 ## If music will not play
 
@@ -63,7 +39,7 @@ For some accounts Spotify requires its own player, Soloist. Tafla tells you when
 
 The key works like a password, so never show it to anyone. If connecting gets stuck, turn your VPN off for a moment.
 
-With Soloist, the equalizer does not work on music from Spotify, only on files from your computer. On Windows the visualizer draws a wave that follows how loud the music is, on macOS and Linux it stays hidden.
+With Soloist, the equalizer does not work on music from Spotify, only on files from your computer. The visualizer draws a wave that follows how loud the music is.
 
 ## Two statuses on Discord
 
@@ -75,9 +51,9 @@ Music videos, the AI DJ and podcasts. Friend activity is experimental and may no
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) and a C++ compiler: Visual Studio Build Tools on Windows, Xcode on macOS. [Building Tafla](docs/BUILDING.md) lists the Linux packages and explains how the installers are made.
+You need [Rust](https://rustup.rs) and Visual Studio Build Tools with the C++ tools.
 
-```sh
+```powershell
 cargo run --locked --release --package sonora
 ```
 
