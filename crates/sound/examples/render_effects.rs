@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use sound::effects::{Dose, Effect, SILENT, render};
+use sound::effects::{Dose, Effect, SILENT, render_turned};
 
 const RATE: u32 = 48_000;
 const SECONDS: usize = 20;
@@ -18,13 +18,19 @@ fn main() -> Result<()> {
         doses[effect as usize] = Dose::new(true, effect.usual_strength());
         doses
     };
-    let usual = Effect::ALL.map(|effect| (effect.id(), only(effect)));
+    let usual = Effect::ALL.map(|effect| (effect.id(), only(effect), 0.));
     let every = SILENT.map(|_| Dose::new(true, 1.));
-    let others = [("dry", SILENT), ("all", every)];
-    for (name, doses) in usual.into_iter().chain(others) {
+    let others = [
+        ("dry", SILENT, 0.),
+        ("knob_left", SILENT, -0.8),
+        ("knob_right", SILENT, 0.8),
+        ("all", every, 0.),
+        ("all_and_knob", every, -0.3),
+    ];
+    for (name, doses, knob) in usual.into_iter().chain(others) {
         let mut samples = music.clone();
         let started = Instant::now();
-        render(&mut samples, RATE, 2, doses);
+        render_turned(&mut samples, RATE, 2, doses, knob);
         let spent = started.elapsed().as_secs_f64() * 1_000. / SECONDS as f64;
         let change = 10. * (power(&samples) / power(&music)).log10();
         println!("{name}: {spent:.3} ms for each second of sound, {change:+.1} dB");

@@ -6,6 +6,8 @@ use super::{COUNT, Dose, Doses, Effect};
 pub struct EffectsWriter {
     shared: Arc<Shared>,
     doses: Doses,
+    place: f32,
+    standing_by: bool,
 }
 
 #[derive(Clone)]
@@ -15,6 +17,8 @@ struct Shared {
     version: AtomicU32,
     engaged: AtomicBool,
     amounts: [AtomicU32; COUNT],
+    place: AtomicU32,
+    returning: AtomicBool,
 }
 
 impl EffectsWriter {
@@ -24,8 +28,12 @@ impl EffectsWriter {
                 version: AtomicU32::new(0),
                 engaged: AtomicBool::new(false),
                 amounts: std::array::from_fn(|_| AtomicU32::new(0)),
+                place: AtomicU32::new(0),
+                returning: AtomicBool::new(false),
             }),
             doses,
+            place: 0.,
+            standing_by: false,
         };
         writer.publish();
         writer
@@ -53,12 +61,48 @@ impl EffectsWriter {
         self.publish();
     }
 
+    pub fn knob(&self) -> f32 {
+        self.place
+    }
+
+    pub fn turn_knob(&mut self, place: f32) {
+        self.move_knob(place, false);
+    }
+
+    pub fn return_knob(&mut self) {
+        self.move_knob(0., true);
+    }
+
+    fn move_knob(&mut self, place: f32, returning: bool) {
+        self.place = match place.is_finite() {
+            true => place.clamp(-1., 1.),
+            false => 0.,
+        };
+        self.shared
+            .place
+            .store(self.place.to_bits(), Ordering::Relaxed);
+        self.shared.returning.store(returning, Ordering::Relaxed);
+        self.publish();
+    }
+
+    pub fn standing_by(&self) -> bool {
+        self.standing_by
+    }
+
+    pub fn stand_by(&mut self, on: bool) {
+        self.standing_by = on;
+        self.publish();
+    }
+
+    pub fn engaged(&self) -> bool {
+        self.standing_by || self.place != 0. || self.doses.iter().any(|dose| dose.on())
+    }
+
     fn publish(&self) {
         for (amount, dose) in self.shared.amounts.iter().zip(&self.doses) {
             amount.store(dose.amount().to_bits(), Ordering::Relaxed);
         }
-        let engaged = self.doses.iter().any(|dose| dose.on());
-        self.shared.engaged.store(engaged, Ordering::Relaxed);
+        self.shared.engaged.store(self.engaged(), Ordering::Relaxed);
         self.shared.version.fetch_add(1, Ordering::Release);
     }
 }
@@ -74,6 +118,13 @@ impl Effects {
 
     pub(super) fn amount(&self, effect: Effect) -> f32 {
         f32::from_bits(self.0.amounts[effect as usize].load(Ordering::Relaxed))
+    }
+
+    pub(super) fn knob(&self) -> (f32, bool) {
+        (
+            f32::from_bits(self.0.place.load(Ordering::Relaxed)),
+            self.0.returning.load(Ordering::Relaxed),
+        )
     }
 }
 

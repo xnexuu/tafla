@@ -96,6 +96,7 @@ pub struct Scrubber {
     id: SharedString,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     fraction: f32,
+    origin: Option<f32>,
     filled: Hsla,
     empty: Hsla,
     thumb: Hsla,
@@ -126,6 +127,7 @@ impl Scrubber {
             id: state.id.clone(),
             bounds: state.bounds.clone(),
             fraction: fraction.clamp(0., 1.),
+            origin: None,
             filled: gpui::white(),
             empty: gpui::black(),
             thumb: gpui::white(),
@@ -206,6 +208,11 @@ impl Scrubber {
         self
     }
 
+    pub fn filled_from(mut self, origin: f32) -> Self {
+        self.origin = Some(origin.clamp(0., 1.));
+        self
+    }
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -265,6 +272,7 @@ impl RenderOnce for Scrubber {
             id,
             bounds,
             fraction,
+            origin,
             filled,
             empty,
             thumb,
@@ -457,8 +465,14 @@ impl RenderOnce for Scrubber {
                                 .absolute()
                                 .top_0()
                                 .bottom_0()
-                                .left(Pixels::ZERO - inset)
-                                .right(relative(1. - fraction))
+                                .map(|this| match origin {
+                                    Some(origin) => this
+                                        .left(relative(origin.min(fraction)))
+                                        .right(relative(1. - origin.max(fraction))),
+                                    None => this
+                                        .left(Pixels::ZERO - inset)
+                                        .right(relative(1. - fraction)),
+                                })
                                 .rounded_full()
                                 .bg(filled),
                         )

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use super::knob::Knob;
 use super::parts::{Frame, Glide, Sounding, blend, calm};
 use super::shared::Effects;
 use super::{COUNT, Effect};
@@ -15,6 +16,7 @@ pub(crate) struct EffectsStage {
     ramp: u32,
     entry: f32,
     voices: [Voice; COUNT],
+    knob: Knob,
     active: bool,
     primed: bool,
     mix: f32,
@@ -40,6 +42,7 @@ impl EffectsStage {
             ramp: 1,
             entry: 1.,
             voices: Effect::IN_ORDER.map(Voice::new),
+            knob: Knob::new(),
             active: false,
             primed: false,
             mix: 0.,
@@ -63,6 +66,8 @@ impl EffectsStage {
             voice.settle(rate, amount);
             self.active |= amount > 0.;
         }
+        self.knob.settle(rate, place(&self.reader, self.width).0);
+        self.active |= self.knob.turned();
         self.mix = f32::from(u8::from(self.active));
         self.primed = self.active;
         self.incoming = [0.; 2];
@@ -78,6 +83,9 @@ impl EffectsStage {
                 voice.aim(amount, self.ramp);
                 self.active |= amount > 0.;
             }
+            let (place, returning) = place(&self.reader, self.width);
+            self.knob.aim(place, returning);
+            self.active |= self.knob.turned();
         }
         if !self.active {
             return;
@@ -86,6 +94,7 @@ impl EffectsStage {
             .voices
             .iter_mut()
             .fold(false, |sounding, voice| voice.advance() | sounding);
+        let sounding = self.knob.advance() | sounding;
         self.mix = match (sounding, self.primed) {
             (true, true) => (self.mix + self.entry).min(1.),
             (true, false) => self.mix,
@@ -123,6 +132,7 @@ impl EffectsStage {
         for voice in &mut self.voices {
             voice.forget();
         }
+        self.knob.forget();
         self.outgoing = [0.; 2];
     }
 
@@ -132,10 +142,11 @@ impl EffectsStage {
             true => [self.incoming[0]; 2],
             false => self.incoming,
         };
-        let [left, right] = self
+        let shaped = self
             .voices
             .iter_mut()
             .fold(heard, |frame, voice| voice.run(frame));
+        let [left, right] = self.knob.run(shaped);
         match mono {
             true => [(left + right) / 2., 0.],
             false => [left, right],
@@ -148,6 +159,13 @@ fn amount(reader: &Effects, effect: Effect, width: usize) -> f32 {
         0 => 0.,
         1 if effect.needs_stereo() => 0.,
         _ => reader.amount(effect),
+    }
+}
+
+fn place(reader: &Effects, width: usize) -> (f32, bool) {
+    match width {
+        0 => (0., false),
+        _ => reader.knob(),
     }
 }
 

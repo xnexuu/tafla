@@ -14,7 +14,7 @@ const VALUE: f32 = 0.6;
 const TALL: f32 = 1.2;
 const TRACK: f32 = 1.5;
 const THUMB: f32 = 1.3;
-const TICK: Pixels = px(1.);
+pub(super) const TICK: Pixels = px(1.);
 const TICK_INK: f32 = 0.5;
 const UNFIT_INK: f32 = 0.2;
 
@@ -461,13 +461,13 @@ fn column(
         )
 }
 
-fn tick(cx: &App) -> Div {
+pub(super) fn tick(cx: &App) -> Div {
     div()
         .absolute()
         .bg(cx.theme().muted_foreground.opacity(TICK_INK))
 }
 
-fn doubled(event: &ClickEvent) -> bool {
+pub(super) fn doubled(event: &ClickEvent) -> bool {
     event.click_count() > 1
 }
 

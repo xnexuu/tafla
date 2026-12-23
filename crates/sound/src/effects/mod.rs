@@ -1,5 +1,6 @@
 mod circling;
 mod karaoke;
+mod knob;
 mod lofi;
 mod next_door;
 mod night_mode;
@@ -174,7 +175,13 @@ pub const SILENT: Doses = [
 ];
 
 pub fn render(samples: &mut [f32], rate: u32, channels: u16, doses: Doses) {
-    let mut stage = EffectsStage::new(EffectsWriter::new(doses).reader());
+    render_turned(samples, rate, channels, doses, 0.);
+}
+
+pub fn render_turned(samples: &mut [f32], rate: u32, channels: u16, doses: Doses, knob: f32) {
+    let mut writer = EffectsWriter::new(doses);
+    writer.turn_knob(knob);
+    let mut stage = EffectsStage::new(writer.reader());
     stage.set_format(rate, channels);
     for frame in samples.chunks_mut(usize::from(channels).max(1)) {
         stage.begin();
@@ -320,7 +327,7 @@ mod tests {
                 loud.extend(noise(rate as usize, 3));
                 loud.extend([f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX]);
                 loud.extend(sine(rate, 90., 1., 1.));
-                render(&mut loud, rate, channels, all);
+                render_turned(&mut loud, rate, channels, all, -0.4);
                 let most = loud.iter().fold(0f32, |most, sample| {
                     assert!(sample.is_finite());
                     most.max(sample.abs())

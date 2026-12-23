@@ -35,6 +35,7 @@ use category::Landing;
 use effects::Strengths;
 pub(crate) use effects::{effect_name, effects_text};
 use graph::{EqualizerGraph, EqualizerSpectrum};
+use knob::DjKnob;
 use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
@@ -43,6 +44,7 @@ mod bands;
 mod category;
 mod effects;
 mod graph;
+mod knob;
 mod meter;
 mod rows;
 mod rules;
@@ -72,6 +74,7 @@ pub(crate) struct EqualizerView {
     effects: Entity<Effects>,
     category: Category,
     strengths: Strengths,
+    knob: Entity<DjKnob>,
     settings: Entity<AppSettings>,
     signal: Entity<Signal>,
     outputs: Entity<Outputs>,
@@ -135,6 +138,7 @@ struct Drawn {
     preamp: f64,
     limiter: bool,
     doses: Doses,
+    parked: bool,
     output: Option<OutputId>,
     port: Option<Port>,
     reach: Option<Reach>,
@@ -203,9 +207,12 @@ impl EqualizerView {
         cx.observe(&soloist, |this, _, cx| this.redraw(cx)).detach();
         cx.observe(&session, |this, _, cx| this.redraw(cx)).detach();
 
+        let knob = cx.new(|cx| DjKnob::new(effects.clone(), cx));
+
         let mut view = Self {
             equalizer,
             effects,
+            knob,
             category: Category::default(),
             strengths: Strengths::default(),
             settings,
@@ -275,6 +282,7 @@ impl EqualizerView {
             preamp: equalizer.preamp_db(),
             limiter: equalizer.limiter(),
             doses: *self.effects.read(cx).doses(),
+            parked: self.effects.read(cx).knob_parked(),
             output: outputs.binding_key(),
             port: outputs
                 .playing_sink()
@@ -300,6 +308,7 @@ impl EqualizerView {
         if visible != self.watch.is_some() {
             self.watch = visible.then(|| self.signal.update(cx, |signal, cx| signal.watch(cx)));
             self.reach_watch = (visible && takeover::SUPPORTED).then(|| self.watch_reach(cx));
+            self.stand_by(cx);
             if visible {
                 self.outputs.update(cx, |outputs, cx| outputs.refresh(cx));
                 self.redraw(cx);

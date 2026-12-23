@@ -181,6 +181,14 @@ mod tests {
         effects.set(Effect::Reverb, Dose::new(true, 0.5));
         assert!(tools.shape());
         effects.set(Effect::Reverb, Dose::new(false, 0.5));
+        effects.turn_knob(-0.4);
+        assert!(tools.shape());
+        effects.return_knob();
+        assert!(!tools.shape());
+        effects.stand_by(true);
+        assert!(tools.shape());
+        effects.stand_by(false);
+        assert!(!tools.shape());
         equalizer.set_enabled(true);
         assert!(tools.shape());
     }
