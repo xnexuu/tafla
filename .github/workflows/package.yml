@@ -15,7 +15,7 @@ on:
         description: Machine that builds the macOS version
         type: choice
         options: [macos-15-intel, macos-26-intel, macos-15, macos-26]
-        default: macos-15-intel
+        default: macos-26-intel
 
 permissions:
   contents: read
@@ -76,6 +76,11 @@ jobs:
       - name: rust toolchain
         run: rustup toolchain install
 
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: package-linux-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: build
         run: cargo build --release --locked --package sonora
 
@@ -104,6 +109,11 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: package-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: build
         run: cargo build --release --locked --package sonora --target aarch64-apple-darwin
@@ -134,6 +144,11 @@ jobs:
 
       - name: rust toolchain
         run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: package-windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: build
         run: cargo build --release --locked --package sonora
