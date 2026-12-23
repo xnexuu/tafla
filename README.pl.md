@@ -4,9 +4,26 @@
 
 [English](README.md) · **Polski**
 
-Nieoficjalny odtwarzacz muzyki na Windows, napisany w Ruście. Układ znany z aplikacji na komputer, wygląd z przezroczystego szkła i tło w kolorach okładki tego, co akurat gra.
+Nieoficjalny odtwarzacz muzyki na Windows, macOS i Linuksa, napisany w Ruście. Układ znany z aplikacji na komputer, wygląd z przezroczystego szkła i tło w kolorach okładki tego, co akurat gra.
 
-**[Pobierz Tafla-Setup.exe](https://github.com/xnexuu/tafla/releases/latest)**
+**[Pobierz Taflę](https://github.com/xnexuu/tafla/releases/latest)**
+
+<img src="docs/screenshots/panels.jpg" alt="Strona główna w stylu Panele, z biblioteką po lewej i granym utworem po prawej">
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/capsule.jpg" alt="Strona główna w stylu Kapsuła, z pływającym odtwarzaczem"></td>
+<td width="50%"><img src="docs/screenshots/fullscreen.jpg" alt="Odtwarzacz na pełnym ekranie z tekstem piosenki"></td>
+</tr>
+<tr>
+<td>Styl Kapsuła</td>
+<td>Pełny ekran z tekstem</td>
+</tr>
+</table>
+
+<img src="docs/screenshots/statistics.jpg" alt="Statystyki słuchania z miesiąca">
+
+<sub>Albumy, wykonawcy i liczby na zdjęciach są zmyślone.</sub>
 
 ## Co potrafi
 
@@ -23,11 +40,35 @@ Nieoficjalny odtwarzacz muzyki na Windows, napisany w Ruście. Układ znany z ap
 
 ## Instalacja
 
+Potrzebujesz konta **Spotify Premium**. Po instalacji kliknij **Połącz ze Spotify** i zaloguj się w przeglądarce, na stronie Spotify.
+
+### Windows 10 lub 11
+
 1. Pobierz **Tafla-Setup.exe** z [najnowszego wydania](https://github.com/xnexuu/tafla/releases/latest) i uruchom go.
 2. Windows może ostrzec przed nieznanym wydawcą, bo aplikacja nie ma płatnego podpisu. Sprawdź, czy plik pochodzi z tego repozytorium, a potem kliknij **Więcej informacji → Uruchom mimo to**.
-3. Kliknij **Połącz ze Spotify** i zaloguj się w przeglądarce, na stronie Spotify.
 
-Potrzebujesz Windows 10 lub 11 i konta **Spotify Premium**.
+### macOS na procesorach Apple
+
+Tafla nie ma płatnego podpisu Apple i Apple jej nie sprawdziło, więc macOS zablokuje pierwsze uruchomienie. Zezwalasz tylko na tę jedną aplikację, a ochrona dla reszty zostaje włączona.
+
+1. Pobierz **Tafla-macos.dmg** z [najnowszego wydania](https://github.com/xnexuu/tafla/releases/latest), otwórz i przeciągnij **Taflę** do folderu **Aplikacje**.
+2. Otwórz Taflę z folderu Aplikacje. macOS powie, że nie może jej zweryfikować. Kliknij **Gotowe**, a nie **Przenieś do Kosza**.
+3. Otwórz **Ustawienia systemowe → Prywatność i ochrona**, przewiń do sekcji **Ochrona** i przy Tafli kliknij **Otwórz mimo to**. Przycisk jest tam przez około godzinę od kroku 2.
+4. Potwierdź hasłem. Od tej pory Tafla otwiera się jak każda inna aplikacja.
+
+Rób to tylko z plikiem z tego repozytorium. Żeby sprawdzić pobrany plik, wpisz w Terminalu `shasum -a 256 ~/Downloads/Tafla-macos.dmg` i porównaj wynik z wierszem w pliku **SHA256SUMS** na stronie wydania. Wersji na komputery Mac z procesorem Intel nie ma.
+
+### Linux
+
+1. Pobierz **Tafla-x86_64.AppImage**, a na komputer z procesorem ARM **Tafla-aarch64.AppImage**, z [najnowszego wydania](https://github.com/xnexuu/tafla/releases/latest).
+2. Zezwól na uruchamianie i włącz:
+
+```sh
+chmod +x Tafla-x86_64.AppImage
+./Tafla-x86_64.AppImage
+```
+
+Potrzebujesz systemu z glibc 2.35 lub nowszym, na przykład Ubuntu 22.04 albo Debiana 12, i sterownika Vulkan.
 
 ## Gdy muzyka nie chce grać
 
@@ -39,7 +80,7 @@ Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim p
 
 Klucz działa jak hasło, więc nikomu go nie pokazuj. Jeśli łączenie utknie, wyłącz na chwilę VPN.
 
-Przy Soloist korektor nie działa na muzykę ze Spotify, tylko na pliki z komputera. Wizualizator rysuje falę, która podąża za głośnością muzyki.
+Przy Soloist korektor nie działa na muzykę ze Spotify, tylko na pliki z komputera. Na Windows wizualizator rysuje falę, która podąża za głośnością muzyki, a na macOS i Linuksie jest wtedy ukryty.
 
 ## Podwójny status na Discordzie
 
@@ -51,9 +92,9 @@ Teledysków, AI DJ-a i podcastów. Aktywność znajomych jest eksperymentalna i 
 
 ## Kompilacja
 
-Potrzebne są [Rust](https://rustup.rs) i Visual Studio Build Tools z narzędziami C++.
+Potrzebne są [Rust](https://rustup.rs) i kompilator C++: Visual Studio Build Tools na Windows, Xcode na macOS. Pakiety dla Linuksa i sposób tworzenia instalatorów opisuje [Building Tafla](docs/BUILDING.md) (po angielsku).
 
-```powershell
+```sh
 cargo run --locked --release --package sonora
 ```
 
