@@ -8,6 +8,7 @@ use ui::{Artwork, Springs, Sprung};
 const TRAVEL: f32 = 0.2;
 const SHRINK: f32 = 0.1;
 const REST: f32 = 2e-3;
+const FADES: f32 = 1.6;
 
 struct Turn {
     cover: Option<SharedString>,
@@ -127,14 +128,14 @@ impl RenderOnce for CoverTurn {
                             .overlay(),
                     ),
                     -turned,
-                    1. - turned,
+                    1. - turned * FADES,
                 )
             }))
             .child(match moving {
                 true => moved(
                     div().absolute().inset_0().child(child),
                     1. - turned,
-                    turned * 1.6,
+                    turned * FADES,
                 ),
                 false => div().absolute().inset_0().child(child),
             })

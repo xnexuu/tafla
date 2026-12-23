@@ -49,6 +49,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The visualizer draws a wave that follows how loud Spotify plays through Soloist.
 - The large cards on the Capsule home show different albums, with titles that read over any cover.
 - The floating player bar blurs only what lies under it, not the whole foot of the page.
+- The whole window blurs behind settings, with only the player bar left clear.
+- The cover stays whole as it flies into the full screen player, from the big one beside the page when it shows.
+- Covers slide over as the song changes, and the play button and the heart spring.
 - Search and filters find words typed without their accents, so zolw finds żółw.
 - Friends' activity is not asked for while the window is hidden.
 - Moving lyrics take about half the work on displays faster than 200 Hz.
