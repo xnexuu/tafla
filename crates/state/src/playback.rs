@@ -1335,6 +1335,11 @@ impl Playback {
         Some(spectrum)
     }
 
+    pub fn follows_loudness(&self) -> Option<bool> {
+        let spectrum = self.active_engine()?.spectrum();
+        Some(spectrum.is_some_and(|spectrum| spectrum.follows_loudness()))
+    }
+
     /// For the signal path, `None` while no engine is up for the track loaded now. Otherwise
     /// what its engine reported about the track's sound, `None` inside until it opened it.
     pub fn track_signal(&self) -> Option<Option<&TrackSignal>> {

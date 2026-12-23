@@ -36,7 +36,7 @@ use crate::shared::now_playing::{title_page, track_details};
 use crate::shared::seek::{EndClock, SeekTime, clock_ems, moved};
 use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
 use crate::shared::transport::{LikeButton, Transport};
-use crate::shared::visualizer::{SpectrumLook, SpectrumView, VisualizerDrive};
+use crate::shared::visualizer::{SpectrumLook, SpectrumView, VisualizerDrive, wave_only};
 use crate::shared::volume::{
     RisingVolume, VOLUME_BUBBLE_LIFT, VOLUME_RISE, VolumeHost, rising_volume, volume_slider,
 };
@@ -1951,7 +1951,11 @@ impl Render for FullscreenView {
         };
         let lift = settle((far - side) / 2.);
 
-        let style = self.settings.read(cx).visualizer_style();
+        let style = self
+            .settings
+            .read(cx)
+            .visualizer_style()
+            .drawn(wave_only(cx));
         let visualizer_on = self
             .settings
             .read(cx)

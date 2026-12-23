@@ -1094,6 +1094,15 @@ impl Default for PlayerBar {
     }
 }
 
+impl Visualizer {
+    fn show(&mut self, shown: bool) {
+        self.enabled = shown;
+        if shown && !ui::VisualizerStyle::from_id(&self.style).shown() {
+            self.style = ui::VisualizerStyle::default().id().to_owned();
+        }
+    }
+}
+
 impl Default for Visualizer {
     fn default() -> Self {
         Self {
@@ -3303,6 +3312,11 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
+    pub fn set_visualizer_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.values.visualizer.show(shown);
+        self.schedule_save(cx);
+    }
+
     pub fn set_visualizer_absolute(&mut self, absolute: bool, cx: &mut Context<Self>) {
         self.values.visualizer.absolute = absolute;
         self.schedule_save(cx);
@@ -4820,5 +4834,18 @@ mod tests {
         assert_eq!(read("0"), 0);
         assert_eq!(frame_interval(0), None);
         assert_eq!(frame_interval(5), Some(Duration::from_secs(1) / 15));
+    }
+
+    #[test]
+    fn hiding_the_visualizer_and_back_keeps_the_chosen_style() {
+        let mut visualizer = Visualizer {
+            style: "bars".to_owned(),
+            ..Visualizer::default()
+        };
+        visualizer.show(false);
+        assert!(!visualizer.enabled);
+        visualizer.show(true);
+        assert!(visualizer.enabled);
+        assert_eq!(visualizer.style, "bars");
     }
 }

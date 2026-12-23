@@ -1116,7 +1116,13 @@ impl SettingsView {
                 )
                 .into(),
             ),
-            Slot::Visualizer => (t!("settings-visualizer"), t!("settings-visualizer-detail")),
+            Slot::Visualizer => (
+                t!("settings-visualizer"),
+                match crate::shared::visualizer::wave_only(cx) {
+                    true => t!("settings-visualizer-loudness-detail"),
+                    false => t!("settings-visualizer-detail"),
+                },
+            ),
             Slot::PlayerBarLayout => (
                 t!("settings-player-bar-layout"),
                 t!("settings-player-bar-layout-detail"),

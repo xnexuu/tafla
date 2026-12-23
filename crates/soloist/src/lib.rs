@@ -60,6 +60,8 @@ pub const QUALITIES: &[Offer] = &[
     },
 ];
 
+pub const METERED: bool = cfg!(windows);
+
 const UNREADY: u8 = 0;
 const READY: u8 = 1;
 const UNKNOWN: u8 = 2;
