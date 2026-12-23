@@ -32,6 +32,11 @@ pub(super) fn swept(from: f32, to: f32, share: f32) -> f32 {
     from * (to / from).powf(share)
 }
 
+pub(super) fn eased(share: f32) -> f32 {
+    let share = share.clamp(0., 1.);
+    share * share * (3. - 2. * share)
+}
+
 pub(super) fn frames(seconds: f32, rate: f32) -> f32 {
     seconds * rate.min(MAX_RATE)
 }

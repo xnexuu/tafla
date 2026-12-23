@@ -1,6 +1,7 @@
 mod circling;
 mod lofi;
 mod next_door;
+mod night_mode;
 mod parts;
 mod reverb;
 mod shared;
@@ -11,6 +12,7 @@ mod tank;
 use circling::Circling;
 use lofi::LoFi;
 use next_door::NextDoor;
+use night_mode::NightMode;
 use parts::Sounding;
 use reverb::Reverb;
 use subwoofer::Subwoofer;
@@ -18,7 +20,7 @@ use subwoofer::Subwoofer;
 pub use shared::{Effects, EffectsWriter};
 pub(crate) use stage::EffectsStage;
 
-pub const COUNT: usize = 5;
+pub const COUNT: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -27,6 +29,7 @@ pub enum Effect {
     NextDoor,
     LoFi,
     Subwoofer,
+    NightMode,
 }
 
 impl Effect {
@@ -36,6 +39,7 @@ impl Effect {
         Self::NextDoor,
         Self::LoFi,
         Self::Subwoofer,
+        Self::NightMode,
     ];
 
     pub const SHOWN: [Self; COUNT] = [
@@ -44,10 +48,12 @@ impl Effect {
         Self::Reverb,
         Self::NextDoor,
         Self::LoFi,
+        Self::NightMode,
     ];
 
     const IN_ORDER: [Self; COUNT] = [
         Self::Subwoofer,
+        Self::NightMode,
         Self::LoFi,
         Self::NextDoor,
         Self::Circling,
@@ -61,6 +67,7 @@ impl Effect {
             Self::NextDoor => "next_door",
             Self::LoFi => "lofi",
             Self::Subwoofer => "subwoofer",
+            Self::NightMode => "night_mode",
         }
     }
 
@@ -71,6 +78,7 @@ impl Effect {
             Self::NextDoor => 0.8,
             Self::LoFi => 0.6,
             Self::Subwoofer => 0.4,
+            Self::NightMode => 0.6,
         }
     }
 
@@ -85,6 +93,7 @@ impl Effect {
             Self::NextDoor => Box::new(NextDoor::new()),
             Self::LoFi => Box::new(LoFi::new()),
             Self::Subwoofer => Box::new(Subwoofer::new()),
+            Self::NightMode => Box::new(NightMode::new()),
         }
     }
 }
@@ -141,6 +150,7 @@ pub const SILENT: Doses = [
     Dose::off(Effect::NextDoor),
     Dose::off(Effect::LoFi),
     Dose::off(Effect::Subwoofer),
+    Dose::off(Effect::NightMode),
 ];
 
 pub fn render(samples: &mut [f32], rate: u32, channels: u16, doses: Doses) {

@@ -46,6 +46,11 @@ fn face(effect: Effect) -> Face {
             "equalizer-effect-subwoofer",
             "equalizer-effect-subwoofer-detail",
         ),
+        Effect::NightMode => (
+            "icons/moon.svg",
+            "equalizer-effect-night-mode",
+            "equalizer-effect-night-mode-detail",
+        ),
     };
     Face { icon, name, detail }
 }
