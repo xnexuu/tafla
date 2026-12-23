@@ -593,11 +593,11 @@ mod tests {
         counter.ping(&agreed(), true, SCENE).await.unwrap();
         assert!(counter.forget(vec!["a".into()], true).await.is_empty());
 
+        assert_eq!(Counter::new().open, !cfg!(debug_assertions));
         let shut = Counter {
-            open: Counter::new().open,
+            open: false,
             ..counter
         };
-        assert!(!shut.open);
         shut.ping(&agreed(), false, SCENE).await.unwrap();
         assert!(shut.forget(vec!["a".into()], false).await.is_empty());
         assert!(heard.lock().unwrap().is_empty());

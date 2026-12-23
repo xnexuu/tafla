@@ -14,7 +14,7 @@ on:
       mac:
         description: Machine that builds the macOS version
         type: choice
-        options: [macos-15-intel, macos-15, macos-26]
+        options: [macos-15-intel, macos-26-intel, macos-15, macos-26]
         default: macos-15-intel
 
 permissions:
