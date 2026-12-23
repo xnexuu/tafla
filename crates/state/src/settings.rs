@@ -305,6 +305,7 @@ impl Default for RomanizationScripts {
 #[serde(default)]
 pub struct VisualizerScreens {
     cover: bool,
+    #[serde(rename = "behind_lyrics")]
     lyrics: bool,
     queue: bool,
 }
@@ -337,7 +338,7 @@ impl Default for VisualizerScreens {
     fn default() -> Self {
         Self {
             cover: true,
-            lyrics: false,
+            lyrics: true,
             queue: false,
         }
     }

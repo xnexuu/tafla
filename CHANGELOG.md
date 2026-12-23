@@ -51,6 +51,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The floating player bar blurs only what lies under it, not the whole foot of the page.
 - The whole window blurs behind settings, with only the player bar left clear.
 - The cover stays whole as it flies into the full screen player, from the big one beside the page when it shows.
+- The visualizer shows with lyrics too, behind the words or under the cover beside them.
 - Covers slide over as the song changes, and the play button and the heart spring.
 - Search and filters find words typed without their accents, so zolw finds żółw.
 - Friends' activity is not asked for while the window is hidden.

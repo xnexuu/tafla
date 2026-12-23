@@ -98,6 +98,8 @@ const VISUALIZER_MIN: f32 = 160.;
 /// the transport and the meta line over a visualizer that reaches the bottom edge, so it runs
 /// a good deal taller than the chrome itself and fades out well above it.
 const VEIL: f32 = 0.34;
+const UNDER_LYRICS: f32 = 0.24;
+const UNDER_COVER: f32 = 0.18;
 /// How hard that band blurs what passes under it. The settings header has flat page under it
 /// and gets by on a pixel; a bar of the visualizer is a hard edge and needs a real radius
 /// before it stops reading through the text over it.
@@ -2002,7 +2004,8 @@ impl Render for FullscreenView {
         // The peaks stop an inset short of the artist line, so the glow never reaches the text.
         // Lyrics standing alone have no such line, and there the peaks stay in the controls' band.
         let visualizer_max = match alone {
-            true => viewport.height * VEIL,
+            true => viewport.height * UNDER_LYRICS,
+            false if split => viewport.height * UNDER_COVER,
             false => {
                 bottom(self.root_bounds.get())
                     - bottom(self.meta_bounds.get())
@@ -2027,15 +2030,23 @@ impl Render for FullscreenView {
         // starts inside the root's padding, so only its size is the root's and the corner
         // comes from `root_origin`.
         let root = Bounds::new(self.root_origin.get(), self.root_bounds.get().size);
-        let over =
-            self.panel.is_some() && visualizer_presence > 0. && root.size.height > Pixels::ZERO;
+        let over = narrow
+            && self.panel.is_some()
+            && visualizer_presence > 0.
+            && root.size.height > Pixels::ZERO;
+        let middle = self.meta_bounds.get().center().x - self.root_origin.get().x;
+        let span = match split && middle > Pixels::ZERO {
+            true => (middle * 2.).min(viewport.width),
+            false => viewport.width,
+        };
         let mut spectrum: Vec<AnyElement> = Vec::new();
         if visualizer_presence > 0. {
             let look = SpectrumLook {
                 max: visualizer_max,
                 style,
                 tint: visualizer_tint,
-                corner,
+                corner: corner.filter(|_| !split),
+                tapered: split,
             };
             let changed = self
                 .spectrum
@@ -2043,7 +2054,7 @@ impl Render for FullscreenView {
             let place = StyleRefinement::default()
                 .absolute()
                 .left_0()
-                .right_0()
+                .w(span)
                 .bottom_0()
                 .h(visualizer_max);
             // A spectrum whose look changed is drawn along with the player this frame, and
@@ -2052,7 +2063,7 @@ impl Render for FullscreenView {
                 true => div()
                     .absolute()
                     .left_0()
-                    .right_0()
+                    .w(span)
                     .bottom_0()
                     .h(visualizer_max)
                     .child(self.spectrum.clone())
@@ -2075,7 +2086,7 @@ impl Render for FullscreenView {
             true => 1.,
             false => 1. - hide,
         };
-        if visualizer_presence > 0. && veiled > 0. && shared::effects() {
+        if visualizer_presence > 0. && veiled > 0. && !split && shared::effects() {
             let band = viewport.height * VEIL;
             spectrum.push(
                 div()

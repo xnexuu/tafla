@@ -24,10 +24,11 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::cover_turn::CoverTurn;
 use crate::shared::format;
 use crate::shared::now_playing::title_page;
-use crate::shared::shell_swap::{PANEL_FLIGHT, ShellSwap, panel_cover};
+use crate::shared::shell_swap::{PANEL_FLIGHT, ShellSwap, panel_cover, panel_shows_cover};
 use crate::shared::transport::LikeButton;
 
 const PAD: Pixels = px(14.);
+const IN_SIGHT: f32 = 0.4;
 const CARD_PAD: Pixels = px(16.);
 const RADIUS: Pixels = px(22.);
 const PORTRAIT: Pixels = px(48.);
@@ -496,6 +497,8 @@ impl Render for PlayingPanel {
             false => cx.theme().metrics.cover * 2.,
         };
         let side = snapped((width - PAD * 2.).max(Pixels::ZERO), window);
+        let scrolled = -self.scrollbar.read(cx).scroll().offset().y;
+        panel_shows_cover(self.track.is_some() && scrolled < side * IN_SIGHT, cx);
 
         let cards = self.track.as_ref().map(|track| {
             [

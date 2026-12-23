@@ -63,7 +63,7 @@ const SHELL_ZOOM_REST: f32 = 1e-3;
 const NEARLY_WHOLE: f32 = 0.9999;
 /// The paint layer toasts take. Dialogs paint at 0 and menus at 1, so a toast shows over an
 /// open dialog and a menu opened after it still shows over the toast.
-const TOAST_LAYER: usize = 1;
+const TOAST_LAYER: usize = 2;
 
 struct Screens {
     home: Entity<HomeView>,

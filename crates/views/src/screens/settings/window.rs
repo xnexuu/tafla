@@ -47,6 +47,7 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.set_global(BarRaised(false));
         let settings = cx.new(|cx| SettingsView::new(session, playback, cx));
         let equalizer = Sonora::global(cx).equalizer.clone();
         let equalizer = cx.new(|cx| EqualizerView::new(equalizer, window, cx));
@@ -128,8 +129,10 @@ impl SettingsWindow {
             }
             None => {
                 self.leaving = None;
-                window.on_next_frame(|window, cx| {
-                    cx.set_global(BarRaised(false));
+                let me = cx.weak_entity();
+                window.on_next_frame(move |window, cx| {
+                    let shown = me.upgrade().is_some_and(|me| me.read(cx).is_shown());
+                    cx.set_global(BarRaised(shown));
                     window.refresh();
                 });
                 cx.notify();

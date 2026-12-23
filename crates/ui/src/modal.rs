@@ -23,6 +23,7 @@ use crate::scroller::MiddleScrolling as _;
 use crate::shield::Shield;
 use crate::theme::ActiveTheme as _;
 
+const PRIORITY: usize = 1;
 /// How many covers wide a dialog is.
 const WIDTH: f32 = 2.75;
 /// How far the close button sits from the top and the end of the dialog. Its cross then sits
@@ -565,7 +566,8 @@ impl RenderOnce for Modal {
             anchored()
                 .position(point(Pixels::ZERO, Pixels::ZERO))
                 .child(frame),
-        );
+        )
+        .with_priority(PRIORITY);
         match focus {
             Some(focus) => div()
                 .absolute()

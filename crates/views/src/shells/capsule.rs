@@ -3,6 +3,7 @@ use gpui::{Context, Pixels, Window, div};
 use ui::ActiveTheme as _;
 
 use crate::chrome::{Chrome, PlayerBar, foot_radius};
+use crate::shared::shell_swap::panel_shows_cover;
 use crate::shells::workspace::Workspace;
 
 impl Workspace {
@@ -23,6 +24,9 @@ impl Workspace {
         self.sidebar_right
             .update(cx, |sidebar, cx| sidebar.present(shown, target, cx));
 
+        if shown == Pixels::ZERO {
+            panel_shows_cover(false, cx);
+        }
         let none = (Pixels::ZERO, Pixels::ZERO);
         Chrome::publish(none, none, Pixels::ZERO, cx);
         let floating = PlayerBar::floating(window, cx);

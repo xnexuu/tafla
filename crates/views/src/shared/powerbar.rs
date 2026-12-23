@@ -19,6 +19,7 @@ use crate::shared::overlay::Overlay;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 use crate::shared::trouble;
 
+const LAYER: usize = 1;
 /// How many results the powerbar lists, taken from the top of the ranked search.
 const MAX_HITS: usize = 8;
 const MINE_HITS: usize = 5;
@@ -776,6 +777,7 @@ impl Render for Powerbar {
                 .position(point(Pixels::ZERO, Pixels::ZERO))
                 .child(frame),
         )
+        .with_priority(LAYER)
         .into_any_element()
     }
 }

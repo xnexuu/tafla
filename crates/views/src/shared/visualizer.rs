@@ -280,6 +280,25 @@ pub struct SpectrumLook {
     pub style: VisualizerStyle,
     pub tint: Option<Hsla>,
     pub corner: Option<Pixels>,
+    pub tapered: bool,
+}
+
+const TAPER: f32 = 0.34;
+
+fn tapered(levels: Levels) -> Levels {
+    let shape = |bands: Vec<f32>| {
+        let last = bands.len().saturating_sub(1).max(1) as f32;
+        let edge = |at: usize| (at as f32 / last).min(1. - at as f32 / last);
+        bands
+            .into_iter()
+            .enumerate()
+            .map(|(at, band)| band * ui::smoothstep((edge(at) / TAPER).clamp(0., 1.)))
+            .collect()
+    };
+    Levels {
+        left: shape(levels.left),
+        right: shape(levels.right),
+    }
 }
 
 /// The spectrum as a view of its own, so the levels moving redraw it alone. It reads the levels
@@ -309,8 +328,12 @@ impl Render for SpectrumView {
         let Some(look) = self.look else {
             return div();
         };
+        let levels = match look.tapered {
+            true => tapered(self.drive.levels()),
+            false => self.drive.levels(),
+        };
         div().size_full().child(
-            Visualizer::new(self.drive.levels(), look.max)
+            Visualizer::new(levels, look.max)
                 .on_window_edge()
                 .opacity(self.drive.presence())
                 .style_kind(look.style)
