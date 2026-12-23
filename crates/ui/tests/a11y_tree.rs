@@ -37,12 +37,12 @@ use gpui::{
     App, AppContext as _, Context, Element, InteractiveElement as _, IntoElement, Render,
     RenderOnce, StatefulInteractiveElement as _, TestAppContext, Window,
     accesskit::{Action, Node, Role},
-    div,
+    div, px,
 };
 use ui::{
-    Button, Card, Checkbox, DraggedPin, Field, Form, Glowing as _, Hint, Input, Label, OptionCard,
-    OtpInput, Pin, PinKind, Pinnable as _, Radio, RangeScrubber, RangeState, Scrubber,
-    ScrubberState, Spot, Theme, Toast,
+    BarChart, BarColumn, Button, Card, Checkbox, DraggedPin, Field, Form, Glowing as _, Hint,
+    Input, Label, OptionCard, OtpInput, Pin, PinKind, Pinnable as _, Radio, RangeScrubber,
+    RangeState, Scrubber, ScrubberState, Spot, Theme, Toast,
 };
 
 /// Formats what the frame builder would put in the tree for `element`.
@@ -121,6 +121,24 @@ fn rendered(lines: &[String], what: &str) -> Vec<String> {
         "{what}: probe view never rendered, no snapshot to assert on"
     );
     lines.to_vec()
+}
+
+#[gpui::test]
+async fn bar_chart_reads_as_a_named_list_of_choices(cx: &mut TestAppContext) {
+    let lines = open_probe(cx, |window, cx| {
+        let columns = vec![BarColumn::new(1., "Mon", "1 h")];
+        let element = BarChart::new("days", "Day by day", px(100.), columns.into())
+            .render(window, cx)
+            .into_element();
+        snapshot("bar-chart", &element)
+    });
+    let lines = rendered(&lines, "bar-chart");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("role=ListBox") && line.contains("name=Some(\"Day by day\")")),
+        "bar chart is announced without a name: {lines:?}"
+    );
 }
 
 #[gpui::test]
