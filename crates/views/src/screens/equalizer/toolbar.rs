@@ -101,16 +101,6 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    pub(super) fn sound_tools(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(self.match_button(cx))
-            .into_any_element()
-    }
-
     pub(super) fn let_go(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if !self.keyed && event.pressed_button != Some(MouseButton::Left) {
             self.compare(false, cx);

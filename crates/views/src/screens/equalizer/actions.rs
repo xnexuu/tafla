@@ -25,13 +25,14 @@ impl EqualizerView {
                 Button::new("equalizer-dice")
                     .small()
                     .outline()
-                    .icon("icons/shuffle.svg")
+                    .icon("icons/dice.svg")
                     .label(t!("equalizer-dice"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.equalizer
                             .update(cx, |equalizer, cx| equalizer.roll(cx))
                     })),
             )
+            .child(self.match_button(cx))
             .child(self.code_menu(cx))
             .into_any_element()
     }

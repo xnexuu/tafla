@@ -1049,7 +1049,6 @@ impl Render for EqualizerView {
                             .child(self.categories(cx))
                             .child(div().flex_none().ml_auto().child(self.compare_button(cx))),
                     )
-                    .when(sound, |this| this.child(self.sound_tools(cx)))
                     .child(simple),
             )
             .when(sound, |this| this.child(editor))
