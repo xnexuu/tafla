@@ -190,6 +190,10 @@ mod tests {
         assert!(tools.shape());
         effects.return_knob();
         assert!(!tools.shape());
+        effects.grab_deck();
+        assert!(tools.shape());
+        effects.release_deck();
+        assert!(!tools.shape());
         effects.stand_by(true);
         assert!(tools.shape());
         effects.stand_by(false);

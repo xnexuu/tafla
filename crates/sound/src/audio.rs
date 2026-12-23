@@ -7,7 +7,7 @@ use rodio::source::SeekError;
 use rodio::{ChannelCount, SampleRate, Source};
 
 use crate::audition::{Audition, AuditionStage};
-use crate::effects::{Effects, EffectsStage};
+use crate::effects::{DeckStage, Effects, EffectsStage};
 use crate::equalizer::{Equalizer, FilterStage, Limiter};
 use crate::spectrum::{Analyzer, Probe, Spectrum, Tap};
 
@@ -186,7 +186,7 @@ impl Chain {
         rate: u32,
         clamped: bool,
     ) -> Chained<S> {
-        Chained::new(source, self, format, SampleRate::new(rate), clamped)
+        Chained::new(source, self, format, rate, clamped)
     }
 }
 
@@ -199,6 +199,7 @@ pub(crate) struct Chained<I> {
     probe: Probe,
     equalizer: FilterStage,
     effects: EffectsStage,
+    deck: DeckStage,
     audition: AuditionStage,
     limiter: Limiter,
     volume: Volume,
@@ -231,13 +232,7 @@ pub(crate) struct Chained<I> {
 }
 
 impl<I: Source> Chained<I> {
-    fn new(
-        input: I,
-        chain: &Chain,
-        format: PublishedFormat,
-        idle_rate: Option<SampleRate>,
-        clamped: bool,
-    ) -> Self {
+    fn new(input: I, chain: &Chain, format: PublishedFormat, rate: u32, clamped: bool) -> Self {
         let gain = chain.volume.get();
         Self {
             input,
@@ -245,6 +240,7 @@ impl<I: Source> Chained<I> {
             probe: chain.analyzer.probe(),
             equalizer: FilterStage::new(chain.equalizer.clone()),
             effects: EffectsStage::new(chain.effects.clone()),
+            deck: DeckStage::new(chain.effects.clone(), rate),
             audition: AuditionStage::new(chain.audition.clone()),
             limiter: Limiter::new(),
             volume: chain.volume.clone(),
@@ -257,7 +253,7 @@ impl<I: Source> Chained<I> {
             meter_left: 0,
             meter_hold: 0,
             clamped,
-            idle_rate,
+            idle_rate: SampleRate::new(rate),
             current: gain,
             target: gain,
             step: 0.0,
@@ -272,6 +268,7 @@ impl<I: Source> Chained<I> {
         let channels = self.frames.channels();
         self.equalizer.set_format(rate, channels);
         self.effects.set_format(rate, channels);
+        self.deck.set_format(rate, channels);
         self.audition.set_format(rate, channels);
         self.limiter.set_format(rate, channels);
         self.probe.format(rate, channels);
@@ -314,9 +311,14 @@ impl<I: Source> Iterator for Chained<I> {
         if place.channel == 0 {
             self.equalizer.begin();
             self.effects.begin();
+            self.deck.begin();
+            self.audition.rest_ears(self.deck.active());
             self.audition.begin(self.effects.active());
             self.limiter.set(
-                self.equalizer.limiting() || self.effects.active() || self.audition.sounding(),
+                self.equalizer.limiting()
+                    || self.effects.active()
+                    || self.deck.active()
+                    || self.audition.sounding(),
             );
             self.unscaled = self.tap.begin();
             self.metering = self.metered();
@@ -343,6 +345,13 @@ impl<I: Source> Iterator for Chained<I> {
         let shaped = match self.effects.active() {
             true => self.effects.process(channel, equalized * self.lift) / self.lift,
             false => self.effects.process(channel, equalized),
+        };
+        let shaped = match self.deck.active() {
+            true => self.deck.process(channel, shaped * self.lift) / self.lift,
+            false => {
+                self.deck.hear(channel, shaped * self.lift);
+                shaped
+            }
         };
         let shaped = self.audition.process(channel, sample, shaped);
         let output = self.limiter.process(channel, shaped * self.current);
@@ -386,6 +395,7 @@ impl<I: Source> Source for Chained<I> {
         self.input.try_seek(position)?;
         self.equalizer.reset();
         self.effects.reset();
+        self.deck.reset();
         self.audition.reset();
         Ok(())
     }
@@ -489,6 +499,7 @@ mod tests {
     use rodio::buffer::SamplesBuffer;
 
     use super::*;
+    use crate::audition::{AuditionWriter, Pick};
     use crate::effects::{Dose, EffectsWriter, SILENT};
     use crate::equalizer::{Curve, EqualizerWriter};
 
@@ -497,13 +508,22 @@ mod tests {
     }
 
     fn played_through(effects: &EffectsWriter, samples: &[f32], spectrum: Spectrum) -> Vec<f32> {
+        chained(effects.reader(), Default::default(), samples, spectrum).collect()
+    }
+
+    fn chained(
+        effects: Effects,
+        audition: Audition,
+        samples: &[f32],
+        spectrum: Spectrum,
+    ) -> Chained<SamplesBuffer> {
         let equalizer = EqualizerWriter::new(false, false, Curve::bands(&[]));
         let chain = Chain {
             volume: Volume::new(1.),
             analyzer: Analyzer::default(),
             equalizer: equalizer.reader(),
-            effects: effects.reader(),
-            audition: Default::default(),
+            effects,
+            audition,
             spectrum,
             meter: Meter::default(),
         };
@@ -511,7 +531,7 @@ mod tests {
         let format = PublishedFormat::default();
         format.publish(rate, channels, 1);
         let source = SamplesBuffer::new(channels, rate, samples);
-        chain.apply(source, format, 48_000, false).collect()
+        chain.apply(source, format, 48_000, false)
     }
 
     #[test]
@@ -554,5 +574,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn steady(level: f32, frames: usize) -> Vec<f32> {
+        (0..frames * 2)
+            .map(|at| {
+                let time = (at / 2) as f32 / 48_000.;
+                level * ((time * 1_400.).sin() + 0.4 * (time * 5_200.).sin())
+            })
+            .collect()
+    }
+
+    fn scratched(samples: &[f32], spectrum: Spectrum) -> Vec<f32> {
+        let mut writer = EffectsWriter::new(SILENT);
+        let mut chain = chained(writer.reader(), Default::default(), samples, spectrum);
+        (0..samples.len())
+            .map(|at| {
+                match at / 2 {
+                    24_000 if at % 2 == 0 => writer.grab_deck(),
+                    72_000 if at % 2 == 0 => writer.release_deck(),
+                    frame if frame % 480 == 0 => {
+                        writer.move_deck((frame as f32 / 48_000. * 9.).sin() * 0.3);
+                    }
+                    _ => {}
+                }
+                chain.next().unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_scratch_does_not_hear_how_far_the_music_was_turned_down() {
+        const DOWN: f32 = 0.125;
+        let usual = steady(0.2, 120_000);
+        let quiet: Vec<f32> = usual.iter().map(|sample| sample * DOWN).collect();
+        let turned_down = Spectrum::new();
+        turned_down.set_lift(1. / DOWN);
+        let loud = scratched(&usual, Spectrum::new());
+        let soft = scratched(&quiet, turned_down);
+        assert_ne!(loud, usual);
+        assert_eq!(loud[..48_000], usual[..48_000]);
+        assert_eq!(loud[192_000..], usual[192_000..]);
+        for (loud, soft) in loud.iter().zip(&soft) {
+            assert!((loud * DOWN - soft).abs() < 1e-5, "{loud}, {soft}");
+        }
+    }
+
+    #[test]
+    fn a_scratch_leaves_compare_as_loud_as_it_was() {
+        let music = steady(0.2, 288_000);
+        let mut writer = EffectsWriter::new(SILENT);
+        let mut audition = AuditionWriter::new();
+        audition.set_armed(true);
+        let mut chain = chained(writer.reader(), audition.reader(), &music, Spectrum::new());
+        let heard: Vec<f32> = (0..music.len())
+            .map(|at| {
+                match at {
+                    96_000 => writer.grab_deck(),
+                    384_000 => writer.release_deck(),
+                    432_000 => audition.choose(Pick::Dry),
+                    _ => {}
+                }
+                chain.next().unwrap()
+            })
+            .collect();
+        let power = |samples: &[f32]| samples.iter().map(|sample| sample * sample).sum::<f32>();
+        assert_eq!(power(&heard[200_000..384_000]), 0.);
+        let change = 10. * (power(&heard[440_000..]) / power(&music[440_000..])).log10();
+        assert!(change.abs() < 0.2, "{change} dB");
     }
 }
