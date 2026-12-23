@@ -26,6 +26,7 @@ use ui::{
 };
 
 use crate::chrome::{Chrome, PlayerBar, softened};
+use crate::shared::animation::Follow;
 use crate::shared::{effects, quiet};
 
 use super::body::{BodyPlan, BreakItem, CreditItem, Item, ScrollerLook, SheetBody, VerseItem};
@@ -267,6 +268,7 @@ pub(crate) struct LyricsSheet {
     sinking: Option<Task<()>>,
     swept_frame: Instant,
     sweeping: Option<Task<()>>,
+    following: Follow,
     showed: bool,
     /// The sheet's lines with only their letters kept, to tell which lines a better sheet rewrites.
     readings: Vec<String>,
@@ -448,6 +450,7 @@ impl LyricsSheet {
             sinking: None,
             swept_frame: Instant::now(),
             sweeping: None,
+            following: Follow::default(),
             showed: false,
             readings: Vec::new(),
             rewritten: HashSet::new(),
@@ -645,9 +648,9 @@ impl LyricsSheet {
             false => self.settings.read(cx).battery_saver(),
         };
         // Rising letters and a plain sheet move a pixel or two over a second, which only reads as
-        // smooth on every frame the display draws. A timer of its own beats against the display and stutters.
+        // smooth in step with the frames the display draws. A timer of its own beats against the display and stutters.
         if saved.is_none() && ui::motion::animates(cx) {
-            window.request_animation_frame();
+            self.following.next(cx.entity_id(), window);
             return;
         }
         let interval = KARAOKE_FRAME.max(saved.unwrap_or_default());

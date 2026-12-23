@@ -48,6 +48,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The floating player bar blurs only what lies under it, not the whole foot of the page.
 - Search and filters find words typed without their accents, so zolw finds żółw.
 - Friends' activity is not asked for while the window is hidden.
+- Moving lyrics take about half the work on displays faster than 200 Hz.
 - The volume slider follows Spotify's scale, which is louder than before anywhere below full.
 - The progress on the Windows taskbar button goes away while paused instead of turning yellow.
 - The library's pages moved from a row of icons into the menu beside its sort button.
