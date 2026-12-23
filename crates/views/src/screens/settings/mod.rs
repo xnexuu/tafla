@@ -177,6 +177,7 @@ enum Slot {
     KeybindsReset,
     Startup,
     LaunchAtLogin,
+    StartInTray,
     Provider,
     Panels,
     RowSize,
@@ -1068,6 +1069,10 @@ impl SettingsView {
                 t!("settings-launch-at-login"),
                 t!("settings-launch-at-login-detail"),
             ),
+            Slot::StartInTray => (
+                t!("settings-start-in-tray"),
+                t!("settings-start-in-tray-detail"),
+            ),
             Slot::Provider => (t!("settings-provider"), t!("settings-provider-detail")),
             Slot::Panels => (t!("panels-customize"), t!("settings-panels-detail")),
             Slot::RowSize => (t!("settings-row-size"), t!("settings-row-size-detail")),
@@ -1418,6 +1423,7 @@ impl SettingsView {
         match slot {
             Slot::Startup => self.startup_row(cx),
             Slot::LaunchAtLogin => self.launch_at_login_row(cx),
+            Slot::StartInTray => self.start_in_tray_row(cx),
             Slot::Provider => self.provider_row(cx),
             Slot::Panels => self.panels_row(cx),
             Slot::RowSize => self.row_size_row(cx),

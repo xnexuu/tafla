@@ -19,6 +19,7 @@ impl SettingsView {
         vec![
             Group::new("settings-group-startup").rows([
                 Slot::LaunchAtLogin,
+                Slot::StartInTray,
                 Slot::Startup,
                 Slot::Provider,
                 Slot::Language,
@@ -225,6 +226,23 @@ impl SettingsView {
                 this.settings
                     .update(cx, |settings, cx| settings.set_launch_at_login(!on, cx));
             })),
+        )
+        .into_any_element()
+    }
+
+    pub(super) fn start_in_tray_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let settings = self.settings.read(cx);
+        let possible = settings.launch_at_login() && settings.tray_icon();
+        let on = settings.start_in_tray();
+
+        Row::switch(
+            t!("settings-start-in-tray"),
+            Switch::new("start-in-tray", on && possible)
+                .disabled(!possible)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings
+                        .update(cx, |settings, cx| settings.set_start_in_tray(!on, cx));
+                })),
         )
         .into_any_element()
     }

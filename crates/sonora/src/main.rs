@@ -79,8 +79,9 @@ fn main() -> ExitCode {
     }
     // A command for the running Sonora is sent and answered here, without a log file, a
     // runtime or a window. Older macOS adds a `-psn_` argument to a Finder launch.
+    let at_login = std::env::args_os().any(|arg| arg == state::AT_LOGIN);
     let args = std::env::args_os()
-        .filter(|arg| !arg.to_string_lossy().starts_with("-psn_"))
+        .filter(|arg| !arg.to_string_lossy().starts_with("-psn_") && arg != state::AT_LOGIN)
         .collect();
     let command = cli::parse(args, state::version());
     if !matches!(command, Ok(CommandType::Launch(_))) {
@@ -107,7 +108,11 @@ fn main() -> ExitCode {
         single::Instance::Failed => exit(1),
     };
     // Only the instance that owns the socket may replace Sonora, never a hand-off to one that runs.
+    let quiet = (state::quiet_relaunch() || at_login) && args.is_empty();
     if state::start_staged(!args.is_empty()) {
+        if quiet {
+            state::mark_quiet_relaunch();
+        }
         return ExitCode::SUCCESS;
     }
     // reqwest is built without a crypto provider, so a client built before this line panics.
@@ -229,7 +234,19 @@ fn main() -> ExitCode {
         gestures::install(cx);
         memory::watch(cx);
 
-        open_window(cx).detach();
+        let tucked = quiet && lingers && {
+            let settings = Sonora::global(cx).settings.read(cx);
+            settings.start_in_tray() && settings.tray_icon()
+        };
+        match tucked {
+            true => {
+                dock::show(false);
+                if !cfg!(windows) {
+                    state::attach_remote(None, cx);
+                }
+            }
+            false => open_window(cx).detach(),
+        }
         #[cfg(windows)]
         hotkey::install(cx);
         let session = Sonora::global(cx).session.clone();
@@ -292,7 +309,9 @@ fn main() -> ExitCode {
         })
         .detach();
 
-        cx.activate(true);
+        if !tucked {
+            cx.activate(true);
+        }
     });
     ExitCode::SUCCESS
 }

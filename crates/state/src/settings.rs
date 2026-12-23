@@ -506,6 +506,7 @@ struct General {
     /// Whether Sonora starts by itself when the user logs in. `Autostart` keeps the system's
     /// entry in step with it.
     launch_at_login: bool,
+    start_in_tray: bool,
     close_to_tray: bool,
     tray_icon: bool,
 }
@@ -1007,6 +1008,7 @@ impl Default for General {
             now_playing_on_file_open: true,
             taskbar_progress: crate::taskbar::draws_quietly(),
             launch_at_login: false,
+            start_in_tray: false,
             close_to_tray: true,
             tray_icon: true,
         }
@@ -1930,6 +1932,10 @@ impl AppSettings {
         self.values.general.tray_icon
     }
 
+    pub fn start_in_tray(&self) -> bool {
+        self.values.general.start_in_tray
+    }
+
     pub fn launch_at_login(&self) -> bool {
         self.values.general.launch_at_login
     }
@@ -2762,6 +2768,11 @@ impl AppSettings {
 
     pub fn set_tray_icon(&mut self, tray_icon: bool, cx: &mut Context<Self>) {
         self.values.general.tray_icon = tray_icon;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_start_in_tray(&mut self, start_in_tray: bool, cx: &mut Context<Self>) {
+        self.values.general.start_in_tray = start_in_tray;
         self.schedule_save(cx);
     }
 

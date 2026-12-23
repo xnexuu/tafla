@@ -71,7 +71,7 @@ mod window_shape;
 pub use ahead::{Ahead, Peek, Spot};
 pub use ai_filter::AiFilter;
 pub use artist::{ArtistDetail, ArtistDetailEvent};
-pub use autostart::Autostart;
+pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
 pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};
 pub use contributors::{Contributor, Contributors};

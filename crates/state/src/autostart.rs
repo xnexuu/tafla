@@ -1,9 +1,40 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use gpui::{Context, Entity, Task};
 
 #[cfg(not(target_os = "windows"))]
 use crate::APP_ID;
 use crate::{AppSettings, Io, Outcome, Toasts};
+
+pub const AT_LOGIN: &str = "--at-login";
+const RELAUNCH: Duration = Duration::from_secs(5 * 60);
+
+fn relaunch_mark() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join("tafla").join("quiet-relaunch"))
+}
+
+pub fn mark_quiet_relaunch() {
+    let Some(mark) = relaunch_mark() else {
+        return;
+    };
+    if let Err(error) = std::fs::write(&mark, []) {
+        log::warn!("autostart: cannot keep the update quiet: {error}");
+    }
+}
+
+pub fn quiet_relaunch() -> bool {
+    relaunch_mark().is_some_and(|mark| take_mark(&mark))
+}
+
+fn take_mark(mark: &std::path::Path) -> bool {
+    let fresh = std::fs::metadata(mark)
+        .and_then(|held| held.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|since| since < RELAUNCH));
+    std::fs::remove_file(mark).ok();
+    fresh
+}
 
 /// The name Sonora's entry goes by in the Windows Run key.
 #[cfg(target_os = "windows")]
@@ -166,7 +197,7 @@ fn entry(on: bool) -> Result<()> {
         .map_or_else(|| std::env::current_exe().map(launcher), Ok)
         .context("cannot find the running program")?;
     let file = format!(
-        "[Desktop Entry]\nType=Application\nName=Tafla\nIcon={APP_ID}\nExec={}\n\
+        "[Desktop Entry]\nType=Application\nName=Tafla\nIcon={APP_ID}\nExec={} {AT_LOGIN}\n\
          X-GNOME-Autostart-enabled=true\n{MARKER}\n",
         exec_quoted(&program)
     );
@@ -220,6 +251,7 @@ fn entry(on: bool) -> Result<()> {
 	<key>ProgramArguments</key>
 	<array>
 		<string>{program}</string>
+		<string>{AT_LOGIN}</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -254,7 +286,8 @@ fn entry(on: bool) -> Result<()> {
             let program = std::env::current_exe().context("cannot find the running program")?;
             let mut command = std::ffi::OsString::from("\"");
             command.push(program);
-            command.push("\"");
+            command.push("\" ");
+            command.push(AT_LOGIN);
             let data = wide(&command);
             unsafe {
                 RegSetKeyValueW(
@@ -350,5 +383,32 @@ fn launcher(program: std::path::PathBuf) -> std::path::PathBuf {
     match wrapper {
         Some(wrapper) if wrapper.is_file() => wrapper,
         _ => program,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_mark;
+
+    #[test]
+    fn a_quiet_relaunch_is_meant_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let mark = folder.path().join("quiet");
+        assert!(!take_mark(&mark));
+        std::fs::write(&mark, []).unwrap();
+        assert!(take_mark(&mark));
+        assert!(!take_mark(&mark));
+    }
+
+    #[test]
+    fn an_old_mark_says_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mark = folder.path().join("quiet");
+        let file = std::fs::File::create(&mark).unwrap();
+        let past = std::time::SystemTime::now() - super::RELAUNCH * 2;
+        file.set_modified(past).unwrap();
+        drop(file);
+        assert!(!take_mark(&mark));
+        assert!(!mark.exists());
     }
 }

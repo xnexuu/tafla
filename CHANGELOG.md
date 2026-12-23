@@ -30,6 +30,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Save the queue as a playlist.
 - Filter a playlist to the songs it holds more than once.
 - Show and sort by how often you played each song of a playlist or your liked songs.
+- Tafla can start hidden in the tray when you log in.
 - Copy a link that lets friends add songs to your Spotify playlist for 7 days.
 - See your listening statistics by week, month, year and all time.
 - Choose whether Tafla may count its users anonymously, off until you agree.
