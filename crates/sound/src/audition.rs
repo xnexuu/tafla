@@ -13,7 +13,7 @@ const FORGET: Duration = Duration::from_secs(4);
 const LEAST: f64 = 0.25;
 const MOST: f64 = 4.;
 const CEILING: f64 = 0.98;
-const HEARD: f64 = 1e-9;
+const HEARD: f64 = 1e-13;
 const EVERY: u32 = 32;
 const WAYS: usize = 4;
 const HEARD_CHANNELS: usize = 2;
@@ -60,6 +60,8 @@ pub(crate) struct AuditionStage {
     span: u32,
     frame: u32,
     mixing: bool,
+    late: bool,
+    held: [f32; HEARD_CHANNELS],
 }
 
 struct Way {
@@ -192,6 +194,8 @@ impl AuditionStage {
             span: 1,
             frame: 0,
             mixing: false,
+            late: false,
+            held: [0.; HEARD_CHANNELS],
         }
     }
 
@@ -225,7 +229,8 @@ impl AuditionStage {
         }
     }
 
-    pub(crate) fn begin(&mut self) {
+    pub(crate) fn begin(&mut self, late: bool) {
+        self.late = late;
         let word = match self.channels {
             0 => 0,
             _ => self.reader.word.load(Ordering::Acquire),
@@ -275,6 +280,16 @@ impl AuditionStage {
         if !self.listening() || channel >= self.channels {
             return usual;
         }
+        let dry = match self.held.get_mut(channel) {
+            Some(held) => {
+                let before = std::mem::replace(held, dry);
+                match self.late {
+                    true => before,
+                    false => dry,
+                }
+            }
+            None => dry,
+        };
         let mut heard = [usual, dry, 0., 0.];
         if self.trying() {
             for (at, candidate) in self.candidates.iter_mut().enumerate() {
@@ -459,15 +474,15 @@ mod tests {
         out: &mut Vec<f32>,
     ) {
         for &sample in dry {
-            stage.begin();
+            stage.begin(false);
             out.push(stage.process(0, sample, shape(sample)));
         }
     }
 
     #[test]
     fn comparing_plays_the_original_as_loud_as_the_shaped_sound() {
-        let dry = music(RATE * 6, 0.2);
-        for boost in [0.5, 2.5] {
+        for (boost, level) in [(0.5, 0.2), (2.5, 0.2), (2.5, 0.0002)] {
+            let dry = music(RATE * 6, level);
             let mut writer = AuditionWriter::new();
             let mut stage = AuditionStage::new(writer.reader());
             stage.set_format(RATE as u32, 1);
@@ -495,6 +510,23 @@ mod tests {
                     .zip(&dry[after..])
                     .all(|(out, dry)| *out == shape(*dry))
             );
+        }
+    }
+
+    #[test]
+    fn the_original_waits_for_effects_that_run_a_frame_late() {
+        let dry = music(RATE * 2, 0.2);
+        let mut writer = AuditionWriter::new();
+        writer.set_armed(true);
+        let mut stage = AuditionStage::new(writer.reader());
+        stage.set_format(RATE as u32, 1);
+        for (at, pair) in dry.windows(2).enumerate() {
+            if at == RATE {
+                writer.choose(Pick::Dry);
+            }
+            stage.begin(true);
+            let heard = stage.process(0, pair[1], pair[0]);
+            assert!((heard - pair[0]).abs() < 1e-5);
         }
     }
 

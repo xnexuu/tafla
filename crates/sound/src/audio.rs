@@ -314,7 +314,7 @@ impl<I: Source> Iterator for Chained<I> {
         if place.channel == 0 {
             self.equalizer.begin();
             self.effects.begin();
-            self.audition.begin();
+            self.audition.begin(self.effects.active());
             self.limiter.set(
                 self.equalizer.limiting() || self.effects.active() || self.audition.sounding(),
             );
