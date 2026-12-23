@@ -34,7 +34,8 @@ Nieoficjalny odtwarzacz muzyki na Windows, macOS i Linuksa, napisany w Ruście. 
 - statystyki słuchania, liczone i trzymane tylko na twoim komputerze
 - przenoszenie muzyki między urządzeniami i wspólne słuchanie w Jamie
 - tekst piosenki w panelu albo na środku ekranu, z podświetlaniem słów
-- korektor z 10 suwakami, gotowymi brzmieniami i własnymi profilami
+- korektor z 10 suwakami, gotowymi brzmieniami, własnymi profilami i kodami do wysłania znajomym
+- efekty: 8D, pogłos, subwoofer, karaoke, tryb nocny i inne, a do tego konsoleta DJ-a do skreczowania
 - jakość bezstratna przez Soloist, odtwarzacz od Spotify
 - status na Discordzie, mini odtwarzacz i automatyczne aktualizacje
 

@@ -34,7 +34,8 @@ An unofficial music player for Windows, macOS and Linux, written in Rust. It has
 - listening statistics, counted and kept only on your computer
 - moving playback between devices, and listening together in a Jam
 - lyrics in a side panel or in the middle of the screen, highlighted word by word
-- an equalizer with 10 sliders, presets and your own profiles
+- an equalizer with 10 sliders, presets, your own profiles and sounds you can share as a code
+- effects: 8D, reverb, subwoofer, karaoke, night mode and more, plus a DJ deck you can scratch
 - lossless quality through Soloist, Spotify's own player
 - Discord status, a mini player and automatic updates
 
