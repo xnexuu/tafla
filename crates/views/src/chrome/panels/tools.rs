@@ -4,7 +4,7 @@
 
 use gpui::{App, Window};
 use input::{
-    OpenMiniPlayer, OpenSearch, ShowMembers, ToggleComments, ToggleFullscreen, ToggleLyrics,
+    OpenMiniPlayer, OpenSearch, ToggleComments, ToggleFullscreen, ToggleLyrics, ToggleMembers,
     TogglePowerbar, ToggleQueue,
 };
 use router::{Destination, LibraryTab, NavEntry, SettingsPage, navigate, open_settings};
@@ -472,7 +472,7 @@ impl Tool for Side {
             SideTab::Friends => {}
             SideTab::Lyrics => window.dispatch_action(Box::new(ToggleLyrics), cx),
             SideTab::Queue => window.dispatch_action(Box::new(ToggleQueue), cx),
-            SideTab::Members => window.dispatch_action(Box::new(ShowMembers), cx),
+            SideTab::Members => window.dispatch_action(Box::new(ToggleMembers), cx),
             SideTab::Comments => window.dispatch_action(Box::new(ToggleComments), cx),
         }
     }

@@ -58,6 +58,7 @@ actions!(
         PowerbarQueue,
         SearchQueue,
         ShowMembers,
+        ToggleMembers,
         ToggleComments,
         CloseWindow,
         MinimizeWindow,
