@@ -80,6 +80,7 @@ equalizer-spotify-failed-title = Tafla could not take over Spotify's sound
 equalizer-spotify-failed-detail = Spotify plays without the equalizer and effects. To try again, turn the switch off and back on.
 equalizer-tone-reset = Reset to 0 dB
 equalizer-preamp = Preamp
+equalizer-preamp-short = Preamp
 equalizer-preamp-auto = Automatic
 equalizer-preamp-manual = Manual
 equalizer-limiter = Limiter

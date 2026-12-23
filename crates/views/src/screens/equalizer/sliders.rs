@@ -178,7 +178,7 @@ impl EqualizerView {
                 column(
                     ("equalizer-band-column", index),
                     signed(gain).into(),
-                    short(frequency),
+                    [short(frequency), short(frequency)],
                     0.5,
                     slider,
                     height,
@@ -213,7 +213,7 @@ impl EqualizerView {
         let preamp = column(
             ("equalizer-band-column", columns.len()),
             signed(preamp).into(),
-            t!("equalizer-preamp"),
+            [t!("equalizer-preamp"), t!("equalizer-preamp-short")],
             1. - fraction(0., &PREAMP_RANGE),
             slider,
             height,
@@ -409,7 +409,7 @@ impl EqualizerView {
 fn column(
     id: impl Into<gpui::ElementId>,
     level: SharedString,
-    name: SharedString,
+    [name, caption_name]: [SharedString; 2],
     rest: f32,
     slider: Scrubber,
     height: Pixels,
@@ -427,7 +427,7 @@ fn column(
     div()
         .id(id)
         .role(Role::Group)
-        .aria_label(name.clone())
+        .aria_label(name)
         .flex_1()
         .min_w_0()
         .flex()
@@ -457,7 +457,7 @@ fn column(
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_color(theme.muted_foreground)
-                .child(name),
+                .child(caption_name),
         )
 }
 

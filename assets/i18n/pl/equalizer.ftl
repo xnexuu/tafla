@@ -82,6 +82,7 @@ equalizer-spotify-failed-title = Tafla nie mogła przejąć dźwięku Spotify
 equalizer-spotify-failed-detail = Spotify gra bez korektora i efektów. Żeby spróbować jeszcze raz, wyłącz przełącznik i włącz go ponownie.
 equalizer-tone-reset = Przywróć 0 dB
 equalizer-preamp = Przedwzmacniacz
+equalizer-preamp-short = Wzmoc.
 equalizer-preamp-auto = Automatyczny
 equalizer-preamp-manual = Ręczny
 equalizer-limiter = Limiter
