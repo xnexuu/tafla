@@ -58,6 +58,7 @@ impl EffectsStage {
         self.seen = self.reader.version();
         self.active = false;
         for voice in &mut self.voices {
+            voice.sound.pace(self.reader.turn());
             let amount = amount(&self.reader, voice.effect, self.width);
             voice.settle(rate, amount);
             self.active |= amount > 0.;
@@ -73,6 +74,7 @@ impl EffectsStage {
         if version != self.seen {
             self.seen = version;
             for voice in &mut self.voices {
+                voice.sound.pace(self.reader.turn());
                 let amount = amount(&self.reader, voice.effect, self.width);
                 voice.aim(amount, self.ramp);
                 self.active |= amount > 0.;

@@ -2,7 +2,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, SharedString, Window, div, svg};
 use i18n::t;
-use music::effects::{COUNT, Effect};
+use music::effects::{COUNT, Effect, TURNS};
 use ui::{ActiveTheme as _, Label, Room, Scrubber, ScrubberState, Switch, Text, tabular};
 
 use super::{EqualizerView, Reach, surface};
@@ -60,15 +60,19 @@ pub(crate) fn effects_text() -> SharedString {
         .into()
 }
 
-pub(super) struct Strengths([ScrubberState; COUNT]);
+pub(super) struct Strengths {
+    of: [ScrubberState; COUNT],
+    turn: ScrubberState,
+}
 
 impl Default for Strengths {
     fn default() -> Self {
-        Self(
-            Effect::ALL.map(|effect| {
+        Self {
+            of: Effect::ALL.map(|effect| {
                 ScrubberState::new(format!("equalizer-effect-{}-strength", effect.id()))
             }),
-        )
+            turn: ScrubberState::new("equalizer-effect-circling-turn"),
+        }
     }
 }
 
@@ -152,46 +156,122 @@ impl EqualizerView {
                     .text_size(theme.text(Text::Small))
                     .text_color(theme.muted_foreground),
             )
+            .child(self.slider_row(
+                &self.strengths.of[effect as usize],
+                Slide {
+                    label: (effect == Effect::Circling).then(|| t!("equalizer-effect-power")),
+                    name: t!("equalizer-effect-strength", name = name.to_string()),
+                    share: dose.strength(),
+                    shown,
+                    on,
+                },
+                move |this, share, cx| {
+                    let strength = (share * 100.).round() / 100.;
+                    this.effects.update(cx, |effects, cx| {
+                        effects.glide_strength(effect, strength, cx)
+                    });
+                },
+                cx,
+            ))
+            .when(effect == Effect::Circling, |card| {
+                let turn = self.effects.read(cx).turn();
+                card.child(self.slider_row(
+                    &self.strengths.turn,
+                    Slide {
+                        label: Some(t!("equalizer-effect-pace")),
+                        name: t!("equalizer-effect-pace-name"),
+                        share: turn_share(turn),
+                        shown: t!("equalizer-effect-pace-value", seconds = turn.round() as i64),
+                        on,
+                    },
+                    |this, share, cx| {
+                        this.effects
+                            .update(cx, |effects, cx| effects.glide_turn(turn_at(share), cx));
+                    },
+                    cx,
+                ))
+            })
+    }
+
+    fn slider_row(
+        &self,
+        state: &ScrubberState,
+        slide: Slide,
+        moved: impl Fn(&mut Self, f32, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = *cx.theme();
+        let Slide {
+            label,
+            name,
+            share,
+            shown,
+            on,
+        } = slide;
+        let small = theme.text(Text::Small);
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .when_some(label, |row, label| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .w(theme.metrics.cover * VALUE)
+                        .text_size(small)
+                        .text_color(theme.muted_foreground)
+                        .child(label),
+                )
+            })
+            .child(
+                div().flex_1().min_w_0().child(
+                    Scrubber::new(state, share)
+                        .name(name)
+                        .value(shown.clone())
+                        .enabled(on)
+                        .thickness(TRACK)
+                        .thumb_scale(THUMB)
+                        .colors(
+                            match on {
+                                true => theme.primary,
+                                false => theme.muted_foreground.opacity(REST_INK),
+                            },
+                            theme.muted,
+                            theme.foreground,
+                        )
+                        .on_move(
+                            cx.listener(move |this, share: &f32, _, cx| moved(this, *share, cx)),
+                        ),
+                ),
+            )
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Scrubber::new(&self.strengths.0[effect as usize], dose.strength())
-                                .name(t!("equalizer-effect-strength", name = name.to_string()))
-                                .value(shown.clone())
-                                .enabled(on)
-                                .thickness(TRACK)
-                                .thumb_scale(THUMB)
-                                .colors(
-                                    match on {
-                                        true => theme.primary,
-                                        false => theme.muted_foreground.opacity(REST_INK),
-                                    },
-                                    theme.muted,
-                                    theme.foreground,
-                                )
-                                .on_move(cx.listener(move |this, share: &f32, _, cx| {
-                                    let strength = (share * 100.).round() / 100.;
-                                    this.effects.update(cx, |effects, cx| {
-                                        effects.glide_strength(effect, strength, cx)
-                                    });
-                                })),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(theme.metrics.cover * VALUE)
-                            .text_right()
-                            .whitespace_nowrap()
-                            .font_features(tabular())
-                            .text_size(theme.text(Text::Small))
-                            .text_color(theme.muted_foreground)
-                            .child(shown),
-                    ),
+                    .flex_none()
+                    .w(theme.metrics.cover * VALUE)
+                    .text_right()
+                    .whitespace_nowrap()
+                    .font_features(tabular())
+                    .text_size(small)
+                    .text_color(theme.muted_foreground)
+                    .child(shown),
             )
     }
+}
+
+struct Slide {
+    label: Option<SharedString>,
+    name: SharedString,
+    share: f32,
+    shown: SharedString,
+    on: bool,
+}
+
+fn turn_at(share: f32) -> f32 {
+    let (fast, slow) = (*TURNS.start(), *TURNS.end());
+    slow * (fast / slow).powf(share.clamp(0., 1.))
+}
+
+fn turn_share(turn: f32) -> f32 {
+    let (fast, slow) = (*TURNS.start(), *TURNS.end());
+    (turn / slow).ln() / (fast / slow).ln()
 }

@@ -19,10 +19,13 @@ impl Effects {
         let reloaded = cx.subscribe(&settings, |this, settings, _: &Reloaded, cx| {
             this.store = None;
             this.writer.set_all(settings.read(cx).effects());
+            this.writer.set_turn(settings.read(cx).circling_turn());
             cx.notify();
         });
+        let mut writer = EffectsWriter::new(settings.read(cx).effects());
+        writer.set_turn(settings.read(cx).circling_turn());
         Self {
-            writer: EffectsWriter::new(settings.read(cx).effects()),
+            writer,
             settings,
             store: None,
             _reloaded: reloaded,
@@ -68,6 +71,22 @@ impl Effects {
             return;
         }
         self.writer.set(effect, glided);
+        self.save_later(cx);
+    }
+
+    pub fn turn(&self) -> f32 {
+        self.writer.turn()
+    }
+
+    pub fn glide_turn(&mut self, turn: f32, cx: &mut Context<Self>) {
+        if turn == self.turn() {
+            return;
+        }
+        self.writer.set_turn(turn);
+        self.save_later(cx);
+    }
+
+    fn save_later(&mut self, cx: &mut Context<Self>) {
         self.store = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(GLIDE_STORE).await;
             this.update(cx, |this, cx| this.save(cx)).ok();
@@ -77,9 +96,9 @@ impl Effects {
 
     fn save(&mut self, cx: &mut Context<Self>) {
         self.store = None;
-        let doses = *self.writer.doses();
+        let (doses, turn) = (*self.writer.doses(), self.writer.turn());
         self.settings
-            .update(cx, |settings, cx| settings.set_effects(&doses, cx));
+            .update(cx, |settings, cx| settings.set_effects(&doses, turn, cx));
         cx.notify();
     }
 }

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use super::{COUNT, Dose, Doses, Effect};
+use super::{COUNT, Dose, Doses, Effect, TURN, TURNS};
 
 pub struct EffectsWriter {
     shared: Arc<Shared>,
     doses: Doses,
+    turn: f32,
 }
 
 #[derive(Clone)]
@@ -15,6 +16,7 @@ struct Shared {
     version: AtomicU32,
     engaged: AtomicBool,
     amounts: [AtomicU32; COUNT],
+    turn: AtomicU32,
 }
 
 impl EffectsWriter {
@@ -24,8 +26,10 @@ impl EffectsWriter {
                 version: AtomicU32::new(0),
                 engaged: AtomicBool::new(false),
                 amounts: std::array::from_fn(|_| AtomicU32::new(0)),
+                turn: AtomicU32::new(TURN.to_bits()),
             }),
             doses,
+            turn: TURN,
         };
         writer.publish();
         writer
@@ -53,7 +57,22 @@ impl EffectsWriter {
         self.publish();
     }
 
+    pub fn turn(&self) -> f32 {
+        self.turn
+    }
+
+    pub fn set_turn(&mut self, turn: f32) {
+        self.turn = match turn.is_finite() {
+            true => turn.clamp(*TURNS.start(), *TURNS.end()),
+            false => TURN,
+        };
+        self.publish();
+    }
+
     fn publish(&self) {
+        self.shared
+            .turn
+            .store(self.turn.to_bits(), Ordering::Relaxed);
         for (amount, dose) in self.shared.amounts.iter().zip(&self.doses) {
             amount.store(dose.amount().to_bits(), Ordering::Relaxed);
         }
@@ -70,6 +89,10 @@ impl Effects {
 
     pub(super) fn version(&self) -> u32 {
         self.0.version.load(Ordering::Acquire)
+    }
+
+    pub(super) fn turn(&self) -> f32 {
+        f32::from_bits(self.0.turn.load(Ordering::Relaxed))
     }
 
     pub(super) fn amount(&self, effect: Effect) -> f32 {

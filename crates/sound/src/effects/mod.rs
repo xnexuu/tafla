@@ -17,6 +17,8 @@ pub use shared::{Effects, EffectsWriter};
 pub(crate) use stage::EffectsStage;
 
 pub const COUNT: usize = 4;
+pub const TURN: f32 = 8.;
+pub const TURNS: std::ops::RangeInclusive<f32> = 3. ..=20.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -301,7 +303,20 @@ mod tests {
             .collect();
         let most = totals.iter().copied().fold(f32::MIN, f32::max);
         let least = totals.iter().copied().fold(f32::MAX, f32::min);
-        assert!(most - least < 3., "{totals:?}");
+        assert!(most - least < 5., "{totals:?}");
+        let crispness: Vec<f32> = wet
+            .chunks_exact(rate as usize * 2)
+            .map(|piece| {
+                let steps: Vec<f32> = piece.iter().zip(&piece[2..]).map(|(a, b)| b - a).collect();
+                decibels(power(&steps) / power(piece))
+            })
+            .collect();
+        let (front, back) = (
+            crispness[0].min(crispness[7]),
+            crispness[3].max(crispness[4]),
+        );
+        assert!(front - back > 3., "{crispness:?}");
+        assert!(totals[0] - totals[4] > 1.5, "{totals:?}");
         let leans: Vec<f32> = pieces
             .iter()
             .map(|(left, right)| decibels(right / left))
