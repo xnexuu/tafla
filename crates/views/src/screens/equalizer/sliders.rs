@@ -16,6 +16,7 @@ const TRACK: f32 = 1.5;
 const THUMB: f32 = 1.3;
 const TICK: Pixels = px(1.);
 const TICK_INK: f32 = 0.5;
+const UNFIT_INK: f32 = 0.2;
 
 pub(super) struct Sliders {
     regions: [ScrubberState; Region::ALL.len()],
@@ -47,10 +48,11 @@ impl Default for Sliders {
 
 impl EqualizerView {
     pub(super) fn sliders(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(bands) = Bands::of(self.equalizer.read(cx).curve()) else {
-            return self.unfit(cx);
-        };
-        div()
+        let curve = self.equalizer.read(cx).curve();
+        let banded = Bands::of(curve);
+        let fits = banded.is_some();
+        let bands = banded.unwrap_or_else(|| Bands::fitting(curve, graph::rate(&self.outputs, cx)));
+        let sliders = div()
             .flex()
             .flex_col()
             .gap(cx.theme().metrics.inset)
@@ -60,7 +62,23 @@ impl EqualizerView {
                     .flex_col()
                     .children(Region::ALL.map(|region| self.region_row(region, &bands, cx))),
             )
-            .child(self.band_group(&bands, cx))
+            .child(self.band_group(&bands, cx));
+        if fits {
+            return sliders.into_any_element();
+        }
+        div()
+            .relative()
+            .child(sliders.opacity(UNFIT_INK))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.unfit(cx)),
+            )
             .into_any_element()
     }
 
@@ -239,7 +257,13 @@ impl EqualizerView {
     }
 
     fn unfit(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
         div()
+            .p(theme.metrics.pad * 1.5)
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.popover)
             .flex()
             .flex_col()
             .items_start()

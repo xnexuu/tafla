@@ -81,11 +81,18 @@ pub(crate) fn sound_picker(
         .items(sounds)
 }
 
+#[derive(Clone)]
+pub(crate) struct OwnSound {
+    pub(crate) index: usize,
+    pub(crate) stored: String,
+    pub(crate) label: SharedString,
+}
+
 pub(crate) fn sound_chips(
     equalizer: &Entity<Equalizer>,
     settings: &Entity<AppSettings>,
     cx: &App,
-) -> Vec<Button> {
+) -> Vec<(Button, Option<OwnSound>)> {
     let settings = settings.read(cx);
     let playing = settings.equalizer_profile();
     let scratch = settings.equalizer_scratch();
@@ -110,13 +117,21 @@ pub(crate) fn sound_chips(
             equalizer.update(cx, |equalizer, cx| equalizer.play_preset(preset, cx));
         })
     });
+    let presets = presets.map(|chip| (chip, None));
     let custom = scratch.filter(|_| shaped == Some(None)).map(|index| {
         let equalizer = equalizer.clone();
-        Button::new("equalizer-chip-custom")
-            .chip(t!("settings-equalizer-custom"), None, on_scratch, cx)
+        let label = t!("settings-equalizer-custom");
+        let chip = Button::new("equalizer-chip-custom")
+            .chip(label.clone(), None, on_scratch, cx)
             .on_click(move |_, _, cx| {
                 equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
-            })
+            });
+        let own = OwnSound {
+            index,
+            stored: String::new(),
+            label,
+        };
+        (chip, Some(own))
     });
     let named = settings
         .equalizer_profiles()
@@ -124,11 +139,17 @@ pub(crate) fn sound_chips(
         .filter(|(_, name)| !name.is_empty())
         .map(|(index, name)| {
             let equalizer = equalizer.clone();
-            Button::new(("equalizer-chip-profile", index))
-                .chip(name.to_owned().into(), None, index == playing, cx)
+            let own = OwnSound {
+                index,
+                stored: name.to_owned(),
+                label: name.to_owned().into(),
+            };
+            let chip = Button::new(("equalizer-chip-profile", index))
+                .chip(own.label.clone(), None, index == playing, cx)
                 .on_click(move |_, _, cx| {
                     equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
-                })
+                });
+            (chip, Some(own))
         });
     presets.into_iter().chain(custom).chain(named).collect()
 }

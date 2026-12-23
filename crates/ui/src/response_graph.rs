@@ -202,6 +202,7 @@ impl ResponseGraphState {
 /// A pointer grab retains its initial offset even when the caller changes the node's data.
 #[derive(Clone, Copy)]
 struct Grabbed {
+    bounds: Bounds<Pixels>,
     id: u64,
     press: Point<Pixels>,
     offset: Point<Pixels>,
@@ -380,6 +381,7 @@ impl Plot {
         if let Some(node) = self.hit(event.position) {
             let centre = self.axes.project(node.position, self.state.bounds.get());
             self.state.grabbed.set(Some(Grabbed {
+                bounds: self.state.bounds.get(),
                 id: node.id,
                 press: event.position,
                 offset: event.position - centre,
@@ -424,9 +426,7 @@ impl Plot {
         if grab.along == (false, false) || !self.nodes.iter().any(|node| node.id == grab.id) {
             return;
         }
-        let pointer = self
-            .axes
-            .unproject(position - grab.offset, self.state.bounds.get());
+        let pointer = self.axes.unproject(position - grab.offset, grab.bounds);
         let value = ResponsePoint {
             frequency_hz: match grab.along.0 {
                 true => pointer.frequency_hz,

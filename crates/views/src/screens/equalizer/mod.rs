@@ -3,8 +3,9 @@ use std::time::Duration;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, Render, ScrollHandle,
-    SharedString, StyleRefinement, Task, Window, div,
+    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, StyleRefinement, Task,
+    Window, div,
 };
 use i18n::t;
 use music::Quality;
@@ -17,14 +18,14 @@ use state::{
     equalizer_profile_label,
 };
 use ui::{
-    ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, MenuItem, Modal,
-    Notice, Picker, Popovers, Room, Scrollbar, Submit, Switch, Text,
+    ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, Menu, MenuItem,
+    Modal, Notice, Picker, Popovers, Popup, Room, Scrollbar, Submit, Switch, Text,
 };
 
 use crate::screens::settings::{self, Row};
 use crate::shared::confirm::{self, Confirm};
 use crate::shared::device_menu::DeviceMenu;
-use crate::shared::equalizer::{preset_key, sound_chips, sound_picker};
+use crate::shared::equalizer::{OwnSound, preset_key, sound_chips, sound_picker};
 use crate::shared::part::Part;
 
 use bands::Bands;
@@ -73,6 +74,7 @@ pub(crate) struct EqualizerView {
     name: Entity<Input>,
     /// What the name dialog is open for, while it is.
     naming: Option<Naming>,
+    sound_menu: Option<(OwnSound, Point<Pixels>)>,
     /// The device and the sound chosen in the row that adds a device rule, until it is added.
     rule_device: Option<RuleDevice>,
     rule_sound: Option<Sound>,
@@ -198,6 +200,7 @@ impl EqualizerView {
             soloist,
             name: cx.new(|cx| Input::new("equalizer-profile-name-hint", cx)),
             naming: None,
+            sound_menu: None,
             rule_device: None,
             rule_sound: None,
             device_menu: DeviceMenu::new(cx),
@@ -396,6 +399,33 @@ impl EqualizerView {
         self.open_naming(Naming::Rename(index, stored), shown, window, cx);
     }
 
+    fn sound_popup(&self, cx: &mut Context<Self>) -> Option<Popup> {
+        let (own, at) = self.sound_menu.clone()?;
+        let only = self.settings.read(cx).equalizer_profiles().count() < 2;
+        let renamed = own.clone();
+        let menu = Menu::new("equalizer-sound-menu")
+            .item(
+                MenuItem::new("equalizer-sound-rename", t!("equalizer-rename"))
+                    .icon("icons/pencil.svg")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let naming = Naming::Rename(renamed.index, renamed.stored.clone());
+                        this.open_naming(naming, renamed.label.clone(), window, cx);
+                    })),
+            )
+            .item(
+                MenuItem::new("equalizer-sound-delete", t!("equalizer-delete"))
+                    .icon("icons/trash-2.svg")
+                    .when(only, MenuItem::disabled)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.confirm_delete(own.index, own.stored.clone(), own.label.clone(), cx);
+                    })),
+            );
+        Some(Popup::new(at, menu).on_close(cx.listener(|this, _, _, cx| {
+            this.sound_menu = None;
+            cx.notify();
+        })))
+    }
+
     fn close_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.naming = None;
         if let Some(focus) = self.restore.take() {
@@ -434,9 +464,19 @@ impl EqualizerView {
         let settings = self.settings.read(cx);
         let index = settings.equalizer_profile();
         let name = settings.equalizer_profile_name().to_owned();
+        self.confirm_delete(index, name.clone(), name.into(), cx);
+    }
+
+    fn confirm_delete(
+        &mut self,
+        index: usize,
+        name: String,
+        label: SharedString,
+        cx: &mut Context<Self>,
+    ) {
         let equalizer = self.equalizer.clone();
         Confirm::ask(
-            confirm::Kind::EqualizerProfile(name.clone().into()),
+            confirm::Kind::EqualizerProfile(label),
             move |cx| {
                 equalizer.update(cx, |equalizer, cx| {
                     equalizer.remove_profile(index, &name, cx)
@@ -596,7 +636,24 @@ impl EqualizerView {
 
     fn simple(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
-        let chips = sound_chips(&self.equalizer, &self.settings, cx);
+        let chips = sound_chips(&self.equalizer, &self.settings, cx)
+            .into_iter()
+            .map(|(chip, own)| match own {
+                None => chip.into_any_element(),
+                Some(own) => div()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.sound_menu = Some((own.clone(), event.position));
+                            cx.notify();
+                        }),
+                    )
+                    .child(chip)
+                    .into_any_element(),
+            })
+            .collect::<Vec<_>>();
         div()
             .flex()
             .flex_col()
@@ -624,7 +681,7 @@ impl EqualizerView {
     fn fold(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = self.settings.read(cx).equalizer_advanced();
         let banded = Bands::of(self.equalizer.read(cx).curve()).is_some();
-        let toggle = banded.then(|| {
+        let toggle = Some(
             Button::new("equalizer-advanced-toggle")
                 .ghost()
                 .small()
@@ -642,8 +699,10 @@ impl EqualizerView {
                         settings.set_equalizer_advanced(!open, cx)
                     })
                 }))
-                .into_any_element()
-        });
+                .disabled(!banded)
+                .when(!banded, |button| button.invisible())
+                .into_any_element(),
+        );
         heading("equalizer-advanced", FILTERS_ICON, toggle, cx).into_any_element()
     }
 
@@ -916,6 +975,7 @@ impl Render for EqualizerView {
                 .trailing(self.switches(cx))
                 .child(body),
             )
+            .children(self.sound_popup(cx))
             .children(self.name_dialog(cx))
     }
 }
