@@ -726,7 +726,10 @@ mod tests {
         assert_eq!(actions, [OpenFilter.name()]);
         assert_eq!(
             crate::shown("open-filter", &BTreeMap::new()).as_deref(),
-            Some("/")
+            Some(match cfg!(target_os = "macos") {
+                true => "cmd-f",
+                false => "/",
+            })
         );
     }
 
