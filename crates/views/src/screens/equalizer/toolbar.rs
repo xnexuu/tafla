@@ -1,5 +1,7 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent, Window};
+use gpui::{
+    AnyElement, App, Context, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent, Window, div,
+};
 use i18n::t;
 use input::HOLD_CONTEXT;
 use ui::{ActiveTheme as _, Button};
@@ -11,7 +13,7 @@ fn holds(key: &str) -> bool {
 }
 
 impl EqualizerView {
-    pub(super) fn comparable(&self, cx: &Context<Self>) -> bool {
+    pub(super) fn comparable(&self, cx: &App) -> bool {
         self.equalizer.read(cx).enabled() || self.effects.read(cx).engaged()
     }
 
@@ -96,6 +98,16 @@ impl EqualizerView {
                     this.compare(false, cx);
                 }
             }))
+            .into_any_element()
+    }
+
+    pub(super) fn sound_tools(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(self.match_button(cx))
             .into_any_element()
     }
 

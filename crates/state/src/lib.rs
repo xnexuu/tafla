@@ -101,6 +101,7 @@ pub use listening::{
 };
 pub use logging::log_file;
 pub use logic::live::ListenMode;
+pub use logic::taste::{Side, Taste};
 pub use lyrics::{Lyrics, LyricsState};
 pub use music::connect::{Elsewhere, Repeat, Shuffle};
 pub use network::{Network, Reconnected};

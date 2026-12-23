@@ -20,7 +20,7 @@ use state::{
 };
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, Menu, MenuItem,
-    Modal, Notice, Picker, Popovers, Popup, Room, Scrollbar, Submit, Switch, Text,
+    Modal, ModalFocus, Notice, Picker, Popovers, Popup, Room, Scrollbar, Submit, Switch, Text,
 };
 
 use crate::screens::settings::{self, Row};
@@ -35,6 +35,7 @@ use category::Landing;
 use effects::Strengths;
 pub(crate) use effects::{effect_name, effects_text};
 use graph::{EqualizerGraph, EqualizerSpectrum};
+use matching::Hearing;
 use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
@@ -43,6 +44,7 @@ mod bands;
 mod category;
 mod effects;
 mod graph;
+mod matching;
 mod meter;
 mod rows;
 mod rules;
@@ -74,6 +76,8 @@ pub(crate) struct EqualizerView {
     audition: Entity<Audition>,
     hold: FocusHandle,
     keyed: bool,
+    matching: bool,
+    match_focus: ModalFocus,
     category: Category,
     strengths: Strengths,
     settings: Entity<AppSettings>,
@@ -139,6 +143,7 @@ struct Drawn {
     preamp: f64,
     limiter: bool,
     doses: Doses,
+    hearing: Option<Hearing>,
     output: Option<OutputId>,
     port: Option<Port>,
     reach: Option<Reach>,
@@ -200,6 +205,18 @@ impl EqualizerView {
         .detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&effects, |this, _, cx| this.redraw(cx)).detach();
+        cx.observe(&audition, |this, _, cx| {
+            this.redraw(cx);
+            cx.notify();
+        })
+        .detach();
+        let playback = Sonora::global(cx).playback.clone();
+        cx.observe(&playback, |this, _, cx| {
+            if this.matching {
+                this.redraw(cx);
+            }
+        })
+        .detach();
         cx.observe_global::<Landing>(|this, cx| this.land(cx))
             .detach();
         cx.observe(&outputs, |this, _, cx| this.redraw(cx)).detach();
@@ -214,6 +231,8 @@ impl EqualizerView {
             audition,
             hold: cx.focus_handle().tab_stop(true),
             keyed: false,
+            matching: false,
+            match_focus: ModalFocus::new(cx),
             category: Category::default(),
             strengths: Strengths::default(),
             settings,
@@ -284,6 +303,7 @@ impl EqualizerView {
             preamp: equalizer.preamp_db(),
             limiter: equalizer.limiter(),
             doses: *self.effects.read(cx).doses(),
+            hearing: self.matching.then(|| self.hearing(cx)),
             output: outputs.binding_key(),
             port: outputs
                 .playing_sink()
@@ -304,6 +324,7 @@ impl EqualizerView {
         if !self.comparable(cx) {
             self.compare(false, cx);
         }
+        self.follow_match(cx);
     }
 
     /// Reads the output meter, the signal path and the spectrum while the screen is the one
@@ -314,6 +335,10 @@ impl EqualizerView {
             self.reach_watch = (visible && takeover::SUPPORTED).then(|| self.watch_reach(cx));
             self.audition
                 .update(cx, |audition, cx| audition.listen(visible, cx));
+            if !visible {
+                self.close_match(cx);
+                self.match_focus.clear();
+            }
             if visible {
                 self.outputs.update(cx, |outputs, cx| outputs.refresh(cx));
                 self.redraw(cx);
@@ -348,7 +373,7 @@ impl EqualizerView {
 
     /// Closes an open menu on escape. Returns false when none was open.
     pub(crate) fn escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.compare(false, cx) || self.menu_open();
+        let open = self.compare(false, cx) || self.close_match(cx) || self.menu_open();
         self.popovers.close();
         self.sound_menu = None;
         open
@@ -573,7 +598,7 @@ impl EqualizerView {
         Some(match takeover::standing() {
             _ if !takeover::SUPPORTED => Reach::Unsupported,
             _ if !soloist.equalized(cx) => Reach::Off,
-            _ if !self.equalizer.read(cx).enabled() && !self.effects.read(cx).engaged() => {
+            _ if !self.comparable(cx) && self.audition.read(cx).trial().is_none() => {
                 Reach::EqualizerOff
             }
             _ if self.outputs.read(cx).direct_chosen() => Reach::Direct,
@@ -1005,14 +1030,21 @@ impl Render for EqualizerView {
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(self.categories(cx))
-                    .child(self.compare_button(cx)),
+                    .flex_col()
+                    .gap(theme.metrics.inset)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(self.categories(cx))
+                            .child(self.compare_button(cx)),
+                    )
+                    .when(sound, |this| this.child(self.sound_tools(cx)))
+                    .child(simple),
             )
-            .child(simple)
             .when(sound, |this| this.child(editor))
             .when(sound && unfolded, |this| {
                 this.child(Part::shown(&parts.advanced, cx))
@@ -1033,6 +1065,7 @@ impl Render for EqualizerView {
             )
             .children(self.sound_popup(cx))
             .children(self.name_dialog(cx))
+            .children(self.match_dialog(window, cx))
     }
 }
 

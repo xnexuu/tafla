@@ -4079,7 +4079,7 @@ impl Playback {
     }
 
     /// Whether the current track plays through the local engine.
-    pub(crate) fn local_active(&self) -> bool {
+    pub fn local_active(&self) -> bool {
         self.track
             .as_ref()
             .and_then(|track| track.id.as_ref())
