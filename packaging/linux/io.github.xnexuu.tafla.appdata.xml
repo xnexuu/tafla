@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.xnexuu.tafla</id>
+
+  <name>Tafla</name>
+  <developer id="io.github.xnexuu">
+    <name>xNexu</name>
+  </developer>
+  <summary>An unofficial music player with a glass look</summary>
+
+  <metadata_license>MIT</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <url type="homepage">https://github.com/xnexuu/tafla</url>
+  <url type="bugtracker">https://github.com/xnexuu/tafla/issues</url>
+  <url type="vcs-browser">https://github.com/xnexuu/tafla</url>
+
+  <description>
+    <p>
+      Tafla plays music from your streaming account and your own files in one
+      native desktop app, with lyrics, playlists, listening statistics and
+      system media controls. Spotify needs a Premium account.
+    </p>
+    <p>
+      Tafla is a fork of Sonora. It is not affiliated with or supported by
+      Spotify or the authors of Sonora.
+    </p>
+  </description>
+
+  <keywords>
+    <keyword>music</keyword>
+    <keyword>spotify</keyword>
+    <keyword>audio</keyword>
+    <keyword>player</keyword>
+  </keywords>
+
+  <launchable type="desktop-id">io.github.xnexuu.tafla.desktop</launchable>
+  <content_rating type="oars-1.1" />
+
+  <provides>
+    <binary>tafla</binary>
+  </provides>
+
+  <releases>
+    <release version="@VERSION@" date="@DATE@" />
+  </releases>
+</component>
