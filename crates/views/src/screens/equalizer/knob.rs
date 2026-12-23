@@ -15,7 +15,6 @@ use ui::{
 };
 
 use super::sliders::{TICK, doubled, tick};
-use super::surface;
 
 const DETENT: f32 = 0.05;
 const STEP: f32 = 0.1;
@@ -175,7 +174,11 @@ impl Render for DjKnob {
                     .colors(theme.primary, theme.muted, theme.foreground)
                     .on_move(cx.listener(|this, fraction: &f32, _, cx| this.moved(*fraction, cx))),
             );
-        surface(cx)
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
             .child(
                 div()
                     .flex()
@@ -183,8 +186,8 @@ impl Render for DjKnob {
                     .gap_2()
                     .child(
                         svg()
-                            .path(icons::path("icons/gauge.svg"))
-                            .size(theme.text(Text::Heading))
+                            .path(icons::path("icons/funnel.svg"))
+                            .size(theme.text(Text::Body))
                             .flex_none()
                             .text_color(ink),
                     )

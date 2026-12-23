@@ -40,20 +40,24 @@ use matching::Hearing;
 use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
+use turntable::Turntable;
 
 mod actions;
 mod bands;
 mod category;
+mod console;
 mod effects;
 mod graph;
 mod knob;
 mod matching;
 mod meter;
+mod platter;
 mod rows;
 mod rules;
 mod sliders;
 mod toolbar;
 mod transfer;
+mod turntable;
 
 const SOUND: &str = "equalizer-sound";
 const PREAMP: &str = "equalizer-preamp";
@@ -84,6 +88,7 @@ pub(crate) struct EqualizerView {
     category: Category,
     strengths: Strengths,
     knob: Entity<DjKnob>,
+    turntable: Entity<Turntable>,
     settings: Entity<AppSettings>,
     signal: Entity<Signal>,
     outputs: Entity<Outputs>,
@@ -148,6 +153,7 @@ struct Drawn {
     limiter: bool,
     doses: Doses,
     hearing: Option<Hearing>,
+    scratching: Option<Hearing>,
     parked: bool,
     output: Option<OutputId>,
     port: Option<Port>,
@@ -176,6 +182,7 @@ struct Parts {
     below: Entity<Part<EqualizerView>>,
     advanced: Entity<Part<EqualizerView>>,
     effects: Entity<Part<EqualizerView>>,
+    filter: Entity<Part<EqualizerView>>,
 }
 
 impl EqualizerView {
@@ -209,7 +216,14 @@ impl EqualizerView {
         })
         .detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
-        cx.observe(&effects, |this, _, cx| this.redraw(cx)).detach();
+        cx.observe(&effects, |this, effects, cx| {
+            if !effects.read(cx).holds_deck() {
+                this.turntable
+                    .update(cx, |turntable, cx| turntable.taken_off(cx));
+            }
+            this.redraw(cx);
+        })
+        .detach();
         cx.observe(&audition, |this, _, cx| {
             this.redraw(cx);
             cx.notify();
@@ -217,7 +231,7 @@ impl EqualizerView {
         .detach();
         let playback = Sonora::global(cx).playback.clone();
         cx.observe(&playback, |this, _, cx| {
-            if this.matching {
+            if this.matching || this.scratching() {
                 this.redraw(cx);
             }
         })
@@ -231,6 +245,9 @@ impl EqualizerView {
         cx.observe(&session, |this, _, cx| this.redraw(cx)).detach();
 
         let knob = cx.new(|cx| DjKnob::new(effects.clone(), cx));
+        let turntable = cx.new(|cx| Turntable::new(window, cx));
+        cx.subscribe(&turntable, |this, _, touch, cx| this.touched(*touch, cx))
+            .detach();
 
         let mut view = Self {
             equalizer,
@@ -241,6 +258,7 @@ impl EqualizerView {
             matching: false,
             match_focus: ModalFocus::new(cx),
             knob,
+            turntable,
             category: Category::default(),
             strengths: Strengths::default(),
             settings,
@@ -295,6 +313,7 @@ impl EqualizerView {
                 below: cx.new(|cx| Part::new(&page, Self::below, cx)),
                 advanced: cx.new(|cx| Part::new(&page, Self::advanced, cx)),
                 effects: cx.new(|cx| Part::new(&page, Self::effects, cx)),
+                filter: cx.new(|cx| Part::new(&page, Self::filter, cx)),
             })
             .clone()
     }
@@ -312,6 +331,7 @@ impl EqualizerView {
             limiter: equalizer.limiter(),
             doses: *self.effects.read(cx).doses(),
             hearing: self.matching.then(|| self.hearing(cx)),
+            scratching: self.scratching().then(|| self.record_hearing(cx)),
             parked: self.effects.read(cx).knob_parked(),
             output: outputs.binding_key(),
             port: outputs
@@ -334,6 +354,7 @@ impl EqualizerView {
             self.compare(false, cx);
         }
         self.follow_match(cx);
+        self.follow_record(cx);
     }
 
     /// Reads the output meter, the signal path and the spectrum while the screen is the one
@@ -383,7 +404,10 @@ impl EqualizerView {
 
     /// Closes an open menu on escape. Returns false when none was open.
     pub(crate) fn escape(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.compare(false, cx) || self.close_match(cx) || self.menu_open();
+        let open = self.compare(false, cx)
+            || self.close_match(cx)
+            || self.let_go_of_record(cx)
+            || self.menu_open();
         self.popovers.close();
         self.sound_menu = None;
         open
@@ -1014,7 +1038,9 @@ impl Render for EqualizerView {
             true => &parts.simple,
             false => &parts.effects,
         };
-        let simple = div().flex().flex_col().child(Part::shown(page, cx)).child(
+        let page = Part::shown(page, cx);
+        let console = (!sound).then(|| self.console(&parts.filter, room, cx));
+        let simple = div().flex().flex_col().children(console).child(page).child(
             self.meter.clone().cached(
                 StyleRefinement::default()
                     .w_full()

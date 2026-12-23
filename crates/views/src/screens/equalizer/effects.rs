@@ -74,7 +74,12 @@ pub(crate) fn effects_text() -> SharedString {
         .into_iter()
         .map(face)
         .flat_map(|face| [face.name, face.detail])
-        .chain(["equalizer-knob", "equalizer-knob-detail"])
+        .chain([
+            "equalizer-deck",
+            "equalizer-deck-detail",
+            "equalizer-knob",
+            "equalizer-knob-detail",
+        ])
         .map(|key| i18n::lookup(key, None).to_string())
         .collect::<Vec<_>>()
         .join(" ")
@@ -115,7 +120,6 @@ impl EqualizerView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.knob.clone())
             .child(
                 div()
                     .grid()

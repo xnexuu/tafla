@@ -50,6 +50,7 @@ impl EqualizerView {
             self.escape(cx);
             self.category = category;
             self.stand_by(cx);
+            self.redraw(cx);
             cx.notify();
         }
     }
