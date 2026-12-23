@@ -324,6 +324,19 @@ large_types_passed_by_value = "warn"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+incremental = true
+
+[profile.release.package.ui]
+codegen-units = 16
+
+[profile.release.package.state]
+codegen-units = 16
+
+[profile.release.package.views]
+codegen-units = 16
+
+[profile.release.package.sonora]
+codegen-units = 16
 
 [profile.dev]
 split-debuginfo = "unpacked"
