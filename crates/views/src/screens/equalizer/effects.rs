@@ -41,6 +41,11 @@ fn face(effect: Effect) -> Face {
             "equalizer-effect-lofi",
             "equalizer-effect-lofi-detail",
         ),
+        Effect::Subwoofer => (
+            "icons/volume-2.svg",
+            "equalizer-effect-subwoofer",
+            "equalizer-effect-subwoofer-detail",
+        ),
     };
     Face { icon, name, detail }
 }
@@ -50,7 +55,7 @@ pub(crate) fn effect_name(effect: Effect) -> SharedString {
 }
 
 pub(crate) fn effects_text() -> SharedString {
-    Effect::ALL
+    Effect::SHOWN
         .into_iter()
         .map(face)
         .flat_map(|face| [face.name, face.detail])
@@ -95,7 +100,7 @@ impl EqualizerView {
                     .grid()
                     .grid_cols(columns)
                     .gap_3()
-                    .children(Effect::ALL.map(|effect| self.effect_card(effect, cx))),
+                    .children(Effect::SHOWN.map(|effect| self.effect_card(effect, cx))),
             )
             .when(reaches, |this| {
                 this.child(

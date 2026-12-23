@@ -669,7 +669,7 @@ mod tests {
                 }
                 let mut quiet = 0;
                 let mut found = Vec::new();
-                for (at, frame) in heard.chunks_exact(CHANNELS).enumerate() {
+                for (at, frame) in heard.as_chunks::<CHANNELS>().0.iter().enumerate() {
                     match frame[0].abs() > 0.001 {
                         true => {
                             if quiet > RATE as usize / 5 {

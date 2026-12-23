@@ -180,6 +180,31 @@ impl Pole {
 }
 
 #[derive(Default)]
+pub(super) struct Allpass {
+    pull: f32,
+    held: f32,
+}
+
+impl Allpass {
+    pub(super) fn tune(&mut self, frequency: f32, rate: f32) {
+        let g = (PI * frequency.min(rate * HIGHEST) / rate).tan();
+        self.pull = g / (1. + g);
+    }
+
+    #[inline]
+    pub(super) fn process(&mut self, sample: f32) -> f32 {
+        let moved = (sample - self.held) * self.pull;
+        let low = self.held + moved;
+        self.held = calm(low + moved);
+        2. * low - sample
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.held = 0.;
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Filter {
     damping: f32,
     a1: f32,

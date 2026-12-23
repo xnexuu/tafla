@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use sound::effects::{Dose, Doses, Effect, SILENT, render};
+use sound::effects::{Dose, Effect, SILENT, render};
 
 const RATE: u32 = 48_000;
 const SECONDS: usize = 20;
@@ -18,20 +18,16 @@ fn main() -> Result<()> {
         doses[effect as usize] = Dose::new(true, effect.usual_strength());
         doses
     };
-    let cases: [(&str, Doses); 6] = [
-        ("dry", SILENT),
-        ("circling", only(Effect::Circling)),
-        ("reverb", only(Effect::Reverb)),
-        ("next-door", only(Effect::NextDoor)),
-        ("lofi", only(Effect::LoFi)),
-        ("all", SILENT.map(|_| Dose::new(true, 1.))),
-    ];
-    for (name, doses) in cases {
+    let usual = Effect::ALL.map(|effect| (effect.id(), only(effect)));
+    let every = SILENT.map(|_| Dose::new(true, 1.));
+    let others = [("dry", SILENT), ("all", every)];
+    for (name, doses) in usual.into_iter().chain(others) {
         let mut samples = music.clone();
         let started = Instant::now();
         render(&mut samples, RATE, 2, doses);
         let spent = started.elapsed().as_secs_f64() * 1_000. / SECONDS as f64;
-        println!("{name}: {spent:.3} ms for each second of sound");
+        let change = 10. * (power(&samples) / power(&music)).log10();
+        println!("{name}: {spent:.3} ms for each second of sound, {change:+.1} dB");
         fs::write(folder.join(format!("{name}.wav")), wav(&samples))?;
     }
     println!("written to {}", folder.display());
@@ -62,6 +58,13 @@ fn music() -> Vec<f32> {
             [left, right].map(|side| (fade * (kick * 0.35 + hat * 0.08 + side * 0.09)) as f32)
         })
         .collect()
+}
+
+fn power(samples: &[f32]) -> f64 {
+    samples
+        .iter()
+        .map(|sample| f64::from(*sample).powi(2))
+        .sum()
 }
 
 fn wav(samples: &[f32]) -> Vec<u8> {
