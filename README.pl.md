@@ -80,7 +80,19 @@ Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim p
 
 Klucz działa jak hasło, więc nikomu go nie pokazuj. Jeśli łączenie utknie, wyłącz na chwilę VPN.
 
-Przy Soloist korektor nie działa na muzykę ze Spotify, tylko na pliki z komputera. Na Windows wizualizator rysuje falę, która podąża za głośnością muzyki, a na macOS i Linuksie jest wtedy ukryty.
+Na Windows korektor działa też przy Soloist: włącz **Korektor dla Spotify** na stronie korektora. To funkcja eksperymentalna. Na macOS i Linuksie, gdy Spotify gra przez Soloist, korektor działa tylko na pliki z komputera.
+
+Na Windows wizualizator rysuje falę, która podąża za głośnością muzyki, a na macOS i Linuksie jest wtedy ukryty.
+
+## Apple Music na Windows
+
+Tafla może sterować oficjalną aplikacją Apple Music, która gra w jakości Lossless i Hi-Res Lossless. Potrzebujesz tej aplikacji i subskrypcji Apple Music.
+
+1. W Apple Music włącz dźwięk bezstratny w **Ustawienia → Odtwarzanie**.
+2. W Tafli otwórz **Ustawienia → Dźwięk → Odtwarzacz zewnętrzny** i kliknij **Otwórz i połącz**.
+3. Włącz utwór w Apple Music. Pauza, przewijanie utworów i tytuł pojawią się nad paskiem odtwarzacza Tafli.
+
+Dźwięk gra sama aplikacja Apple Music, więc korektor Tafli go nie zmienia. To funkcja eksperymentalna.
 
 ## Podwójny status na Discordzie
 

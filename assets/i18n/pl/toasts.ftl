@@ -329,3 +329,5 @@ toast-sample-lasting = To powiadomienie zostaje, dopóki go nie zamkniesz
 toast-sample-burst = Powiadomienie nr { $name }
 toast-scrobble-key-refused = { $name } odrzucił twój klucz API
 toast-scrobble-key-refused-note = Połącz ponownie w Ustawieniach albo użyj własnego klucza API.
+toast-apple-open-failed = Nie udało się otworzyć Apple Music. Sprawdź, czy aplikacja jest zainstalowana.
+toast-apple-command-failed = Apple Music nie przyjęło polecenia

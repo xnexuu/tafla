@@ -33,6 +33,7 @@ menu-go-to-folder = Go to folder
 menu-move-to-folder = Move to folder
 menu-folder-top = No folder
 menu-view-details = View details
+menu-open-in-apple-music = Open in Apple Music
 menu-copy-link = Copy link
 menu-copy-link-universal = Tafla
 menu-copy-link-universal-hint = Opens on any service through sono.rs

@@ -78,6 +78,7 @@ impl Workspace {
                             .child(sheet)
                     })),
             )
+            .children(self.apple())
             .child(self.bar(island, window, cx))
             .child(self.question())
             .child(self.notice())

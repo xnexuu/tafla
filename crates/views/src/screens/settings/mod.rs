@@ -156,6 +156,8 @@ enum Slot {
     Buffer,
     MatchRate,
     Equalizer,
+    #[cfg(target_os = "windows")]
+    AppleMusicRemote,
     SpotifyConnect,
     SpotifyConnectName,
     SpotifyConnectCustom,
@@ -1296,6 +1298,11 @@ impl SettingsView {
             ),
             Slot::Buffer => (t!("settings-buffer"), t!("settings-buffer-detail")),
             Slot::MatchRate => (t!("settings-match-rate"), t!("settings-match-rate-detail")),
+            #[cfg(target_os = "windows")]
+            Slot::AppleMusicRemote => (
+                t!("settings-apple-music-remote"),
+                t!("settings-apple-music-detail"),
+            ),
             Slot::Equalizer => (
                 t!("settings-equalizer"),
                 format!(
@@ -1495,6 +1502,8 @@ impl SettingsView {
             Slot::Widevine => self.widevine_row(cx),
             Slot::Soloist => self.soloist_row(cx),
             Slot::Equalizer => self.equalizer_row(cx),
+            #[cfg(target_os = "windows")]
+            Slot::AppleMusicRemote => self.apple_music_remote_row(),
             Slot::LyricsSources => self.lyrics_sources_row(cx),
             Slot::LyricsPriority => self.lyrics_priority(cx),
             Slot::WordSyncedFirst => self.word_synced_first_row(cx),

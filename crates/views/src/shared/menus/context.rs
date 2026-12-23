@@ -464,7 +464,8 @@ impl ItemMenu {
             true => Shelf::Local,
             false => Shelf::Streaming,
         };
-        let link = track.id.as_ref().map(Shelved::track);
+        let link = track.id.as_ref().filter(|_| !many).map(Shelved::track);
+        let apple = apple_music_item(MediaKind::Track, link.as_ref(), cx);
         let copy = (!many).then(|| self.track_link_item(track, link, cx));
         let queued: Vec<Track> = tracks
             .iter()
@@ -657,6 +658,7 @@ impl ItemMenu {
                 details
                     .into_iter()
                     .chain(edit)
+                    .chain(apple)
                     .chain(copy)
                     .chain(delete_files)
                     .collect(),
@@ -1170,6 +1172,7 @@ pub(crate) fn album_menu(
     cx: &App,
 ) -> Menu {
     let album_id = album.id.clone();
+    let link = Shelved::item(&album_id);
     let from = Origin::album(album_id.clone()).named(album.name.clone());
     let add_to_playlist = MenuItem::new(
         "add-album-to-playlist",
@@ -1206,21 +1209,24 @@ pub(crate) fn album_menu(
             .into_iter()
             .chain(collection_queue_items(from, playback, cx))
             .collect(),
-            vec![copy_link_menu(
-                "copy-album-link",
-                MediaKind::Album,
-                Some(Shelved::item(&album_id)),
-                Lookup::Album {
-                    artist: album
-                        .artist_refs
-                        .first()
-                        .map(|artist| artist.name.clone())
-                        .unwrap_or_else(|| album.artists.clone()),
-                    title: album.name.clone(),
-                },
-                menus.link_submenu.clone(),
-                cx,
-            )],
+            apple_music_item(MediaKind::Album, Some(&link), cx)
+                .into_iter()
+                .chain([copy_link_menu(
+                    "copy-album-link",
+                    MediaKind::Album,
+                    Some(link),
+                    Lookup::Album {
+                        artist: album
+                            .artist_refs
+                            .first()
+                            .map(|artist| artist.name.clone())
+                            .unwrap_or_else(|| album.artists.clone()),
+                        title: album.name.clone(),
+                    },
+                    menus.link_submenu.clone(),
+                    cx,
+                )])
+                .collect(),
         ],
     )
 }
@@ -1354,7 +1360,7 @@ fn playlist_menu(
         &playback,
         cx,
     );
-    let copied = playlist.id.clone();
+    let link = Shelved::item(&playlist.id);
     let id = playlist.id.clone();
     let public = playlist.public;
     let imported = playlist.id.is_local();
@@ -1466,20 +1472,21 @@ fn playlist_menu(
             actions,
             match imported {
                 true => Vec::new(),
-                false => [copy_link_item(
-                    "copy-playlist-link",
-                    MediaKind::Playlist,
-                    Some(Shelved::item(&copied)),
-                    cx,
-                )]
-                .into_iter()
-                .chain(participants::can_invite(&copied, cx).then(|| {
-                    let invited = copied.clone();
-                    MenuItem::new("invite-to-playlist", t!("playlist-invite"))
-                        .icon("icons/users-round-collaboration.svg")
-                        .on_click(move |_, _, cx| participants::invite(&invited, cx))
-                }))
-                .collect(),
+                false => apple_music_item(MediaKind::Playlist, Some(&link), cx)
+                    .into_iter()
+                    .chain([copy_link_item(
+                        "copy-playlist-link",
+                        MediaKind::Playlist,
+                        Some(link),
+                        cx,
+                    )])
+                    .chain(participants::can_invite(&id, cx).then(|| {
+                        let invited = id.clone();
+                        MenuItem::new("invite-to-playlist", t!("playlist-invite"))
+                            .icon("icons/users-round-collaboration.svg")
+                            .on_click(move |_, _, cx| participants::invite(&invited, cx))
+                    }))
+                    .collect(),
             },
         ],
     )
@@ -1770,7 +1777,10 @@ fn sparse_menu(pin: &Pin, playback: Entity<Playback>, cx: &App) -> Menu {
         vec![
             open.into_iter().collect(),
             transport_items(pin, playback, cx),
-            vec![copy_link_item("copy-pin-link", kind, copied, cx)],
+            apple_music_item(kind, copied.as_ref(), cx)
+                .into_iter()
+                .chain([copy_link_item("copy-pin-link", kind, copied, cx)])
+                .collect(),
         ],
     )
 }
@@ -2035,6 +2045,37 @@ fn server_shares(target: &Shelved, cx: &App) -> bool {
             .read(cx)
             .features_of(Shelf::Streaming)
             .has::<dyn ServerShares>()
+}
+
+#[cfg(target_os = "windows")]
+fn apple_music_item(kind: MediaKind, target: Option<&Shelved>, cx: &App) -> Option<MenuItem> {
+    let target = target?;
+    if target.shelf.local() || kind == MediaKind::Artist {
+        return None;
+    }
+    let slug = Sonora::global(cx).session.read(cx).provider_slug()?;
+    if music::credentials::kind(slug) != "apple" {
+        return None;
+    }
+    let url = share_link(kind, Some(target), cx).ok()?;
+    if !Playback::apple_link(&url) {
+        return None;
+    }
+    Some(
+        MenuItem::new("open-in-apple-music", t!("menu-open-in-apple-music"))
+            .icon(OPEN_ICON)
+            .on_click(move |_, _, cx| {
+                Sonora::global(cx)
+                    .playback
+                    .clone()
+                    .update(cx, |p, cx| p.open_apple(Some(url.clone()), cx));
+            }),
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apple_music_item(_: MediaKind, _: Option<&Shelved>, _: &App) -> Option<MenuItem> {
+    None
 }
 
 /// The link that shares `target`, or the Fluent key of the reason there is none.

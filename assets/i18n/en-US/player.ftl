@@ -215,3 +215,9 @@ mini-player-main = Show main window
 # the audio stream, as volume mixers list it
 output-stream-track = Tafla · { $title } - { $artists }
 output-stream-title = Tafla · { $title }
+
+player-apple-title = Apple Music remote
+player-apple-waiting = Waiting for playback. Press play in Apple Music.
+player-apple-connected = Connected
+player-apple-unavailable = Windows does not answer. Trying again…
+player-apple-disconnect = Hide the Apple Music remote

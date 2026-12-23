@@ -39,6 +39,7 @@ menu-go-to-folder = Przejdź do folderu
 menu-move-to-folder = Przenieś do folderu
 menu-folder-top = Bez folderu
 menu-view-details = Szczegóły
+menu-open-in-apple-music = Otwórz w Apple Music
 menu-copy-link = Kopiuj link
 menu-copy-link-universal = Tafla
 menu-copy-link-universal-hint = Otwiera się w każdym serwisie przez sono.rs

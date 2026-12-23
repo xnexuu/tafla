@@ -107,6 +107,8 @@ pub use outputs::Outputs;
 pub use overload::OutputLevel;
 pub use panels::{Item, Panels, Slot, Variant};
 pub use pins::{PinSort, Pins, pinned_item, pinned_track, station_pin};
+#[cfg(windows)]
+pub use playback::{AppleCommand, AppleNow};
 pub use playback::{
     Origin, Playback, PlaybackState, PositionTick, Sleep, Unreachable, VOLUME_STEP, Whence,
 };

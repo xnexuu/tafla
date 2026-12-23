@@ -29,7 +29,29 @@ impl SettingsView {
         if !self.soloist.read(cx).hides_equalizer(cx) {
             groups.push(Group::new("settings-equalizer").rows([Slot::Equalizer]));
         }
+        #[cfg(target_os = "windows")]
+        groups.push(Group::new("settings-group-external-player").rows([Slot::AppleMusicRemote]));
         groups
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn apple_music_remote_row(&self) -> AnyElement {
+        Row::new(
+            t!("settings-apple-music-remote"),
+            Button::new("open-apple-music")
+                .label(t!("settings-apple-music-open"))
+                .small()
+                .outline()
+                .icon("icons/square-arrow-out-up-right.svg")
+                .on_click(|_, _, cx| {
+                    state::Sonora::global(cx)
+                        .playback
+                        .clone()
+                        .update(cx, |p, cx| p.open_apple(None, cx));
+                }),
+        )
+        .status(t!("settings-apple-music-detail"))
+        .into_any_element()
     }
 
     /// The device picker, whose "System default" follows whatever the system plays on. Soloist

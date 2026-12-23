@@ -240,3 +240,9 @@ mini-player-main = Pokaż główne okno
 
 output-stream-track = Tafla · { $title } - { $artists }
 output-stream-title = Tafla · { $title }
+
+player-apple-title = Sterowanie Apple Music
+player-apple-waiting = Czekam na odtwarzanie. Włącz utwór w Apple Music.
+player-apple-connected = Połączono
+player-apple-unavailable = Windows nie odpowiada. Próbuję ponownie…
+player-apple-disconnect = Ukryj sterowanie Apple Music

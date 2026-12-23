@@ -80,7 +80,19 @@ For some accounts Spotify requires its own player, Soloist. Tafla tells you when
 
 The key works like a password, so never show it to anyone. If connecting gets stuck, turn your VPN off for a moment.
 
-With Soloist, the equalizer does not work on music from Spotify, only on files from your computer. On Windows the visualizer draws a wave that follows how loud the music is, on macOS and Linux it stays hidden.
+On Windows the equalizer works with Soloist too: turn on **Equalizer for Spotify** on the equalizer page. It is experimental. On macOS and Linux the equalizer only works on files from your computer while Soloist plays Spotify.
+
+On Windows the visualizer draws a wave that follows how loud the music is, on macOS and Linux it stays hidden.
+
+## Apple Music on Windows
+
+Tafla can control the official Apple Music app, which plays lossless and Hi-Res Lossless. You need the app and an Apple Music subscription.
+
+1. In Apple Music, turn on lossless audio under **Settings → Playback**.
+2. In Tafla, open **Settings → Sound → External player** and click **Open and connect**.
+3. Start a song in Apple Music. Pause, skip and the title show above Tafla's player bar.
+
+The Apple Music app plays the sound itself, so Tafla's equalizer does not change it. This is experimental.
 
 ## Two statuses on Discord
 

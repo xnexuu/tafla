@@ -1,3 +1,8 @@
+#[cfg(windows)]
+mod apple_remote;
+#[cfg(windows)]
+pub use apple_remote::{AppleCommand, AppleNow};
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -711,6 +716,8 @@ pub struct PositionTick;
 /// comes next, and a clock for the position between the engine's reports. Views act through
 /// its methods; the engine answers through `on_backend_event`; nothing else touches a `Player`.
 pub struct Playback {
+    #[cfg(windows)]
+    apple: apple_remote::AppleRemote,
     state: PlaybackState,
     /// The last position the engine reported, or the one asked of it.
     position: Duration,
@@ -946,6 +953,8 @@ impl Playback {
         let radio = settings.read(cx).radio();
 
         let mut playback = Self {
+            #[cfg(windows)]
+            apple: Default::default(),
             state: PlaybackState::Idle,
             position: Duration::ZERO,
             clock: LiveClock::new(),
@@ -1462,6 +1471,8 @@ impl Playback {
         if self.engine_for(&id).is_none() {
             return;
         }
+        #[cfg(windows)]
+        self.quiet_apple(cx);
         self.silence_other(&id);
         if !matches!(start, Start::Segue | Start::Retry) {
             self.failures = 0;
@@ -3209,6 +3220,8 @@ impl Playback {
             }
             return;
         }
+        #[cfg(windows)]
+        self.quiet_apple(cx);
         self.intent = Intent::Play;
         self.pressed = Some(Instant::now());
         if let Some(at) = self.resume_at {
@@ -4674,6 +4687,8 @@ impl Playback {
     /// Drops the streaming engine and everything derived from its session on sign-out. A local
     /// track keeps playing.
     fn teardown(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        self.disconnect_apple(cx);
         self.task = None;
         self.engine = None;
         self.signals.retain(|(id, _)| id.plays_locally());

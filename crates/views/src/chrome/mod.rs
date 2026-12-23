@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod apple_strip;
 mod aside;
 mod capsule;
 pub(crate) mod comments;
@@ -24,6 +26,8 @@ mod toolbar;
 pub(crate) mod tools;
 pub(crate) mod wallpaper;
 
+#[cfg(windows)]
+pub(crate) use apple_strip::AppleStrip;
 pub(crate) use aside::{Aside, PerchMoved, VerseLook, verse, verse_gap, verse_sizes};
 pub(crate) use comments::Comments;
 pub(crate) use jam::{JamCode, JamInvite, JamJoin};

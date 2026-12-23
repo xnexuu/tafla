@@ -39,6 +39,8 @@ pub(crate) struct Workspace {
     settings: Entity<AppSettings>,
     pub(super) sidebar_right: Entity<SidebarRight>,
     notice: Entity<AppNotice>,
+    #[cfg(windows)]
+    apple: Entity<crate::chrome::AppleStrip>,
     question: Entity<Question>,
     swipe_cue: Entity<SwipeCue>,
     content: AnyView,
@@ -114,6 +116,8 @@ impl Workspace {
             settings,
             sidebar_right,
             notice: cx.new(AppNotice::new),
+            #[cfg(windows)]
+            apple: cx.new(crate::chrome::AppleStrip::new),
             question: cx.new(Question::new),
             swipe_cue: cx.new(SwipeCue::new),
             content,
@@ -413,6 +417,16 @@ impl Workspace {
         deferred(self.notice.clone())
     }
 
+    #[cfg(windows)]
+    pub(super) fn apple(&self) -> Option<AnyElement> {
+        Some(self.apple.clone().into_any_element())
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn apple(&self) -> Option<AnyElement> {
+        None
+    }
+
     pub(super) fn question(&self) -> Entity<Question> {
         self.question.clone()
     }
@@ -577,6 +591,7 @@ impl Render for Workspace {
                     .child(sidebar_right)
                     .when(overlay, |this| this.child(self.sidebar.clone())),
             )
+            .children(self.apple())
             .child(self.bar(island, window, cx))
             .child(self.question())
             .child(self.notice())
