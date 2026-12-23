@@ -1,6 +1,9 @@
+mod ledger;
 pub(crate) mod log;
 mod meter;
 mod period;
+mod ranking;
+mod streak;
 mod summary;
 
 use std::collections::HashMap;
@@ -20,11 +23,13 @@ use crate::playback::PlaybackEvent;
 use crate::{History, Io, Playback, PlaybackState, Session, SessionEvent, SessionState, join};
 
 pub use self::period::{Grain, Period};
-pub use self::summary::{Bar, Ranked, RankedAlbum, Report, Summary};
+pub use self::ranking::{Order, Ranked, Ranking};
+pub use self::streak::Streak;
+pub use self::summary::{Bar, Look, RankedAlbum, Report, Sum, Summary};
 
 const BEAT: Duration = Duration::from_secs(30);
 
-enum Order {
+enum Errand {
     Write(Write),
     Settle(oneshot::Sender<()>),
 }
@@ -46,9 +51,12 @@ pub struct Statistics {
     born: i64,
     seeded: Option<String>,
     former: Vec<String>,
-    orders: mpsc::UnboundedSender<Order>,
+    orders: mpsc::UnboundedSender<Errand>,
     _hearing: Task<()>,
     report: Option<Arc<Report>>,
+    look: Look,
+    summary: Option<Arc<Summary>>,
+    summing: Option<Task<()>>,
     stale: bool,
     failed: bool,
     loading: Option<Task<()>>,
@@ -132,6 +140,9 @@ impl Statistics {
             orders,
             _hearing: hear(landed, cx),
             report: None,
+            look: Look::new(Period::Week),
+            summary: None,
+            summing: None,
             stale: false,
             failed: false,
             loading: None,
@@ -145,6 +156,33 @@ impl Statistics {
 
     pub fn report(&self) -> Option<&Arc<Report>> {
         self.report.as_ref()
+    }
+
+    pub fn summary(&self) -> Option<&Arc<Summary>> {
+        self.summary.as_ref()
+    }
+
+    pub fn show(&mut self, look: Look, cx: &mut Context<Self>) {
+        if self.look == look {
+            return;
+        }
+        self.look = look;
+        let Some(report) = self.report.clone() else {
+            return;
+        };
+        let made = self.io.spawn_blocking(move || Ok(report.summary(look)));
+        self.summing = Some(cx.spawn(async move |this, cx| {
+            let made = join(made).await;
+            this.update(cx, |this, cx| {
+                this.summing = None;
+                match made {
+                    Ok(summary) => this.summary = Some(Arc::new(summary)),
+                    Err(error) => ::log::warn!("statistics: cannot sum a period up: {error:#}"),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     pub fn is_loading(&self) -> bool {
@@ -239,13 +277,12 @@ impl Statistics {
         self.stale = false;
         self.failed = false;
         let (log, born, read) = (self.log.clone(), self.born, scope.clone());
+        let look = self.look;
         let made = self.io.spawn_blocking(move || {
             let found = log.read(&read, born)?;
-            Ok(Report::new(
-                &found.listens,
-                found.estimated,
-                &ZonedDateTime::now(),
-            ))
+            let report = Report::new(&found.listens, found.estimated, &ZonedDateTime::now());
+            let summary = report.summary(look);
+            Ok((report, summary))
         });
         self.loading = Some(cx.spawn(async move |this, cx| {
             let made = join(made).await;
@@ -255,7 +292,16 @@ impl Statistics {
                     return;
                 }
                 match made {
-                    Ok(report) => this.report = Some(Arc::new(report)),
+                    Ok((report, summary)) => {
+                        this.report = Some(Arc::new(report));
+                        let wanted = this.look;
+                        this.summing = None;
+                        this.look = look;
+                        if this.summary.is_none() || wanted == look {
+                            this.summary = Some(Arc::new(summary));
+                        }
+                        this.show(wanted, cx);
+                    }
                     Err(error) => {
                         ::log::warn!("statistics: cannot make a report: {error:#}");
                         this.failed = true;
@@ -270,6 +316,8 @@ impl Statistics {
 
     fn forget(&mut self, cx: &mut Context<Self>) {
         self.report = None;
+        self.summary = None;
+        self.summing = None;
         self.loading = None;
         self.stale = false;
         self.failed = false;
@@ -432,14 +480,14 @@ impl Statistics {
     }
 
     fn order(&self, write: Write) {
-        self.orders.send(Order::Write(write)).ok();
+        self.orders.send(Errand::Write(write)).ok();
     }
 
     fn settle(&mut self) -> impl Future<Output = ()> + use<> {
         let finished = self.meter.end(Moment::now());
         self.finish(finished);
         let (done, settled) = oneshot::channel();
-        self.orders.send(Order::Settle(done)).ok();
+        self.orders.send(Errand::Settle(done)).ok();
         async move {
             settled.await.ok();
         }
@@ -454,7 +502,7 @@ fn last_of<'a>(scopes: &'a [String], provider: &str) -> Option<&'a String> {
     })
 }
 
-fn writer(io: &Io, log: Log) -> (mpsc::UnboundedSender<Order>, mpsc::UnboundedReceiver<()>) {
+fn writer(io: &Io, log: Log) -> (mpsc::UnboundedSender<Errand>, mpsc::UnboundedReceiver<()>) {
     let (orders, mut ordered) = mpsc::unbounded_channel();
     let (land, landed) = mpsc::unbounded_channel();
     io.spawn(async move {
@@ -464,8 +512,8 @@ fn writer(io: &Io, log: Log) -> (mpsc::UnboundedSender<Order>, mpsc::UnboundedRe
             let mut next = Some(first);
             while let Some(order) = next {
                 match order {
-                    Order::Write(write) => writes.push(write),
-                    Order::Settle(done) => waiting.push(done),
+                    Errand::Write(write) => writes.push(write),
+                    Errand::Settle(done) => waiting.push(done),
                 }
                 next = ordered.try_recv().ok();
             }

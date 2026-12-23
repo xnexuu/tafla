@@ -10,8 +10,8 @@ use rusqlite::{
 };
 use storage::Database;
 
+use super::ledger::Listen;
 use super::meter::{Heard, counts};
-use super::summary::Listen;
 
 const COLUMNS: &str = "scope, provider, track_id, started_at, ended_at, heard_ms, estimated, \
                        name, artists, artist_refs, album, album_id, cover, duration_ms, explicit";
@@ -636,5 +636,42 @@ mod tests {
         assert_eq!((plays.get("a"), plays.get("b")), (Some(&2), Some(&1)));
         assert_eq!(plays.len(), 2);
         assert!(home.log.plays("spotify:other", 0).unwrap().is_empty());
+    }
+
+    #[test]
+    #[ignore = "prints how long a log of 100,000 listens takes to read and add up"]
+    fn a_long_log_is_read_quickly() {
+        const LISTENS: i64 = 100_000;
+        let home = Home::new();
+        let mut connection = home.log.open().unwrap();
+        let transaction = connection.transaction().unwrap();
+        for place in 0..LISTENS {
+            let id = format!("song {}", (place * place + place * 7) % 8_000);
+            let at = place * 20 * MINUTE;
+            let track = Track {
+                artists: "artist".into(),
+                artist_refs: vec![ArtistRef {
+                    name: format!("artist {}", place % 1_500),
+                    id: Some(ItemId::provider(format!("artist {}", place % 1_500))),
+                    ..Default::default()
+                }]
+                .into(),
+                ..track(&id)
+            };
+            insert(
+                &transaction,
+                &key(&id, at),
+                &track,
+                &heard(&id, at, 150),
+                false,
+            )
+            .unwrap();
+        }
+        transaction.commit().unwrap();
+
+        let started = std::time::Instant::now();
+        let found = home.log.read(SCOPE, i64::MAX).unwrap();
+        println!("read: {:?}", started.elapsed());
+        assert_eq!(found.listens.len(), LISTENS as usize);
     }
 }

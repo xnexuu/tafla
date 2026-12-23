@@ -23,6 +23,40 @@ impl Period {
             Self::Year | Self::All => Grain::Month,
         }
     }
+
+    fn first(self, today: Date) -> Date {
+        match self {
+            Self::Week => back(
+                today,
+                Span::new().days(i64::from(today.weekday().to_monday_zero_offset())),
+            ),
+            Self::Month | Self::All => today.first_of_month(),
+            Self::Year => today.first_of_year(),
+        }
+    }
+
+    fn length(self, times: usize) -> Option<Span> {
+        let times = i64::try_from(times).ok()?;
+        match self {
+            Self::Week => Span::new().try_days(times.checked_mul(7)?).ok(),
+            Self::Month => Span::new().try_months(times).ok(),
+            Self::Year => Span::new().try_years(times).ok(),
+            Self::All => None,
+        }
+    }
+
+    pub(super) fn back_to(self, day: Date, today: Date) -> usize {
+        let (then, now) = (self.first(day), self.first(today));
+        if then >= now {
+            return 0;
+        }
+        match self {
+            Self::Week => usize::try_from((now - then).get_days() / 7).unwrap_or_default(),
+            Self::Month => months(then, now),
+            Self::Year => usize::try_from(now.year() - then.year()).unwrap_or_default(),
+            Self::All => 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,60 +74,57 @@ pub(super) struct Bounds {
 }
 
 impl Bounds {
-    pub(super) fn of(period: Period, now: &ZonedDateTime, since: Date) -> Self {
+    pub(super) fn of(period: Period, turned: usize, now: &ZonedDateTime, since: Date) -> Self {
         let zone = now.time_zone();
         let today = now.date();
-        let first = match period {
-            Period::Week => back(
-                today,
-                Span::new().days(i64::from(today.weekday().to_monday_zero_offset())),
-            ),
-            Period::Month => today.first_of_month(),
-            Period::Year => today.first_of_year(),
-            Period::All => since.min(today).first_of_month(),
-        };
-        let (length, before) = match period {
-            Period::Week => (Span::new().days(7), Some(Span::new().days(7))),
-            Period::Month => (Span::new().months(1), Some(Span::new().months(1))),
-            Period::Year => (Span::new().years(1), Some(Span::new().years(1))),
-            Period::All => (Span::new(), None),
-        };
-        let end = match period {
-            Period::All => i64::MAX,
-            _ => start_of(on(first, length), zone),
-        };
-        let previous = before
-            .map(|span| start_of(back(first, span), zone)..reached(now.datetime(), span, zone));
-        let count = match period {
-            Period::Week => 7,
-            Period::Month => usize::from(today.days_in_month().unsigned_abs()),
-            Period::Year => 12,
-            Period::All => (months(first, today) + 1).max(LEAST_MONTHS),
-        };
-        let bars: Vec<Date> = match (period, period.grain()) {
-            (Period::All, _) => {
-                let last = today.first_of_month();
-                (0..count)
+        let grain = period.grain();
+        let Some(length) = period.length(1) else {
+            let last = today.first_of_month();
+            let count = (months(since.min(today).first_of_month(), today) + 1).max(LEAST_MONTHS);
+            return Self {
+                current: i64::MIN..i64::MAX,
+                previous: None,
+                bars: (0..count)
                     .rev()
                     .map(|place| back(last, Span::new().months(place as i64)))
-                    .collect()
-            }
-            (_, Grain::Day) => (0..count)
-                .map(|place| on(first, Span::new().days(place as i64)))
-                .collect(),
-            (_, Grain::Month) => (0..count)
-                .map(|place| on(first, Span::new().months(place as i64)))
-                .collect(),
+                    .collect(),
+                grain,
+            };
         };
-        let start = match period {
-            Period::All => i64::MIN,
-            _ => start_of(first, zone),
+        let first = match period.length(turned) {
+            Some(distance) => back(period.first(today), distance),
+            None => period.first(today),
         };
+        let start = start_of(first, zone);
+        let before = start_of(back(first, length), zone);
+        let previous = match turned {
+            0 => before..reached(now.datetime(), length, zone),
+            _ => before..start,
+        };
+        let count = match period {
+            Period::Week => 7,
+            Period::Month => usize::from(first.days_in_month().unsigned_abs()),
+            Period::Year | Period::All => 12,
+        };
+        let bars = (0..count as i64)
+            .map(|place| match grain {
+                Grain::Day => on(first, Span::new().days(place)),
+                Grain::Month => on(first, Span::new().months(place)),
+            })
+            .collect();
         Self {
-            current: start..end,
-            previous,
+            current: start..start_of(on(first, length), zone),
+            previous: Some(previous),
             bars,
-            grain: period.grain(),
+            grain,
+        }
+    }
+
+    pub(super) fn known_from(&self, picked: Option<Date>, zone: &TimeZone) -> Option<i64> {
+        match (&self.previous, picked) {
+            (Some(previous), _) => Some(previous.start),
+            (None, Some(month)) => Some(start_of(back(month, Span::new().months(1)), zone)),
+            (None, None) => None,
         }
     }
 
@@ -165,7 +196,7 @@ mod tests {
     }
 
     fn bounds(period: Period, now: &ZonedDateTime) -> Bounds {
-        Bounds::of(period, now, date(2020, 1, 1))
+        Bounds::of(period, 0, now, date(2020, 1, 1))
     }
 
     #[test]
@@ -227,12 +258,12 @@ mod tests {
         assert_eq!(year.bar(date(2026, 3, 31)), Some(2));
         assert_eq!(year.bar(date(2025, 12, 31)), None);
 
-        let all = Bounds::of(Period::All, &now, date(2025, 11, 30));
+        let all = Bounds::of(Period::All, 0, &now, date(2025, 11, 30));
         assert_eq!(all.bars.first(), Some(&date(2025, 11, 1)));
         assert_eq!(all.bars.len(), 14);
         assert_eq!(all.bar(date(2026, 12, 1)), Some(13));
 
-        let young = Bounds::of(Period::All, &now, date(2026, 12, 20));
+        let young = Bounds::of(Period::All, 0, &now, date(2026, 12, 20));
         assert_eq!(young.bars.first(), Some(&date(2026, 7, 1)));
         assert_eq!(young.bar(date(2026, 12, 20)), Some(LEAST_MONTHS - 1));
     }
@@ -245,5 +276,53 @@ mod tests {
         );
         let month = bounds(Period::Month, &at(date(2026, 12, 23), 15));
         assert_eq!(month.bar(date(2026, 12, 31)), Some(30));
+    }
+
+    #[test]
+    fn an_earlier_period_is_whole_and_so_is_the_one_before_it() {
+        let now = at(date(2026, 12, 23), 15);
+        let earlier = |period, turned| Bounds::of(period, turned, &now, date(2020, 1, 1));
+
+        let week = earlier(Period::Week, 1);
+        assert_eq!(
+            week.current,
+            ms(date(2026, 12, 14), 0)..ms(date(2026, 12, 21), 0)
+        );
+        assert_eq!(
+            week.previous,
+            Some(ms(date(2026, 12, 7), 0)..ms(date(2026, 12, 14), 0))
+        );
+        assert_eq!(week.bars.first(), Some(&date(2026, 12, 14)));
+
+        let february = earlier(Period::Month, 10);
+        assert_eq!(february.bars.len(), 28);
+        assert_eq!(
+            february.previous,
+            Some(ms(date(2026, 1, 1), 0)..ms(date(2026, 2, 1), 0))
+        );
+
+        let spring = earlier(Period::Week, 39);
+        assert_eq!(spring.bars.first(), Some(&date(2026, 3, 23)));
+        assert_eq!(
+            spring.current.end - spring.current.start,
+            (7 * 24 - 1) * HOUR
+        );
+
+        let year = earlier(Period::Year, 1);
+        assert_eq!(year.bar(date(2025, 12, 31)), Some(11));
+        assert_eq!(year.bar(date(2026, 1, 1)), None);
+    }
+
+    #[test]
+    fn a_day_knows_how_many_periods_back_it_lies() {
+        let today = date(2026, 12, 23);
+        let back = |period: Period, day| period.back_to(day, today);
+        assert_eq!(back(Period::Week, date(2026, 12, 21)), 0);
+        assert_eq!(back(Period::Week, date(2026, 12, 20)), 1);
+        assert_eq!(back(Period::Week, date(2025, 12, 28)), 52);
+        assert_eq!(back(Period::Month, date(2025, 11, 30)), 13);
+        assert_eq!(back(Period::Year, date(2024, 12, 31)), 2);
+        assert_eq!(back(Period::All, date(2020, 1, 1)), 0);
+        assert_eq!(back(Period::Week, date(2027, 1, 30)), 0);
     }
 }

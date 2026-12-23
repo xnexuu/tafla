@@ -141,7 +141,10 @@ pub use smart::SmartShuffle;
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};
 pub use song::{SongDetail, SongPageChanged};
 pub use sponsorblock::SponsorBlock;
-pub use statistics::{Bar, Grain, Period, Ranked, RankedAlbum, Report, Statistics, Summary};
+pub use statistics::{
+    Bar, Grain, Look, Order, Period, Ranked, RankedAlbum, Ranking, Report, Statistics, Streak, Sum,
+    Summary,
+};
 pub use tags::{TagState, Tags};
 pub use tally::Tally;
 pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};

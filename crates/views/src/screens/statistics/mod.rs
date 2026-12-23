@@ -1,28 +1,29 @@
-mod chart;
+mod bars;
+mod overview;
+mod rankings;
+mod words;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
-use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Pixels, Render, ScrollHandle, SharedString,
-    Window, div, px, size,
+    AnyElement, Context, Entity, FontWeight, Pixels, Render, ScrollHandle, SharedString, Window,
+    div, px,
 };
 use i18n::t;
 use jiff::civil::Date;
-use music::{Album, ReleaseDate, SavedArtist, Track};
-use state::{Bar, Grain, Period, Playback, Report, Sonora, Statistics, Summary};
+use state::{Look, Order, Period, Playback, Report, Sonora, Statistics, Summary};
 use ui::{
-    ActiveTheme as _, Button, Card, Label, PinKind, Poster, Room, Scrollbar, Skeleton, Steady,
-    TabBar, Text, Vacancy, tabular,
+    ActiveTheme as _, Button, Label, Room, Scrollbar, Skeleton, Steady, TabBar, Text, Vacancy,
+    tabular,
 };
 
-use self::chart::{Chart, Column};
+use self::bars::Bars;
+use self::rankings::Rankings;
+use self::words::{day_label, period_label, range};
 use crate::chrome::{Chrome, softened};
-use crate::shared::album_grid::CardGrid;
-use crate::shared::cards;
-use crate::shared::hero::release_date_label;
 use crate::shared::page::Page;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 
@@ -33,23 +34,25 @@ const POSTER: Pixels = px(300.);
 const GAP: Pixels = px(16.);
 const PAD: Pixels = px(24.);
 const RADIUS: Pixels = px(36.);
-const TOTAL: f32 = 1.9;
-const TOTAL_RUN: f32 = 0.58;
-const TOTAL_TIGHT: f32 = -0.03;
-const CHART: Pixels = px(120.);
-const HOURS: Pixels = px(40.);
-const HOURS_STEP: usize = 6;
-const DAYS_STEP: i8 = 5;
-const NAMED_MONTHS: usize = 12;
-const RANK: Pixels = px(24.);
-const FULL_ROW: usize = 4;
+const RANGE_SLOT: f32 = 9.;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tops {
+    Artists,
+    Songs,
+    Albums,
+}
 
 pub(crate) struct StatisticsView {
     statistics: Entity<Statistics>,
     playback: Entity<Playback>,
     playback_status: PlaybackStatus,
     scrollbar: Entity<Scrollbar>,
-    period: Period,
+    look: Look,
+    order: Order,
+    open: Vec<Tops>,
+    bars: Option<Bars>,
+    songs_top: Rc<Cell<Option<Pixels>>>,
     width: Steady,
 }
 
@@ -80,9 +83,108 @@ impl StatisticsView {
             playback,
             playback_status,
             scrollbar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id)),
-            period: Period::Week,
+            look: Look::new(Period::Week),
+            order: Order::Plays,
+            open: Vec::new(),
+            bars: None,
+            songs_top: Rc::default(),
             width: Steady::default(),
         }
+    }
+
+    pub(crate) fn escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let look = match (self.look.hour, self.look.picked) {
+            (Some(_), _) => Look {
+                hour: None,
+                ..self.look
+            },
+            (None, Some(_)) => Look {
+                picked: None,
+                ..self.look
+            },
+            (None, None) => return false,
+        };
+        self.show(look, cx);
+        true
+    }
+
+    fn show(&mut self, look: Look, cx: &mut Context<Self>) {
+        self.look = look;
+        self.statistics
+            .update(cx, |statistics, cx| statistics.show(look, cx));
+        cx.notify();
+    }
+
+    fn pick(&mut self, day: Option<Date>, cx: &mut Context<Self>) {
+        let picked = day.filter(|_| self.look.picked != day);
+        let look = Look {
+            picked,
+            ..self.look
+        };
+        self.show(look, cx);
+    }
+
+    fn pick_hour(&mut self, hour: Option<usize>, cx: &mut Context<Self>) {
+        let hour = hour.filter(|_| self.look.hour != hour);
+        let look = Look { hour, ..self.look };
+        self.show(look, cx);
+    }
+
+    fn turn(&mut self, turned: usize, cx: &mut Context<Self>) {
+        let look = Look {
+            turned,
+            ..Look::new(self.look.period)
+        };
+        self.show(look, cx);
+    }
+
+    fn visit(&mut self, day: Date, cx: &mut Context<Self>) {
+        let Some(report) = self.statistics.read(cx).report().cloned() else {
+            return;
+        };
+        let period = match self.look.period {
+            Period::Week => Period::Week,
+            _ => Period::Month,
+        };
+        let look = Look {
+            turned: report.back_to(period, day),
+            picked: Some(day),
+            ..Look::new(period)
+        };
+        self.show(look, cx);
+    }
+
+    fn toggle(&mut self, tops: Tops, cx: &mut Context<Self>) {
+        match self.open.contains(&tops) {
+            true => self.open.retain(|open| *open != tops),
+            false => self.open.push(tops),
+        }
+        cx.notify();
+    }
+
+    fn reveal_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.open.contains(&Tops::Songs) {
+            self.open.push(Tops::Songs);
+        }
+        cx.notify();
+        cx.on_next_frame(window, |_, window, cx| {
+            cx.on_next_frame(window, |this, window, cx| this.scroll_to_songs(window, cx));
+            cx.notify();
+        });
+    }
+
+    fn scroll_to_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(top) = self.songs_top.get() else {
+            return;
+        };
+        let lead = Chrome::top(cx) + cx.theme().metrics.inset;
+        self.scrollbar.update(cx, |bar, _| {
+            let goal = bar.offset() + top - bar.scroll().bounds().top() - lead;
+            bar.aim(
+                -goal.clamp(Pixels::ZERO, bar.hidden().max(Pixels::ZERO)),
+                window,
+            );
+        });
     }
 
     fn catch_up(&self, cx: &mut Context<Self>) {
@@ -93,7 +195,13 @@ impl StatisticsView {
         cx.defer(move |cx| statistics.update(cx, |statistics, cx| statistics.load(cx)));
     }
 
-    fn header(&self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(
+        &self,
+        report: Option<&Report>,
+        summary: Option<&Summary>,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = *cx.theme();
         let view = cx.entity().downgrade();
         let periods = Period::ALL.map(|period| (period, period_label(period)));
@@ -113,285 +221,150 @@ impl StatisticsView {
                     .font_weight(FontWeight::EXTRA_BOLD),
             )
             .child(
-                TabBar::segmented(
-                    "statistics-periods",
-                    periods,
-                    self.period,
-                    move |period, _, cx| {
-                        let period = *period;
-                        view.update(cx, |this, cx| {
-                            this.period = period;
-                            cx.notify();
-                        })
-                        .ok();
-                    },
-                )
-                .name(t!("statistics-periods"))
-                .max_w(width),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(GAP)
+                    .max_w(width)
+                    .children(self.turner(report, summary, cx))
+                    .child(
+                        TabBar::segmented(
+                            "statistics-periods",
+                            periods,
+                            self.look.period,
+                            move |period, _, cx| {
+                                let period = *period;
+                                view.update(cx, |this, cx| this.show(Look::new(period), cx))
+                                    .ok();
+                            },
+                        )
+                        .name(t!("statistics-periods"))
+                        .max_w(width),
+                    ),
             )
     }
 
-    fn body(
+    fn turner(
         &self,
-        summary: &Summary,
+        report: Option<&Report>,
+        summary: Option<&Summary>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let theme = *cx.theme();
+        let Look { period, turned, .. } = self.look;
+        if period == Period::All {
+            return None;
+        }
+        let reach = report.map_or(0, |report| report.reach(period));
+        let shown = report
+            .zip(summary)
+            .map(|(report, summary)| range(summary, report.today))
+            .unwrap_or_default();
+        let step = |id: &'static str, icon: &'static str, tooltip: &'static str| {
+            Button::new(id).ghost().small().icon(icon).tooltip(tooltip)
+        };
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .min_w(theme.text(Text::Label) * RANGE_SLOT)
+                        .pr_2()
+                        .text_right()
+                        .whitespace_nowrap()
+                        .text_size(theme.text(Text::Label))
+                        .text_color(theme.muted_foreground)
+                        .font_features(tabular())
+                        .child(Label::new(shown).status("statistics-range")),
+                )
+                .child(
+                    step(
+                        "statistics-earlier",
+                        "icons/chevron-left.svg",
+                        "statistics-earlier",
+                    )
+                    .disabled(turned >= reach)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.turn(turned.saturating_add(1).min(reach), cx)
+                    })),
+                )
+                .child(
+                    step(
+                        "statistics-later",
+                        "icons/chevron-right.svg",
+                        "statistics-later",
+                    )
+                    .disabled(turned == 0)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.turn(turned.saturating_sub(1), cx)),
+                    ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn body(
+        &mut self,
+        report: &Report,
+        summary: &Arc<Summary>,
         width: Pixels,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        if !self.bars.as_ref().is_some_and(|bars| bars.fits(summary)) {
+            self.bars = Some(Bars::of(summary, report.today));
+        }
         let room = Room::of(width);
         let beside = room.fits(Room::Wide);
         let lead = match beside {
             true => width - POSTER - GAP,
             false => width,
         };
-        let top = div()
-            .flex()
-            .when(!beside, |this| this.flex_col())
-            .gap(GAP)
-            .child(total(summary, lead, cx).map(|this| match beside {
-                true => this.flex_1().min_w_0().min_h(LEAD),
-                false => this.w_full(),
-            }))
-            .children(self.favourite(
-                summary,
+        let rankings = Rankings::new(summary, self.order, &self.playback);
+        let favourite = match summary.silent() {
+            true => overview::quiet(summary, beside, cx),
+            false => rankings.favourite(
                 match beside {
                     true => POSTER,
                     false => width,
                 },
                 cx,
-            ));
-
+            ),
+        };
+        let top = div()
+            .flex()
+            .when(!beside, |this| this.flex_col())
+            .gap(GAP)
+            .child(
+                self.total(report, summary, lead, window, cx)
+                    .map(|this| match beside {
+                        true => this.flex_1().min_w_0().min_h(LEAD),
+                        false => this.w_full(),
+                    }),
+            )
+            .children(favourite);
+        let heard = !summary.sum.listened.is_zero();
         let tiles = div()
             .flex()
             .flex_col()
             .gap(GAP)
             .child(top)
-            .child(facts(summary, room, cx));
-
-        [
-            Some(tiles.into_any_element()),
-            self.artists(summary, width, window, cx),
-            self.songs(summary, room, cx),
-            self.albums(summary, width, window, cx),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
-    }
-
-    fn favourite(&self, summary: &Summary, width: Pixels, cx: &App) -> Option<AnyElement> {
-        let first = summary.top_songs.first()?;
-        let track = &first.item;
-        let caption = SharedString::from(format!(
-            "{} · {}",
-            t!("count-plays", count = first.plays),
-            track.artists
-        ));
-        let poster = Poster {
-            size: size(width, LEAD),
-            headline: SharedString::from(track.name.clone()),
-            caption: caption.clone(),
-        };
-        Some(
-            self.song("statistics-favourite", summary, 0, cx)
-                .aria_description(caption)
-                .poster(poster)
-                .into_any_element(),
-        )
-    }
-
-    fn song(
-        &self,
-        id: impl Into<gpui::ElementId>,
-        summary: &Summary,
-        place: usize,
-        cx: &App,
-    ) -> Card {
-        let track = &summary.top_songs[place].item;
-        let (current, playing) = cards::track_status(track, &self.playback, cx);
-        let songs: Arc<[Arc<Track>]> = summary
-            .top_songs
-            .iter()
-            .map(|song| song.item.clone())
-            .collect();
-        let start = {
-            let playback = self.playback.clone();
-            move |cx: &mut App| {
-                playback.update(cx, |playback, cx| match current {
-                    true => playback.toggle_play(cx),
-                    false => {
-                        let queue = songs.iter().map(|song| (**song).clone()).collect();
-                        playback.start(queue, place, None, cx);
-                    }
-                })
-            }
-        };
-        let pressed = start.clone();
-        cards::track_card(id, track, &self.playback, cx)
-            .play(playing, move |_, _, cx| start(cx))
-            .press(move |_, _, cx| pressed(cx))
-    }
-
-    fn artists(
-        &self,
-        summary: &Summary,
-        width: Pixels,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let shown = shown(summary.top_artists.len(), width, window, cx);
-        let pictures: Vec<Option<String>> = summary.top_artists[..shown]
-            .iter()
-            .map(|artist| picture(artist.item.id.as_ref()?, cx))
-            .collect();
-        let cards = summary.top_artists[..shown]
-            .iter()
-            .zip(pictures)
-            .enumerate()
-            .map(|(place, (artist, cover))| {
-                let id = ("statistics-artist", place);
-                let plays = t!("count-plays", count = artist.plays);
-                match &artist.item.id {
-                    Some(known) => {
-                        let saved = SavedArtist {
-                            id: known.clone(),
-                            name: artist.item.name.clone(),
-                            cover,
-                            ..Default::default()
-                        };
-                        cards::artist_card(id, &saved, &self.playback, cx)
-                    }
-                    None => Card::new(id, SharedString::from(artist.item.name.clone()))
-                        .fallback(PinKind::Artist.icon())
-                        .circle()
-                        .weight(FontWeight::SEMIBOLD),
-                }
-                .aria_description(plays.clone())
-                .meta(plays)
+            .when(heard, |this| {
+                this.child(self.facts(summary, room, window, cx))
             })
-            .collect();
-        grid(
-            "artists",
-            t!("statistics-top-artists"),
-            cards,
-            width,
-            window,
-            cx,
-        )
-    }
+            .children(self.moments(report, summary, room, window, cx));
 
-    fn albums(
-        &self,
-        summary: &Summary,
-        width: Pixels,
-        window: &Window,
-        cx: &App,
-    ) -> Option<AnyElement> {
-        let shown = shown(summary.top_albums.len(), width, window, cx);
-        let cards = summary.top_albums[..shown]
-            .iter()
-            .enumerate()
-            .map(|(place, album)| {
-                let id = ("statistics-album", place);
-                let plays = t!("count-plays", count = album.plays);
-                let album = &album.item;
-                let cover = album.cover.as_deref().map(str::to_owned);
-                let described = SharedString::from(format!("{} · {plays}", album.artists));
-                match &album.id {
-                    Some(known) => {
-                        let saved = Album {
-                            id: known.clone(),
-                            name: album.name.to_string(),
-                            artists: album.artists.to_string(),
-                            artist_refs: album.artist_refs.to_vec(),
-                            cover,
-                            ..Default::default()
-                        };
-                        cards::album_card(id, &saved, &self.playback, cx)
-                    }
-                    None => Card::new(id, SharedString::from(album.name.clone()))
-                        .cover(cover)
-                        .fallback(PinKind::Album.icon())
-                        .weight(FontWeight::SEMIBOLD),
-                }
-                .aria_description(described)
-                .meta(plays)
-            })
-            .collect();
-        grid(
-            "albums",
-            t!("statistics-top-albums"),
-            cards,
-            width,
-            window,
-            cx,
-        )
-    }
-
-    fn songs(&self, summary: &Summary, room: Room, cx: &App) -> Option<AnyElement> {
-        let theme = *cx.theme();
-        let count = summary.top_songs.len();
-        if count == 0 {
-            return None;
+        let mut body = vec![tiles.into_any_element()];
+        if !summary.silent() {
+            body.extend(self.tops(&rankings, report, width, window, cx));
         }
-        let columns = match room.fits(Room::Wide) {
-            true => 2,
-            false => 1,
-        };
-        let row = |place: usize| {
-            let song = &summary.top_songs[place];
-            let plays = t!("count-plays", count = song.plays);
-            let described = SharedString::from(format!("{} · {plays}", song.item.artists));
-            let small = |text: SharedString| {
-                div()
-                    .flex_none()
-                    .text_size(theme.text(Text::Small))
-                    .text_color(theme.muted_foreground)
-                    .font_features(tabular())
-                    .child(text)
-            };
-            div()
-                .flex()
-                .items_center()
-                .child(
-                    small(SharedString::from((place + 1).to_string()))
-                        .w(RANK)
-                        .text_right(),
-                )
-                .child(
-                    div().flex_1().min_w_0().child(
-                        self.song(("statistics-song", place), summary, place, cx)
-                            .aria_description(described)
-                            .aria_position_in_set(place + 1)
-                            .aria_size_of_set(count)
-                            .bare_meta(cards::track_artists(
-                                SharedString::new_static("statistics-song-artist"),
-                                &song.item,
-                                &theme,
-                            ))
-                            .trailing(small(plays)),
-                    ),
-                )
-        };
-        let list = div()
-            .id("statistics-songs-list")
-            .role(Role::List)
-            .aria_label(t!("statistics-top-songs"))
-            .flex()
-            .gap(GAP)
-            .children((0..columns).map(|column| {
-                let each = count.div_ceil(columns);
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .children((column * each..count.min((column + 1) * each)).map(row))
-            }));
-        Some(section("songs", t!("statistics-top-songs"), list).into_any_element())
+        body
     }
 
-    fn note(&self, cx: &App) -> AnyElement {
+    fn note(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.statistics.read(cx).failed() {
             let statistics = self.statistics.clone();
             return Vacancy::new(t!("statistics-not-loaded"))
@@ -423,11 +396,14 @@ impl Render for StatisticsView {
         self.width.follow(Page::content_width(window, pad * 2., cx));
         let width = self.width.get();
 
-        let report = self.statistics.read(cx).report().cloned();
-        let failed = self.statistics.read(cx).failed();
-        let summary = report.as_deref().map(|report| report.of(self.period));
-        let body = match summary {
-            Some(summary) if !summary.scant() => self.body(summary, width, window, cx),
+        let statistics = self.statistics.read(cx);
+        let failed = statistics.failed();
+        let report = statistics.report().cloned();
+        let summary = statistics.summary().cloned();
+        let body = match report.as_deref().zip(summary.as_ref()) {
+            Some((report, summary)) if !report.scant() => {
+                self.body(report, summary, width, window, cx)
+            }
             None if !failed => vec![
                 Skeleton::new()
                     .w_full()
@@ -444,244 +420,14 @@ impl Render for StatisticsView {
                 .flex_col()
                 .gap_8()
                 .px(pad)
-                .child(self.header(width, cx))
+                .child(self.header(report.as_deref(), summary.as_deref(), width, cx))
                 .children(body)
                 .child(footnote(report.as_deref(), cx)),
         )
     }
 }
 
-fn tile(cx: &App) -> Div {
-    let theme = cx.theme();
-    div()
-        .p(PAD)
-        .rounded(softened(RADIUS, cx))
-        .bg(theme.secondary)
-}
-
-fn total(summary: &Summary, width: Pixels, cx: &App) -> Div {
-    let theme = *cx.theme();
-    let total = spell(summary.listened);
-    let letters = total.chars().count().max(1) as f32;
-    let large = (theme.text(Text::Display) * TOTAL)
-        .min((width - PAD * 2.) / (letters * TOTAL_RUN))
-        .max(theme.text(Text::Title));
-    let (name, slug) = match summary.grain() {
-        Grain::Day => (t!("statistics-chart-days"), "days"),
-        Grain::Month => (t!("statistics-chart-months"), "months"),
-    };
-    let columns = summary
-        .bars
-        .iter()
-        .map(|bar| column(bar, summary.period, summary.bars.len()));
-
-    tile(cx)
-        .flex()
-        .flex_col()
-        .justify_between()
-        .gap_4()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    Label::new(listened_label(summary.period))
-                        .eyebrow()
-                        .spoken("statistics-listened"),
-                )
-                .child(
-                    Label::new(total)
-                        .spoken("statistics-total")
-                        .text_size(large)
-                        .line_height(large * ui::LEADING)
-                        .letter_spacing(TOTAL_TIGHT)
-                        .font_weight(FontWeight::EXTRA_BOLD)
-                        .font_features(tabular()),
-                )
-                .children(change(summary).map(|change| {
-                    Label::new(change)
-                        .spoken("statistics-change")
-                        .text_size(theme.text(Text::Label))
-                        .text_color(theme.muted_foreground)
-                })),
-        )
-        .child(Chart::new(
-            format!("statistics-{slug}-{:?}", summary.period),
-            name,
-            CHART,
-            columns,
-        ))
-}
-
-fn facts(summary: &Summary, room: Room, cx: &App) -> impl IntoElement {
-    let counted = |id: &'static str, count: usize, label: SharedString| {
-        tile(cx)
-            .flex()
-            .items_center()
-            .flex_1()
-            .min_w_0()
-            .child(figure(id, count.to_string(), label, cx))
-    };
-    let plays = counted(
-        "statistics-plays",
-        summary.plays,
-        t!("statistics-plays", count = summary.plays),
-    );
-    let songs = counted(
-        "statistics-songs",
-        summary.songs,
-        t!("statistics-songs", count = summary.songs),
-    );
-    let hours = summary.peak().map(|peak| {
-        let columns = summary
-            .hours
-            .iter()
-            .enumerate()
-            .map(|(hour, heard)| Column {
-                value: *heard,
-                label: (hour % HOURS_STEP == 0).then(|| SharedString::from(hour.to_string())),
-                said: said(&hour_span(hour), *heard),
-            });
-        tile(cx)
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_4()
-            .child(
-                figure(
-                    "statistics-peak",
-                    hour_span(peak),
-                    t!("statistics-peak"),
-                    cx,
-                )
-                .flex_none(),
-            )
-            .child(div().flex_1().min_w(ui::MIN_CONTENT).child(Chart::new(
-                format!("statistics-hours-{:?}", summary.period),
-                t!("statistics-chart-hours"),
-                HOURS,
-                columns,
-            )))
-    });
-    let row = || div().flex().gap(GAP);
-
-    match room.fits(Room::Wide) {
-        true => row()
-            .child(plays)
-            .child(songs)
-            .children(hours.map(|hours| hours.flex_grow(2.).flex_basis(px(0.)).min_w_0())),
-        false => row()
-            .flex_col()
-            .child(row().child(plays).child(songs))
-            .children(hours),
-    }
-}
-
-fn figure(id: &'static str, value: String, label: SharedString, cx: &App) -> gpui::Stateful<Div> {
-    let theme = *cx.theme();
-    div()
-        .id(id)
-        .role(Role::Label)
-        .aria_value(SharedString::from(format!("{value} {label}")))
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .text_size(theme.text(Text::Display))
-                .font_weight(FontWeight::BOLD)
-                .font_features(tabular())
-                .child(value),
-        )
-        .child(
-            div()
-                .text_size(theme.text(Text::Label))
-                .text_color(theme.muted_foreground)
-                .child(label),
-        )
-}
-
-fn section(tag: &'static str, title: SharedString, content: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(
-            Label::new(title)
-                .title()
-                .heading(SharedString::from(format!("statistics-heading-{tag}")), 2),
-        )
-        .child(content)
-}
-
-fn shown(count: usize, width: Pixels, window: &Window, cx: &App) -> usize {
-    let columns = CardGrid::layout(width, window, cx).columns.max(1);
-    let rows = match columns < FULL_ROW {
-        true => 2,
-        false => 1,
-    };
-    count.min(columns * rows)
-}
-
-fn grid(
-    tag: &'static str,
-    title: SharedString,
-    cards: Vec<Card>,
-    width: Pixels,
-    window: &Window,
-    cx: &App,
-) -> Option<AnyElement> {
-    let layout = CardGrid::layout(width, window, cx);
-    let count = cards.len();
-    if count == 0 {
-        return None;
-    }
-    let mut rows: Vec<Vec<AnyElement>> = Vec::new();
-    for (place, card) in cards.into_iter().enumerate() {
-        if place % layout.columns.max(1) == 0 {
-            rows.push(Vec::new());
-        }
-        let card = card
-            .tile(layout.card)
-            .flat()
-            .aria_position_in_set(place + 1)
-            .aria_size_of_set(count);
-        if let Some(row) = rows.last_mut() {
-            row.push(card.into_any_element());
-        }
-    }
-    let list = div()
-        .id(SharedString::from(format!("statistics-list-{tag}")))
-        .role(Role::List)
-        .aria_label(title.clone())
-        .flex()
-        .flex_col()
-        .gap_6()
-        .children(
-            rows.into_iter()
-                .map(|cards| CardGrid::new(layout).children(cards)),
-        );
-    Some(section(tag, title, list).into_any_element())
-}
-
-fn picture(id: &music::ItemId, cx: &mut Context<StatisticsView>) -> Option<String> {
-    let sonora = Sonora::global(cx);
-    let kept = sonora
-        .library
-        .read(cx)
-        .artist(id)
-        .and_then(|artist| artist.cover.clone());
-    if kept.is_some() {
-        return kept;
-    }
-    let portraits = sonora.portraits.clone();
-    portraits.update(cx, |portraits, cx| {
-        portraits.want(id, cx);
-        portraits.get(id).flatten().map(str::to_owned)
-    })
-}
-
-fn footnote(report: Option<&Report>, cx: &App) -> impl IntoElement {
+fn footnote(report: Option<&Report>, cx: &Context<StatisticsView>) -> impl IntoElement {
     let theme = *cx.theme();
     let since = report.and_then(|report| report.since);
     let counted = match since {
@@ -698,132 +444,7 @@ fn footnote(report: Option<&Report>, cx: &App) -> impl IntoElement {
         .text_size(theme.text(Text::Small))
         .text_color(theme.muted_foreground)
         .child(Label::new(counted).spoken("statistics-note"))
-        .children(estimated.map(|text| Label::new(text).spoken("statistics-estimated")))
-}
-
-fn period_label(period: Period) -> SharedString {
-    match period {
-        Period::Week => t!("statistics-period-week"),
-        Period::Month => t!("statistics-period-month"),
-        Period::Year => t!("statistics-period-year"),
-        Period::All => t!("statistics-period-all"),
-    }
-}
-
-fn listened_label(period: Period) -> SharedString {
-    match period {
-        Period::Week => t!("statistics-listened-week"),
-        Period::Month => t!("statistics-listened-month"),
-        Period::Year => t!("statistics-listened-year"),
-        Period::All => t!("statistics-listened-all"),
-    }
-}
-
-fn change(summary: &Summary) -> Option<SharedString> {
-    let period = match summary.period {
-        Period::Week => "week",
-        Period::Month => "month",
-        Period::Year => "year",
-        Period::All => return None,
-    };
-    let (now, before) = (summary.listened, summary.before?);
-    let time = spell(now.abs_diff(before));
-    Some(match () {
-        () if minutes(now.abs_diff(before)) == 0 => t!("statistics-same", period = period),
-        () if now > before => t!("statistics-more", time = &time, period = period),
-        () => t!("statistics-less", time = &time, period = period),
-    })
-}
-
-fn column(bar: &Bar, period: Period, count: usize) -> Column {
-    let from = bar.from;
-    let (label, when) = match period {
-        Period::Week => {
-            let weekday = weekday_label(from);
-            let when = format!("{weekday}, {}", day_label(from));
-            (Some(weekday), SharedString::from(when))
-        }
-        Period::Month => {
-            let named = from.day() == 1 || from.day() % DAYS_STEP == 0;
-            let label = named.then(|| SharedString::from(from.day().to_string()));
-            let when = format!("{}, {}", weekday_label(from), day_label(from));
-            (label, SharedString::from(when))
-        }
-        Period::Year | Period::All => {
-            let label = match count <= NAMED_MONTHS {
-                true => Some(month_label(from)),
-                false => (from.month() == 1).then(|| SharedString::from(from.year().to_string())),
-            };
-            let when = dated(ReleaseDate::from_parts(
-                from.year().into(),
-                from.month().into(),
-                0,
-            ));
-            (label, when)
-        }
-    };
-    Column {
-        value: bar.listened,
-        label,
-        said: said(&when, bar.listened),
-    }
-}
-
-fn said(when: &str, heard: Duration) -> SharedString {
-    let time = spell(heard);
-    t!("statistics-bar", when = when, time = &time)
-}
-
-fn day_label(day: Date) -> SharedString {
-    dated(ReleaseDate::from_parts(
-        day.year().into(),
-        day.month().into(),
-        day.day().into(),
-    ))
-}
-
-fn dated(date: Option<ReleaseDate>) -> SharedString {
-    date.map(release_date_label).unwrap_or_default()
-}
-
-fn weekday_label(day: Date) -> SharedString {
-    t!("weekday-short", day = day.weekday().to_monday_one_offset())
-}
-
-fn month_label(day: Date) -> SharedString {
-    i18n::lookup(&format!("month-{}", day.month()), None)
-}
-
-fn hour_span(hour: usize) -> String {
-    format!("{hour}:00–{}:00", (hour + 1) % 24)
-}
-
-fn spell(time: Duration) -> SharedString {
-    let total = minutes(time);
-    match total / 60 {
-        0 => t!("statistics-minutes", minutes = total),
-        hours => t!("statistics-hours", hours = hours, minutes = total % 60),
-    }
-}
-
-fn minutes(time: Duration) -> u64 {
-    (time.as_secs() + 30) / 60
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_time_rounds_to_the_nearest_minute() {
-        assert_eq!(minutes(Duration::from_secs(29)), 0);
-        assert_eq!(minutes(Duration::from_secs(30)), 1);
-        assert_eq!(minutes(Duration::from_secs(2 * 3600 - 20)), 120);
-    }
-
-    #[test]
-    fn the_last_hour_ends_at_midnight() {
-        assert_eq!(hour_span(9), "9:00–10:00");
-        assert_eq!(hour_span(23), "23:00–0:00");
-    }
+        .children(
+            estimated.map(|text: SharedString| Label::new(text).spoken("statistics-estimated")),
+        )
 }
