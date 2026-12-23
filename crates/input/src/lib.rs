@@ -73,7 +73,8 @@ actions!(
         Redo,
         ZoomIn,
         ZoomOut,
-        ZoomReset
+        ZoomReset,
+        HoldRecord
     ]
 );
 
@@ -91,6 +92,7 @@ pub const CHECKLIST_CONTEXT: &str = "Checklist";
 /// played without the query being left behind.
 pub const FILTER_CONTEXT: &str = "Filter";
 pub const KNOB_CONTEXT: &str = "Knob";
+pub const TURNTABLE_CONTEXT: &str = "Turntable";
 
 /// Every key binding, in precedence order: GPUI prefers the deepest matching context and,
 /// within one, the binding registered last, so the macOS set at the end overrides the shared one.
@@ -254,6 +256,10 @@ fn shared() -> Vec<KeyBinding> {
         KeyBinding::new("right", SelectRight, Some(KNOB_CONTEXT)),
         KeyBinding::new("up", SelectRight, Some(KNOB_CONTEXT)),
         KeyBinding::new("home", SelectFirst, Some(KNOB_CONTEXT)),
+        KeyBinding::new("space", HoldRecord, Some(TURNTABLE_CONTEXT)),
+        KeyBinding::new("enter", HoldRecord, Some(TURNTABLE_CONTEXT)),
+        KeyBinding::new("left", SelectLeft, Some(TURNTABLE_CONTEXT)),
+        KeyBinding::new("right", SelectRight, Some(TURNTABLE_CONTEXT)),
         KeyBinding::new("+", ZoomIn, Some(COVER_VIEWER_CONTEXT)),
         KeyBinding::new("=", ZoomIn, Some(COVER_VIEWER_CONTEXT)),
         KeyBinding::new("-", ZoomOut, Some(COVER_VIEWER_CONTEXT)),
@@ -302,4 +308,36 @@ fn macos() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-d", Delete, editing),
         KeyBinding::new("ctrl-k", DeleteToEnd, editing),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{KeyContext, Keymap, Keystroke, TestAppContext};
+
+    use super::*;
+
+    #[gpui::test]
+    fn space_holds_the_record_there_and_pauses_everywhere_else(cx: &mut TestAppContext) {
+        let keymap = Keymap::new(cx.update(|cx| bindings(&BTreeMap::new(), cx)));
+        let first = |key: &'static str, contexts: &[&'static str]| {
+            let stack: Vec<KeyContext> = contexts
+                .iter()
+                .map(|context| KeyContext::parse(context).unwrap())
+                .collect();
+            let (found, _) = keymap.bindings_for_input(&[Keystroke::parse(key).unwrap()], &stack);
+            found
+                .first()
+                .map(|binding| binding.action().name().to_owned())
+        };
+        let record = [WORKSPACE_CONTEXT, TURNTABLE_CONTEXT];
+        let name = |action: &dyn gpui::Action| Some(action.name().to_owned());
+        assert_eq!(first("space", &record), name(&HoldRecord));
+        assert_eq!(first("enter", &record), name(&HoldRecord));
+        assert_eq!(first("left", &record), name(&SelectLeft));
+        assert_eq!(first("right", &record), name(&SelectRight));
+        assert_eq!(first("ctrl-right", &record), name(&SongNext));
+        for contexts in [&[WORKSPACE_CONTEXT][..], &[WORKSPACE_CONTEXT, KNOB_CONTEXT]] {
+            assert_eq!(first("space", contexts), name(&TogglePlayback));
+        }
+    }
 }

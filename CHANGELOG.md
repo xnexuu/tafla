@@ -42,6 +42,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Play the top songs of a period or save them as a playlist.
 - Add deep bass, a kick-driven pump, karaoke or night mode to your music.
 - Sweep a DJ filter over the music with one knob.
+- Grab a spinning record and scratch the playing song.
 - Choose whether Tafla may count its users anonymously, off until you agree.
 
 ### Changed

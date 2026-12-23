@@ -1,4 +1,5 @@
 mod circling;
+mod deck;
 mod karaoke;
 mod knob;
 mod lofi;
@@ -22,6 +23,7 @@ use pump::Pump;
 use reverb::Reverb;
 use subwoofer::Subwoofer;
 
+pub(crate) use deck::DeckStage;
 pub use shared::{Effects, EffectsWriter};
 pub(crate) use stage::EffectsStage;
 
@@ -186,6 +188,24 @@ pub fn render_turned(samples: &mut [f32], rate: u32, channels: u16, doses: Doses
     let mut stage = EffectsStage::new(writer.reader());
     stage.set_format(rate, channels);
     for frame in samples.chunks_mut(usize::from(channels).max(1)) {
+        stage.begin();
+        for (channel, sample) in frame.iter_mut().enumerate() {
+            *sample = stage.process(channel, *sample);
+        }
+    }
+}
+
+pub fn render_scratched(
+    samples: &mut [f32],
+    rate: u32,
+    channels: u16,
+    mut hand: impl FnMut(usize, &mut EffectsWriter),
+) {
+    let mut writer = EffectsWriter::new(SILENT);
+    let mut stage = DeckStage::new(writer.reader(), rate);
+    stage.set_format(rate, channels);
+    for (at, frame) in samples.chunks_mut(usize::from(channels).max(1)).enumerate() {
+        hand(at, &mut writer);
         stage.begin();
         for (channel, sample) in frame.iter_mut().enumerate() {
             *sample = stage.process(channel, *sample);

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::{COUNT, Dose, Doses, Effect, TURN, TURNS};
 
@@ -9,6 +9,7 @@ pub struct EffectsWriter {
     turn: f32,
     place: f32,
     standing_by: bool,
+    touch: Touch,
 }
 
 #[derive(Clone)]
@@ -21,6 +22,52 @@ struct Shared {
     turn: AtomicU32,
     place: AtomicU32,
     returning: AtomicBool,
+    deck: AtomicU64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Touch {
+    pub count: u32,
+    pub grip: Grip,
+    pub seconds: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Grip {
+    Free,
+    Held,
+    Dropped,
+    Renewed,
+}
+
+impl Touch {
+    const FREE: Self = Self {
+        count: 0,
+        grip: Grip::Free,
+        seconds: 0.,
+    };
+    const SECONDS: u32 = 32;
+    const GRIP: u32 = 2;
+    pub(super) const COUNTS: u32 = u32::MAX >> Self::GRIP;
+
+    pub(super) fn word(self) -> u64 {
+        let head = self.count << Self::GRIP | self.grip as u32;
+        u64::from(head) << Self::SECONDS | u64::from(self.seconds.to_bits())
+    }
+
+    pub(super) fn read(word: u64) -> Self {
+        let head = (word >> Self::SECONDS) as u32;
+        Self {
+            count: head >> Self::GRIP,
+            grip: match head & 0b11 {
+                1 => Grip::Held,
+                2 => Grip::Dropped,
+                3 => Grip::Renewed,
+                _ => Grip::Free,
+            },
+            seconds: f32::from_bits(word as u32),
+        }
+    }
 }
 
 impl EffectsWriter {
@@ -33,11 +80,13 @@ impl EffectsWriter {
                 turn: AtomicU32::new(TURN.to_bits()),
                 place: AtomicU32::new(0),
                 returning: AtomicBool::new(false),
+                deck: AtomicU64::new(Touch::FREE.word()),
             }),
             doses,
             turn: TURN,
             place: 0.,
             standing_by: false,
+            touch: Touch::FREE,
         };
         writer.publish();
         writer
@@ -101,6 +150,47 @@ impl EffectsWriter {
         self.publish();
     }
 
+    pub fn holds_deck(&self) -> bool {
+        self.touch.grip == Grip::Held
+    }
+
+    pub fn grab_deck(&mut self) {
+        self.touch_deck(Grip::Held);
+    }
+
+    pub fn move_deck(&mut self, seconds: f32) {
+        if self.holds_deck() && seconds.is_finite() {
+            self.touch.seconds = seconds;
+            self.shared.deck.store(self.touch.word(), Ordering::Release);
+        }
+    }
+
+    pub fn release_deck(&mut self) {
+        if self.holds_deck() {
+            self.touch_deck(Grip::Free);
+        }
+    }
+
+    pub fn drop_deck(&mut self) {
+        if self.holds_deck() {
+            self.touch_deck(Grip::Dropped);
+        }
+    }
+
+    pub fn renew_deck(&mut self) {
+        self.touch_deck(Grip::Renewed);
+    }
+
+    fn touch_deck(&mut self, grip: Grip) {
+        self.touch = Touch {
+            count: self.touch.count.wrapping_add(1) & Touch::COUNTS,
+            grip,
+            seconds: 0.,
+        };
+        self.shared.deck.store(self.touch.word(), Ordering::Release);
+        self.shared.engaged.store(self.engaged(), Ordering::Relaxed);
+    }
+
     pub fn standing_by(&self) -> bool {
         self.standing_by
     }
@@ -111,7 +201,10 @@ impl EffectsWriter {
     }
 
     pub fn engaged(&self) -> bool {
-        self.standing_by || self.place != 0. || self.doses.iter().any(|dose| dose.on())
+        self.standing_by
+            || self.place != 0.
+            || self.holds_deck()
+            || self.doses.iter().any(|dose| dose.on())
     }
 
     fn publish(&self) {
@@ -133,6 +226,10 @@ impl Effects {
 
     pub(super) fn version(&self) -> u32 {
         self.0.version.load(Ordering::Acquire)
+    }
+
+    pub(super) fn deck(&self) -> u64 {
+        self.0.deck.load(Ordering::Acquire)
     }
 
     pub(super) fn turn(&self) -> f32 {

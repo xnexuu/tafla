@@ -3,11 +3,13 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use sound::effects::{Dose, Effect, SILENT, render_turned};
+use sound::effects::{Dose, Effect, EffectsWriter, SILENT, render_scratched, render_turned};
 
 const RATE: u32 = 48_000;
 const SECONDS: usize = 20;
 const NOTES: [f64; 4] = [110., 146.83, 130.81, 98.];
+
+type Scratch = fn(usize, &mut EffectsWriter);
 
 fn main() -> Result<()> {
     let folder = folder()?;
@@ -36,8 +38,38 @@ fn main() -> Result<()> {
         println!("{name}: {spent:.3} ms for each second of sound, {change:+.1} dB");
         fs::write(folder.join(format!("{name}.wav")), wav(&samples))?;
     }
+    let scratches: [(&str, Scratch); 4] = [
+        ("deck_untouched", |_, _| {}),
+        ("deck_held", |at, deck| grabbed(at, deck, |_| 0.)),
+        ("deck_scratched", |at, deck| {
+            grabbed(at, deck, |time| (time * 14.).sin() * 0.25 - 0.25)
+        }),
+        ("deck_wild", |at, deck| {
+            grabbed(at, deck, |time| (time * 6.).sin() * 1.3 - 1.3)
+        }),
+    ];
+    for (name, hand) in scratches {
+        let mut samples = music.clone();
+        let started = Instant::now();
+        render_scratched(&mut samples, RATE, 2, hand);
+        let spent = started.elapsed().as_secs_f64() * 1_000. / SECONDS as f64;
+        println!("{name}: {spent:.3} ms for each second of sound");
+        fs::write(folder.join(format!("{name}.wav")), wav(&samples))?;
+    }
     println!("written to {}", folder.display());
     Ok(())
+}
+
+fn grabbed(at: usize, deck: &mut EffectsWriter, hand: impl Fn(f32) -> f32) {
+    let second = RATE as usize;
+    match at {
+        _ if at == second => deck.grab_deck(),
+        _ if at == second * 15 => deck.release_deck(),
+        _ if at.is_multiple_of(second / 125) => {
+            deck.move_deck(hand(at as f32 / RATE as f32 - 1.));
+        }
+        _ => {}
+    }
 }
 
 fn folder() -> Result<PathBuf> {

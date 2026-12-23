@@ -25,6 +25,7 @@ use std::io::Cursor;
 use std::panic::Location;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 const FILE_PREFIX: &str = "file://";
@@ -1126,6 +1127,21 @@ pub fn cover_palette(url: &str, cx: &App) -> Option<CoverPalette> {
     let resource = resource(url.to_owned());
 
     installed.0.read(cx).tints.get(&resource).copied()
+}
+
+pub fn cover_image(
+    url: &str,
+    size: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> Poll<Option<Arc<RenderImage>>> {
+    let cache = ArtworkCache::entity(cx);
+    let resource = resource(url.to_owned());
+    let edge = sample_edge(size, window);
+    match cache.update(cx, |cache, cx| cache.load_at(&resource, edge, window, cx)) {
+        Some(loaded) => Poll::Ready(loaded.ok()),
+        None => Poll::Pending,
+    }
 }
 
 /// The palette of the cover at `url` without keeping its pixels. A cover the cache has

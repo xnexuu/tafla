@@ -73,6 +73,7 @@ mod unfold;
 mod vacancy;
 mod veil;
 mod view;
+mod vinyl;
 mod visualizer;
 mod wallpaper;
 mod waves;
@@ -80,8 +81,8 @@ mod way_back;
 
 pub use arrow_ring::ArrowRing;
 pub use artwork::{
-    Artwork, Avatar, PREFETCH_REACH, Prefetch, artwork_usage, clear_artwork_cache, cover_palette,
-    marked, prefetch, prefetching, set_artwork_variants,
+    Artwork, Avatar, PREFETCH_REACH, Prefetch, artwork_usage, clear_artwork_cache, cover_image,
+    cover_palette, marked, prefetch, prefetching, set_artwork_variants,
 };
 pub use badge::Badge;
 pub use bar_chart::{BarChart, BarColumn, CHART_CONTEXT};
@@ -185,6 +186,7 @@ pub use unfold::{Cascade, Unfold};
 pub use vacancy::Vacancy;
 pub use veil::{VeilEdge, VeilRamp, effects, veil};
 pub use view::Mode;
+pub use vinyl::{Spun, VINYL_WIDTH, Vinyl};
 pub use visualizer::{Levels, Visualizer, VisualizerStyle};
 pub use wallpaper::{Backed, WALLPAPER_TRANSPARENCY, wallpaper};
 pub use waves::Waves;

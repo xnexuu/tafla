@@ -61,6 +61,7 @@ pub(crate) struct AuditionStage {
     frame: u32,
     mixing: bool,
     late: bool,
+    resting: bool,
     held: [f32; HEARD_CHANNELS],
 }
 
@@ -195,6 +196,7 @@ impl AuditionStage {
             frame: 0,
             mixing: false,
             late: false,
+            resting: false,
             held: [0.; HEARD_CHANNELS],
         }
     }
@@ -227,6 +229,10 @@ impl AuditionStage {
         for ear in self.ways.iter_mut().flat_map(|way| &mut way.ears) {
             ear.rest();
         }
+    }
+
+    pub(crate) fn rest_ears(&mut self, rest: bool) {
+        self.resting = rest;
     }
 
     pub(crate) fn begin(&mut self, late: bool) {
@@ -265,7 +271,7 @@ impl AuditionStage {
                 candidate.begin();
             }
         }
-        if self.listening() {
+        if self.listening() && !self.resting {
             self.frame = self.frame.wrapping_add(1);
             self.measure();
         }
@@ -296,7 +302,7 @@ impl AuditionStage {
                 heard[Pick::First as usize + at] = candidate.process(channel, dry);
             }
         }
-        if channel < HEARD_CHANNELS {
+        if channel < HEARD_CHANNELS && !self.resting {
             for (way, sample) in self.ways.iter_mut().zip(heard) {
                 way.hear(channel, sample);
             }

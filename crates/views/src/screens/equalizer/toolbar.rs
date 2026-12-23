@@ -8,7 +8,7 @@ use ui::{ActiveTheme as _, Button};
 
 use super::EqualizerView;
 
-fn holds(key: &str) -> bool {
+pub(super) fn holds(key: &str) -> bool {
     matches!(key, "space" | "enter")
 }
 
