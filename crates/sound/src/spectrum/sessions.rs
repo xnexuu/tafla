@@ -20,6 +20,7 @@ use super::sides;
 pub(super) use windows::core::Result;
 
 const SEARCH: Duration = Duration::from_millis(500);
+const HUSHED: Duration = Duration::from_secs(2);
 const RECHECK: Duration = Duration::from_secs(5);
 
 struct Apartment;
@@ -82,9 +83,10 @@ impl Meters {
         let Some(process) = process else {
             return [0.; 2];
         };
-        let patience = match self.sounded {
-            true => RECHECK,
-            false => SEARCH,
+        let patience = match (self.sessions.is_empty(), self.sounded) {
+            (true, _) => SEARCH,
+            (false, false) => HUSHED,
+            (false, true) => RECHECK,
         };
         if self
             .searched
