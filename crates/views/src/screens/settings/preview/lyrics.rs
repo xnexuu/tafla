@@ -1,13 +1,13 @@
 //! A few sample lines of lyrics drawn by the lyrics sheet's own renderer the way Now playing
 //! draws them, held still in the middle of a karaoke line so every lyrics setting shows the
-//! moment it changes. The line being sung is in Japanese, so romanization has something to add.
+//! moment it changes.
 
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{Context, Div, Pixels, Render, Window, div};
-use music::{LyricsLine, LyricsWord, RomanizedText, WritingSystem};
+use music::{LyricsLine, LyricsWord};
 use state::{RomanizationScripts, Sonora};
 use ui::{ActiveTheme as _, Theme};
 
@@ -33,15 +33,14 @@ const VERSE_FADE: f32 = 1.25;
 /// How far apart the sample's lines start, and which of them is being sung.
 const SPACING: Duration = Duration::from_secs(4);
 const SUNG_LINE: usize = 2;
-/// The sample's lines by their Fluent keys, and the one in Japanese with its romanization.
+/// The sample's lines by their Fluent keys.
 const SAMPLE: [&str; 5] = [
-    "settings-lyrics-sample-first",
-    "settings-lyrics-sample-second",
-    "settings-lyrics-sample-japanese",
-    "settings-lyrics-sample-fourth",
-    "settings-lyrics-sample-fifth",
+    "settings-lyrics-verse-first",
+    "settings-lyrics-verse-second",
+    "settings-lyrics-verse-sung",
+    "settings-lyrics-verse-fourth",
+    "settings-lyrics-verse-fifth",
 ];
-const ROMANIZED: &str = "settings-lyrics-sample-romanized";
 
 /// The Lyrics page's preview: the sample lines as Now playing draws them at its text size, over
 /// the ambient field while that is on. It never moves, and the field drifting under it draws only
@@ -177,16 +176,11 @@ fn sample() -> Vec<LyricsLine> {
         .map(|(index, key)| {
             let text = i18n::lookup(key, None).to_string();
             let start = SPACING * index as u32;
-            let romanized = (index == SUNG_LINE).then(|| RomanizedText {
-                text: i18n::lookup(ROMANIZED, None).to_string(),
-                writing_system: WritingSystem::Japanese,
-            });
             LyricsLine {
                 start,
                 end: Some(start + SUNG),
                 words: Some(timed(&text, start)),
                 text,
-                romanized,
                 ..Default::default()
             }
         })
