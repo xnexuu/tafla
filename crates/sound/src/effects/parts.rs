@@ -262,6 +262,65 @@ impl Filter {
     }
 }
 
+impl Split {
+    #[inline]
+    pub(super) fn low_shelf(&self, amount: f32) -> Frame {
+        self.shelf(self.low, amount)
+    }
+
+    #[inline]
+    pub(super) fn high_shelf(&self, amount: f32) -> Frame {
+        self.shelf(self.high, amount)
+    }
+
+    #[inline]
+    fn shelf(&self, end: Frame, amount: f32) -> Frame {
+        let bend = amount.sqrt() - 1.;
+        std::array::from_fn(|at| end[at] * (amount - 1.) + self.band[at] * bend)
+    }
+}
+
+const ROOT: (f32, f32) = (38., 115.);
+const OVERTONE: (f32, f32) = (80., 300.);
+const PLAIN: f32 = 0.707;
+
+#[derive(Default)]
+pub(super) struct Overtones {
+    floor: Filter,
+    ceiling: Filter,
+    lift: [Filter; 2],
+    smooth: Filter,
+}
+
+impl Overtones {
+    pub(super) fn tune(&mut self, rate: f32) {
+        self.floor.tune(ROOT.0, PLAIN, rate);
+        self.ceiling.tune(ROOT.1, PLAIN, rate);
+        for lift in &mut self.lift {
+            lift.tune(OVERTONE.0, PLAIN, rate);
+        }
+        self.smooth.tune(OVERTONE.1, PLAIN, rate);
+    }
+
+    #[inline]
+    pub(super) fn of(&mut self, middle: f32) -> f32 {
+        let root = self.floor.split([middle, 0.]).high;
+        let root = self.ceiling.split(root).low;
+        let mut made = [root[0].abs(), 0.];
+        for lift in &mut self.lift {
+            made = lift.split(made).high;
+        }
+        self.smooth.split(made).low[0]
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.floor.reset();
+        self.ceiling.reset();
+        self.lift.iter_mut().for_each(Filter::reset);
+        self.smooth.reset();
+    }
+}
+
 pub(super) struct Orbit {
     sin: f64,
     cos: f64,

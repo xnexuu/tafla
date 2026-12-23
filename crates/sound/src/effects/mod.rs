@@ -94,7 +94,7 @@ impl Effect {
             Self::Reverb => 0.4,
             Self::NextDoor => 0.8,
             Self::LoFi => 0.6,
-            Self::Subwoofer => 0.4,
+            Self::Subwoofer => 0.5,
             Self::NightMode => 0.6,
             Self::Karaoke => 0.9,
             Self::Pump => 0.45,

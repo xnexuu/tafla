@@ -1,8 +1,14 @@
-use super::parts::{Frame, Pole, Sounding, calm, eased, settling};
+use super::parts::{Filter, Frame, Overtones, Pole, Sounding, calm, eased, settling};
 
-const DEEP: f32 = 60.;
-const SHAVED: f32 = 0.45;
-const SLOPE: f32 = 0.6;
+const DEEP: f32 = 105.;
+const SHAVED: f32 = -11.;
+const BRIGHT: f32 = 4_800.;
+const SOFTENED: f32 = -6.;
+const EVEN: f32 = 0.707;
+const STANDING_IN: f32 = 0.55;
+const BETWEEN: f32 = 700.;
+const CLOSER: f32 = 0.45;
+const SLOPE: f32 = 0.72;
 const PRESSED_FROM: f32 = -20.;
 const KNEE: f32 = 16.;
 const BLOCK: f32 = 0.0003;
@@ -14,15 +20,21 @@ const LIFTED: (f32, f32) = (-50., -36.);
 const OPENING: f32 = 0.25;
 const REMEMBERED: f32 = 10.;
 const RESTORED: f32 = 0.9;
-const MOST: f32 = 10.;
+const MOST: f32 = 13.;
 const SPARE: f32 = 1.;
 const LOUDEST: f32 = 16.;
 const NOTHING: f32 = 1e-12;
 
 pub(super) struct NightMode {
-    deep: Pole,
+    deep: Filter,
     shaved: f32,
-    slope: f32,
+    bright: Filter,
+    softened: f32,
+    overtones: Overtones,
+    standing_in: f32,
+    between: Pole,
+    closer: f32,
+    strength: f32,
     hearing: f32,
     heard: f32,
     block: u32,
@@ -47,9 +59,15 @@ pub(super) struct NightMode {
 impl NightMode {
     pub(super) fn new() -> Self {
         Self {
-            deep: Pole::default(),
-            shaved: 0.,
-            slope: 0.,
+            deep: Filter::default(),
+            shaved: 1.,
+            bright: Filter::default(),
+            softened: 1.,
+            overtones: Overtones::default(),
+            standing_in: 0.,
+            between: Pole::default(),
+            closer: 0.,
+            strength: 0.,
             hearing: 1.,
             heard: 0.,
             block: 1,
@@ -79,13 +97,14 @@ impl NightMode {
             false => now.max(self.level - self.fall),
         };
         let usual = decibels(self.before / self.known.max(self.remembering));
-        let pressed = self.slope * over(self.level - usual);
+        let full = SLOPE * over(self.level - usual);
+        let pressed = full * self.strength;
         let share = eased((now - usual - LIFTED.0) / (LIFTED.1 - LIFTED.0));
         self.open += (share - self.open) * self.opening;
 
         let came = self.came / self.block as f32;
         let went = self.went / self.block as f32;
-        let quieted = came * 10f32.powf(-pressed / 10.);
+        let quieted = came * 10f32.powf(-full / 10.);
         self.known += (1. - self.known) * self.remembering;
         self.before = calm(self.before + (came - self.before) * self.remembering);
         self.after = calm(self.after + (quieted - self.after) * self.remembering);
@@ -95,7 +114,7 @@ impl NightMode {
             true => (self.saved as f32 / (self.before * self.spare)).clamp(0., 1.),
             false => 0.,
         };
-        let lift = (lost * RESTORED).clamp(0., MOST) * self.open * afforded;
+        let lift = (lost * RESTORED).clamp(0., MOST) * self.strength * self.open * afforded;
 
         let wanted = 10f32.powf((lift - pressed) / 20.);
         self.step = (wanted - self.gain) / self.block as f32;
@@ -105,9 +124,26 @@ impl NightMode {
     }
 }
 
+impl NightMode {
+    #[inline]
+    fn mellowed(&mut self, frame: Frame) -> Frame {
+        let middle = (frame[0] + frame[1]) / 2.;
+        let side = (frame[0] - frame[1]) / 2.;
+        let side = side - self.between.low([side, 0.])[0] * self.closer;
+        let near = [middle + side, middle - side];
+        let deep = self.deep.split(near).low_shelf(self.shaved);
+        let bright = self.bright.split(near).high_shelf(self.softened);
+        let stand_in = self.overtones.of(middle) * self.standing_in;
+        std::array::from_fn(|at| near[at] + deep[at] + bright[at] + stand_in)
+    }
+}
+
 impl Sounding for NightMode {
     fn set_rate(&mut self, rate: f32) {
-        self.deep.tune(DEEP, rate);
+        self.deep.tune(DEEP, EVEN, rate);
+        self.bright.tune(BRIGHT, EVEN, rate);
+        self.overtones.tune(rate);
+        self.between.tune(BETWEEN, rate);
         self.hearing = settling(HEARING, rate);
         self.block = (BLOCK * rate).round().max(1.) as u32;
         self.left = self.block;
@@ -120,14 +156,16 @@ impl Sounding for NightMode {
     }
 
     fn tune(&mut self, strength: f32) {
-        self.slope = SLOPE * strength;
-        self.shaved = SHAVED * strength;
+        self.strength = strength;
+        self.shaved = 10f32.powf(SHAVED * strength / 20.);
+        self.softened = 10f32.powf(SOFTENED * strength / 20.);
+        self.standing_in = STANDING_IN * strength;
+        self.closer = CLOSER * strength;
     }
 
     #[inline]
     fn process(&mut self, frame: Frame) -> Frame {
-        let deep = self.deep.low(frame);
-        let kept: Frame = std::array::from_fn(|at| frame[at] - deep[at] * self.shaved);
+        let kept = self.mellowed(frame);
         let louder = (kept[0] * kept[0]).max(kept[1] * kept[1]).min(LOUDEST);
         self.heard = calm(self.heard + (louder - self.heard) * self.hearing);
         self.gain += self.step;
@@ -143,6 +181,9 @@ impl Sounding for NightMode {
 
     fn reset(&mut self) {
         self.deep.reset();
+        self.bright.reset();
+        self.overtones.reset();
+        self.between.reset();
         self.heard = 0.;
         self.left = self.block;
         self.level = QUIETEST;
@@ -177,7 +218,7 @@ fn over(level: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{RATES, decibels, noise, only, power};
+    use super::super::tests::{RATES, channel, decibels, noise, only, power, sine, tone};
     use super::super::{Effect, render};
 
     #[test]
@@ -215,6 +256,26 @@ mod tests {
                 assert!(late(&wet, 4) <= late(&dry, 4), "the hiss came up");
                 assert!(power(&wet) <= power(&dry));
             }
+        }
+    }
+
+    #[test]
+    fn deep_bass_and_sharp_treble_soften_while_voices_stay() {
+        for rate in RATES {
+            let change = |hz: f32| {
+                let mut wet = sine(rate, hz, 0.02, 3.);
+                render(&mut wet, rate, 2, only(Effect::NightMode, 1.));
+                let late = channel(&wet, 0).split_off(rate as usize * 2);
+                2. * decibels(tone(&late, rate, hz) / 0.02)
+            };
+            let voice = change(900.);
+            assert!(change(45.) < voice - 7., "{rate} Hz: {}", change(45.));
+            assert!(
+                change(11_000.) < voice - 4.,
+                "{rate} Hz: {}",
+                change(11_000.)
+            );
+            assert!(voice.abs() < 2., "{rate} Hz: {voice}");
         }
     }
 
