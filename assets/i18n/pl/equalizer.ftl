@@ -24,6 +24,7 @@ equalizer-effect-karaoke = Karaoke
 equalizer-effect-karaoke-detail = Ścisza wokal, w jednych piosenkach lepiej, w innych gorzej
 equalizer-effect-pump = Pompa
 equalizer-effect-pump-detail = Muzyka przygasa z każdą stopą, jak w klubie
+equalizer-effects-off = Wyłącz wszystkie
 equalizer-knob = Pokrętło DJ-a
 equalizer-knob-detail = Przeciągnij w lewo, żeby stłumić muzykę, w prawo, żeby ją odchudzić
 equalizer-knob-muffled = Stłumiona

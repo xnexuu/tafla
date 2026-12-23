@@ -62,6 +62,17 @@ impl Effects {
         self.writer.engaged()
     }
 
+    pub fn idle(&self) -> bool {
+        self.on_count() == 0 && !self.parked
+    }
+
+    pub fn turn_all_off(&mut self, cx: &mut Context<Self>) {
+        let off = self.doses().map(|dose| Dose::new(false, dose.strength()));
+        self.writer.set_all(off);
+        self.save(cx);
+        self.centre_knob(cx);
+    }
+
     pub fn knob(&self) -> f32 {
         self.writer.knob()
     }

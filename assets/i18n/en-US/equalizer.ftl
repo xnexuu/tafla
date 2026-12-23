@@ -22,6 +22,7 @@ equalizer-effect-karaoke = Karaoke
 equalizer-effect-karaoke-detail = Turns the singer down, better in some songs than in others
 equalizer-effect-pump = Pump
 equalizer-effect-pump-detail = The music ducks with every kick, like in a club
+equalizer-effects-off = Turn all off
 equalizer-knob = DJ knob
 equalizer-knob-detail = Drag left to muffle the music, right to thin it out
 equalizer-knob-muffled = Muffled
