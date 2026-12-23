@@ -26,7 +26,10 @@ plutil -lint "$APP/Contents/Info.plist"
 
 codesign --force --sign - "$APP"
 codesign --verify --strict --verbose=2 "$APP"
-"$APP/Contents/MacOS/tafla" --version | grep -F "$VERSION"
+test "$(lipo -archs "$APP/Contents/MacOS/tafla")" = arm64
+if [ "$(uname -m)" = arm64 ]; then
+  "$APP/Contents/MacOS/tafla" --version | grep -F "$VERSION"
+fi
 
 ln -s /Applications "$WORK/image/Applications"
 MEGABYTES="$(du -ms "$WORK/image" | cut -f1)"

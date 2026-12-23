@@ -15,8 +15,8 @@ bash "$ROOT/scripts/install-licenses.sh" "$WORK/licenses"
 printf '{"version":"%s","channel":"stable"}' "$1" > "$WORK/build.json"
 
 SONORA_VERSION="$1"
-SONORA_EXE="$(cygpath -w "$2")"
-SONORA_DIST="$(cygpath -w "$OUT")"
+SONORA_EXE="$(cygpath -aw "$2")"
+SONORA_DIST="$(cygpath -aw "$OUT")"
 SONORA_BUILD_METADATA="$(cygpath -w "$WORK/build.json")"
 SONORA_LICENSES="$(cygpath -w "$WORK/licenses")"
 SONORA_ARCH=x64compatible
