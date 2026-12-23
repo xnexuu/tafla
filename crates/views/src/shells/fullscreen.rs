@@ -100,6 +100,7 @@ const VISUALIZER_MIN: f32 = 160.;
 const VEIL: f32 = 0.34;
 const UNDER_LYRICS: f32 = 0.24;
 const UNDER_COVER: f32 = 0.18;
+const BASELINE: Pixels = px(5.);
 /// How hard that band blurs what passes under it. The settings header has flat page under it
 /// and gets by on a pixel; a bar of the visualizer is a hard edge and needs a real radius
 /// before it stops reading through the text over it.
@@ -2051,11 +2052,15 @@ impl Render for FullscreenView {
             let changed = self
                 .spectrum
                 .update(cx, |spectrum, _| spectrum.set_look(look));
+            let sunk = match split {
+                true => BASELINE,
+                false => Pixels::ZERO,
+            };
             let place = StyleRefinement::default()
                 .absolute()
                 .left_0()
                 .w(span)
-                .bottom_0()
+                .bottom(-sunk)
                 .h(visualizer_max);
             // A spectrum whose look changed is drawn along with the player this frame, and
             // otherwise replays or, as its levels move, draws alone.
@@ -2064,7 +2069,7 @@ impl Render for FullscreenView {
                     .absolute()
                     .left_0()
                     .w(span)
-                    .bottom_0()
+                    .bottom(-sunk)
                     .h(visualizer_max)
                     .child(self.spectrum.clone())
                     .into_any_element(),
