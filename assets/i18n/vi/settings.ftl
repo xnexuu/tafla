@@ -491,10 +491,6 @@ settings-license = Giấy phép
 settings-license-detail = Giấy phép Công cộng GNU phiên bản 3 trở lên
 settings-source = Mã nguồn
 settings-source-detail = Mã nguồn tương ứng của bản dựng này
-settings-team = Nhóm
-settings-role-lead-maintainer = Người duy trì chính
-settings-role-maintainer = Người duy trì
-settings-role-contributor = Người đóng góp
 settings-notice = Bản quyền © 2026 Những người đóng góp cho Sonora. Sonora hoàn toàn không đi kèm bất kỳ bảo hành nào. Đây là phần mềm tự do và bạn được phép phân phối lại theo các điều khoản của Giấy phép Công cộng GNU phiên bản 3 trở lên. Sonora là ứng dụng khách không chính thức.
 
 # themes

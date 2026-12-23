@@ -494,10 +494,6 @@ settings-license = Licença
 settings-license-detail = GNU General Public License versão 3 ou posterior
 settings-source = Código-fonte
 settings-source-detail = O código-fonte correspondente a esta compilação
-settings-team = Equipe
-settings-role-lead-maintainer = Mantenedor Principal
-settings-role-maintainer = Mantenedor
-settings-role-contributor = Contribuidor
 settings-notice = Copyright © 2026 Contribuidores do Sonora. O Sonora é distribuído com ABSOLUTAMENTE NENHUMA GARANTIA. É um software livre, e você pode redistribuí-lo sob os termos da GNU General Public License versão 3 ou posterior. O Sonora é um cliente não oficial.
 
 # themes

@@ -603,18 +603,9 @@ settings-license = Licencja
 settings-license-detail = GNU General Public License w wersji 3 lub nowszej
 settings-source = Kod źródłowy
 settings-source-detail = Kod źródłowy odpowiadający temu wydaniu
-settings-team = Zespół
-settings-role-lead-maintainer = Główny developer
-settings-role-maintainer = Developer
-settings-role-contributor = Współtwórca
-settings-team-others = { $count ->
-    [one] i { $count } inny współtwórca
-    [few] i { $count } innych współtwórców
-    [many] i { $count } innych współtwórców
-   *[other] i { $count } innych współtwórców
-}
-settings-ai = Zobacz, jak używamy AI przy tworzeniu aplikacji
-settings-notice = Copyright © 2026 Tafla Contributors. Tafla jest dostarczana bez żadnej gwarancji. To wolne oprogramowanie, które możesz rozpowszechniać na warunkach GNU General Public License w wersji 3 lub nowszej. Tafla jest nieoficjalnym klientem.
+settings-team = Autor
+settings-origin = Na podstawie Sonory
+settings-notice = Copyright © 2026 Sonora Contributors, xNexu. Tafla to zmieniona wersja Sonory. Tafla jest dostarczana bez żadnej gwarancji. To wolne oprogramowanie, które możesz rozpowszechniać na warunkach GNU General Public License w wersji 3 lub nowszej. Tafla jest nieoficjalnym klientem.
 
 # themes
 theme-system = Systemowy

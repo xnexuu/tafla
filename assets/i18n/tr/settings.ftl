@@ -525,17 +525,8 @@ settings-license = Lisans
 settings-license-detail = GNU Genel Kamu Lisansı sürüm 3 ya da sonrası
 settings-source = Kaynak kodu
 settings-source-detail = Bu yapıya karşılık gelen kaynak
-settings-team = Ekip
-settings-role-lead-maintainer = Baş Bakımcı
-settings-role-maintainer = Bakımcı
-settings-role-contributor = Katkıda Bulunan
 # Under the team, beside the faces of a few of them.
-settings-team-others = { $count ->
-    [one] ve bir katkıda bulunan daha
-   *[other] ve { $count } katkıda bulunan daha
-}
 # Under the team, a link to the page about how the project uses AI tools.
-settings-ai = Geliştirmede yapay zekâyı nasıl kullandığımızı öğren
 settings-notice = Copyright © 2026 Sonora Contributors. Sonora kesinlikle hiçbir garanti vermez. Bu özgür bir yazılımdır ve GNU Genel Kamu Lisansı sürüm 3 ya da sonrasının koşulları altında yeniden dağıtabilirsin. Sonora resmi olmayan bir istemcidir.
 
 # themes

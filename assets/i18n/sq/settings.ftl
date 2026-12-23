@@ -494,10 +494,6 @@ settings-license = Licenca
 settings-license-detail = GNU General Public License version 3 ose më vonë
 settings-source = Kodi burimor
 settings-source-detail = Burimi përkatës për këtë ndërtim
-settings-team = Ekipi
-settings-role-lead-maintainer = Mirëmbajtës kryesor
-settings-role-maintainer = Mirëmbajtës
-settings-role-contributor = Kontribues
 settings-notice = Copyright © 2026 Sonora Contributors. Sonora vjen pa asnjë garanci. Është softuer i lirë, dhe mund ta rishpërndash sipas kushteve të GNU General Public License version 3 ose më vonë. Sonora është një klient jozyrtar.
 
 # themes

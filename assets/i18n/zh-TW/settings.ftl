@@ -505,10 +505,6 @@ settings-license = 授權條款
 settings-license-detail = GNU 通用公共授權條款第 3 版或更新版本
 settings-source = 原始碼
 settings-source-detail = 此建置對應的原始碼
-settings-team = 團隊
-settings-role-lead-maintainer = 首席維護者
-settings-role-maintainer = 維護者
-settings-role-contributor = 貢獻者
 settings-notice = 著作權所有 © 2026 Sonora 貢獻者。Sonora 不提供任何擔保。這是自由軟體，你可以依據 GNU 通用公共授權條款第 3 版或更新版本的條款重新散布。Sonora 是非官方用戶端。
 
 # themes
@@ -609,10 +605,6 @@ settings-provider-plan-refused = 使用中 · 需要付費方案
 settings-update-metadata = 更新中繼資料
 settings-update-metadata-tooltip = 僅更新修改日期已變更的歌曲
 settings-rescan-tooltip = 重新掃描整個音樂資料庫
-settings-team-others = { $count ->
-   *[other] 以及其他 { $count } 位貢獻者
-}
-settings-ai = 瞭解我們如何在開發中使用 AI
 settings-radio-stations = 電台
 settings-radio-stations-detail = 透過串流網址收聽網路電台。新增後，側邊列就會顯示電台頁面
 settings-radio-stations-none = 尚未新增電台

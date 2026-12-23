@@ -497,14 +497,6 @@ settings-license = Llicència
 settings-license-detail = Llicència Pública General de GNU, versió 3 o posterior
 settings-source = Codi font
 settings-source-detail = Codi font corresponent a aquesta compilació
-settings-team = Fet amb ❤️ per
-settings-role-lead-maintainer = Responsable principal del manteniment
-settings-role-maintainer = Responsable del manteniment
-settings-role-contributor = Col·laborador
-settings-team-others = { $count ->
-    [one] i { $count } col·laborador més
-   *[other] i { $count } col·laboradors més
-}
 settings-notice = Copyright © 2026, col·laboradors de Sonora. Sonora es proporciona sense cap garantia. És programari lliure i el pots redistribuir d'acord amb les condicions de la Llicència Pública General de GNU, versió 3 o posterior. Sonora és una aplicació no oficial.
 
 # themes

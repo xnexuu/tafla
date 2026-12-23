@@ -528,17 +528,8 @@ settings-license = مجوز
 settings-license-detail = مجوز عمومی گنو نسخه ۳ یا جدیدتر
 settings-source = کد منبع
 settings-source-detail = کد منبع متناظر با این ساخت
-settings-team = ساخته‌شده با ❤️ توسط
-settings-role-lead-maintainer = نگهدارنده اصلی
-settings-role-maintainer = نگهدارنده
-settings-role-contributor = مشارکت‌کننده
 # Under the team, beside the faces of a few of them.
-settings-team-others = { $count ->
-    [one] و { $count } مشارکت‌کننده دیگر
-   *[other] و { $count } مشارکت‌کننده دیگر
-}
 # Under the team, a link to the page about how the project uses AI tools.
-settings-ai = بیشتر بدانید که در توسعه چگونه از هوش مصنوعی استفاده می‌کنیم
 settings-notice = حق نشر © ۲۰۲۶ مشارکت‌کنندگان Sonora. Sonora هیچ ضمانتی ندارد. این نرم‌افزار آزاد است و می‌توانید آن را تحت شرایط مجوز عمومی گنو نسخه ۳ یا جدیدتر بازنشر کنید. Sonora یک کلاینت غیررسمی است.
 
 # themes

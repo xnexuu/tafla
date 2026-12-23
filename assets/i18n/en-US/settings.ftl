@@ -597,18 +597,11 @@ settings-license = License
 settings-license-detail = GNU General Public License version 3 or later
 settings-source = Source code
 settings-source-detail = The corresponding source for this build
-settings-team = Built with ❤️ by
-settings-role-lead-maintainer = Lead Maintainer
-settings-role-maintainer = Maintainer
-settings-role-contributor = Contributor
+settings-team = Made by
+settings-origin = Based on Sonora
 # Under the team, beside the faces of a few of them.
-settings-team-others = { $count ->
-    [one] and { $count } other contributor
-   *[other] and { $count } other contributors
-}
 # Under the team, a link to the page about how the project uses AI tools.
-settings-ai = Learn how we use AI in development
-settings-notice = Copyright © 2026 Tafla Contributors. Tafla comes with absolutely no warranty. It is free software, and you are welcome to redistribute it under the terms of the GNU General Public License version 3 or later. Tafla is an unofficial client.
+settings-notice = Copyright © 2026 Sonora Contributors, xNexu. Tafla is a modified version of Sonora. Tafla comes with absolutely no warranty. It is free software, and you are welcome to redistribute it under the terms of the GNU General Public License version 3 or later. Tafla is an unofficial client.
 
 # themes
 theme-system = System

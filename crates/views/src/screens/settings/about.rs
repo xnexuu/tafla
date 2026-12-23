@@ -3,9 +3,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, img, px};
+use gpui::{AnyElement, App, Context, FontWeight, SharedString, Window, div, img};
 use i18n::t;
-use state::{Contributor, Contributors, UpdateState};
+use state::UpdateState;
 use ui::{ActiveTheme as _, Avatar, Button, Glowing as _, Label, Switch, Text};
 
 use super::rows::Row;
@@ -22,58 +22,10 @@ const APP_ICON: &str = "brand/sonora.svg";
 const AVATAR: f32 = 1.2;
 const LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 const SOURCE_URL: &str = "https://github.com/xnexuu/tafla";
-const CONTRIBUTORS_URL: &str = "https://github.com/sonorahq/sonora/graphs/contributors";
-const AI_URL: &str = "https://sonorahq.org/docs/ai";
-/// How many faces stand for the contributors outside the team.
-const FACES: usize = 6;
-/// How large a face in the stack of other contributors draws, as a share of a list thumbnail.
-const FACE: f32 = 0.6;
-/// How far each face in that stack tucks under the one before it, as a share of its size.
-const FACE_OVERLAP: f32 = 0.3;
-
-#[derive(Clone, Copy)]
-struct Member {
-    login: &'static str,
-    avatar: &'static str,
-    profile: &'static str,
-    role: Role,
-}
-
-#[derive(Clone, Copy)]
-enum Role {
-    LeadMaintainer,
-    Maintainer,
-    Contributor,
-}
-
-impl Role {
-    fn label(self) -> SharedString {
-        match self {
-            Self::LeadMaintainer => t!("settings-role-lead-maintainer"),
-            Self::Maintainer => t!("settings-role-maintainer"),
-            Self::Contributor => t!("settings-role-contributor"),
-        }
-    }
-}
-
-macro_rules! member {
-    ($login:literal, $role:expr) => {
-        Member {
-            login: $login,
-            avatar: concat!("https://github.com/", $login, ".png"),
-            profile: concat!("https://github.com/", $login),
-            role: $role,
-        }
-    };
-}
-
-const MEMBERS: [Member; 5] = [
-    member!("nolight132", Role::LeadMaintainer),
-    member!("zxsleebu", Role::Maintainer),
-    member!("fx-got", Role::Maintainer),
-    member!("Makakashan", Role::Contributor),
-    member!("imizgun", Role::Contributor),
-];
+const ORIGIN_URL: &str = "https://github.com/sonorahq/sonora";
+const AUTHOR: &str = "xNexu";
+const AUTHOR_URL: &str = "https://github.com/xnexuu";
+const AUTHOR_AVATAR: &str = "https://github.com/xnexuu.png";
 
 impl SettingsView {
     pub(super) fn about_groups(&self) -> Vec<Group> {
@@ -257,138 +209,33 @@ impl SettingsView {
             .child(t!("settings-notice"))
     }
 
-    /// The people behind Sonora in one row beside the name of the list, each an avatar over
-    /// their login that asks before opening their GitHub profile. Their roles are left to screen
-    /// readers, which hear them as each link's description. Everyone else who contributed is
-    /// counted under them once GitHub has named them, which the first showing asks it for.
     pub(super) fn team(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        self.contributors
-            .update(cx, |contributors, cx| contributors.want(cx));
-        let others = others(self.contributors.read(cx), cx);
         let theme = *cx.theme();
         let heading = Label::new(t!("settings-team"))
             .eyebrow()
             .flex_1()
             .min_w_0()
             .heading("settings-team", 2);
-
-        let members = div()
-            .grid()
-            .grid_cols(MEMBERS.len() as u16)
-            .gap_1()
-            .children(MEMBERS.into_iter().enumerate().map(|(index, member)| {
-                div()
-                    .id(("team-member", index))
-                    .role(gpui::accesskit::Role::Link)
-                    .aria_label(member.login)
-                    .aria_description(member.role.label())
-                    .aria_position_in_set(index + 1)
-                    .aria_size_of_set(MEMBERS.len())
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_2()
-                    .py_2()
-                    .px_1()
-                    .rounded(theme.radius)
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| Confirm::website(member.profile, cx))
-                    .child(Avatar::new(Some(member.avatar)).size(theme.metrics.thumb * AVATAR))
-                    .child(
-                        div()
-                            .max_w_full()
-                            .truncate()
-                            .text_size(theme.text(Text::Small))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(ui::ClippedText::new("login", member.login)),
-                    )
-                    .glowed(theme.secondary_hover)
-            }));
         Beside::new(
             div()
                 .flex()
                 .flex_col()
+                .items_center()
                 .gap_4()
-                .child(members)
-                .when_some(others, |body, others| {
-                    body.child(div().flex().justify_center().child(others))
-                })
+                .child(author(cx))
                 .child(
-                    div().flex().justify_center().child(
-                        Button::new("settings-ai")
-                            .ghost()
-                            .small()
-                            .tint(theme.muted_foreground)
-                            .label(t!("settings-ai"))
-                            .trailing("icons/external-link.svg")
-                            .on_click(|_, _, cx| Confirm::website(AI_URL, cx)),
-                    ),
+                    Button::new("settings-origin")
+                        .ghost()
+                        .small()
+                        .tint(theme.muted_foreground)
+                        .label(t!("settings-origin"))
+                        .trailing("icons/external-link.svg")
+                        .on_click(|_, _, cx| Confirm::website(ORIGIN_URL, cx)),
                 ),
         )
         .label(heading)
         .indent(true)
     }
-}
-
-/// The faces of the latest contributors outside the team beside a count of all of them, or
-/// `None` while GitHub has named nobody. The whole pill asks before opening the contributors
-/// graph on GitHub, and it turns square with square corners.
-fn others(contributors: &Contributors, cx: &Context<SettingsView>) -> Option<impl IntoElement> {
-    let outside = |person: &&Contributor| {
-        !MEMBERS
-            .iter()
-            .any(|member| member.login.eq_ignore_ascii_case(&person.login))
-    };
-    let count = contributors.people().iter().filter(outside).count();
-    if count == 0 {
-        return None;
-    }
-    let theme = *cx.theme();
-    let caption = t!("settings-team-others", count = count);
-    let size = theme.metrics.thumb * FACE;
-
-    let faces = div().flex().children(
-        contributors
-            .latest()
-            .filter(outside)
-            .take(FACES)
-            .enumerate()
-            .map(move |(index, person)| {
-                div()
-                    .when(index > 0, |face| face.ml(-size * FACE_OVERLAP))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(theme.background)
-                    .child(Avatar::new(Some(person.avatar.clone())).size(size))
-            }),
-    );
-
-    let pill = div()
-        .id("settings-team-others")
-        .role(gpui::accesskit::Role::Link)
-        .aria_label(caption.clone())
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_3()
-        .py_1p5()
-        .when_else(
-            theme.radius == px(0.),
-            |pill| pill.rounded_none(),
-            |pill| pill.rounded_full(),
-        )
-        .cursor_pointer()
-        .on_click(|_, _, cx| Confirm::website(CONTRIBUTORS_URL, cx))
-        .child(faces)
-        .child(
-            div()
-                .text_color(theme.muted_foreground)
-                .text_size(theme.text(Text::Small))
-                .child(caption),
-        )
-        .glowed(theme.secondary_hover);
-    Some(pill)
 }
 
 /// Notepad on Windows refuses a file that Sonora still writes to, so the button opens a copy.
@@ -397,4 +244,28 @@ fn snapshot(log: &Path) -> io::Result<PathBuf> {
     let copy = log.with_file_name("sonora.copy.log");
     io::copy(&mut File::open(log)?, &mut File::create(&copy)?)?;
     Ok(copy)
+}
+
+fn author(cx: &App) -> impl IntoElement {
+    let theme = *cx.theme();
+    div()
+        .id("settings-author")
+        .role(gpui::accesskit::Role::Link)
+        .aria_label(AUTHOR)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .py_2()
+        .px_4()
+        .rounded(theme.radius)
+        .cursor_pointer()
+        .on_click(|_, _, cx| Confirm::website(AUTHOR_URL, cx))
+        .child(Avatar::new(Some(AUTHOR_AVATAR)).size(theme.metrics.thumb * AVATAR))
+        .child(
+            Label::new(AUTHOR)
+                .text_size(theme.text(Text::Small))
+                .font_weight(FontWeight::MEDIUM),
+        )
+        .glowed(theme.secondary_hover)
 }

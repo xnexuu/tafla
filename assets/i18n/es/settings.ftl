@@ -522,16 +522,7 @@ settings-license = Licencia
 settings-license-detail = Licencia Pública General de GNU, versión 3 o posterior
 settings-source = Código fuente
 settings-source-detail = El código fuente correspondiente a esta compilación
-settings-team = Hecho con ❤️ por
-settings-role-lead-maintainer = Responsable principal
-settings-role-maintainer = Responsable
-settings-role-contributor = Colaborador
 # Under the team, beside the faces of a few of them.
-settings-team-others = { $count ->
-    [one] y { $count } colaborador más
-   *[other] y { $count } colaboradores más
-}
-settings-ai = Conoce cómo usamos la IA en el desarrollo
 settings-notice = Copyright © 2026 Sonora Contributors. Sonora se distribuye sin ninguna garantía. Es software libre y puedes redistribuirlo según los términos de la Licencia Pública General de GNU, versión 3 o posterior. Sonora es un cliente no oficial.
 
 # themes

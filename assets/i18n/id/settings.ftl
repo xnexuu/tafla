@@ -491,10 +491,6 @@ settings-license = Lisensi
 settings-license-detail = GNU General Public License versi 3 atau yang lebih baru
 settings-source = Kode sumber
 settings-source-detail = Sumber kode yang sesuai untuk build ini
-settings-team = Tim
-settings-role-lead-maintainer = Pemelihara Utama
-settings-role-maintainer = Pemelihara
-settings-role-contributor = Kontributor
 settings-notice = Hak cipta © 2026 Sonora Contributors. Sonora hadir tanpa jaminan apa pun. Ini adalah perangkat lunak bebas, dan Anda dipersilakan untuk mendistribusikannya kembali sesuai dengan ketentuan GNU General Public License versi 3 atau yang lebih baru. Sonora adalah klien tidak resmi.
 
 # themes
@@ -582,9 +578,6 @@ settings-space-used = Ruang terpakai
 settings-update-metadata = Perbarui metadata
 settings-update-metadata-tooltip = Hanya memperbarui lagu yang tanggal diubahnya telah berubah
 settings-rescan-tooltip = Pindai ulang koleksi secara penuh
-settings-team-others = { $count ->
-   *[other] dan { $count } kontributor lainnya
-}
 settings-radio-stations = Stasiun radio
 settings-radio-stations-detail = Radio internet yang dapat didengarkan melalui alamat streaming-nya. Setelah ditambahkan, Radio akan tampil di bilah sisi
 settings-radio-stations-none = Belum ada stasiun
@@ -605,7 +598,6 @@ soloist-signing-in = Masuk dengan Soloist ke akun Spotify Anda…
 settings-discord-cover-official = Gunakan server sampul resmi
 settings-discord-cover-server-hint = https://covers.example.com
 settings-provider-plan-refused = Sedang digunakan · Memerlukan paket berbayar
-settings-ai = Pelajari cara kami menggunakan AI dalam pengembangan
 
 keybind-open-home = Buka Beranda
 
