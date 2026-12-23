@@ -507,3 +507,55 @@ impl RenderOnce for Tabs {
         tabs
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Bounds, Render, TestAppContext, size};
+
+    use super::*;
+    use crate::Theme;
+
+    const PAGE: Pixels = px(640.);
+
+    struct Page(Rc<Cell<Vec<Bounds<Pixels>>>>);
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let seen = self.0.clone();
+            let segment = |id: &'static str| Button::new(id).label(id).small().ghost();
+            div().w(PAGE).flex().flex_col().child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .on_children_prepainted(move |bounds, _, _| seen.set(bounds))
+                    .child(
+                        TabBar::new("tabs")
+                            .items([segment("one"), segment("two")])
+                            .flex_none()
+                            .max_w_full(),
+                    )
+                    .child(div().flex_none().ml_auto().child(segment("side"))),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_capped_bar_hugs_its_segments_beside_a_button(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Theme::dark()));
+        let seen = Rc::new(Cell::new(Vec::new()));
+        let bounds = seen.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Page(bounds));
+        cx.simulate_resize(size(px(900.), px(600.)));
+        cx.run_until_parked();
+        let seen = seen.take();
+        let [bar, side] = seen[..] else {
+            panic!("the row drew {} children", seen.len());
+        };
+        assert!(bar.size.width > px(20.), "{bar:?}");
+        assert!(bar.size.width < PAGE / 2., "{bar:?}");
+        assert_eq!(side.right(), PAGE);
+        assert!(side.top() < bar.bottom() && side.left() > bar.right());
+    }
+}

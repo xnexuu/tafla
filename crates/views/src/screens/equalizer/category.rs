@@ -78,6 +78,7 @@ impl EqualizerView {
         TabBar::new("equalizer-categories")
             .name(t!("equalizer-categories"))
             .items(segments)
+            .flex_none()
             .max_w_full()
             .into_any_element()
     }

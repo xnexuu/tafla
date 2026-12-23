@@ -1037,10 +1037,9 @@ impl Render for EqualizerView {
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .justify_between()
                             .gap_2()
                             .child(self.categories(cx))
-                            .child(self.compare_button(cx)),
+                            .child(div().flex_none().ml_auto().child(self.compare_button(cx))),
                     )
                     .when(sound, |this| this.child(self.sound_tools(cx)))
                     .child(simple),
