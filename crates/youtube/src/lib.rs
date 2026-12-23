@@ -594,6 +594,7 @@ impl MusicProvider for YouTubeProvider {
             domain: COOKIE_DOMAIN,
             proof: auth::PROOF,
             agent: None,
+            engine_agent: false,
             style: None,
         })
     }

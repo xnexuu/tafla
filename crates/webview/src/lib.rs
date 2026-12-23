@@ -66,6 +66,7 @@ pub struct Target {
     /// needs one that matches the engine the backend drives. A scripted window without one
     /// presents the engine's own agent.
     pub agent: Option<String>,
+    pub engine_agent: bool,
     /// Javascript to run in every page the window loads, before the page's own scripts. A window
     /// with one is a scripted window, which keeps the engine's own agent unless `agent` names
     /// one.

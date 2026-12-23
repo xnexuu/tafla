@@ -576,7 +576,7 @@ impl SoundCloudClient {
             domain: "captcha-delivery.com".to_owned(),
             proof: PASSED.to_owned(),
             script: Some(BRIDGE.to_owned()),
-            agent: Some(auth::AGENT.to_owned()),
+            agent: (!cfg!(windows)).then(|| auth::AGENT.to_owned()),
             provider: "SoundCloud",
         };
         let Some(header) = music::challenge::pass(challenge).await else {

@@ -60,7 +60,7 @@ impl Window {
             &target.url,
             target.script.clone(),
             crate::styling(target),
-            target.agent.clone(),
+            Agent::of(target),
             Rc::downgrade(&browser),
         );
         if let Err(error) = begun {
@@ -197,13 +197,33 @@ impl Drop for Window {
     }
 }
 
+/// The user agent a window presents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Agent {
+    /// The runtime's own. A scripted page keeps it, since Google's attestation checks the agent
+    /// against the engine, and a rewritten one gets tokens the stream host refuses.
+    Engine,
+    Browser,
+    Named(String),
+}
+
+impl Agent {
+    fn of(target: &Target) -> Self {
+        match &target.agent {
+            Some(agent) => Self::Named(agent.clone()),
+            None if target.engine_agent || target.script.is_some() => Self::Engine,
+            None => Self::Browser,
+        }
+    }
+}
+
 /// Starts WebView2 without pumping a nested message loop inside GPUI's click handler.
 fn begin_environment(
     hwnd: HWND,
     url: &str,
     script: Option<String>,
     style: Option<String>,
-    agent: Option<String>,
+    agent: Agent,
     browser: Weak<RefCell<Option<Browser>>>,
 ) -> Result<()> {
     let url = url.to_string();
@@ -253,7 +273,7 @@ fn begin_controller(
     url: String,
     script: Option<String>,
     style: Option<String>,
-    agent: Option<String>,
+    agent: Agent,
     browser: Weak<RefCell<Option<Browser>>>,
 ) -> Result<()> {
     let environment = environment
@@ -280,7 +300,7 @@ fn begin_controller(
                         &url,
                         script.as_deref(),
                         style.as_deref(),
-                        agent.as_deref(),
+                        &agent,
                         &browser,
                     )
                 });
@@ -301,7 +321,7 @@ fn finish_controller(
     url: &str,
     script: Option<&str>,
     style: Option<&str>,
-    agent: Option<&str>,
+    agent: &Agent,
     browser: &Weak<RefCell<Option<Browser>>>,
 ) -> Result<()> {
     let Some(browser) = browser.upgrade() else {
@@ -314,17 +334,14 @@ fn finish_controller(
     }
 
     let view = unsafe { controller.CoreWebView2() }.context("cannot open the sign-in webview")?;
-    // A scripted page keeps the runtime's own agent unless the target names one. Google's
-    // attestation checks the agent against the engine, and a rewritten one gets tokens the
-    // stream host refuses.
-    if agent.is_some() || script.is_none() {
+    if *agent != Agent::Engine {
         let settings = unsafe { view.Settings() }.context("cannot read webview settings")?;
         let settings = settings
             .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2>()
             .context("the installed WebView2 runtime cannot set a user agent")?;
         let user_agent = match agent {
-            Some(agent) => wide(agent),
-            None => browser_user_agent(&settings)?,
+            Agent::Named(agent) => wide(agent),
+            _ => browser_user_agent(&settings)?,
         };
         unsafe { settings.SetUserAgent(PCWSTR(user_agent.as_ptr())) }
             .context("cannot set the sign-in user agent")?;

@@ -82,6 +82,7 @@ impl Challenges {
             proof: vec![challenge.proof],
             title: t!("challenge-window-title", provider = challenge.provider).to_string(),
             agent: challenge.agent,
+            engine_agent: false,
             script: challenge.script,
             style: None,
             shown: true,

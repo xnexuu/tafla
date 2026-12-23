@@ -1239,6 +1239,7 @@ impl Session {
             proof: sign_in.proof.iter().map(ToString::to_string).collect(),
             title: t!("login-choose-title", provider = provider.name()).to_string(),
             agent: sign_in.agent.map(str::to_owned),
+            engine_agent: sign_in.engine_agent,
             script: None,
             style: sign_in.style.map(str::to_owned),
             shown: true,
@@ -1311,6 +1312,7 @@ impl Session {
             )
             .to_string(),
             agent: None,
+            engine_agent: false,
             script: None,
             style: None,
             shown: true,

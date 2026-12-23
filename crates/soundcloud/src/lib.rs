@@ -202,7 +202,8 @@ impl MusicProvider for SoundCloudProvider {
             proof: auth::PROOF,
             // DataDome scores api calls against the agent the window presented, so both say
             // the same WebKit engine the Linux backend actually runs.
-            agent: Some(auth::AGENT),
+            agent: (!cfg!(windows)).then_some(auth::AGENT),
+            engine_agent: cfg!(windows),
             style: Some(SIGN_IN_STYLE),
         })
     }

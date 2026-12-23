@@ -126,6 +126,7 @@ impl PoToken {
             proof: vec![COOKIE.to_string()],
             title: String::new(),
             agent: None,
+            engine_agent: false,
             script: Some(include_str!("potoken.js").to_string()),
             style: None,
             shown: false,
