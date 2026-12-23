@@ -19,11 +19,12 @@ const NARROWING: f32 = 0.3;
 const AUDIBLE: f32 = 3e-4;
 const LINGER: f32 = 0.15;
 const OPENING: f32 = 0.05;
+const MEMORY: f32 = 1.2;
 const CLOSED: f32 = 1e-3;
-const HISS: f32 = 0.004;
+const HISS: f32 = 0.0009;
 const HISS_BAND: (f32, f32) = (600., 7_000.);
-const POPS: f32 = 9.;
-const POP: f32 = 0.05;
+const POPS: f32 = 5.;
+const POP: f32 = 0.06;
 const POP_LENGTH: f32 = 0.0004;
 const NOISE_RATE: f32 = 48_000.;
 const SEED: u32 = 0x9e37_79b9;
@@ -44,6 +45,8 @@ pub(super) struct LoFi {
 struct Record {
     noise: Noise,
     loudest: f32,
+    level: f32,
+    forget: f32,
     fall: f32,
     gate: f32,
     opening: f32,
@@ -70,6 +73,8 @@ impl LoFi {
             record: Record {
                 noise: Noise::new(SEED),
                 loudest: 0.,
+                level: 0.,
+                forget: 0.,
                 fall: 0.,
                 gate: 0.,
                 opening: 0.,
@@ -160,6 +165,7 @@ impl Sounding for LoFi {
 impl Record {
     fn set_rate(&mut self, rate: f32) {
         self.fall = 1. - settling(LINGER, rate);
+        self.forget = settling(MEMORY, rate);
         self.opening = settling(OPENING, rate);
         self.chance = POPS / rate;
         self.fading = 1. - settling(POP_LENGTH, rate);
@@ -171,10 +177,12 @@ impl Record {
     #[inline]
     fn surface(&mut self, [left, right]: Frame) -> Frame {
         self.loudest = calm(left.abs().max(right.abs()).max(self.loudest * self.fall));
+        self.level = calm(self.level + (self.loudest.min(1.) - self.level) * self.forget);
         let playing = self.loudest > AUDIBLE;
         self.gate += (f32::from(u8::from(playing)) - self.gate) * self.opening;
         if !playing && self.gate < CLOSED {
             self.gate = 0.;
+            self.level = 0.;
             return [0.; 2];
         }
         if self.noise.share() < self.chance {
@@ -190,13 +198,14 @@ impl Record {
         let air = self.air.low(grain);
         let rumble = self.rumble.low(air);
         [
-            (air[0] - rumble[0]) * self.gate,
-            (air[1] - rumble[1]) * self.gate,
+            (air[0] - rumble[0]) * self.gate * self.level,
+            (air[1] - rumble[1]) * self.gate * self.level,
         ]
     }
 
     fn reset(&mut self) {
         self.loudest = 0.;
+        self.level = 0.;
         self.gate = 0.;
         self.pops = [0.; 2];
         self.rumble.reset();

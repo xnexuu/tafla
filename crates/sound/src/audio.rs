@@ -333,7 +333,10 @@ impl<I: Source> Iterator for Chained<I> {
 
         let channel = usize::from(place.channel);
         let equalized = self.equalizer.process(channel, sample);
-        let shaped = self.effects.process(channel, equalized);
+        let shaped = match self.effects.active() {
+            true => self.effects.process(channel, equalized * self.lift) / self.lift,
+            false => self.effects.process(channel, equalized),
+        };
         let output = self.limiter.process(channel, shaped * self.current);
         let heard = match self.unscaled {
             true => shaped,
