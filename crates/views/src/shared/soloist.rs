@@ -546,6 +546,8 @@ fn fine(id: &'static str, text: SharedString, icon: Option<&'static str>, cx: &A
         .role(Role::Paragraph)
         .aria_label(text.clone())
         .flex()
+        .w_full()
+        .min_w_0()
         .items_center()
         .justify_center()
         .gap_1p5()
