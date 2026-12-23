@@ -669,7 +669,7 @@ struct Output {
 }
 
 /// The `[equalizer]` table: the equalizer. Its profiles are files in the equalizer folder beside this one.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Equalizer {
     enabled: bool,
@@ -694,6 +694,20 @@ struct Equalizer {
         serialize_with = "equalizer::write_rules"
     )]
     rules: Vec<DeviceRule>,
+}
+
+impl Default for Equalizer {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            limiter: true,
+            spotify: false,
+            profile: String::new(),
+            bass: 0.,
+            treble: 0.,
+            rules: Vec::new(),
+        }
+    }
 }
 
 /// The `[library]` table: local folders, offline mode and the tracks kept after they play.

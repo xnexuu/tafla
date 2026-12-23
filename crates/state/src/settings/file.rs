@@ -575,6 +575,17 @@ mod tests {
     }
 
     #[test]
+    fn the_limiter_is_on_until_it_is_turned_off() {
+        assert!(Values::default().equalizer.limiter);
+        let mut values = read("[equalizer]\nenabled = true\n").unwrap();
+        assert!(values.equalizer.limiter);
+        values.equalizer.limiter = false;
+        let text = write(&values, "").unwrap();
+        assert!(text.contains("limiter = false"), "{text}");
+        assert!(!read(&text).unwrap().equalizer.limiter);
+    }
+
+    #[test]
     fn a_save_keeps_the_users_comments_and_drops_defaults() {
         let previous = "\
 [discord]
