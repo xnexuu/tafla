@@ -376,3 +376,63 @@ fn configure(connection: &Connection, ahead: bool, what: &str) -> Result<()> {
     })();
     configured.with_context(|| format!("cannot configure {what}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder =
+                std::env::temp_dir().join(format!("tafla-storage-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    fn ruin(path: &std::path::Path) {
+        let mut bytes = std::fs::read(path).unwrap();
+        let from = bytes.len().min(4096);
+        bytes[from..].fill(0x5a);
+        std::fs::write(path, bytes).unwrap();
+        for suffix in ["-wal", "-shm"] {
+            let mut beside = path.to_path_buf().into_os_string();
+            beside.push(suffix);
+            std::fs::remove_file(beside).ok();
+        }
+    }
+
+    #[test]
+    fn a_damaged_cache_starts_anew_and_a_whole_one_is_kept() {
+        let folder = Folder::new("cache");
+        let path = folder.0.join("cache.sqlite");
+        Cache::at(path.clone()).write("key", "kept", 1).unwrap();
+        let read = |cache: &Cache| cache.read("key", str::to_owned).unwrap();
+        assert_eq!(read(&Cache::at(path.clone())).as_deref(), Some("kept"));
+
+        ruin(&path);
+        let renewed = Cache::at(path);
+        assert_eq!(read(&renewed), None);
+        renewed.write("key", "again", 2).unwrap();
+        assert_eq!(read(&renewed).as_deref(), Some("again"));
+    }
+
+    #[test]
+    fn a_damaged_state_is_never_thrown_away() {
+        let folder = Folder::new("state");
+        let path = folder.0.join("state.sqlite");
+        drop(Database::at(path.clone()).open().unwrap());
+        ruin(&path);
+        let before = std::fs::read(&path).unwrap().len();
+        Database::at(path.clone()).open().ok();
+        assert!(std::fs::read(&path).unwrap().len() >= before);
+    }
+}
