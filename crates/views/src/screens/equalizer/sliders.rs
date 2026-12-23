@@ -129,7 +129,7 @@ impl EqualizerView {
         let theme = *cx.theme();
         let curve = self.equalizer.read(cx).curve();
         let auto = curve.preamp() == Preamp::Auto;
-        let preamp = curve.preamp_db();
+        let preamp = self.equalizer.read(cx).own_preamp_db();
         let height = theme.metrics.cover * TALL;
         let reset = Button::new("equalizer-bands-reset")
             .ghost()
@@ -206,9 +206,10 @@ impl EqualizerView {
                 this.set_preamp(true, cx);
             }
         }));
-        let note = match auto {
-            true => t!("equalizer-preamp-note-auto"),
-            false => t!("equalizer-preamp-note-manual"),
+        let note = match (auto, self.equalizer.read(cx).limiter()) {
+            (true, true) => t!("equalizer-preamp-note-limiter"),
+            (true, false) => t!("equalizer-preamp-note-auto"),
+            (false, _) => t!("equalizer-preamp-note-manual"),
         };
 
         div()

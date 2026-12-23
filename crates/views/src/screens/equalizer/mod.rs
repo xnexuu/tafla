@@ -324,7 +324,7 @@ impl EqualizerView {
         let Some(curve) = self.shown.clone() else {
             return;
         };
-        let preamp = curve.preamp_db();
+        let preamp = self.equalizer.read(cx).own_preamp_db();
         if auto == (curve.preamp() == Preamp::Auto) {
             return;
         }
@@ -748,7 +748,7 @@ impl EqualizerView {
         let theme = *cx.theme();
         let curve = self.equalizer.read(cx).curve();
         let auto = curve.preamp() == Preamp::Auto;
-        let resolved = curve.preamp_db();
+        let resolved = self.equalizer.read(cx).own_preamp_db();
         let mode = Picker::new(
             PREAMP,
             &self.popovers,

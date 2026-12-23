@@ -138,6 +138,17 @@ impl EqualizerWriter {
         f64::from_bits(self.shared.preamp.load(Ordering::Relaxed))
     }
 
+    pub fn own_preamp_db(&self) -> f64 {
+        self.resolved(&self.curve)
+    }
+
+    fn resolved(&self, curve: &Curve) -> f64 {
+        match (self.limiter, curve.preamp()) {
+            (true, Preamp::Auto) => 0.,
+            _ => curve.preamp_db(),
+        }
+    }
+
     pub fn set_enabled(&mut self, enabled: bool) {
         if enabled == self.enabled {
             return;
@@ -189,10 +200,7 @@ impl EqualizerWriter {
     }
 
     fn publish(&self, edit: Edit) {
-        let preamp = match (self.limiter, self.played.preamp()) {
-            (true, Preamp::Auto) => 0.,
-            _ => self.played.preamp_db(),
-        };
+        let preamp = self.resolved(&self.played);
         if self.shared.unprocessed.swap(false, Ordering::Relaxed) {
             log::warn!(
                 "equalizer: a stream with more than {MAX_CHANNELS} channels played unequalized"
@@ -312,8 +320,10 @@ mod tests {
         let boosted = Preset::BassBoost.curve();
         let mut writer = EqualizerWriter::new(true, false, boosted.clone());
         assert!(writer.preamp_db() < -1.);
+        assert_eq!(writer.own_preamp_db(), writer.preamp_db());
         writer.set_limiter(true);
         assert_eq!(writer.preamp_db(), 0.);
+        assert_eq!(writer.own_preamp_db(), 0.);
         let manual = Curve::new(Preamp::Manual(-4.), boosted.filters().to_vec()).unwrap();
         writer.set_curve(manual, Edit::Replace);
         assert_eq!(writer.preamp_db(), -4.);

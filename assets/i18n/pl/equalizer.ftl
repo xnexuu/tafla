@@ -18,6 +18,7 @@ equalizer-bands-profile = { $name } (dziesięć pasm)
 equalizer-advanced-show = Pokaż
 equalizer-advanced-hide = Ukryj
 equalizer-preamp-note-auto = Przedwzmacniacz działa automatycznie: ścisza dźwięk tylko tyle, żeby podbicie nie powodowało przesterowania. Przeciągnij suwak, aby ustawić go ręcznie.
+equalizer-preamp-note-limiter = Limiter jest włączony, więc przedwzmacniacz niczego nie ścisza. Przeciągnij suwak, aby ustawić go ręcznie.
 equalizer-preamp-note-manual = Przedwzmacniacz jest ustawiony ręcznie. Kliknij dwukrotnie, aby wrócić do trybu automatycznego.
 equalizer-unfit-title = To brzmienie ma własne filtry
 equalizer-unfit-detail = Nie pasują do dziesięciu pasm, więc edytujesz je poniżej. Konwersja znajdzie najbliższe ustawienie pasm. Zapisany profil zostaje, a wynik trafia do nowego.

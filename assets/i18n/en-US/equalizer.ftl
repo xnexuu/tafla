@@ -18,6 +18,7 @@ equalizer-bands-profile = { $name } (ten bands)
 equalizer-advanced-show = Show
 equalizer-advanced-hide = Hide
 equalizer-preamp-note-auto = The preamp is automatic: it lowers the level just enough that a boost does not clip. Drag it to set it by hand.
+equalizer-preamp-note-limiter = The limiter is on, so the preamp lowers nothing. Drag it to set it by hand.
 equalizer-preamp-note-manual = The preamp is set by hand. Double-click it to make it automatic again.
 equalizer-unfit-title = This sound has filters of its own
 equalizer-unfit-detail = They do not fit the ten bands, so they are edited below. Converting finds the closest match on the bands. A saved profile is kept and the match goes into a new one.

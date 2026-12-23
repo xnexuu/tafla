@@ -311,6 +311,10 @@ impl Equalizer {
         self.writer.preamp_db()
     }
 
+    pub fn own_preamp_db(&self) -> f64 {
+        self.writer.own_preamp_db()
+    }
+
     /// How many decibels over full scale the clip warning says the output went, to a tenth,
     /// while something watches. It changes at most about once a second, and the equalizer
     /// notifies only when it does.
@@ -357,7 +361,7 @@ impl Equalizer {
         let Some(preamp) = self.lowered_preamp() else {
             return;
         };
-        let own = self.writer.curve().preamp_db() - self.writer.preamp_db();
+        let own = self.writer.own_preamp_db() - self.writer.preamp_db();
         let preamp = (preamp + own).clamp(*PREAMP_RANGE.start(), *PREAMP_RANGE.end());
         let filters = self.writer.curve().filters().to_vec();
         if let Ok(curve) = Curve::new(Preamp::Manual(preamp), filters) {
