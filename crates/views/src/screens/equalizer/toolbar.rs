@@ -1,6 +1,6 @@
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent, Window, div,
+    AnyElement, App, Context, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent, Window,
 };
 use i18n::t;
 use input::HOLD_CONTEXT;

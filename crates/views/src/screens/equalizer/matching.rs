@@ -139,9 +139,21 @@ impl EqualizerView {
                     Hearing::Elsewhere => t!("equalizer-match-elsewhere"),
                     _ => t!("equalizer-match-silent"),
                 })
-                .action(cancel),
+                .action(cancel)
+                .when_some(self.match_play(hearing, cx), Modal::action),
         };
         Some(modal.into_any_element())
+    }
+
+    fn match_play(&self, hearing: Hearing, cx: &App) -> Option<Button> {
+        let playback = Sonora::global(cx).playback.clone();
+        (hearing == Hearing::Nothing && playback.read(cx).track().is_some()).then(|| {
+            Button::new("equalizer-match-play")
+                .primary()
+                .icon("icons/play.svg")
+                .label(t!("common-play"))
+                .on_click(move |_, _, cx| playback.update(cx, |playback, cx| playback.resume(cx)))
+        })
     }
 
     fn match_round(
@@ -164,7 +176,7 @@ impl EqualizerView {
             Hearing::Waiting => t!("equalizer-match-waiting"),
             Hearing::Elsewhere => t!("equalizer-match-elsewhere"),
         };
-        modal
+        let modal = modal
             .detail(t!("equalizer-match-detail"))
             .child(
                 Label::new(t!(
@@ -175,7 +187,11 @@ impl EqualizerView {
                 .status("equalizer-match-round"),
             )
             .child(self.match_choices(side, ready, ["A".into(), "B".into()], cx))
-            .child(self.match_status(status, cx))
+            .child(self.match_status(status, cx));
+        if let Some(play) = self.match_play(hearing, cx) {
+            return modal.action(play);
+        }
+        modal
             .action(
                 Button::new("equalizer-match-same")
                     .ghost()
