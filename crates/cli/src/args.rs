@@ -21,9 +21,9 @@ use crate::item;
 /// shapes are kept apart and joined in `into_command`.
 #[derive(Parser)]
 #[command(
-    name = "sonora",
+    name = "tafla",
     about = "A native, familiar music streaming client",
-    override_usage = "sonora [FILE_OR_LINK]...\n       sonora [--json] <COMMAND>",
+    override_usage = "tafla [FILE_OR_LINK]...\n       tafla [--json] <COMMAND>",
     disable_help_subcommand = true,
     disable_version_flag = true,
     arg = Arg::new("version")
@@ -57,7 +57,7 @@ impl Refusal {
 /// Edits of the play order, available under `sonora queue`.
 #[derive(Subcommand)]
 enum QueueEdit {
-    /// Remove an upcoming row by the `uid` printed in `sonora queue --json`.
+    /// Remove an upcoming row by the `uid` printed in `tafla queue --json`.
     Remove { uid: String },
     /// Move an upcoming row to a gap in the upcoming queue.
     Move { uid: String, gap: usize },
@@ -172,10 +172,10 @@ enum Sub {
     Providers,
     /// Print the current provider, or switch to one that has an account.
     Provider {
-        /// A provider as `sonora providers` lists it, such as `spotify`.
+        /// A provider as `tafla providers` lists it, such as `spotify`.
         slug: Option<String>,
     },
-    /// Print the Sonora Session Sonora is in, or start, join or leave one.
+    /// Print the listening session Tafla is in, or start, join or leave one.
     Session {
         #[command(subcommand)]
         action: Option<SessionSub>,
@@ -230,7 +230,7 @@ enum SessionSub {
     Start,
     /// Join the session a friend's six-digit code names, or open the dialog to type it in.
     Join { code: Option<String> },
-    /// Leave the session, which ends it for everyone when Sonora hosts it.
+    /// Leave the session, which ends it for everyone when Tafla hosts it.
     Leave,
 }
 
@@ -337,7 +337,7 @@ pub fn completions(shell: Shell) {
     // the version only has to be there for `-v` to build, a script never shows it
     let mut command = Args::command().version(env!("CARGO_PKG_VERSION"));
     let mut script = Vec::new();
-    clap_complete::generate(shell, &mut command, "sonora", &mut script);
+    clap_complete::generate(shell, &mut command, "tafla", &mut script);
     io::stdout().write_all(&script).ok();
 }
 

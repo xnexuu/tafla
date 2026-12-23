@@ -393,6 +393,7 @@ settings-widevine-uninstall = Odinstaluj
 settings-soloist = Używaj Soloist
 settings-soloist-detail = Soloist to odtwarzacz wydawany przez samo Spotify. Gra na kontach, na których wbudowany odtwarzacz jest odrzucany, i to bezstratnie. Wymaga Spotify Premium i własnego klucza API.
 settings-soloist-on-detail = Spotify gra przez Soloist, który wysyła dźwięk prosto do wyjścia systemowego. Korektor i ustawienia wyjścia działają tylko dla lokalnych plików, a listę urządzeń Spotify Connect Tafla zostawia Soloistowi.
+settings-soloist-on-detail-silent = Spotify gra przez Soloist, który wysyła dźwięk prosto do wyjścia systemowego. Korektor, wizualizator i ustawienia wyjścia działają tylko dla lokalnych plików, a listę urządzeń Spotify Connect Tafla zostawia Soloistowi.
 settings-soloist-off = Nieskonfigurowany
 settings-soloist-setting-up = Konfigurowanie…
 settings-soloist-ready = Wersja { $version }

@@ -24,7 +24,7 @@ use ui::{
 
 use crate::chrome::{
     Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite,
-    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
+    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper, foot_radius,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -1480,7 +1480,7 @@ impl Render for Root {
                 true => bar_height,
                 false => Pixels::ZERO,
             };
-            Chrome::set_frame(floating, head, cx);
+            Chrome::set_frame(floating, head, foot_radius(window, cx), cx);
         }
         self.title_bar
             .update(cx, |bar, cx| bar.set_options(options, cx));
@@ -1531,7 +1531,7 @@ impl Render for Root {
                     settings.window_rounding(),
                     crate::chrome::traffic_lights(
                         settings,
-                        ui::snapped(theme.metrics.title_bar, window),
+                        ui::snapped(crate::chrome::traffic_lights_bar(floating, cx), window),
                         window.zoom(),
                     ),
                     window.zoom(),

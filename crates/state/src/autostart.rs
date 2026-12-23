@@ -1,6 +1,8 @@
 use anyhow::{Context as _, Result};
 use gpui::{Context, Entity, Task};
 
+#[cfg(not(target_os = "windows"))]
+use crate::APP_ID;
 use crate::{AppSettings, Io, Outcome, Toasts};
 
 /// The name Sonora's entry goes by in the Windows Run key.
@@ -15,7 +17,7 @@ const APPROVED_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 /// The line that marks a desktop entry as one Sonora wrote, so only that one is ever removed.
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const MARKER: &str = "X-Sonora-Autostart=true";
+const MARKER: &str = "X-Tafla-Autostart=true";
 
 /// Keeps the system's launch-at-login entry in step with `AppSettings::launch_at_login`. Each
 /// launch applies the setting once: on writes the entry again, so it follows Sonora to wherever an
@@ -155,7 +157,7 @@ fn entry(on: bool) -> Result<()> {
     let path = dirs::config_dir()
         .context("no config folder")?
         .join("autostart")
-        .join("sonora.desktop");
+        .join(format!("{APP_ID}.desktop"));
     if !on {
         return remove_ours(&path);
     }
@@ -164,7 +166,7 @@ fn entry(on: bool) -> Result<()> {
         .map_or_else(|| std::env::current_exe().map(launcher), Ok)
         .context("cannot find the running program")?;
     let file = format!(
-        "[Desktop Entry]\nType=Application\nName=Sonora\nIcon=sonora\nExec={}\n\
+        "[Desktop Entry]\nType=Application\nName=Tafla\nIcon={APP_ID}\nExec={}\n\
          X-GNOME-Autostart-enabled=true\n{MARKER}\n",
         exec_quoted(&program)
     );
@@ -195,12 +197,10 @@ fn remove_ours(path: &std::path::Path) -> Result<()> {
 /// Writes or removes a LaunchAgent that opens Sonora at login.
 #[cfg(target_os = "macos")]
 fn entry(on: bool) -> Result<()> {
-    const LABEL: &str = "dev.nolight.sonora";
-
     let path = dirs::home_dir()
         .context("no home folder")?
         .join("Library/LaunchAgents")
-        .join(format!("{LABEL}.plist"));
+        .join(format!("{APP_ID}.plist"));
     if !on {
         return remove(&path);
     }
@@ -216,7 +216,7 @@ fn entry(on: bool) -> Result<()> {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>{LABEL}</string>
+	<string>{APP_ID}</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>{program}</string>

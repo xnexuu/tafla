@@ -17,7 +17,7 @@ use ui::{
 };
 
 use super::{Layout, SettingsHeader, SettingsView};
-use crate::chrome::{PlayerBar, panel_radius};
+use crate::chrome::{PlayerBar, foot_radius, panel_radius};
 use crate::screens::equalizer::EqualizerView;
 use crate::shells::shell_context;
 
@@ -143,6 +143,7 @@ impl Render for SettingsWindow {
         let pane = extent(window, cx);
         let bar = clear_bar(window, cx);
         let radius = panel_radius(cx);
+        let corner = foot_radius(window, cx);
         let hidden = self.hidden(window, cx);
         let arriving = hidden > 0.;
         let blurred = blurring(cx) && effects();
@@ -172,6 +173,8 @@ impl Render for SettingsWindow {
             .left_0()
             .right_0()
             .bottom(bar)
+            .rounded_t(corner)
+            .when(bar == Pixels::ZERO, |scrim| scrim.rounded_b(corner))
             .bg(match blurred {
                 true => theme.overlay.opacity(DIM),
                 false => theme.overlay,

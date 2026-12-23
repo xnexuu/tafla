@@ -23,6 +23,8 @@ use pulseaudio::protocol::{self, SampleFormat, SinkInfo};
 
 use super::{DeviceOption, Format, Port, Sample, Sink, output_alsa};
 
+const ICON: &str = "io.github.xnexuu.tafla";
+
 /// The PulseAudio host every caller shares while its connection to the server holds.
 static SERVER_HOST: Mutex<Option<ServerHost>> = Mutex::new(None);
 
@@ -103,7 +105,7 @@ fn named_server() -> Option<cpal::Host> {
     }
     let application = cpal::ApplicationInfo {
         name: "Tafla".to_owned(),
-        icon_name: Some(icon_name().to_owned()),
+        icon_name: Some(ICON.to_owned()),
     };
     let mut host = PulseAudioHost::with_application(application)
         .inspect_err(|error| log::debug!("output: cannot reach the sound server: {error}"))
@@ -115,14 +117,6 @@ fn named_server() -> Option<cpal::Host> {
     };
     host.set_stream_metadata(stream).ok()?;
     Some(host.into())
-}
-
-/// The icon the desktop file names, which Flatpak renames to the app id.
-fn icon_name() -> &'static str {
-    match std::path::Path::new("/.flatpak-info").exists() {
-        true => "io.github.nolight132.sonora",
-        false => "sonora",
-    }
 }
 
 /// Whether `host` is a sound server, which mixes every app's streams and routes them to its
@@ -208,7 +202,7 @@ fn listen(heard: fn()) -> Result<()> {
         protocol::read_reply_message::<protocol::AuthReply>(&mut server, protocol::MAX_VERSION)?;
     let version = protocol::MAX_VERSION.min(auth.version);
     let mut props = protocol::Props::new();
-    props.set(protocol::Prop::ApplicationName, c"Sonora");
+    props.set(protocol::Prop::ApplicationName, c"Tafla");
     protocol::write_command_message(
         server.get_mut(),
         1,
@@ -328,7 +322,7 @@ fn client() -> Option<pulseaudio::Client> {
     if !is_server(&host()) {
         return None;
     }
-    let client = pulseaudio::Client::from_env(c"Sonora")
+    let client = pulseaudio::Client::from_env(c"Tafla")
         .inspect_err(|error| log::debug!("output: cannot reach the sound server: {error}"))
         .ok()?;
     *shared = Some(client.clone());

@@ -20,7 +20,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Set a shortcut that opens quick search from anywhere in Windows.
 - Last.fm connects in the browser, with no API key or Pro account.
 - Start and join Spotify Jams while Soloist plays Spotify.
-- `sonora current` shows the codec, sample rate, transcoding and output device.
+- `tafla current` shows the codec, sample rate, transcoding and output device.
 - The equalizer has its own settings tab with a slider for every band.
 - Click a tile on the customize page to add it.
 - Search, sort and play from a toolbar above playlists and liked songs.

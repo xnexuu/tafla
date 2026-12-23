@@ -21,10 +21,10 @@ const INSTALLER: &str = match cfg!(target_arch = "aarch64") {
 /// anywhere else.
 #[cfg(target_os = "macos")]
 const CASKROOMS: [&str; 4] = [
-    "/opt/homebrew/Caskroom/sonora",
-    "/opt/homebrew/Caskroom/sonora-nightly",
-    "/usr/local/Caskroom/sonora",
-    "/usr/local/Caskroom/sonora-nightly",
+    "/opt/homebrew/Caskroom/tafla",
+    "/opt/homebrew/Caskroom/tafla-nightly",
+    "/usr/local/Caskroom/tafla",
+    "/usr/local/Caskroom/tafla-nightly",
 ];
 
 /// How this copy of Sonora was installed, which decides whether it may replace itself.
@@ -107,9 +107,9 @@ impl Install {
     pub(super) fn beside(&self) -> Option<PathBuf> {
         match self {
             #[cfg(target_os = "macos")]
-            Self::Bundle(bundle) => Some(bundle.with_file_name(".Sonora.app.update")),
+            Self::Bundle(bundle) => Some(bundle.with_file_name(".Tafla.app.update")),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-            Self::AppImage(image) => Some(image.with_file_name(".sonora-update.AppImage")),
+            Self::AppImage(image) => Some(image.with_file_name(".tafla-update.AppImage")),
             _ => None,
         }
     }
@@ -352,7 +352,7 @@ fn unpack_bundle(image: &Path, staged: &Path) -> Result<PathBuf> {
         }
     });
     run(Command::new("/usr/bin/ditto")
-        .arg(mount.path().join("Sonora.app"))
+        .arg(mount.path().join("Tafla.app"))
         .arg(*staged))
     .context("cannot copy the new version off the disk image")?;
     let staged = DropGuard::dismiss(staged);
@@ -366,7 +366,7 @@ fn swap_bundle(staged: &Path, bundle: &Path) -> Result<()> {
     if !staged.is_dir() {
         anyhow::bail!("the unpacked update is gone");
     }
-    let retired = bundle.with_file_name(".Sonora.app.old");
+    let retired = bundle.with_file_name(".Tafla.app.old");
     remove(&retired)?;
     std::fs::rename(bundle, &retired).context("cannot move the old version aside")?;
     let retired = DropGuard::new(retired, |retired: PathBuf| {

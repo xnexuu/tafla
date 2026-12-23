@@ -252,6 +252,7 @@ toast-share-failed = Serwer nie mógł utworzyć linku do udostępnienia
 toast-universal-link-failed = sono.rs nie mógł tego znaleźć
 toast-lyrics-copied = Skopiowano tekst
 toast-link-sign-in = Zaloguj się do { $name }, aby otworzyć ten link
+toast-downloads-locked = Pobrane utwory są zablokowane. Uruchom Taflę ponownie i pozwól jej użyć pęku kluczy.
 toast-keybind-taken = { $name } nie ma już tego skrótu
 toast-keybind-needs-modifier = Przytrzymaj też Ctrl, Alt lub klawisz Windows
 toast-system-key-taken = Skrótu do szybkiego wyszukiwania używa już inna aplikacja. Wybierz inny w ustawieniach.

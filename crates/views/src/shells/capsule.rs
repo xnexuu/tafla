@@ -48,7 +48,7 @@ impl Workspace {
 
         self.frame()
             .bg(cx.theme().background)
-            .rounded_b(foot_radius(window, cx))
+            .rounded(foot_radius(window, cx))
             .child(
                 div()
                     .relative()

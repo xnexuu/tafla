@@ -163,6 +163,8 @@ use music::{LyricsProvider, MusicProvider};
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
 
+pub const APP_ID: &str = "io.github.xnexuu.tafla";
+
 /// The shared runtime for network and blocking work in state.
 #[derive(Clone)]
 pub struct Io {

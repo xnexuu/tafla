@@ -9,8 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::{Art, Event, Shown};
 
-const ID: &str = "sonora";
-const ICON_NAME: &str = "sonora";
+const TITLE: &str = "Tafla";
 /// Flatpak writes this file into every sandbox it starts.
 const FLATPAK_INFO: &str = "/.flatpak-info";
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -121,7 +120,7 @@ impl Item {
 
 impl ksni::Tray for Item {
     fn id(&self) -> String {
-        ID.to_owned()
+        state::APP_ID.to_owned()
     }
 
     fn category(&self) -> Category {
@@ -129,7 +128,7 @@ impl ksni::Tray for Item {
     }
 
     fn title(&self) -> String {
-        "Sonora".to_owned()
+        TITLE.to_owned()
     }
 
     fn icon_name(&self) -> String {
@@ -142,7 +141,7 @@ impl ksni::Tray for Item {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "Sonora".to_owned(),
+            title: TITLE.to_owned(),
             description: self
                 .shown
                 .as_ref()
@@ -246,7 +245,7 @@ fn icon_name(sandboxed: bool) -> String {
         sandboxed || std::env::var_os("APPIMAGE").is_some() || std::env::var_os("SNAP").is_some();
     match packaged {
         true => String::new(),
-        false => ICON_NAME.to_owned(),
+        false => state::APP_ID.to_owned(),
     }
 }
 

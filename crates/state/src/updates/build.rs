@@ -68,7 +68,7 @@ fn metadata() -> Vec<PathBuf> {
     let mut paths = vec![directory.join("sonora-build.json")];
     if let Some(prefix) = directory.parent() {
         paths.push(prefix.join("Resources/sonora-build.json"));
-        paths.push(prefix.join("lib/sonora/build.json"));
+        paths.push(prefix.join("lib/tafla/build.json"));
     }
     paths
 }

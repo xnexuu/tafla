@@ -75,6 +75,12 @@ const TRAFFIC_LIGHTS_HIDDEN: f32 = -200.;
 /// points like their height.
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHTS_SPAN: f32 = 65.;
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_FARTHEST: f32 = 20.;
+const CONTROLS_DROP: Pixels = match cfg!(target_os = "windows") {
+    true => Pixels::ZERO,
+    false => capsule::TOP,
+};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct TitleBarOptions {
@@ -765,7 +771,13 @@ impl TitleBar {
             .items_center()
             .w_full()
             .h(height)
-            .children(leading.map(|controls| div().flex_none().pl_2().child(controls)))
+            .children(leading.map(|controls| {
+                div()
+                    .flex_none()
+                    .pl_2()
+                    .mt(CONTROLS_DROP)
+                    .child(controls)
+            }))
             .child(
                 row()
                     .flex_none()
@@ -793,7 +805,14 @@ impl TitleBar {
                     .children(extra)
                     .child(account),
             )
-            .children(trailing);
+            .children(trailing.map(|controls| match cfg!(target_os = "windows") {
+                true => controls,
+                false => div()
+                    .flex_none()
+                    .mt(CONTROLS_DROP)
+                    .child(controls)
+                    .into_any_element(),
+            }));
 
         div()
             .flex()
@@ -1016,12 +1035,20 @@ pub fn traffic_lights(settings: &AppSettings, height: Pixels, zoom: f32) -> gpui
 }
 
 #[cfg(target_os = "macos")]
+pub fn traffic_lights_bar(floating: bool, cx: &App) -> Pixels {
+    match floating {
+        true => capsule::middle(cx) * 2. + px(TITLE_BAR_BORDER),
+        false => cx.theme().metrics.title_bar,
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn traffic_lights_left(settings: &AppSettings, height: Pixels, zoom: f32) -> Pixels {
     let pad = match settings.window_rounding() {
         ui::Rounding::Round => gpui::px(TRAFFIC_LIGHTS_ROUND_PAD / zoom),
         _ => Pixels::ZERO,
     };
-    traffic_lights_offset(height, zoom) + pad
+    traffic_lights_offset(height, zoom).min(gpui::px(TRAFFIC_LIGHTS_FARTHEST / zoom)) + pad
 }
 
 #[cfg(target_os = "macos")]

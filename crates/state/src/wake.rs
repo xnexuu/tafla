@@ -25,11 +25,6 @@ const SESSION_MANAGER: &str = "org.gnome.SessionManager";
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 const SESSION_MANAGER_PATH: &str = "/org/gnome/SessionManager";
 
-/// The application id the session manager lists the inhibitor under. A Flatpak cannot reach the
-/// session manager, so this is always the unsandboxed id.
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-const SESSION_APP_ID: &str = "sonora";
-
 /// What the platform is asked to keep awake. The display is only wanted along with the system.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Want {
@@ -358,7 +353,7 @@ impl Buses {
                 SESSION_MANAGER_PATH,
                 Some(SESSION_MANAGER),
                 "Inhibit",
-                &(SESSION_APP_ID, 0u32, reason, flags),
+                &(crate::APP_ID, 0u32, reason, flags),
             )
             .await?;
         reply.body().deserialize()

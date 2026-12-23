@@ -39,7 +39,7 @@ For some accounts Spotify requires its own player, Soloist. Tafla tells you when
 
 The key works like a password, so never show it to anyone. If connecting gets stuck, turn your VPN off for a moment.
 
-With Soloist, the equalizer does not work on music from Spotify, only on files from your computer. The visualizer draws a wave that follows how loud the music is.
+With Soloist, the equalizer does not work on music from Spotify, only on files from your computer. On Windows the visualizer draws a wave that follows how loud the music is, on macOS and Linux it stays hidden.
 
 ## Two statuses on Discord
 
