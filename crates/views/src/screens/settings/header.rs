@@ -60,10 +60,10 @@ impl Render for SettingsHeader {
         let calm = self.calm;
         // a narrow column keeps the icons and leaves the names to the tooltips
         let named = layout.room().fits(Room::Roomy);
-        let bypassed = Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx);
+        let hidden = Sonora::global(cx).soloist.read(cx).hides_equalizer(cx);
         let offered: Vec<SettingsTab> = SettingsTab::ALL
             .into_iter()
-            .filter(|tab| *tab != SettingsTab::Equalizer || !bypassed || chosen == Some(*tab))
+            .filter(|tab| *tab != SettingsTab::Equalizer || !hidden || chosen == Some(*tab))
             .collect();
         let shown = chosen.and_then(|chosen| offered.iter().position(|tab| *tab == chosen));
 

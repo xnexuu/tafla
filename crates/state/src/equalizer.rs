@@ -9,6 +9,7 @@ use gpui::{App, Context, Entity, Subscription, Task};
 use music::Meter;
 use music::equalizer::{Curve, Edit, EqualizerWriter, PREAMP_RANGE, Preamp, Preset, Tone, apo};
 use music::output::OutputId;
+use music::takeover;
 
 use crate::overload::{OutputLevel, Overload};
 use crate::{AppSettings, Outputs, Playback, Reloaded};
@@ -127,6 +128,7 @@ impl Equalizer {
             settings.read(cx).equalizer_curve(),
         );
         writer.set_tone(settings.read(cx).equalizer_tone(), Edit::Replace);
+        takeover::allow(settings.read(cx).equalizer_spotify());
         Self {
             settings,
             writer,
@@ -246,6 +248,13 @@ impl Equalizer {
         self.overload.settle(Instant::now());
         self.settings
             .update(cx, |settings, cx| settings.set_equalizer_limiter(on, cx));
+        cx.notify();
+    }
+
+    pub fn set_spotify(&mut self, on: bool, cx: &mut Context<Self>) {
+        takeover::allow(on);
+        self.settings
+            .update(cx, |settings, cx| settings.set_equalizer_spotify(on, cx));
         cx.notify();
     }
 
@@ -570,6 +579,7 @@ impl Equalizer {
         let settings = self.settings.read(cx);
         let (on, curve) = (settings.equalizer(), settings.equalizer_curve());
         self.writer.set_limiter(settings.equalizer_limiter());
+        takeover::allow(settings.equalizer_spotify());
         if self.tone_store.is_none() {
             self.writer
                 .set_tone(settings.equalizer_tone(), Edit::Replace);

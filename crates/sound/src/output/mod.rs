@@ -1088,6 +1088,12 @@ impl Output {
         self.device.info.format.rate
     }
 
+    #[cfg(windows)]
+    pub fn lag(&self) -> Duration {
+        let info = &self.device.info;
+        Duration::from_secs_f64(f64::from(info.buffer) / f64::from(info.format.rate.max(1)))
+    }
+
     pub fn set_volume(&self, gain: f32) {
         self.chain.volume.set(gain);
     }
@@ -1271,6 +1277,12 @@ pub fn chosen_route() -> Option<Route> {
     let route = route(&id)?;
     find_device(&host(), &id)?;
     Some(route)
+}
+
+#[cfg(windows)]
+pub(crate) fn plays_directly() -> bool {
+    let chosen = DeviceSelection::lock().chosen.clone();
+    chosen.is_some_and(|id| is_direct(&id))
 }
 
 /// How another program reaches the device with `id`, or `None` when it cannot share it: a device

@@ -17,16 +17,16 @@ use windows::core::Interface as _;
 use super::super::HUSH;
 use super::sides;
 
-pub(super) use windows::core::Result;
+pub(crate) use windows::core::Result;
 
 const SEARCH: Duration = Duration::from_millis(500);
 const HUSHED: Duration = Duration::from_secs(2);
 const RECHECK: Duration = Duration::from_secs(5);
 
-struct Apartment;
+pub(crate) struct Apartment;
 
 impl Apartment {
-    fn enter() -> Result<Self> {
+    pub(crate) fn enter() -> Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
         Ok(Self)
     }
@@ -113,37 +113,9 @@ impl Meters {
     }
 
     fn search(&self, process: u32) -> Result<Vec<Session>> {
-        let mut found = Vec::new();
-        let endpoints = unsafe {
-            self.devices
-                .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
-        }?;
-        for index in 0..unsafe { endpoints.GetCount() }? {
-            let listed = unsafe {
-                endpoints
-                    .Item(index)
-                    .and_then(|device| device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None))
-                    .and_then(|manager| manager.GetSessionEnumerator())
-            };
-            let Ok(listed) = listed else {
-                continue;
-            };
-            for index in 0..unsafe { listed.GetCount() }.unwrap_or_default() {
-                let owned = unsafe { listed.GetSession(index) }
-                    .and_then(|session| session.cast::<IAudioSessionControl2>())
-                    .and_then(|session| Ok((unsafe { session.GetProcessId() }?, session)));
-                if let Ok((owner, session)) = owned
-                    && owner != 0
-                {
-                    found.push((owner, session));
-                }
-            }
-        }
-        let family = family(process, &running());
-        Ok(found
+        Ok(sessions_of(&self.devices, process)?
             .into_iter()
-            .filter(|(owner, _)| family.contains(owner))
-            .filter_map(|(_, session)| {
+            .filter_map(|session| {
                 let meter = session.cast::<IAudioMeterInformation>().ok()?;
                 let channels = unsafe { meter.GetMeteringChannelCount() }.ok()?;
                 Some(Session {
@@ -153,6 +125,41 @@ impl Meters {
             })
             .collect())
     }
+}
+
+pub(crate) fn sessions_of(
+    devices: &IMMDeviceEnumerator,
+    process: u32,
+) -> Result<Vec<IAudioSessionControl2>> {
+    let mut found = Vec::new();
+    let endpoints = unsafe { devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }?;
+    for index in 0..unsafe { endpoints.GetCount() }? {
+        let listed = unsafe {
+            endpoints
+                .Item(index)
+                .and_then(|device| device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None))
+                .and_then(|manager| manager.GetSessionEnumerator())
+        };
+        let Ok(listed) = listed else {
+            continue;
+        };
+        for index in 0..unsafe { listed.GetCount() }.unwrap_or_default() {
+            let owned = unsafe { listed.GetSession(index) }
+                .and_then(|session| session.cast::<IAudioSessionControl2>())
+                .and_then(|session| Ok((unsafe { session.GetProcessId() }?, session)));
+            if let Ok((owner, session)) = owned
+                && owner != 0
+            {
+                found.push((owner, session));
+            }
+        }
+    }
+    let family = family(process, &running());
+    Ok(found
+        .into_iter()
+        .filter(|(owner, _)| family.contains(owner))
+        .map(|(_, session)| session)
+        .collect())
 }
 
 struct Process {

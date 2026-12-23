@@ -11,11 +11,12 @@
 use std::time::Duration;
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
+use music::takeover;
 use soloist::{self, Build, Trouble};
 use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 
-use crate::{Io, Outcome, Session, SessionEvent, SessionState, Toasts};
+use crate::{AppSettings, Io, Outcome, Session, SessionEvent, SessionState, Toasts};
 
 /// How long pairing waits before it says a firewall may be in the way. Picking the device in a
 /// Spotify app takes less when the app can see it.
@@ -87,6 +88,7 @@ pub struct Soloist {
     /// Whether the engine was last told to play through Soloist.
     in_use: bool,
     session: Entity<Session>,
+    settings: Entity<AppSettings>,
     io: Io,
     task: Option<Task<()>>,
     /// The port the pairing program listens on, once pairing has waited `BLOCKED_AFTER`. A
@@ -120,7 +122,12 @@ impl Drop for CancelPairing {
 }
 
 impl Soloist {
-    pub fn new(session: Entity<Session>, io: Io, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn if session.read(cx).offers_soloist() => {
                 this.in_use = session
@@ -144,6 +151,7 @@ impl Soloist {
             removing: false,
             in_use: false,
             session,
+            settings,
             io,
             task: None,
             blocked: None,
@@ -243,8 +251,19 @@ impl Soloist {
         self.in_use && self.shown(cx)
     }
 
+    pub fn equalized(&self, cx: &App) -> bool {
+        takeover::SUPPORTED && self.plays(cx) && self.settings.read(cx).equalizer_spotify()
+    }
+
     pub fn bypasses_equalizer(&self, cx: &App) -> bool {
-        self.plays(cx) && soloist::wanted() && self.session.read(cx).local_paths().is_empty()
+        self.plays(cx)
+            && !self.equalized(cx)
+            && soloist::wanted()
+            && self.session.read(cx).local_paths().is_empty()
+    }
+
+    pub fn hides_equalizer(&self, cx: &App) -> bool {
+        !takeover::SUPPORTED && self.bypasses_equalizer(cx)
     }
 
     pub fn metered(&self, cx: &App) -> bool {

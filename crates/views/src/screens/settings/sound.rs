@@ -26,7 +26,7 @@ impl SettingsView {
             }
         };
         let mut groups = vec![Group::new("settings-group-output").rows(output)];
-        if !self.soloist.read(cx).bypasses_equalizer(cx) {
+        if !self.soloist.read(cx).hides_equalizer(cx) {
             groups.push(Group::new("settings-equalizer").rows([Slot::Equalizer]));
         }
         groups
@@ -237,7 +237,7 @@ impl SettingsView {
         };
         Button::new("open-equalizer")
             .label(t!("settings-equalizer"))
-            .detail(match self.local_only(cx) {
+            .detail(match self.equalizer_local_only(cx) {
                 Some(note) => note,
                 None => sound,
             })

@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, Weak};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use super::{FALLEN, HUSH, Lane, N_BANDS, Spectrum};
 
 const TICK: Duration = Duration::from_millis(20);
+const YIELD: Duration = Duration::from_millis(100);
 const RETRY: Duration = Duration::from_secs(2);
 const STEP: f32 = 0.01;
 const ATTACK: f32 = 0.04;
@@ -52,7 +53,7 @@ impl Loudness {
 impl Spectrum {
     pub fn of_loudness(gain: f32) -> (Self, Loudness) {
         let spectrum = Self {
-            loudness: true,
+            loudness: Arc::new(AtomicBool::new(true)),
             ..Self::new()
         };
         let source = Arc::new(Source {
@@ -79,7 +80,12 @@ impl Spectrum {
     }
 
     pub fn follows_loudness(&self) -> bool {
-        self.loudness
+        self.loudness.load(Ordering::Relaxed)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn set_follows_loudness(&self, follows: bool) {
+        self.loudness.store(follows, Ordering::Relaxed);
     }
 }
 
@@ -105,6 +111,13 @@ fn ride(source: &Weak<Source>, spectrum: &Spectrum) -> sessions::Result<()> {
         let Some(source) = source.upgrade() else {
             break;
         };
+        if !spectrum.follows_loudness() {
+            drop(source);
+            waves = [Wave::new(), Wave::new()];
+            last = Instant::now();
+            std::thread::sleep(YIELD);
+            continue;
+        }
         let process = source.process.load(Ordering::Relaxed);
         let gain = f32::from_bits(source.gain.load(Ordering::Relaxed));
         drop(source);
@@ -118,8 +131,10 @@ fn ride(source: &Weak<Source>, spectrum: &Spectrum) -> sessions::Result<()> {
         }
         std::thread::sleep(TICK);
     }
-    for lane in lanes {
-        Wave::new().publish(lane);
+    if spectrum.follows_loudness() {
+        for lane in lanes {
+            Wave::new().publish(lane);
+        }
     }
     Ok(())
 }
@@ -229,7 +244,7 @@ fn settled(level: f32) -> f32 {
 
 #[cfg(windows)]
 #[path = "sessions.rs"]
-mod sessions;
+pub(crate) mod sessions;
 
 #[cfg(not(windows))]
 mod sessions {

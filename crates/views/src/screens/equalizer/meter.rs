@@ -304,7 +304,10 @@ fn spell(status: &Status) -> Said {
 
 /// What the strip says of the signal path right now.
 fn status(signal: &Signal) -> Status {
-    let Some(path) = signal.path().filter(|path| path.track.is_some()) else {
+    let Some(path) = signal
+        .path()
+        .filter(|path| path.track.is_some() || path.taken)
+    else {
         return Status::Idle;
     };
     let changes = path.changes();

@@ -66,6 +66,7 @@ windows = { workspace = true, features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Variant",
 ] }
+windows-core.workspace = true
 
 [lints]
 workspace = true

@@ -319,7 +319,7 @@ impl Tool for Equalizer {
     }
 
     fn present(&self, _window: &Window, cx: &App) -> bool {
-        !Sonora::global(cx).soloist.read(cx).bypasses_equalizer(cx)
+        !Sonora::global(cx).soloist.read(cx).hides_equalizer(cx)
     }
 
     /// Lit on the equalizer alone, since it counts as part of Settings for every other item.

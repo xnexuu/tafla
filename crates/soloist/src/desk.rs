@@ -14,6 +14,7 @@ use music::connect::{
     Collection, Command, QueueWindow, QueuedTrack, RECENT_QUEUE_LIMIT, Repeat, Shuffle, Snapshot,
     Start, UPCOMING_QUEUE_LIMIT,
 };
+use music::takeover::Takeover;
 use music::{PlaybackEvent, TrackId, Unplayable};
 
 /// How close to its end a song counts as played out rather than left by someone.
@@ -128,6 +129,7 @@ pub(crate) enum Written {
 pub(crate) struct Desk {
     events: UnboundedSender<PlaybackEvent>,
     bridge: Arc<dyn Bridge>,
+    pub(crate) takeover: Option<Takeover>,
     pub(crate) outbox: Vec<Value>,
     pub(crate) write: Option<(u64, Write)>,
     within: Option<Collection>,
@@ -327,6 +329,7 @@ impl Desk {
         Self {
             events,
             bridge,
+            takeover: None,
             outbox: Vec::new(),
             write: None,
             within: None,
@@ -702,7 +705,13 @@ impl Desk {
         };
         want.at = position;
         let id = Some(want.id.clone());
-        self.emit(PlaybackEvent::Position { id, at: position });
+        let at = self.behind(position);
+        self.emit(PlaybackEvent::Position { id, at });
+    }
+
+    fn behind(&self, at: Duration) -> Duration {
+        let delay = self.takeover.as_ref().map(Takeover::delay);
+        at.saturating_sub(delay.unwrap_or_default())
     }
 
     /// The serial of the playback the latest request belongs to. A request with an older one
@@ -1482,7 +1491,10 @@ impl Desk {
         let id = Some(want.id.clone());
         match seeking {
             true => self.emit(PlaybackEvent::Seeked { id, at }),
-            false => self.emit(PlaybackEvent::Position { id, at }),
+            false => {
+                let at = self.behind(at);
+                self.emit(PlaybackEvent::Position { id, at });
+            }
         }
     }
 

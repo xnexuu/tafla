@@ -20,6 +20,7 @@ use super::daemon::{Daemon, RUNNING, launch};
 use super::desk::{Bridge, Desk, Order, Write, Written};
 use super::{METERED, binary, data, key, prefs, recheck};
 use music::connect::{Collection, QueueWindow, Repeat};
+use music::takeover::{Takeover, Tools};
 use music::{Loudness, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Spectrum, TrackId};
 
 /// How often the port file is looked for while the daemon starts.
@@ -48,6 +49,19 @@ pub fn start(
     let volume = level(config.gain);
     let (spectrum, loudness) = METERED.then(|| Spectrum::of_loudness(config.gain)).unzip();
     let metered = loudness.clone();
+    let (takeover, held) = spectrum
+        .clone()
+        .map(|spectrum| {
+            let tools = Tools {
+                equalizer: config.equalizer.clone(),
+                analyzer: config.analyzer.clone(),
+                spectrum,
+                meter: config.meter.clone(),
+            };
+            Takeover::start(tools, config.gain)
+        })
+        .unzip();
+    let taken = takeover.clone();
     let thread = std::thread::Builder::new()
         .name("soloist".into())
         .spawn(move || {
@@ -74,7 +88,8 @@ pub fn start(
                 if let Err(error) = prefs::write(&data, normalisation, gapless, quality) {
                     log::warn!("soloist: cannot write the audio settings: {error:#}");
                 }
-                let desk = Desk::new(events.clone(), bridge.clone(), volume);
+                let mut desk = Desk::new(events.clone(), bridge.clone(), volume);
+                desk.takeover = taken.clone();
                 let volume = volume.to_string();
                 let flags = [
                     "--cache-size",
@@ -93,6 +108,7 @@ pub fn start(
                         flags: &flags,
                         child: &mut child,
                         loudness: metered.as_ref(),
+                        takeover: taken.as_ref(),
                     },
                     desk,
                     bridge,
@@ -104,6 +120,7 @@ pub fn start(
                 if refused {
                     events.send(PlaybackEvent::Refused).ok();
                 }
+                drop(held);
                 if let Some(mut child) = child {
                     child.stop().await;
                 }
@@ -116,6 +133,7 @@ pub fn start(
         orders,
         spectrum,
         loudness,
+        takeover,
         _stop: stop,
     };
     (Box::new(player), Box::new(Events(heard)))
@@ -128,6 +146,7 @@ struct Supervised<'a> {
     flags: &'a [&'a OsStr],
     child: &'a mut Option<Daemon>,
     loudness: Option<&'a Loudness>,
+    takeover: Option<&'a Takeover>,
 }
 
 /// Keeps the daemon running and talks to each one it starts until the player is dropped. Says
@@ -253,10 +272,14 @@ async fn supervise(
         flags,
         child,
         loudness,
+        takeover,
     } = supervised;
     let meter = |process| {
         if let Some(loudness) = loudness {
             loudness.set_process(process);
+        }
+        if let Some(takeover) = takeover {
+            takeover.set_process(process);
         }
     };
     let mut delay = RETRY_FIRST;
@@ -390,6 +413,7 @@ struct Remote {
     orders: mpsc::UnboundedSender<Order>,
     spectrum: Option<Spectrum>,
     loudness: Option<Loudness>,
+    takeover: Option<Takeover>,
     _stop: oneshot::Sender<()>,
 }
 
@@ -469,6 +493,9 @@ impl Player for Remote {
     fn set_gain(&self, gain: f32) {
         if let Some(loudness) = &self.loudness {
             loudness.set_gain(gain);
+        }
+        if let Some(takeover) = &self.takeover {
+            takeover.set_gain(gain);
         }
         self.send(Order::Volume(level(gain)));
     }

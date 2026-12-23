@@ -7,6 +7,7 @@ use gpui::{
     point, px,
 };
 use i18n::t;
+use music::takeover::{self, Standing};
 use ui::{ActiveTheme as _, Button, Label, OptionCard, Picker, Room, SpokenLabel, Switch, TabBar};
 
 use super::SettingsView;
@@ -277,6 +278,13 @@ impl SettingsView {
     pub(super) fn local_only(&self, cx: &App) -> Option<SharedString> {
         self.soloist_plays(cx)
             .then(|| t!("settings-soloist-local-only"))
+    }
+
+    pub(super) fn equalizer_local_only(&self, cx: &App) -> Option<SharedString> {
+        let reached = self.soloist.read(cx).equalized(cx)
+            && !self.outputs.read(cx).direct_chosen()
+            && takeover::standing() != Standing::Failed;
+        self.local_only(cx).filter(|_| !reached)
     }
 }
 

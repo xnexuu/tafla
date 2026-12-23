@@ -18,7 +18,7 @@ pub use loudness::Loudness;
 
 mod analyzer;
 mod feed;
-mod loudness;
+pub(crate) mod loudness;
 
 const N_BANDS: usize = 32;
 const FFT_SIZE: usize = 2048;
@@ -96,7 +96,8 @@ pub struct Spectrum {
     listeners: Arc<AtomicUsize>,
     /// The analyzer threads, which park while nobody listens and are woken by `listen`.
     analyzers: Arc<Mutex<Vec<JoinHandle<()>>>>,
-    loudness: bool,
+    loudness: Arc<AtomicBool>,
+    lift: Arc<AtomicU32>,
 }
 
 /// Keeps the taps feeding the analyzer while held. Dropping the last one stops them.
@@ -116,7 +117,8 @@ impl Spectrum {
             absolute: Arc::new(AtomicBool::new(false)),
             listeners: Arc::new(AtomicUsize::new(0)),
             analyzers: Arc::default(),
-            loudness: false,
+            loudness: Arc::default(),
+            lift: Arc::new(AtomicU32::new(1f32.to_bits())),
         }
     }
 
@@ -139,6 +141,11 @@ impl Spectrum {
     /// stop following it. The taps pick the change up at the next frame.
     pub fn set_absolute(&self, absolute: bool) {
         self.absolute.store(absolute, Ordering::Relaxed);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn set_lift(&self, lift: f32) {
+        self.lift.store(lift.to_bits(), Ordering::Relaxed);
     }
 
     /// The left channel's bands.
@@ -188,6 +195,8 @@ impl Spectrum {
             absolute: self.absolute.clone(),
             listeners: self.listeners.clone(),
             on: false,
+            lift: self.lift.clone(),
+            raise: 1.,
         }
     }
 }
@@ -206,6 +215,8 @@ pub struct Tap {
     listeners: Arc<AtomicUsize>,
     /// Whether the frame under way is sent, read once at its first sample.
     on: bool,
+    lift: Arc<AtomicU32>,
+    raise: f32,
 }
 
 impl Tap {
@@ -220,13 +231,22 @@ impl Tap {
     /// that one look.
     pub fn begin(&mut self) -> bool {
         self.on = self.listeners.load(Ordering::Relaxed) > 0;
-        self.on && self.absolute.load(Ordering::Relaxed)
+        let absolute = self.on && self.absolute.load(Ordering::Relaxed);
+        self.raise = match absolute {
+            true => self.lifted(),
+            false => 1.,
+        };
+        absolute
+    }
+
+    pub(crate) fn lifted(&self) -> f32 {
+        f32::from_bits(self.lift.load(Ordering::Relaxed))
     }
 
     /// Takes one sample of the frame `begin` started, `channel` being its place in it.
     pub fn push(&mut self, channel: u16, sample: f32) {
         if self.on {
-            self.feed.push(channel, sample);
+            self.feed.push(channel, sample * self.raise);
         }
     }
 }
@@ -255,6 +275,9 @@ impl Side {
     /// Lowers every band one `DECAY` step towards zero, for a stretch with no samples.
     fn fall(&mut self) {
         for (band, level) in self.smoothed.iter_mut().enumerate() {
+            if *level == 0. {
+                continue;
+            }
             *level = match *level * (1. - DECAY) {
                 lower if lower < FALLEN => 0.,
                 lower => lower,

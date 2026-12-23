@@ -200,6 +200,7 @@ pub(crate) struct Chained<I> {
     /// Whether the tap hears the samples from before the gain. It is read once per frame so
     /// every channel of a frame agrees.
     unscaled: bool,
+    lift: f32,
     meter: Meter,
     /// Whether the frame under way feeds the meter, decided at its first sample.
     metering: bool,
@@ -241,6 +242,7 @@ impl<I: Source> Chained<I> {
             volume: chain.volume.clone(),
             tap: chain.spectrum.attach(),
             unscaled: false,
+            lift: 1.,
             meter: chain.meter.clone(),
             metering: false,
             meter_reads: chain.meter.reads(),
@@ -295,7 +297,10 @@ impl<I: Source> Iterator for Chained<I> {
         if place.changed {
             self.resync();
         }
-        self.probe.hear(place.channel, sample);
+        if place.channel == 0 {
+            self.lift = self.tap.lifted();
+        }
+        self.probe.hear(place.channel, sample * self.lift);
         if place.channel == 0 {
             self.equalizer.begin();
             self.limiter.set(self.equalizer.limiting());

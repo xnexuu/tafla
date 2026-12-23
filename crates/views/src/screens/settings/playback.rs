@@ -503,6 +503,9 @@ impl SettingsView {
         };
         let on = self.soloist.read(cx).in_use();
         let detail = match (on, soloist::METERED) {
+            (true, _) if self.equalizer_local_only(cx).is_none() => {
+                t!("settings-soloist-on-detail-equalized")
+            }
             (true, true) => t!("settings-soloist-on-detail"),
             (true, false) => t!("settings-soloist-on-detail-silent"),
             (false, _) => t!("settings-soloist-detail"),

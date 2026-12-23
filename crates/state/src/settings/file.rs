@@ -538,6 +538,16 @@ mod tests {
     }
 
     #[test]
+    fn the_equalizer_for_spotify_is_off_until_it_is_chosen() {
+        let mut values = Values::default();
+        assert!(!values.equalizer.spotify);
+        values.equalizer.spotify = true;
+        let text = write(&values, "").unwrap();
+        assert!(text.contains("[equalizer]\nspotify = true"), "{text}");
+        assert!(read(&text).unwrap().equalizer.spotify);
+    }
+
+    #[test]
     fn a_save_keeps_the_users_comments_and_drops_defaults() {
         let previous = "\
 [discord]

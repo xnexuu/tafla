@@ -392,6 +392,7 @@ settings-soloist = Use Soloist
 settings-soloist-detail = Soloist is the player Spotify publishes itself. It plays on accounts the built-in player is refused on, and in lossless. It needs Spotify Premium and an API key of your own.
 settings-soloist-on-detail = Spotify plays through Soloist, which sends sound straight to the output device. The equalizer and the other output settings only reach local files, and Tafla leaves the Spotify Connect device list to Soloist.
 settings-soloist-on-detail-silent = Spotify plays through Soloist, which sends sound straight to the output device. The equalizer, the visualizer and the other output settings only reach local files, and Tafla leaves the Spotify Connect device list to Soloist.
+settings-soloist-on-detail-equalized = Spotify plays through Soloist, and Tafla passes its sound through the equalizer while the equalizer is on. Tafla leaves the Spotify Connect device list to Soloist.
 settings-soloist-off = Not set up
 settings-soloist-setting-up = Setting up…
 settings-soloist-ready = Version { $version }

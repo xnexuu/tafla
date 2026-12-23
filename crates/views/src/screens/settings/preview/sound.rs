@@ -104,7 +104,9 @@ pub(in crate::screens::settings) fn preview(
         .map(|provider| provider.name())
         .or_else(|| session.provider_name());
 
-    // Soloist plays Spotify on its own, so the path skips Sonora's equalizer and resampler
+    // Soloist plays Spotify on its own, so the path skips Sonora's equalizer and resampler unless
+    // Sonora takes its sound over
+    let taken = path.as_ref().is_some_and(|path| path.taken);
     let direct = match &track {
         Some(track) => track.direct,
         None => view.soloist_plays(cx),
@@ -141,6 +143,7 @@ pub(in crate::screens::settings) fn preview(
             detail: None,
         });
     }
+    let direct = direct && !taken;
     if view.equalizer.read(cx).enabled() && !direct {
         steps.push(Step {
             icon: "icons/sliders-horizontal.svg",

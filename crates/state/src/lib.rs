@@ -518,7 +518,7 @@ pub fn init(
         )
     });
     let drm = cx.new(|cx| Drm::new(session.clone(), io.clone(), cx));
-    let soloist = cx.new(|cx| Soloist::new(session.clone(), io.clone(), cx));
+    let soloist = cx.new(|cx| Soloist::new(session.clone(), settings.clone(), io.clone(), cx));
     let updates = cx.new(|cx| Updates::new(settings.clone(), io.clone(), cx));
     let requirements = cx.new(|cx| {
         Requirements::new(

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
@@ -8,6 +10,7 @@ use i18n::t;
 use music::Quality;
 use music::equalizer::{Curve, MAX_FILTERS, PREAMP_RANGE, Preamp, Preset, Tone};
 use music::output::{DeviceOption, OutputId, Port};
+use music::takeover::{self, Standing};
 use router::Destination;
 use state::{
     AppSettings, Equalizer, Outputs, RuleDevice, Signal, Soloist, Sonora, Sound,
@@ -15,7 +18,7 @@ use state::{
 };
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, MenuItem, Modal,
-    Notice, Picker, Popovers, Room, Scrollbar, Submit, Switch,
+    Notice, Picker, Popovers, Room, Scrollbar, Submit, Switch, Text,
 };
 
 use crate::screens::settings::{self, Row};
@@ -50,6 +53,7 @@ const SOUND_WIDTH: f32 = 2.2;
 /// The icons before the sound group's heading and the filter group's.
 const SOUND_ICON: &str = "icons/sliders-horizontal.svg";
 const FILTERS_ICON: &str = "icons/funnel.svg";
+const REACH_CHECK: Duration = Duration::from_millis(250);
 /// The equalizer's tab of settings. From the top it holds the presets and saved profiles as chips,
 /// three sliders for bass, mids and treble, a slider for every band and the preamp, and the output
 /// meter. The full editor folds out under those: the profiles, the response graph, the preamp, the
@@ -92,6 +96,7 @@ pub(crate) struct EqualizerView {
     /// The spectrum's, the output meter's and the signal path's reads, held while the screen is
     /// the one shown and dropped with it.
     watch: Option<Task<()>>,
+    reach_watch: Option<Task<()>>,
     /// The file being read in or written out.
     file: Option<Task<()>>,
 }
@@ -119,9 +124,20 @@ struct Drawn {
     limiter: bool,
     output: Option<OutputId>,
     port: Option<Port>,
-    soloist: bool,
+    reach: Option<Reach>,
     /// What the device rules' menu offers.
     devices: Vec<DeviceOption>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    Unsupported,
+    Off,
+    EqualizerOff,
+    Direct,
+    Waiting,
+    Active,
+    Failed,
 }
 
 /// The parts of the page that are views of their own.
@@ -194,6 +210,7 @@ impl EqualizerView {
             meter,
             drawn: None,
             watch: None,
+            reach_watch: None,
             file: None,
         };
         let fields: Vec<_> = view
@@ -238,7 +255,7 @@ impl EqualizerView {
             port: outputs
                 .playing_sink()
                 .and_then(|sink| sink.shown_port().cloned()),
-            soloist: self.soloist.read(cx).plays(cx),
+            reach: self.reach(cx),
             devices: outputs.devices().to_vec(),
         }
     }
@@ -258,10 +275,33 @@ impl EqualizerView {
     pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if visible != self.watch.is_some() {
             self.watch = visible.then(|| self.signal.update(cx, |signal, cx| signal.watch(cx)));
+            self.reach_watch = (visible && takeover::SUPPORTED).then(|| self.watch_reach(cx));
             if visible {
                 self.outputs.update(cx, |outputs, cx| outputs.refresh(cx));
+                self.redraw(cx);
             }
         }
+    }
+
+    fn watch_reach(&self, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut known = takeover::standing();
+            loop {
+                cx.background_executor().timer(REACH_CHECK).await;
+                let standing = takeover::standing();
+                if standing == known {
+                    continue;
+                }
+                known = standing;
+                let updated = this.update(cx, |this, cx| {
+                    this.signal.update(cx, |signal, cx| signal.follow_path(cx));
+                    this.redraw(cx);
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     pub(crate) fn menu_open(&self) -> bool {
@@ -446,31 +486,105 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    fn soloist_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.soloist.read(cx).plays(cx) {
+    fn reach(&self, cx: &App) -> Option<Reach> {
+        let soloist = self.soloist.read(cx);
+        if !soloist.plays(cx) {
             return None;
         }
+        Some(match takeover::standing() {
+            _ if !takeover::SUPPORTED => Reach::Unsupported,
+            _ if !soloist.equalized(cx) => Reach::Off,
+            _ if !self.equalizer.read(cx).enabled() => Reach::EqualizerOff,
+            _ if self.outputs.read(cx).direct_chosen() => Reach::Direct,
+            Standing::Idle => Reach::Waiting,
+            Standing::Active => Reach::Active,
+            Standing::Failed => Reach::Failed,
+        })
+    }
+
+    fn soloist_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let reach = self.reach(cx)?;
+        let notice = match reach {
+            Reach::Unsupported => Some(
+                Notice::new(
+                    t!("equalizer-soloist-title"),
+                    t!("equalizer-soloist-detail"),
+                )
+                .failed()
+                .spoken("equalizer-soloist"),
+            ),
+            Reach::Failed => Some(
+                Notice::new(
+                    t!("equalizer-spotify-failed-title"),
+                    t!("equalizer-spotify-failed-detail"),
+                )
+                .failed()
+                .spoken("equalizer-spotify-failed"),
+            ),
+            _ => None,
+        };
+        let unheard = matches!(
+            reach,
+            Reach::Unsupported | Reach::Off | Reach::Direct | Reach::Failed
+        );
         Some(
             div()
                 .flex()
                 .flex_col()
                 .items_start()
                 .gap_3()
-                .child(
-                    Notice::new(
-                        t!("equalizer-soloist-title"),
-                        t!("equalizer-soloist-detail"),
-                    )
-                    .failed()
-                    .spoken("equalizer-soloist"),
-                )
-                .children((!soloist::wanted()).then(|| {
+                .children((reach != Reach::Unsupported).then(|| self.spotify_card(reach, cx)))
+                .children(notice)
+                .children((unheard && !soloist::wanted()).then(|| {
                     Button::new("equalizer-soloist-switch")
                         .label(t!("equalizer-soloist-switch"))
                         .on_click(cx.listener(|this, _, _, cx| this.leave_soloist(cx)))
                 }))
                 .into_any_element(),
         )
+    }
+
+    fn spotify_card(&self, reach: Reach, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let on = reach != Reach::Off;
+        let status = match reach {
+            Reach::Off => Some(t!("equalizer-spotify-off")),
+            Reach::EqualizerOff => Some(t!("equalizer-spotify-equalizer-off")),
+            Reach::Direct => Some(t!("equalizer-spotify-direct")),
+            Reach::Waiting => Some(t!("equalizer-spotify-waiting")),
+            Reach::Active => Some(t!("equalizer-spotify-active")),
+            Reach::Unsupported | Reach::Failed => None,
+        };
+        let switch =
+            Switch::new("equalizer-spotify", on).on_click(cx.listener(move |this, _, _, cx| {
+                this.equalizer
+                    .update(cx, |equalizer, cx| equalizer.set_spotify(!on, cx))
+            }));
+        let note = t!("equalizer-spotify-note");
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p(theme.metrics.pad * 1.5)
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.secondary.opacity(0.45))
+            .child(
+                Row::switch(t!("equalizer-spotify"), switch)
+                    .when_some(status, |row, status| row.status(status)),
+            )
+            .child(
+                div()
+                    .id("equalizer-spotify-note")
+                    .role(Role::Paragraph)
+                    .aria_label(note.clone())
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.muted_foreground)
+                    .child(note),
+            )
+            .into_any_element()
     }
 
     fn leave_soloist(&mut self, cx: &mut Context<Self>) {

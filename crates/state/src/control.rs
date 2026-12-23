@@ -15,6 +15,7 @@ use futures::future;
 use gpui::{App, Context, Entity, Subscription, Task};
 use lyrics::romanize::{Romanizer, Scripts};
 use music::link::Linked;
+use music::takeover::{self, Standing};
 use music::{
     Encoding, Found, ItemId, Lyrics as Sheet, LyricsHit, MediaKind, MusicApi, MusicProvider,
     RadioSeed, Track, TrackId,
@@ -1112,6 +1113,7 @@ fn audio(playback: &Playback, cx: &App) -> Option<wire::Audio> {
         // Soloist reports nothing about a track, and only ever plays the provider's
         None => !playback.local_active() && sonora.soloist.read(cx).plays(cx),
     };
+    let direct = direct && takeover::standing() != Standing::Active;
     let encoding = track.and_then(|track| track.encoding);
     Some(wire::Audio {
         codec: encoding.and_then(Encoding::codec).map(str::to_owned),

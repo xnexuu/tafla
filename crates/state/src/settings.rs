@@ -673,6 +673,7 @@ struct Equalizer {
     /// Whether the output is limited under full scale while the equalizer is on, so a boost can
     /// play without a preamp turning everything down.
     limiter: bool,
+    spotify: bool,
     /// The name of the profile that plays, empty for the unnamed one presets load into. An older
     /// Sonora stored a position here, which reads as empty.
     #[serde(deserialize_with = "read_profile_name")]

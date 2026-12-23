@@ -9,6 +9,7 @@ use futures::channel::oneshot;
 use gpui::prelude::*;
 use gpui::{Context, Entity, Subscription, Task};
 use music::output::{DeviceInfo, Sample};
+use music::takeover::{self, Standing};
 use music::{Level, Normalisation, TrackSignal};
 
 use crate::{Equalizer, Outputs, Playback, PlaybackState};
@@ -46,7 +47,10 @@ pub struct Signal {
 /// Keeps the signal path read for as long as it is held, without the spectrum or the meter.
 pub struct Following {
     _held: Arc<()>,
+    _taken: Option<Task<()>>,
 }
+
+const TAKEN_CHECK: Duration = Duration::from_millis(250);
 
 /// What happens to the sound on its way out, in order.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,6 +67,7 @@ pub struct SignalPath {
     /// The stream Sonora plays into, which every track is resampled to, with what the sound
     /// server says of the sink it plays on. `None` while none is open.
     pub stream: Option<DeviceInfo>,
+    pub taken: bool,
 }
 
 /// What the equalizer does while on.
@@ -109,6 +114,9 @@ impl SignalPath {
     /// Everything that keeps what leaves Sonora from being the decoded track bit for bit, in
     /// the order it happens. Empty means bit-perfect from Sonora.
     pub fn changes(&self) -> Vec<Change> {
+        if self.taken {
+            return vec![Change::Equalized];
+        }
         if self.direct() {
             return vec![Change::Direct];
         }
@@ -159,7 +167,7 @@ impl SignalPath {
     /// Whether the engine plays the track past Sonora's own sound path, straight to the system.
     /// The equalizer and the stream are left out of such a path.
     pub fn direct(&self) -> bool {
-        self.track.as_ref().is_some_and(|track| track.direct)
+        !self.taken && self.track.as_ref().is_some_and(|track| track.direct)
     }
 
     /// The track's rate and the stream's, when Sonora resamples one to the other.
@@ -279,7 +287,26 @@ impl Signal {
     pub fn follow(&mut self, cx: &mut Context<Self>) -> Following {
         let held = self.hold();
         self.read_path(cx);
-        Following { _held: held }
+        Following {
+            _held: held,
+            _taken: takeover::SUPPORTED.then(|| Self::follow_takeover(cx)),
+        }
+    }
+
+    fn follow_takeover(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut known = takeover::standing();
+            loop {
+                cx.background_executor().timer(TAKEN_CHECK).await;
+                let standing = takeover::standing();
+                if standing != known {
+                    known = standing;
+                    if this.update(cx, |this, cx| this.follow_path(cx)).is_err() {
+                        break;
+                    }
+                }
+            }
+        })
     }
 
     /// The one `Arc` every watch and follower holds, made afresh when none is held.
@@ -292,7 +319,7 @@ impl Signal {
     }
 
     /// Reads the signal path after a change, while a watch is held.
-    fn follow_path(&mut self, cx: &mut Context<Self>) {
+    pub fn follow_path(&mut self, cx: &mut Context<Self>) {
         if self.watched.strong_count() > 0 {
             self.read_path(cx);
         }
@@ -302,9 +329,11 @@ impl Signal {
         let playback = self.playback.read(cx);
         let outputs = self.outputs.read(cx);
         let eq = self.equalizer.read(cx);
+        let active = takeover::standing() == Standing::Active && !playback.local_active();
         let path = playback.track_signal().map(|track| {
+            let taken = active && track.is_none_or(|track| track.direct);
             // a track its engine plays to the system itself never reaches the stream
-            let direct = track.is_some_and(|track| track.direct);
+            let direct = !taken && track.is_some_and(|track| track.direct);
             let stream = outputs.current().filter(|_| !direct).cloned();
             let equalizer = (eq.enabled() && !direct).then(|| Equalizing {
                 preamp_db: eq.preamp_db(),
@@ -318,6 +347,7 @@ impl Signal {
                 level: playback.volume(),
                 volume: playback.volume_gain(),
                 stream,
+                taken,
             }
         });
         if path != self.path {
@@ -337,5 +367,24 @@ impl Signal {
             self.levels = levels;
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_taken_over_reads_as_equalized() {
+        let path = SignalPath {
+            track: None,
+            equalizer: None,
+            level: 0.5,
+            volume: 0.5,
+            stream: None,
+            taken: true,
+        };
+        assert!(!path.direct());
+        assert_eq!(path.changes(), [Change::Equalized]);
     }
 }

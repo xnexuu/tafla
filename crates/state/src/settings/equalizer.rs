@@ -551,6 +551,15 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
+    pub fn equalizer_spotify(&self) -> bool {
+        self.values.equalizer.spotify
+    }
+
+    pub fn set_equalizer_spotify(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.values.equalizer.spotify = on;
+        self.schedule_save(cx);
+    }
+
     pub fn set_equalizer_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
         self.state.equalizer_advanced = advanced;
         self.schedule_state_save(cx);
