@@ -21,9 +21,9 @@ const PAGE_SIZE: &str = "8";
 /// Genius can be slow under load, and the shared client sets no timeout.
 const TIMEOUT: Duration = Duration::from_secs(15);
 const AGENT: &str = concat!(
-    "sonora/",
+    "tafla/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/sonorahq/sonora)"
+    " (https://github.com/xnexuu/tafla)"
 );
 
 pub struct Genius {

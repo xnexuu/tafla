@@ -12,9 +12,9 @@ const SEARCH: &str = "https://music.163.com/api/search/get";
 const LYRIC: &str = "https://music.163.com/api/song/lyric/v1";
 const CANDIDATES: usize = 3;
 const AGENT: &str = concat!(
-    "sonora/",
+    "tafla/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/sonorahq/sonora)"
+    " (https://github.com/xnexuu/tafla)"
 );
 
 pub struct NetEase {
