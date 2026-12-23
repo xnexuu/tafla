@@ -75,6 +75,7 @@ impl Workspace {
                     })),
             )
             .child(self.bar(island, window, cx))
+            .child(self.question())
             .child(self.notice())
     }
 }

@@ -70,7 +70,6 @@ toast-keys-error = Çalma anahtarı hatası
 toast-keys-refused = Spotify çalışmayabilir
 toast-why = Neden?
 toast-soloist-refused = Soloist artık oturum açamıyor
-toast-soloist-ready = Spotify artık Soloist üzerinden çalıyor
 toast-soloist-remove-failed = Soloist kaldırılamadı
 toast-sign-in-to-play = { $name } yalnızca oturum açmış dinleyicilere yayınlanır
 toast-plan-refused = { $name } yalnızca ücretli planda müzik çalar

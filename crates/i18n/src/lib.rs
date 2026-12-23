@@ -275,6 +275,14 @@ mod tests {
     }
 
     #[test]
+    fn a_language_code_is_two_letters() {
+        for language in Language::ALL {
+            assert_eq!(language.code().len(), 2, "{}", language.id());
+        }
+        assert_eq!(Language::PortugueseBrazilian.code(), "pt");
+    }
+
+    #[test]
     fn every_message_resolves() {
         for language in Language::ALL {
             for key in keys(language) {

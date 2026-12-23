@@ -76,7 +76,6 @@ toast-keys-error = Error amb la clau de reproducció
 toast-keys-refused = Pot ser que Spotify no funcioni aquí
 toast-why = Per què?
 toast-soloist-refused = Soloist ja no pot iniciar la sessió
-toast-soloist-ready = Ara Spotify es reprodueix amb Soloist
 toast-soloist-remove-failed = No s'ha pogut eliminar Soloist
 toast-sign-in-to-play = { $name } només permet la reproducció en línia amb una sessió iniciada
 toast-restore-failed = No s'ha pogut tornar a iniciar la sessió a { $name } i Sonora ha continuat sense aquest servei

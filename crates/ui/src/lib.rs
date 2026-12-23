@@ -6,6 +6,7 @@ mod card;
 mod checkbox;
 mod controls;
 mod deck;
+mod disc;
 mod drag;
 mod dropdown;
 mod filters;
@@ -89,6 +90,7 @@ pub use controls::WindowControls;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use controls::WindowFrame;
 pub use deck::Deck;
+pub use disc::Disc;
 pub use drag::{Edge, Ghost, drop_gap, drop_into, drop_marker, grip, picked_gap_sits};
 pub use dropdown::Dropdown;
 pub use filters::{
@@ -117,12 +119,12 @@ pub use layout::{ALWAYS, GRAND, MIN_CONTENT, ROOMY, Room, SNUG, Steady, VAST, WI
 pub use lazy::Lazy;
 pub use level_meter::LevelMeter;
 pub use linger::{Linger, lingers};
-pub use menu::{MENU_CONTEXT, Menu, MenuItem, MenuPress, MenuSearch, SubmenuState};
+pub use menu::{MENU_CONTEXT, Menu, MenuItem, MenuPress, MenuSearch, SubmenuState, menu_open};
 pub use metrics::{
     LEADING, MAX_SCALE, MIN_SCALE, Metrics, Rounding, RowSize, SCALE_STEP, Text, snapped,
     text_width, tucked,
 };
-pub use modal::{Modal, ModalFocus, corners};
+pub use modal::{Modal, ModalFocus, corners, dialog_open};
 pub use motion::{
     Entrance, Fading, Glow, Glowed, Glowing, HoverFade, Motion, Motioned, PRESS_SCALE,
     PRESS_SCALE_CARD, Pace, Pressing, Rising, Springs, Sprung, Stillness, Veiled, css_ease,

@@ -6,11 +6,12 @@ use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, HighlightStyle, Hsla, InteractiveText,
     Interactivity, Pixels, SharedString, Stateful, StyleRefinement, StyledText, UnderlineStyle,
-    Window, div, px, svg,
+    Window, div, px,
 };
 
 use crate::arrow_ring::ArrowRing;
 use crate::button::Button;
+use crate::disc::Disc;
 use crate::glass::Glass as _;
 use crate::metrics::Text;
 use crate::modal::corners;
@@ -19,7 +20,6 @@ use crate::spinner::Spinner;
 use crate::theme::ActiveTheme as _;
 
 const ICON: Pixels = px(16.);
-const ICON_GROUND: f32 = 0.16;
 const LINK_UNDERLINE_INK: f32 = 0.35;
 /// The card's border width, which the height it reports has to count on both edges.
 const BORDER: Pixels = px(1.);
@@ -308,27 +308,12 @@ impl RenderOnce for Toast {
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
             ),
-            (None, false, Some(icon)) => {
-                let color = tint.unwrap_or(theme.popover_foreground);
-                Some(
-                    div()
-                        .size(theme.metrics.control)
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(color.opacity(ICON_GROUND))
-                        .child(
-                            svg()
-                                .path(icons::path(icon))
-                                .size(ICON)
-                                .flex_none()
-                                .text_color(color),
-                        )
-                        .into_any_element(),
-                )
-            }
+            (None, false, Some(icon)) => Some(
+                Disc::new(icon)
+                    .tint(tint.unwrap_or(theme.popover_foreground))
+                    .glyph(ICON)
+                    .into_any_element(),
+            ),
             (None, false, None) => None,
         };
 

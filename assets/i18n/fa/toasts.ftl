@@ -85,7 +85,6 @@ toast-keys-error = خطای کلید پخش
 toast-keys-refused = ممکن است Spotify اینجا کار نکند
 toast-why = چرا؟
 toast-soloist-refused = Soloist دیگر نمی‌تواند وارد شود
-toast-soloist-ready = Spotify حالا از طریق Soloist پخش می‌شود
 toast-soloist-remove-failed = Soloist حذف نشد
 toast-sign-in-to-play = { $name } فقط برای کاربر واردشده پخش می‌شود
 toast-plan-refused = { $name } فقط با طرح پولی موسیقی پخش می‌کند

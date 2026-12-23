@@ -7,18 +7,17 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, Hsla, Pixels, Render, SharedString,
-    SpringConfig, Window, div, point, px, relative, svg,
+    SpringConfig, Window, div, point, px, relative,
 };
 use i18n::t;
 use music::SoundServer;
 use state::{AppSettings, Requirement, Requirements, Sonora, UpdateState, Updates};
 use ui::{
-    ActiveTheme as _, ArrowRing, Button, Glass as _, Linger, Springs, Sprung, Text, Unfold,
+    ActiveTheme as _, ArrowRing, Button, Disc, Glass as _, Linger, Springs, Sprung, Text, Unfold,
     corners, spring,
 };
 
 const ICON: Pixels = px(18.);
-const ICON_GROUND: f32 = 0.16;
 /// The title's line height as a multiple of its size, which the icon centres on.
 const LEADING: f32 = 1.4;
 const REACH: Pixels = px(420.);
@@ -372,21 +371,9 @@ fn card_element(card: Card, window: &mut Window, cx: &mut App) -> AnyElement {
     let pad = theme.metrics.pad * 2;
 
     let leading = match mark {
-        Mark::Icon(icon, tone) => div()
-            .size(theme.metrics.control)
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(tone.color(cx).opacity(ICON_GROUND))
-            .child(
-                svg()
-                    .path(icons::path(icon))
-                    .size(ICON)
-                    .flex_none()
-                    .text_color(tone.color(cx)),
-            )
+        Mark::Icon(icon, tone) => Disc::new(icon)
+            .tint(tone.color(cx))
+            .glyph(ICON)
             .into_any_element(),
         Mark::Ring(done) => ArrowRing::new(SharedString::from(format!("{id}-ring")), done)
             .color(theme.status_info)

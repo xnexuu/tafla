@@ -81,7 +81,6 @@ toast-keys-error = Chyba klíče pro přehrávání
 toast-keys-refused = Spotify tu nemusí fungovat
 toast-why = Proč?
 toast-soloist-refused = Soloist se už nemůže přihlásit
-toast-soloist-ready = Spotify teď hraje přes Soloist
 toast-soloist-remove-failed = Soloist se nepodařilo odebrat
 toast-sign-in-to-play = { $name } lze streamovat jen po přihlášení
 toast-plan-refused = Služba { $name } přehrává hudbu jen s placeným předplatným

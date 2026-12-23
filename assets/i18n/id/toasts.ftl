@@ -60,7 +60,6 @@ toast-keys-error = Kunci putar gagal
 toast-keys-refused = Spotify mungkin gagal
 toast-why = Kenapa?
 toast-soloist-refused = Soloist tidak dapat lagi masuk
-toast-soloist-ready = Spotify kini diputar melalui Soloist
 toast-soloist-remove-failed = Soloist tidak dapat dihapus
 toast-sign-in-to-play = { $name } hanya dapat diputar untuk pendengar yang sudah masuk akun
 toast-restore-failed = { $name } gagal masuk kembali, jadi Sonora berjalan tanpanya

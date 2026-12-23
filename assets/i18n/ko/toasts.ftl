@@ -70,7 +70,6 @@ toast-keys-error = 재생 키 오류
 toast-keys-refused = 여기에서는 Spotify가 작동하지 않을 수 있습니다.
 toast-why = 이유가 무엇인가요?
 toast-soloist-refused = Soloist가 더 이상 로그인할 수 없습니다.
-toast-soloist-ready = 이제 Spotify가 Soloist를 통해 재생됩니다.
 toast-soloist-remove-failed = Soloist를 제거하지 못했습니다.
 toast-sign-in-to-play = { $name }은(는) 로그인한 사용자에게만 스트리밍됩니다.
 toast-plan-refused = { $name }은(는) 유료 플랜에서만 음악을 재생합니다.

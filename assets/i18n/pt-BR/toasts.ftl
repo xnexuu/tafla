@@ -75,7 +75,6 @@ toast-keys-error = Erro na chave
 toast-keys-refused = Spotify pode falhar
 toast-why = Por quê?
 toast-soloist-refused = O Soloist não consegue mais fazer login
-toast-soloist-ready = O Spotify agora toca pelo Soloist
 toast-soloist-remove-failed = Não foi possível remover o Soloist
 toast-sign-in-to-play = { $name } só reproduz para um ouvinte conectado
 toast-restore-failed = { $name } não conseguiu reconectar, então o Sonora seguiu sem ele

@@ -99,7 +99,6 @@ toast-keys-error = Błąd klucza odtwarzania
 toast-keys-refused = Spotify może nie grać
 toast-why = Dlaczego?
 toast-soloist-refused = Soloist nie może się już zalogować
-toast-soloist-ready = Spotify gra teraz przez Soloist
 toast-soloist-remove-failed = Nie udało się usunąć Soloist
 toast-sign-in-to-play = { $name } udostępnia muzykę tylko po zalogowaniu
 toast-plan-refused = { $name } odtwarza muzykę tylko w płatnym planie
