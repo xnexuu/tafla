@@ -39,6 +39,7 @@ use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
 
+mod actions;
 mod bands;
 mod category;
 mod effects;
@@ -683,6 +684,7 @@ impl EqualizerView {
             .flex()
             .flex_col()
             .gap(theme.metrics.inset)
+            .child(self.sound_actions(cx))
             .child(
                 div()
                     .id("equalizer-sounds")

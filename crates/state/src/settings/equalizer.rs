@@ -41,6 +41,8 @@ pub(super) struct Profile {
     /// like `outputs`.
     #[serde(skip_serializing)]
     other_outputs: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    dice: bool,
 }
 
 /// The named profiles as files: what each file was last read or written as, by file stem, so a
@@ -408,6 +410,7 @@ impl Profile {
             })
             .collect();
         profile.other_outputs = profile_field(&mut fields, "other_outputs").unwrap_or(false);
+        profile.dice = profile_field(&mut fields, "dice").unwrap_or(false);
         if profile.filters.len() > MAX_FILTERS {
             log::warn!(
                 "settings: dropping {} equalizer filters past the first {MAX_FILTERS}",
@@ -433,6 +436,7 @@ impl Profile {
     }
 
     fn store(&mut self, curve: &Curve) {
+        self.dice = false;
         self.preamp = match curve.preamp() {
             Preamp::Auto => StoredPreamp::default(),
             Preamp::Manual(db) => StoredPreamp::Decibels(db),
@@ -625,6 +629,26 @@ impl AppSettings {
         self.store_profiles(cx);
     }
 
+    pub fn equalizer_dice(&self) -> bool {
+        self.equalizer_scratch()
+            .is_some_and(|at| self.profiles[at].dice)
+    }
+
+    pub fn play_equalizer_dice(&mut self, curve: &Curve, cx: &mut Context<Self>) {
+        self.roll_scratch(curve);
+        self.store_profiles(cx);
+    }
+
+    fn roll_scratch(&mut self, curve: &Curve) {
+        let at = self.equalizer_scratch().unwrap_or_else(|| {
+            self.profiles.push(Profile::default());
+            self.profiles.len() - 1
+        });
+        self.profiles[at].store(curve);
+        self.profiles[at].dice = true;
+        self.values.equalizer.profile.clear();
+    }
+
     pub fn keep_equalizer_scratch(&mut self, name: &str, cx: &mut Context<Self>) {
         if self.name_edited_scratch(name) {
             self.store_profiles(cx);
@@ -636,7 +660,7 @@ impl AppSettings {
             return false;
         };
         let curve = self.profiles[index].curve();
-        if Preset::matching(&curve).is_some() {
+        if self.profiles[index].dice || Preset::matching(&curve).is_some() {
             return false;
         }
         let name = self.free_profile_name(name, None);
@@ -688,6 +712,7 @@ impl AppSettings {
         }
         let name = self.free_profile_name(name, Some(index));
         let old = std::mem::replace(&mut self.profiles[index].name, name.clone());
+        self.profiles[index].dice = false;
         let values = &mut self.values;
         if values.equalizer.profile == old {
             values.equalizer.profile = name.clone();
@@ -1068,5 +1093,28 @@ mod tests {
         }
         let first = settings.equalizer_profile_named("Custom").unwrap();
         assert_eq!(settings.equalizer_profile_curve(first), Some(edited(5.)));
+    }
+
+    #[test]
+    fn a_roll_stays_unnamed_across_a_restart_until_it_is_edited() {
+        let root = tempfile::tempdir().unwrap();
+        let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
+        let mut settings = AppSettings::load_from(root.path().join("settings.toml"), store);
+        let rolled = Curve::bands(&[5., 3.]);
+
+        settings.roll_scratch(&rolled);
+        assert!(settings.equalizer_dice());
+        assert!(!settings.name_edited_scratch("Custom"));
+
+        let scratch = settings.equalizer_scratch().unwrap();
+        let stored = serde_json::to_string(&settings.profiles[scratch]).unwrap();
+        let restored: Profile = serde_json::from_str(&stored).unwrap();
+        assert!(restored.dice);
+        assert_eq!(restored.curve(), rolled);
+
+        settings.profiles[scratch].store(&Curve::bands(&[6., 3.]));
+        assert!(!settings.equalizer_dice());
+        assert!(settings.name_edited_scratch("Custom"));
+        assert_eq!(settings.equalizer_profiles().count(), 2);
     }
 }

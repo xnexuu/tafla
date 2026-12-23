@@ -43,7 +43,7 @@ pub(crate) fn sound_picker(
     let scratch = settings.equalizer_scratch();
     let shaped = scratch
         .and_then(|index| settings.equalizer_profile_curve(index))
-        .map(|curve| Preset::matching(&curve));
+        .map(|curve| Preset::matching(&curve).filter(|_| !settings.equalizer_dice()));
     let on_scratch = scratch == Some(playing);
     let custom = matches!(shaped, Some(None));
     let current = sound_name(settings);
@@ -52,7 +52,7 @@ pub(crate) fn sound_picker(
     let custom_item = custom.then(|| {
         let equalizer = equalizer.clone();
         let index = scratch.unwrap_or_default();
-        MenuItem::new("equalizer-sound-custom", t!("settings-equalizer-custom"))
+        MenuItem::new("equalizer-sound-custom", custom_label(settings))
             .selected(on_scratch)
             .when_some(settings.equalizer_profile_curve(index), |item, curve| {
                 item.leading(sketch(&curve))
@@ -98,7 +98,7 @@ pub(crate) fn sound_chips(
     let scratch = settings.equalizer_scratch();
     let shaped = scratch
         .and_then(|index| settings.equalizer_profile_curve(index))
-        .map(|curve| Preset::matching(&curve));
+        .map(|curve| Preset::matching(&curve).filter(|_| !settings.equalizer_dice()));
     let on_scratch = scratch == Some(playing);
 
     let presets = Preset::ALL.map(|preset| {
@@ -120,7 +120,7 @@ pub(crate) fn sound_chips(
     let presets = presets.map(|chip| (chip, None));
     let custom = scratch.filter(|_| shaped == Some(None)).map(|index| {
         let equalizer = equalizer.clone();
-        let label = t!("settings-equalizer-custom");
+        let label = custom_label(settings);
         let chip = Button::new("equalizer-chip-custom")
             .chip(label.clone(), None, on_scratch, cx)
             .on_click(move |_, _, cx| {
@@ -220,15 +220,22 @@ pub(crate) fn sound_name(settings: &AppSettings) -> SharedString {
     let scratch = settings.equalizer_scratch();
     let shaped = scratch
         .and_then(|index| settings.equalizer_profile_curve(index))
-        .map(|curve| Preset::matching(&curve));
+        .map(|curve| Preset::matching(&curve).filter(|_| !settings.equalizer_dice()));
     match (scratch == Some(playing), shaped.flatten()) {
         (true, Some(preset)) => i18n::lookup(preset_key(preset), None),
-        (true, None) => t!("settings-equalizer-custom"),
+        (true, None) => custom_label(settings),
         (false, _) => settings
             .equalizer_profiles()
             .nth(playing)
             .map(|name| SharedString::from(name.to_owned()))
             .unwrap_or_default(),
+    }
+}
+
+fn custom_label(settings: &AppSettings) -> SharedString {
+    match settings.equalizer_dice() {
+        true => t!("equalizer-dice-name"),
+        false => t!("settings-equalizer-custom"),
     }
 }
 
