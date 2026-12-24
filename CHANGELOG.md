@@ -58,6 +58,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - See important messages in Tafla, such as news of a Spotify outage.
 - Pick your headphones, or accept the model Tafla recognises, and hear them corrected under
   every sound. The chosen model's correction is downloaded from AutoEq.
+- Fade songs into each other for 1 to 12 seconds, or mix them like a DJ.
 
 ### Changed
 
