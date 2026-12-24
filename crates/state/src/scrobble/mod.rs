@@ -215,6 +215,7 @@ impl ScrobbleRow {
 #[derive(Clone, Copy, Default)]
 struct Listened {
     before: Duration,
+    spent: Duration,
     since: Option<(Instant, f32)>,
 }
 
@@ -222,6 +223,7 @@ impl Listened {
     fn follow(&mut self, pace: Option<f32>, now: Instant) {
         if self.since.map(|(_, pace)| pace) != pace {
             self.before = self.by(now);
+            self.spent = self.spent_by(now);
             self.since = pace.map(|pace| (now, pace));
         }
     }
@@ -231,6 +233,13 @@ impl Listened {
             now.saturating_duration_since(since).mul_f32(pace)
         });
         self.before + stretch
+    }
+
+    fn spent_by(&self, now: Instant) -> Duration {
+        let stretch = self.since.map_or(Duration::ZERO, |(since, _)| {
+            now.saturating_duration_since(since)
+        });
+        self.spent + stretch
     }
 }
 
@@ -669,7 +678,7 @@ impl Scrobbling {
             context: self.context.clone(),
             started: self.started,
             ended: SystemTime::now(),
-            played: self.time_listened(),
+            played: self.listened.spent_by(Instant::now()),
             began: self.began,
             stopped: self.left,
             shuffle: self.shuffle,
@@ -1003,7 +1012,7 @@ mod tests {
     }
 
     #[test]
-    fn a_listen_is_measured_in_the_song_and_not_on_the_clock() {
+    fn a_listen_is_measured_in_the_song_and_on_the_clock() {
         let began = Instant::now();
         let at = |seconds: u64| began + Duration::from_secs(seconds);
         let mut listened = Listened::default();
@@ -1012,8 +1021,10 @@ mod tests {
         listened.follow(Some(1.5), at(20));
         listened.follow(None, at(60));
         assert_eq!(listened.by(at(500)), Duration::from_secs(80));
+        assert_eq!(listened.spent_by(at(500)), Duration::from_secs(60));
         listened.follow(Some(0.5), at(500));
         assert_eq!(listened.by(at(540)), Duration::from_secs(100));
+        assert_eq!(listened.spent_by(at(540)), Duration::from_secs(100));
     }
 
     #[test]
