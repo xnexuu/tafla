@@ -6,6 +6,8 @@
 
 An unofficial music player for Windows, macOS and Linux, written in Rust. It has the layout you know from desktop music apps, panels of clear glass, and a background that takes its colours from the cover of whatever is playing.
 
+It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jellyfin, Plex, Subsonic** and the files on your own computer.
+
 **[Download Tafla](https://github.com/xnexuu/tafla/releases/latest)**
 
 <img src="docs/screenshots/panels.jpg" alt="The home page in the Panels style, with the library on the left and the playing song on the right">
@@ -33,16 +35,27 @@ An unofficial music player for Windows, macOS and Linux, written in Rust. It has
 - a background in the colours of the cover, or one of six fixed palettes
 - playlists with search, who added each song, who takes part, and a filter for repeated songs
 - listening statistics, counted and kept only on your computer
-- moving playback between devices, and listening together in a Jam
+- moving playback between devices, and listening together in a Jam, with Spotify
 - lyrics in a side panel or in the middle of the screen, highlighted word by word
 - an equalizer with 10 sliders, presets, your own profiles and sounds you can share as a code
 - effects: 8D, reverb, subwoofer, karaoke, night mode and more, plus a DJ deck you can scratch
-- lossless quality through Soloist, Spotify's own player
+- lossless quality where the service offers it, for Spotify through its own player, Soloist
 - Discord status, a mini player and automatic updates
+
+## Where the music comes from
+
+| Source | What you need |
+|---|---|
+| Spotify | a Premium account |
+| YouTube Music, Apple Music, Tidal, Deezer, SoundCloud | an account there, with a subscription where the service asks for one |
+| Jellyfin, Plex, Navidrome and other Subsonic servers | your own server |
+| Your own files | nothing, not even an account |
+
+Some features depend on the service. Jams, moving playback between devices and friend activity work with Spotify.
 
 ## Install
 
-You need a **Spotify Premium** account. After installing, click **Connect Spotify** and sign in on Spotify's own page in your browser.
+After installing, pick your service and sign in: **Connect Spotify**, or **Other services** for the rest. You can add more of them later in the settings.
 
 ### Windows 10 or 11
 
@@ -72,7 +85,7 @@ chmod +x Tafla-x86_64.AppImage
 
 You need a system with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12, and a Vulkan driver.
 
-## If music will not play
+## If Spotify will not play
 
 For some accounts Spotify requires its own player, Soloist. Tafla tells you when that is the case, and you set it up once:
 
@@ -102,7 +115,7 @@ If Spotify is connected to your Discord account, Discord shows both "Listening t
 
 ## What it does not have
 
-Music videos, the AI DJ and podcasts. Friend activity is experimental and may not work. You manage your plan and payments on Spotify's website.
+Music videos, the AI DJ and podcasts. Friend activity is experimental and may not work. You manage your plan and payments on the website of your service.
 
 ## Build it yourself
 
@@ -116,4 +129,4 @@ cargo run --locked --release --package sonora
 
 Tafla is a fork of [Sonora](https://github.com/sonorahq/sonora) and builds on the work of its authors. [Sonora's original readme](docs/SONORA-README.md) is kept here. The code is licensed under [GPL-3.0](COPYING), like the original.
 
-Tafla is not affiliated with or supported by Spotify or the authors of Sonora. It is not made for copying music or getting around protection.
+Tafla is not affiliated with or supported by Spotify, any other music service or the authors of Sonora. It is not made for copying music or getting around protection.
