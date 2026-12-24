@@ -4369,6 +4369,10 @@ impl Playback {
         self.retune_transition(cx);
     }
 
+    pub(crate) fn overlap(&self) -> Duration {
+        self.tuning().transition.reach()
+    }
+
     pub fn transition_waits(&self) -> bool {
         self.engine
             .as_ref()

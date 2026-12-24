@@ -243,6 +243,10 @@ impl Listened {
     }
 }
 
+fn faded(position: Duration, length: Duration, overlap: Duration) -> Duration {
+    length.saturating_sub(position).min(overlap)
+}
+
 #[derive(Default)]
 struct Ends(u64);
 
@@ -642,6 +646,11 @@ impl Scrobbling {
     /// the services. The next track, if one follows, shows its own a moment later.
     fn end(&mut self, cx: &mut Context<Self>) {
         let left = self.ends.cause(self.playback.read(cx).ends());
+        if left == Cause::Finished {
+            let overlap = self.playback.read(cx).overlap();
+            let faded = faded(self.position, self.length, overlap);
+            self.submit(self.time_listened() + faded, cx);
+        }
         if self.current.is_some() {
             self.stream(left, cx);
         }
@@ -743,12 +752,17 @@ impl Scrobbling {
         if playing && self.told.elapsed() >= BEAT {
             self.report(Report::Progress, cx);
         }
-        let played = self.time_listened();
+        if playing {
+            self.submit(self.time_listened(), cx);
+        }
+    }
+
+    fn submit(&mut self, played: Duration, cx: &App) {
         let threshold = self.settings.read(cx).scrobble_threshold();
         let Some(play) = self.play.as_ref() else {
             return;
         };
-        if !playing || !play.earned(played, threshold) {
+        if !play.earned(played, threshold) {
             return;
         }
 
@@ -1009,6 +1023,32 @@ mod tests {
             cause: Unplayable::Failed,
         });
         assert_eq!(*left.borrow(), [Cause::Finished, Cause::Listener]);
+    }
+
+    #[test]
+    fn a_short_song_that_fades_out_is_still_scrobbled() {
+        let secs = Duration::from_secs;
+        let track = Track {
+            id: Some(TrackId::from("a")),
+            name: "a".to_owned(),
+            artists: "b".into(),
+            duration: secs(100),
+            ..Track::default()
+        };
+        let play = played(&track, SystemTime::now(), None).unwrap();
+        let services = scrobble::services();
+        let teal = services.iter().find(|row| row.id() == "tealfm").unwrap();
+        let whole = scrobble::Threshold {
+            percent: 100,
+            full_play: false,
+        };
+        let earned = |heard: Duration| teal.earned(&play, heard, whole);
+        assert!(!earned(secs(94)));
+        assert!(earned(secs(94) + faded(secs(94), secs(100), secs(6))));
+        assert!(!earned(secs(20) + faded(secs(94), secs(100), secs(6))));
+        assert!(!earned(secs(40) + faded(secs(40), secs(100), secs(6))));
+        assert_eq!(faded(secs(100), secs(100), secs(6)), Duration::ZERO);
+        assert_eq!(faded(secs(94), Duration::ZERO, secs(6)), Duration::ZERO);
     }
 
     #[test]
