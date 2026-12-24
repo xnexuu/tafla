@@ -32,6 +32,7 @@ pub(crate) enum Trouble {
     Denied,
     Network,
     Player,
+    Spotify,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,8 +56,15 @@ impl Access {
     }
 }
 
-fn trouble(playing: bool, access: Access, playback: Trouble, lost: bool, mute: bool) -> Trouble {
-    match (playing && !mute, access, playback) {
+fn trouble(
+    playing: bool,
+    access: Access,
+    playback: Trouble,
+    lost: bool,
+    mute: bool,
+    spotify: bool,
+) -> Trouble {
+    let found = match (playing && !mute, access, playback) {
         (true, ..) => Trouble::None,
         (_, Access::Shut, _) => Trouble::SignIn,
         (_, Access::Unreachable, _) => Trouble::Network,
@@ -64,6 +72,12 @@ fn trouble(playing: bool, access: Access, playback: Trouble, lost: bool, mute: b
         _ if lost => Trouble::Network,
         (_, _, Trouble::None) if mute => Trouble::Player,
         _ => playback,
+    };
+    match found {
+        Trouble::None | Trouble::Player if spotify && !lost && (!playing || mute) => {
+            Trouble::Spotify
+        }
+        _ => found,
     }
 }
 
@@ -99,6 +113,7 @@ struct Record {
     forget: Vec<String>,
     asked: u8,
     asked_on: Option<String>,
+    told_of_services: bool,
 }
 
 impl Record {
@@ -120,12 +135,14 @@ impl Record {
     fn agree(&mut self) {
         if self.reporting().is_none() {
             self.id = Some(Uuid::new_v4().to_string());
+            self.told_of_services = true;
         }
         self.agreed = Some(true);
     }
 
     fn refuse(&mut self) {
         self.agreed = Some(false);
+        self.told_of_services = false;
         self.forget.extend(self.id.take());
     }
 
@@ -323,6 +340,10 @@ impl Usage {
         usage
     }
 
+    fn may_name_spotify(&self, cx: &App) -> bool {
+        self.record.told_of_services && self.watched.playback.read(cx).spotify_trouble(cx)
+    }
+
     pub fn agreed(&self) -> bool {
         self.record.agreed == Some(true)
     }
@@ -402,6 +423,7 @@ impl Usage {
                 playback.trouble(),
                 Network::lost(cx) && !self.watched.session.read(cx).local_only(),
                 self.watched.outputs.read(cx).failing(),
+                self.may_name_spotify(cx),
             ),
         }
     }
@@ -640,11 +662,12 @@ mod tests {
             Trouble::Denied,
             Trouble::Network,
             Trouble::Player,
+            Trouble::Spotify,
         ]
         .map(|trouble| json!(trouble));
         assert_eq!(
             spelled,
-            ["none", "sign_in", "denied", "network", "player"].map(Value::from)
+            ["none", "sign_in", "denied", "network", "player", "spotify"].map(Value::from)
         );
     }
 
@@ -652,29 +675,87 @@ mod tests {
     fn trouble_is_only_what_keeps_music_from_playing() {
         let open = Access::Open;
         assert_eq!(
-            trouble(true, Access::Unreachable, Trouble::Denied, true, false),
+            trouble(
+                true,
+                Access::Unreachable,
+                Trouble::Denied,
+                true,
+                false,
+                false
+            ),
             Trouble::None
         );
         assert_eq!(
-            trouble(false, open, Trouble::None, false, false),
+            trouble(false, open, Trouble::None, false, false, false),
             Trouble::None
         );
         assert_eq!(
-            trouble(false, Access::Shut, Trouble::None, false, false),
+            trouble(false, Access::Shut, Trouble::None, false, false, false),
             Trouble::SignIn
         );
         assert_eq!(
-            trouble(false, open, Trouble::Denied, true, false),
+            trouble(false, open, Trouble::Denied, true, false, false),
             Trouble::Denied
         );
         assert_eq!(
-            trouble(false, open, Trouble::Player, true, false),
+            trouble(false, open, Trouble::Player, true, false, false),
             Trouble::Network
         );
         assert_eq!(
-            trouble(true, open, Trouble::None, false, true),
+            trouble(true, open, Trouble::None, false, true, false),
             Trouble::Player
         );
+    }
+
+    #[test]
+    fn spotify_takes_the_place_of_player_and_none_alone() {
+        let open = Access::Open;
+        let found = |playing, access, playback, lost, mute| {
+            trouble(playing, access, playback, lost, mute, true)
+        };
+        for playback in [Trouble::None, Trouble::Player] {
+            assert_eq!(found(false, open, playback, false, false), Trouble::Spotify);
+        }
+        assert_eq!(
+            found(true, open, Trouble::None, false, true),
+            Trouble::Spotify
+        );
+        assert_eq!(
+            found(true, open, Trouble::None, false, false),
+            Trouble::None
+        );
+        assert_eq!(
+            found(false, Access::Shut, Trouble::None, false, false),
+            Trouble::SignIn
+        );
+        assert_eq!(
+            found(false, open, Trouble::Denied, false, false),
+            Trouble::Denied
+        );
+        assert_eq!(
+            found(false, Access::Unreachable, Trouble::None, false, false),
+            Trouble::Network
+        );
+        assert_eq!(
+            found(false, open, Trouble::Player, true, false),
+            Trouble::Network
+        );
+        assert_eq!(
+            found(false, open, Trouble::None, true, false),
+            Trouble::Network
+        );
+    }
+
+    #[test]
+    fn a_yes_from_before_spotify_was_named_does_not_cover_it() {
+        let old: Record = serde_json::from_str(r#"{"agreed":true,"id":"kept"}"#).unwrap();
+        assert!(!old.told_of_services);
+        let mut record = old;
+        record.agree();
+        assert!(!record.told_of_services);
+        record.refuse();
+        record.agree();
+        assert!(record.told_of_services);
     }
 
     #[test]

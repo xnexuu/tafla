@@ -19,7 +19,7 @@ const PAUSES: [Duration; 6] = [
     Duration::from_secs(600),
     Duration::from_secs(600),
 ];
-const PROVEN: Duration = Duration::from_secs(45);
+pub(crate) const PROVEN: Duration = Duration::from_secs(45);
 const SPELL: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
@@ -201,7 +201,7 @@ impl Recovery {
     }
 }
 
-fn recent(at: &Instant, now: Instant) -> bool {
+pub(crate) fn recent(at: &Instant, now: Instant) -> bool {
     now.saturating_duration_since(*at) < SPELL
 }
 
