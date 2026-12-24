@@ -183,6 +183,7 @@ pub(crate) struct Desk {
     /// Everything Soloist plays next as it last reported it in full or was told, unknown until
     /// it reports its queue after a start. Spotify's own autoplay is left out.
     queue: Option<Vec<Queued>>,
+    suggested: Vec<String>,
     /// The song Soloist played when `queue` was last read, so a change to the queue while that
     /// song plays on is told apart from Soloist moving on.
     queue_under: Option<String>,
@@ -390,6 +391,7 @@ impl Desk {
             options: None,
             drift: None,
             queue: None,
+            suggested: Vec::new(),
             queue_under: None,
             played: Vec::new(),
             bindings: HashMap::new(),
@@ -1652,6 +1654,7 @@ impl Desk {
     /// Starts fresh when playback changes, invalidating Connect writes for the outgoing track.
     fn forget_queue(&mut self) {
         self.queue = None;
+        self.suggested.clear();
         self.bindings.clear();
         self.reading = false;
         self.suspect = None;
@@ -1858,8 +1861,13 @@ impl Desk {
             });
         let slack = if follows && want.playing && !changed_context {
             SEGUE_SLACK + self.overlap()
-        } else if want.playing && !changed_context && self.lines_up_next(&heard) {
+        } else if want.playing
+            && (self.suggested.contains(&heard.uri)
+                || !changed_context && self.lines_up_next(&heard))
+        {
             END_SLACK + self.overlap()
+        } else if want.playing && next.is_none() && selected.is_none() {
+            END_SLACK + self.transition.fade().unwrap_or_default()
         } else {
             END_SLACK
         };
@@ -2209,9 +2217,9 @@ impl Desk {
         self.played = entries(previous.as_array().map_or(&[], Vec::as_slice))
             .filter(|entry| entry.id().is_some())
             .collect();
-        let next: Vec<_> = entries(upcoming)
-            .filter(|entry| entry.source != Source::Autoplay)
-            .collect();
+        let (suggested, next): (Vec<_>, Vec<_>) =
+            entries(upcoming).partition(|entry| entry.source == Source::Autoplay);
+        self.suggested = suggested.into_iter().map(|entry| entry.uri).collect();
         let under = self.heard.as_ref().map(|heard| heard.uri.clone());
         let same = under == self.queue_under;
         let listed: Vec<String> = next.iter().map(|entry| entry.uri.clone()).collect();
@@ -3645,6 +3653,47 @@ mod tests {
                 expected,
                 "{next} at {position_ms} with {transition:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_fade_out_of_the_last_song_ends_the_queue() {
+        let secs = Duration::from_secs;
+        let fade = Transition::Crossfade(secs(6));
+        let mix = Transition::Mix(secs(6));
+        for (transition, listed, context, position_ms, expected) in [
+            (fade, true, "playlist", 63_000, Outcome::Ended),
+            (fade, true, "station", 63_000, Outcome::Ended),
+            (fade, false, "playlist", 63_000, Outcome::Ended),
+            (fade, false, "station", 63_000, Outcome::Ended),
+            (fade, true, "station", 68_000, Outcome::Ended),
+            (fade, true, "station", 40_000, Outcome::HandedOver),
+            (fade, false, "station", 40_000, Outcome::HandedOver),
+            (mix, true, "station", 40_000, Outcome::Ended),
+            (mix, false, "station", 40_000, Outcome::HandedOver),
+            (
+                Transition::Off,
+                false,
+                "station",
+                63_000,
+                Outcome::HandedOver,
+            ),
+            (Transition::Off, false, "station", 68_000, Outcome::Ended),
+        ] {
+            let (mut desk, mut received) = playing("current", &[], position_ms);
+            desk.transition = transition;
+            if listed {
+                queue(&mut desk, &[("like-it", "autoplay")]);
+            }
+            desk.outbox.clear();
+            report(&mut desk, "like-it", context);
+            let case = format!("{transition:?} {listed} {context} {position_ms}");
+            assert_eq!(outcome(&mut received), expected, "{case}");
+            let paused = desk
+                .outbox
+                .iter()
+                .any(|command| command["command"] == "pause");
+            assert_eq!(paused, expected == Outcome::Ended, "{case}");
         }
     }
 
