@@ -168,7 +168,7 @@ impl Render for AppleStrip {
                 .w_full()
                 .px(theme.metrics.gutter)
                 .pb(theme.metrics.gutter)
-                .child(strip.panel_surface(cx))
+                .child(strip.field_surface(cx))
                 .into_any_element(),
         }
     }

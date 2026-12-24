@@ -375,7 +375,7 @@ impl Render for SidebarRight {
                 cx.notify();
             }))
             .rounded(radius)
-            .panel_surface(cx)
+            .field_surface(cx)
             .p(inset)
             .child(
                 div()

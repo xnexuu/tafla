@@ -1049,7 +1049,7 @@ impl PlayerBar {
                     .right(gutter)
                     .bottom(gutter)
                     .rounded(panel_radius(cx))
-                    .panel_surface(cx),
+                    .field_surface(cx),
             );
         }
         let translucent = Sonora::global(cx)

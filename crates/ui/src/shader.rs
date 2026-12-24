@@ -74,4 +74,16 @@ impl Effect {
             window.paint_shader(bounds, Corners::default(), &shader, instance);
         }
     }
+
+    pub(crate) fn paint_rounded(
+        &self,
+        bounds: Bounds<Pixels>,
+        radius: Pixels,
+        instance: ShaderInstance,
+        window: &mut Window,
+    ) {
+        if let Some(shader) = self.shader() {
+            window.paint_shader(bounds, Corners::all(radius), &shader, instance);
+        }
+    }
 }

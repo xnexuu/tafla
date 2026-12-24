@@ -26,8 +26,8 @@ use ui::{
 };
 
 use crate::chrome::{Chrome, PlayerBar, softened};
-use crate::shared::animation::Follow;
 use crate::shared::{effects, quiet};
+use ui::beat::Follow;
 
 use super::body::{BodyPlan, BreakItem, CreditItem, Item, ScrollerLook, SheetBody, VerseItem};
 use super::interlude::{Interlude, Stand};

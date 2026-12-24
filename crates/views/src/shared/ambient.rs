@@ -286,13 +286,13 @@ impl Ambient {
             true => WASH_TICKS,
             false => DRIFT_TICKS,
         };
-        let timer = super::animation::next(ticks, cx);
+        let timer = ui::beat::next(ticks, cx);
         let handle = window.window_handle();
         self.pacing = Some(cx.spawn(async move |this, cx| {
             timer.await;
             handle
                 .update(cx, |_, window, cx| {
-                    super::animation::on_beat(window, cx, move |_, cx| {
+                    ui::beat::on_beat(window, cx, move |_, cx| {
                         this.update(cx, |this, cx| {
                             this.pacing = None;
                             cx.notify();
@@ -451,6 +451,7 @@ impl Render for Ambient {
                 None => {
                     let viewport = window.viewport_size();
                     let scale = window.scale_factor();
+                    let panes = self.calm(cx).then(|| waves.clone().panes(FIELD_SHRINK));
                     // gpui keeps a scaled layer out of the overscan past the window's right and
                     // bottom edges, so a backdrop near them, such as fullscreen's veil under the
                     // controls, would blur in nothing there and let the desktop through. The
@@ -485,7 +486,8 @@ impl Render for Ambient {
                             .child(waves.when_some(
                                 radius.map(|radius| radius / FIELD_SHRINK),
                                 ui::Waves::corner_radius,
-                            )),
+                            ))
+                            .children(panes),
                     )
                 }
             })

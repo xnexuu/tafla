@@ -11,7 +11,7 @@ use input::WORKSPACE_CONTEXT;
 use router::{Destination, LibraryTab, navigate};
 use state::{AppSettings, AppStyle, Playback, Queue, SideTab, Sonora};
 use ui::{
-    Activate, ActiveTheme as _, Deselect, Entrance, Listing, PageDown, PageUp, Remove,
+    Activate, ActiveTheme as _, Deselect, Entrance, Listing, PageDown, PageUp, Panes, Remove,
     SelectAllRows, SelectFirst, SelectLast, SelectNext, SelectPrevious, Sprung, Veiled as _,
     shown_listing,
 };
@@ -370,6 +370,7 @@ impl Workspace {
             .cached(StyleRefinement::default().flex_none().w(breadth).h_full());
         slid(
             panel.into_any_element(),
+            panel_radius(cx),
             shown,
             breadth,
             cx.theme().metrics.gutter,
@@ -384,8 +385,20 @@ impl Workspace {
         cx: &App,
     ) -> AnyElement {
         let raised = bar_raised(window, cx);
+        let gutter = cx.theme().metrics.gutter;
         let bar = div()
             .relative()
+            .when(!PlayerBar::floating(window, cx), |bar| {
+                bar.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(gutter)
+                        .right(gutter)
+                        .bottom(gutter)
+                        .child(Panes::track(panel_radius(cx))),
+                )
+            })
             .map(|bar| match island {
                 Some((left, width)) => bar.absolute().bottom_0().left(left).w(width),
                 None => bar,
@@ -461,6 +474,7 @@ impl Shell for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        Panes::clear(cx);
         if self.capsuled(cx) {
             return self.capsule(window, cx).into_any_element();
         }
@@ -518,6 +532,7 @@ impl Render for Workspace {
                     .clone()
                     .cached(StyleRefinement::default().w(left_breadth).h_full())
                     .into_any_element(),
+                round,
                 left,
                 left_breadth,
                 gutter,
@@ -601,6 +616,7 @@ impl Render for Workspace {
 
 fn slid(
     sidebar: AnyElement,
+    round: Pixels,
     shown: Pixels,
     breadth: Pixels,
     gutter: Pixels,
@@ -621,6 +637,7 @@ fn slid(
                     true => this.right_0(),
                     false => this.left_0(),
                 })
+                .child(Panes::track(round))
                 .child(sidebar),
         )
         .into_any_element()

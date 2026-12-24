@@ -1054,7 +1054,7 @@ impl Render for SidebarLeft {
                     .top_0()
                     .bottom(gutter)
                     .h_auto(),
-                false => this.panel_surface(cx),
+                false => this.field_surface(cx),
             })
             .children(head.map(|head| head.when(opacity < 1., |head| head.opacity(opacity))))
             .child(

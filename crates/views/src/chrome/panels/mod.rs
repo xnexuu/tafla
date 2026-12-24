@@ -1303,7 +1303,7 @@ pub(crate) fn face(item: Item, slot: Slot, variant: Variant, id: SharedString, c
                 .size(theme.metrics.title_control)
                 .px_0()
                 .rounded(corner(slot, cx))
-                .panel_surface(cx),
+                .field_surface(cx),
         },
     };
     let button = match (slot.in_player_bar(), variant) {

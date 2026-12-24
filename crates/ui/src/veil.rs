@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Corners, Div, Hsla, Pixels, Window, div};
+use gpui::{Corners, Div, Hsla, Pixels, Window, div, px};
 
 use crate::snapped;
 
@@ -12,6 +12,7 @@ const RISE: f32 = 2.5;
 /// full strength. Mixing only the frame with one wide blur leaves its hard edges showing at partial
 /// strength halfway up the band, so a light blur takes them off first.
 const LIGHT: f32 = 3.;
+const FAINTEST: Pixels = px(0.5);
 
 /// Which side of a veil holds the full blur. The other one is clear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +139,9 @@ pub fn veil(
         true => div()
             .absolute()
             .inset_0()
-            .child(column(blur / LIGHT, &|held| ramp.at(held * LIGHT)))
+            .when(blur / LIGHT >= FAINTEST, |this| {
+                this.child(column(blur / LIGHT, &|held| ramp.at(held * LIGHT)))
+            })
             .child(column(blur, &|held| ramp.at(held))),
         false => div().absolute().inset_0().map(round).bg(background),
     }

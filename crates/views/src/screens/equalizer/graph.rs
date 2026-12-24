@@ -18,7 +18,7 @@ use ui::{
 };
 
 use super::rows::{NEW_FILTER, figure};
-use crate::shared::animation::Follow;
+use ui::beat::Follow;
 
 /// The graph's frequency axis in hertz, the band people hear.
 const GRAPH_FREQUENCIES: (f64, f64) = (20., 20_000.);

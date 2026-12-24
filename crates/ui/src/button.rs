@@ -596,7 +596,7 @@ impl RenderOnce for Button {
             && aside.is_none()
             && sized_by_content(base.style());
 
-        let theme = cx.theme();
+        let theme = *cx.theme();
         // A plain ghost floats over flat paint, so it hovers with the themed
         // secondary fill that stays visible on both dark and light surfaces. A
         // frosted ghost floats over real content under blur, so it hovers with
@@ -753,14 +753,18 @@ impl RenderOnce for Button {
                 + parts.iter().flatten().copied().sum::<Pixels>()
                 + gap * (count - 1.)
         });
-        let (resizing, pop, beating, leaving, inset, belted, glow) = {
+        let (glow, following) = {
             let mut shape = shape.read(cx).borrow_mut();
             if !tracked {
                 shape.glow.hover(false);
             }
-            let glow = shape
-                .glow
-                .peaked(lit.is_some_and(|(on, _)| on), 1., window, cx);
+            shape.glow.dimming(lit.is_some_and(|(on, _)| on), 1., cx)
+        };
+        if let Some(following) = following {
+            following.next(window.current_view(), window, cx);
+        }
+        let (resizing, pop, beating, leaving, inset, belted) = {
+            let mut shape = shape.read(cx).borrow_mut();
             if natural.is_none() {
                 shape.width = None;
             }
@@ -831,7 +835,7 @@ impl RenderOnce for Button {
                 }
                 (side, at.fract())
             });
-            (resizing, pop, beating, leaving, inset, belted, glow)
+            (resizing, pop, beating, leaving, inset, belted)
         };
         // A node reaches the tree only with a role, and an icon-only button has
         // no label of its own, so its tooltip key doubles as the accessible

@@ -17,7 +17,7 @@ use ui::{
     corners, spring,
 };
 
-use crate::shared::animation::Follow;
+use ui::beat::Follow;
 
 const ICON: Pixels = px(18.);
 /// The title's line height as a multiple of its size, which the icon centres on.

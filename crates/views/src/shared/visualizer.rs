@@ -11,7 +11,7 @@ use music::{Listening, Spectrum};
 use state::Sonora;
 use ui::{Levels, Visualizer, VisualizerStyle};
 
-use crate::shared::animation::{on_beat, unseen};
+use ui::beat::{on_beat, unseen};
 
 /// How long the drawn levels take to close 63% of the gap to the analyzer's. A time constant
 /// rather than a share per frame, so the motion is the same on a 60 Hz and a 144 Hz display

@@ -17,7 +17,7 @@ use ui::{ActiveTheme as _, SelectLeft, SelectRight, Spun, VINYL_WIDTH, Vinyl, co
 use super::matching::Hearing;
 use super::platter::{Platter, swept};
 use super::toolbar::holds;
-use crate::shared::animation::Follow;
+use ui::beat::Follow;
 
 const SIZE: Pixels = px(200.);
 const LEAST: f32 = 0.18;
