@@ -36,6 +36,13 @@ impl CardMenu {
                     }
                 })
                 .detach();
+                let follows = Sonora::global(cx).follows.clone();
+                cx.observe(&follows, |this, _, cx| {
+                    if this.open.is_some() {
+                        cx.notify();
+                    }
+                })
+                .detach();
                 let host = cx.entity_id();
                 let scrollbar = cx.new(|_| Scrollbar::inset().watching(host));
                 Self {

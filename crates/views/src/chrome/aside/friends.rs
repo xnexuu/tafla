@@ -232,10 +232,19 @@ impl FriendsPanel {
                 })
             })
             .when(track.id.is_some(), |this| {
-                let open = CardMenu::opener(Item::Track(opened), menu_playback);
+                let person = who.id.clone();
+                let item = match own {
+                    true => Item::Track(opened),
+                    false => Item::Friend(who.clone(), opened),
+                };
+                let open = CardMenu::opener(item, menu_playback);
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
+                    if !own {
+                        let follows = Sonora::global(cx).follows.clone();
+                        follows.update(cx, |follows, cx| follows.learn(&person, cx));
+                    }
                     open(event, window, cx);
                 })
             })

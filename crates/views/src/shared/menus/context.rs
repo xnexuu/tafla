@@ -11,8 +11,8 @@ use music::features::{
 };
 use music::universal::Lookup;
 use music::{
-    Album, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, SavedArtist, SongRef, Station,
-    Track, TrackId,
+    Album, Contributor, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, SavedArtist,
+    SongRef, Station, Track, TrackId,
 };
 use router::{Destination, navigate};
 use state::{
@@ -60,6 +60,7 @@ pub(crate) enum Item {
     Playlist(Playlist),
     Artist(SavedArtist),
     Track(Track),
+    Friend(Contributor, Track),
     /// A folder of playlists, carried as its pin since it has no model of its own.
     Folder(Pin),
     Station(Station),
@@ -98,6 +99,7 @@ impl Item {
                 cx,
             ),
             Self::Track(track) => menus.for_track(track, cx),
+            Self::Friend(who, track) => friend_menu(who, menus.for_track(track, cx), cx),
             Self::Folder(pin) => folder_menu(pin, menus, cx),
             Self::Station(station) => station_menu(station, playback, cx),
         }
@@ -109,7 +111,7 @@ impl Item {
             Self::Album(album) => album.pin(),
             Self::Playlist(playlist) => playlist.pin(),
             Self::Artist(artist) => artist.pin(),
-            Self::Track(track) => track.pin(),
+            Self::Track(track) | Self::Friend(_, track) => track.pin(),
             Self::Folder(pin) => Some(pin.clone()),
             Self::Station(station) => station.pin(),
         }
@@ -1490,6 +1492,34 @@ fn playlist_menu(
             },
         ],
     )
+}
+
+fn friend_menu(who: &Contributor, song: Menu, cx: &App) -> Menu {
+    match follow_item(who, cx) {
+        Some(item) => song
+            .item(MenuItem::separator("friend-separator"))
+            .item(item),
+        None => song,
+    }
+}
+
+fn follow_item(who: &Contributor, cx: &App) -> Option<MenuItem> {
+    let follows = Sonora::global(cx).follows.clone();
+    let item = |label| MenuItem::new("follow-person", label).icon("icons/user-round.svg");
+    let item = match follows.read(cx).following(&who.id, cx) {
+        Some(true) => item(t!("menu-unfollow-person")),
+        Some(false) => item(t!("menu-follow-person")),
+        None => {
+            return follows
+                .read(cx)
+                .learning(&who.id)
+                .then(|| item(t!("menu-follow-checking")).disabled());
+        }
+    };
+    let who = who.clone();
+    Some(item.on_click(move |_, _, cx| {
+        follows.update(cx, |follows, cx| follows.toggle(&who.id, &who.name, cx));
+    }))
 }
 
 /// A provider's station's menu: its pin, playing it and its link. A station lists nothing, so
