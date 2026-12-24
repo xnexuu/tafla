@@ -195,11 +195,13 @@ pub enum SettingsPage {
     MusicFolders,
     RadioStations,
     Accounts,
+    Themes,
+    ThemeEditor,
 }
 
 impl SettingsPage {
     /// Every page, the sections first and the drill-ins after them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Providers,
         Self::General,
         Self::Appearance,
@@ -217,6 +219,8 @@ impl SettingsPage {
         Self::MusicFolders,
         Self::RadioStations,
         Self::Accounts,
+        Self::Themes,
+        Self::ThemeEditor,
     ];
 
     pub fn id(self) -> &'static str {
@@ -238,6 +242,8 @@ impl SettingsPage {
             Self::MusicFolders => "music-folders",
             Self::RadioStations => "radio-stations",
             Self::Accounts => "accounts",
+            Self::Themes => "themes",
+            Self::ThemeEditor => "theme-editor",
         }
     }
 
@@ -261,6 +267,8 @@ impl SettingsPage {
             Self::MusicFolders => "settings-music-folders",
             Self::RadioStations => "settings-radio-stations",
             Self::Accounts => "settings-accounts",
+            Self::Themes => "settings-themes",
+            Self::ThemeEditor => "settings-theme-editor",
         }
     }
 
@@ -268,6 +276,8 @@ impl SettingsPage {
     pub fn parent(self) -> Option<Self> {
         match self {
             Self::LyricsSources => Some(Self::Lyrics),
+            Self::Themes => Some(Self::Appearance),
+            Self::ThemeEditor => Some(Self::Themes),
             Self::MusicFolders | Self::RadioStations | Self::Accounts => Some(Self::Providers),
             _ => None,
         }
@@ -286,7 +296,11 @@ impl SettingsPage {
             | Self::Accounts
             | Self::General
             | Self::About => SettingsTab::General,
-            Self::Appearance | Self::PlayerBar | Self::NowPlaying => SettingsTab::Appearance,
+            Self::Appearance
+            | Self::PlayerBar
+            | Self::NowPlaying
+            | Self::Themes
+            | Self::ThemeEditor => SettingsTab::Appearance,
             Self::Lyrics | Self::LyricsSources => SettingsTab::Lyrics,
             Self::Playback | Self::Sound | Self::Storage => SettingsTab::Playback,
             Self::Discord | Self::Scrobbling => SettingsTab::Integrations,

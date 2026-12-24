@@ -51,6 +51,13 @@ unit-kbps = { $value } kbps
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Colour picker
+color-hue = Hue
+color-saturation = Saturation
+color-lightness = Lightness
+color-hex = Colour code
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds }s
 runtime-minutes = { $minutes }m { $seconds }s
 runtime-hours = { $hours }h { $minutes }m
@@ -309,6 +316,11 @@ count-stations =
     { $count ->
         [one] { $count } station
        *[other] { $count } stations
+    }
+count-themes =
+    { $count ->
+        [one] { $count } theme
+       *[other] { $count } themes
     }
 count-playlists =
     { $count ->

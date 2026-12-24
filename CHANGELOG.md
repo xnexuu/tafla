@@ -49,6 +49,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Move and remove panel items from a menu or with the keyboard.
 - Put friends, the playing song, likes, effects and more on any bar.
 - Set a sleep timer or switch to the dark theme from a bar.
+- Put your own accent colour on top of any theme.
+- Make your own theme from any other, watch it live and save it as a file.
+- Ten new themes, six dark and four light.
+- See every theme on one page, yours first, and filter light from dark.
+- Two more icon packs, the filled Material and the thin Phosphor.
+- Choose how strongly the cover colours the background.
 
 ### Changed
 

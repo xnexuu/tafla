@@ -8,7 +8,9 @@ use gpui::{
 };
 use i18n::t;
 use music::takeover::{self, Standing};
-use ui::{ActiveTheme as _, Button, Label, OptionCard, Picker, Room, SpokenLabel, Switch, TabBar};
+use ui::{
+    ActiveTheme as _, Button, Label, OptionCard, Picker, Room, SpokenLabel, Swatch, Switch, TabBar,
+};
 
 use super::SettingsView;
 
@@ -303,6 +305,8 @@ pub(super) trait Announced: StatefulInteractiveElement + Sized {
 }
 
 impl Announced for OptionCard {}
+
+impl Announced for Swatch {}
 
 /// Draws long dashes over a positioned parent's transparent border without moving its content.
 /// GPUI scales border dashes by width, making thin borders look dotted.

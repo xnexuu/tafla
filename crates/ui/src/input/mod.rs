@@ -402,6 +402,11 @@ impl Input {
         self
     }
 
+    pub fn reachable(mut self) -> Self {
+        self.focus_handle = self.focus_handle.tab_index(0).tab_stop(true);
+        self
+    }
+
     /// Switches between the normal field height and the height of a compact control.
     pub fn set_compact(&mut self, compact: bool, cx: &mut Context<Self>) {
         if self.compact != compact {

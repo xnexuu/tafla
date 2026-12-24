@@ -264,6 +264,7 @@ toast-link-unreadable = Ten link nie prowadzi do niczego, co Tafla potrafi otwor
 toast-theme-link-unreadable = Ten link do motywu jest uszkodzony lub zawiera coś innego niż motyw
 toast-theme-install-failed = Nie można zainstalować { $name }
 toast-theme-delete-failed = Nie można usunąć { $name }
+toast-theme-save-failed = Nie można zapisać motywu { $name }
 toast-code-copied = Skopiowano kod
 toast-settings-save-failed = Nie udało się zapisać ustawień
 toast-settings-overwritten = Plik settings.toml zmienił się na dysku, więc ostatnia zmiana nie została zapisana

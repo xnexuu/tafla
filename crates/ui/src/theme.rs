@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::metrics::{Metrics, Rounding, RowSize, Text};
 use crate::motion::mix;
 use crate::palette::CoverPalette;
+use crate::shades::CoverStrength;
 
 pub const MIN_FONT: f32 = 10.;
 pub const MAX_FONT: f32 = 24.;
@@ -32,9 +33,9 @@ const MAX_WASH_SATURATION: f32 = 0.7;
 const MIN_ACCENT_SATURATION: f32 = 0.6;
 const MAX_ACCENT_SATURATION: f32 = 0.85;
 /// The contrast secondary text keeps against every fill it sits on, the WCAG minimum for text.
-const READABLE: f32 = 4.5;
+pub(crate) const READABLE: f32 = 4.5;
 /// How far `readable_muted` moves secondary text's lightness per try.
-const LIFT_STEP: f32 = 0.005;
+pub(crate) const LIFT_STEP: f32 = 0.005;
 /// Art lighter than this wears a dark control and art darker than it a light
 /// one, which is the whole of what tells a white sleeve from a black one.
 const NEUTRAL_PIVOT: f32 = 0.5;
@@ -159,6 +160,8 @@ pub struct Look {
     pub tint: Option<Hsla>,
     pub tint_secondary: Option<Hsla>,
     pub wash: bool,
+    pub strength: CoverStrength,
+    pub accent: Option<Hsla>,
 }
 
 /// The built-in neutral palettes. Every other theme is a theme file laid over `Dark`, and the
@@ -450,6 +453,7 @@ pub struct Theme {
     /// The cover's runner-up hue, carried beside the lead tint for two-colour
     /// surfaces like the fullscreen ambient background. The selection itself stays single.
     pub tint_secondary: Option<Hsla>,
+    pub own_accent: Option<Hsla>,
 }
 
 impl Global for Theme {}
@@ -509,6 +513,7 @@ impl Theme {
             plain: false,
             tint: None,
             tint_secondary: None,
+            own_accent: None,
         }
     }
 
@@ -559,6 +564,7 @@ impl Theme {
             plain: false,
             tint: None,
             tint_secondary: None,
+            own_accent: None,
         }
     }
 
@@ -569,8 +575,13 @@ impl Theme {
         }
     }
 
-    pub fn tinted(mut self, tint: Hsla) -> Self {
+    pub fn tinted(self, tint: Hsla) -> Self {
+        self.tinted_by(tint, CoverStrength::Regular)
+    }
+
+    pub fn tinted_by(mut self, tint: Hsla, strength: CoverStrength) -> Self {
         let dark = self.background.l < 0.5;
+        let share = strength.share();
 
         macro_rules! wash {
             ($strength:expr, $($field:ident),+ $(,)?) => {
@@ -579,7 +590,7 @@ impl Theme {
         }
 
         wash!(
-            SURFACE_TINT,
+            SURFACE_TINT * share,
             background,
             secondary,
             secondary_hover,
@@ -592,7 +603,7 @@ impl Theme {
             table_hover,
         );
         wash!(
-            BORDER_TINT,
+            BORDER_TINT * share,
             border,
             sidebar_border,
             title_bar_border,
@@ -638,7 +649,7 @@ impl Theme {
     /// on every surface and fill secondary text sits on. A tint keeps each colour's lightness but
     /// not its luminance, so a saturated cover would otherwise sink secondary text into a selected
     /// row.
-    fn readable_muted(&self, dark: bool) -> Hsla {
+    pub(crate) fn readable_muted(&self, dark: bool) -> Hsla {
         let grounds = [self.background, self.popover, self.sidebar];
         let fills = [
             self.table_active,
@@ -933,9 +944,11 @@ impl Theme {
             true => LIFT_STEP,
             false => -LIFT_STEP,
         };
-        let mut color = self
-            .tint
-            .map_or(self.status_info, |tint| self.primary_of(tint));
+        let mut color = match (self.own_accent, self.tint) {
+            (Some(_), _) => self.primary,
+            (None, Some(tint)) => self.primary_of(tint),
+            (None, None) => self.status_info,
+        };
         while contrast(color, self.background) < READABLE && (0. ..=1.).contains(&(color.l + step))
         {
             color.l += step;
@@ -1025,7 +1038,7 @@ impl Theme {
         let mut theme = Self::for_kind(look.kind);
 
         if let Some(tint) = look.tint.filter(|_| look.wash) {
-            theme = theme.tinted(tint);
+            theme = theme.tinted_by(tint, look.strength);
         }
         if look.field || look.plain {
             theme.glaze();
@@ -1034,6 +1047,10 @@ impl Theme {
         theme = theme.with_overrides(overrides);
         if look.plain {
             theme.flatten();
+        }
+        theme.field = look.field;
+        if let Some(accent) = look.accent {
+            theme = theme.accented(accent);
         }
         theme.opacity = match (look.field, look.transparent) {
             (true, _) => FIELD_OPACITY,
@@ -1048,7 +1065,6 @@ impl Theme {
         theme.font_size = base;
         theme.metrics = Metrics::new(base, look.rows);
         theme.transparent = look.transparent || look.field;
-        theme.field = look.field;
         theme.plain = look.plain;
         theme.blur = look.blur;
         theme.blur_window = look.blur_window;
@@ -1164,7 +1180,7 @@ fn luminance(color: Hsla) -> f32 {
     0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
-fn parse_color(value: &str) -> Option<Hsla> {
+pub(crate) fn parse_color(value: &str) -> Option<Hsla> {
     let value = value
         .trim()
         .strip_prefix('#')
@@ -1263,6 +1279,8 @@ mod tests {
             tint: Some(TINT),
             tint_secondary: None,
             wash: true,
+            strength: CoverStrength::Regular,
+            accent: None,
         };
         let overrides = ThemeOverrides {
             background: Some("#101010".to_owned()),

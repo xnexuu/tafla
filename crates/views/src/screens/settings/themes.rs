@@ -25,6 +25,12 @@ const SWATCH: f32 = 14.;
 /// How large the open folder glyph draws on its card.
 const GLYPH: Pixels = px(18.);
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Doomed {
+    Family(String),
+    Variant(String),
+}
+
 /// One card of the rail: a built-in theme or a family of theme files.
 enum Entry {
     Kind(ThemeKind),
@@ -48,6 +54,9 @@ impl SettingsView {
                 settings.theme_families().to_vec(),
             )
         };
+        let (own, bundled): (Vec<_>, Vec<_>) =
+            families.into_iter().partition(|family| !family.bundled);
+        let families = [own, bundled].concat();
         let built_in = ThemeKind::ALL.iter().any(|kind| kind.id() == selected);
         let missing = !built_in && chosen_family.is_none();
         let count = ThemeKind::ALL.len() + families.len() + usize::from(missing);
@@ -207,7 +216,7 @@ impl SettingsView {
                             card.on_delete(
                                 "settings-theme-delete",
                                 cx.listener(move |this, _, _, cx| {
-                                    this.deleting_theme = Some(doomed.clone());
+                                    this.deleting_theme = Some(Doomed::Family(doomed.clone()));
                                     cx.notify();
                                 }),
                             )
@@ -224,15 +233,19 @@ impl SettingsView {
     /// The question before the user's theme family is deleted, or `None` while none waits or
     /// the family is already gone.
     pub(super) fn theme_delete_modal(&self, cx: &mut Context<Self>) -> Option<Modal> {
-        let id = self.deleting_theme.as_deref()?;
-        let name = self
-            .settings
-            .read(cx)
-            .theme_families()
-            .iter()
-            .find(|family| family.id == id)?
-            .name
-            .clone();
+        let families = self.settings.read(cx).theme_families();
+        let name = match self.deleting_theme.as_ref()? {
+            Doomed::Family(id) => families
+                .iter()
+                .find(|family| family.id == *id)?
+                .name
+                .clone(),
+            Doomed::Variant(id) => families
+                .iter()
+                .find_map(|family| family.variant(id))?
+                .title
+                .clone(),
+        };
         let modal = Modal::new(
             "theme-delete",
             t!("settings-theme-delete-title", name = &name),
@@ -262,8 +275,19 @@ impl SettingsView {
     /// Deletes the family the dialog asked about. When it was the theme in use the window fades
     /// to Dark, the theme settings fall back to.
     fn delete_theme(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.deleting_theme.take() else {
-            return;
+        let id = match self.deleting_theme.take() {
+            Some(Doomed::Family(id)) => id,
+            Some(Doomed::Variant(id)) => {
+                let deleted = self
+                    .settings
+                    .update(cx, |settings, cx| settings.delete_theme(&id, cx));
+                if deleted {
+                    self.repaint(true, cx);
+                }
+                cx.notify();
+                return;
+            }
+            None => return,
         };
         let look = self.look(cx);
         let fell_back = self.settings.update(cx, |settings, cx| {

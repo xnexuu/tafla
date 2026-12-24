@@ -154,6 +154,8 @@ fn main() {
                     wash: false,
                     tint: None,
                     tint_secondary: None,
+                    strength: Default::default(),
+                    accent: None,
                 },
                 &Default::default(),
                 cx,

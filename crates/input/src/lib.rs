@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use gpui::{App, KeyBinding, actions};
 use ui::{
-    Activate, Backspace, BackspaceToStart, BackspaceWord, CHART_CONTEXT, Copy, Cut, Delete,
-    DeleteToEnd, DeleteWord, Deselect, Dismiss, End, FORM_CONTEXT, Home, INPUT_CONTEXT, Left,
-    MENU_CONTEXT, MoveRowDown, MoveRowUp, NextField, PageDown, PageUp, Paste, PreviousField,
-    Remove, Right, SelectAll, SelectAllRows, SelectEnd, SelectFirst, SelectHome, SelectLast,
-    SelectLeft, SelectNext, SelectPrevious, SelectRight, SelectWordLeft, SelectWordRight,
-    ShowCharacterPalette, Space, Submit, TABLE_CONTEXT, WordLeft, WordRight,
+    Activate, Backspace, BackspaceToStart, BackspaceWord, CHART_CONTEXT, CONTROL_CONTEXT, Copy,
+    Cut, Delete, DeleteToEnd, DeleteWord, Deselect, Dismiss, End, FORM_CONTEXT, Home,
+    INPUT_CONTEXT, Left, MENU_CONTEXT, MoveRowDown, MoveRowUp, NextField, PageDown, PageUp, Paste,
+    PreviousField, Remove, Right, SLIDER_CONTEXT, SelectAll, SelectAllRows, SelectEnd, SelectFirst,
+    SelectHome, SelectLast, SelectLeft, SelectNext, SelectPrevious, SelectRight, SelectWordLeft,
+    SelectWordRight, ShowCharacterPalette, Space, Submit, TABLE_CONTEXT, WordLeft, WordRight,
 };
 
 mod shortcuts;
@@ -267,6 +267,14 @@ fn shared() -> Vec<KeyBinding> {
         KeyBinding::new("right", SelectRight, Some(KNOB_CONTEXT)),
         KeyBinding::new("up", SelectRight, Some(KNOB_CONTEXT)),
         KeyBinding::new("home", SelectFirst, Some(KNOB_CONTEXT)),
+        KeyBinding::new("left", SelectLeft, Some(SLIDER_CONTEXT)),
+        KeyBinding::new("down", SelectLeft, Some(SLIDER_CONTEXT)),
+        KeyBinding::new("right", SelectRight, Some(SLIDER_CONTEXT)),
+        KeyBinding::new("up", SelectRight, Some(SLIDER_CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(SLIDER_CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(SLIDER_CONTEXT)),
+        KeyBinding::new("space", gpui::NoAction {}, Some(CONTROL_CONTEXT)),
+        KeyBinding::new("enter", gpui::NoAction {}, Some(CONTROL_CONTEXT)),
         KeyBinding::new("space", gpui::NoAction {}, Some(HOLD_CONTEXT)),
         KeyBinding::new("enter", gpui::NoAction {}, Some(HOLD_CONTEXT)),
         KeyBinding::new("space", HoldRecord, Some(TURNTABLE_CONTEXT)),
@@ -410,6 +418,15 @@ mod tests {
         assert_eq!(first("left", &record), name(&SelectLeft));
         assert_eq!(first("right", &record), name(&SelectRight));
         assert_eq!(first("ctrl-right", &record), name(&SongNext));
+        let control = [WORKSPACE_CONTEXT, CONTROL_CONTEXT];
+        for key in ["space", "enter"] {
+            assert_eq!(first(key, &control), None, "{key} presses the control");
+        }
+        assert_eq!(first("tab", &control), name(&NextField));
+        let slider = [WORKSPACE_CONTEXT, SLIDER_CONTEXT];
+        assert_eq!(first("left", &slider), name(&SelectLeft));
+        assert_eq!(first("end", &slider), name(&SelectLast));
+        assert_eq!(first("tab", &slider), name(&NextField));
         for key in ["space", "enter"] {
             assert_ne!(
                 first(key, &[WORKSPACE_CONTEXT, HOLD_CONTEXT]),

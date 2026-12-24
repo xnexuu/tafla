@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use gpui::{App, Context, Entity, Task};
+use gpui::{App, Context, Entity, Hsla, Task};
 use state::{AppSettings, Playback, QueuePosition, Reloaded, Sonora};
-use ui::{ActiveTheme as _, CoverPalette, Look, Theme, ThemeKind, ThemeOverrides};
+use ui::{ActiveTheme as _, CoverPalette, CoverStrength, Look, Theme, ThemeKind, ThemeOverrides};
 
 /// Drives the theme's tint from the playing track's cover, and keeps the next
 /// track's cover sampled ahead of time so a track change recolours on the frame
@@ -23,13 +23,15 @@ pub struct Adaptive {
     task: Option<Task<()>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 struct Worn {
     kind: ThemeKind,
     plain: bool,
     field: bool,
     bare: bool,
     wash: bool,
+    strength: CoverStrength,
+    accent: Option<Hsla>,
 }
 
 /// The cover of the track queued after the current one, with the palette once
@@ -166,6 +168,8 @@ impl Adaptive {
             field: look.field,
             bare: look.plain,
             wash: look.wash,
+            strength: look.strength,
+            accent: look.accent,
         };
         (look, overrides, worn)
     }
@@ -275,6 +279,8 @@ fn staged(look: Look) -> Look {
         field: false,
         plain: false,
         wash: true,
+        strength: CoverStrength::Regular,
+        accent: None,
         ..look
     }
 }

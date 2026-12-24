@@ -117,7 +117,13 @@ fn title(
                 .ghost()
                 .small()
                 .icon("icons/chevron-left.svg")
-                .label(i18n::lookup(parent.tab().key(), None))
+                .label(i18n::lookup(
+                    match parent.parent() {
+                        Some(_) => parent.key(),
+                        None => parent.tab().key(),
+                    },
+                    None,
+                ))
                 .tint(theme.muted_foreground)
                 .ml(-theme.metrics.pad)
                 .on_click(move |_, _, cx| router::up(Destination::Settings(parent), cx))

@@ -179,4 +179,44 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn every_name_resolves_in_every_pack() {
+        assert!(super::packs().count() >= 6);
+        for pack in super::packs() {
+            for name in super::NAMES {
+                let path = super::shown(pack, format!("icons/{name}.svg"));
+                let bytes = super::asset(&path)
+                    .unwrap_or_else(|| panic!("{name} is missing from {}", pack.id));
+                assert!(
+                    bytes.starts_with(b"<svg") || bytes.starts_with(b"<?xml"),
+                    "{path}"
+                );
+                if pack.icon(name).is_some() {
+                    assert_eq!(path.as_ref(), format!("icons/{}/{name}.svg", pack.id));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_a_pack_lacks_comes_from_lucide() {
+        let material = super::pack("material").expect("the pack is bundled");
+        assert!(material.icon("guitar").is_none());
+        assert_eq!(
+            super::shown(material, "icons/guitar.svg").as_ref(),
+            "icons/lucide/guitar.svg"
+        );
+    }
+
+    #[test]
+    fn a_pack_draws_its_own_samples_and_carries_its_licence() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons");
+        for pack in super::packs() {
+            for name in super::SAMPLES {
+                assert!(pack.icon(name).is_some(), "{} borrows {name}", pack.id);
+            }
+            assert!(assets.join(pack.id).join("LICENSE").exists(), "{}", pack.id);
+        }
+    }
 }
