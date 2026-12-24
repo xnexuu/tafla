@@ -48,6 +48,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - a limiter, an automatic preamp, and a button to compare with the original, just as loud
 
 **Effects**
+- speed and pitch, with Sped up and Slowed + reverb in one click
 - 8D, reverb, party next door, lo-fi, subwoofer, karaoke, night mode and pump
 - a DJ deck: grab the record and scratch the playing song, or sweep a filter over it
 

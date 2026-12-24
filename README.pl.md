@@ -48,6 +48,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - limiter, automatyczny przedwzmacniacz i przycisk do porównania z oryginałem, tak samo głośno
 
 **Efekty**
+- prędkość i wysokość, z „Sped up” i „Slowed + reverb” jednym kliknięciem
 - 8D, pogłos, impreza za ścianą, lo-fi, subwoofer, karaoke, tryb nocny i pompa
 - konsoleta DJ-a: złap płytę i skreczuj grającą piosenką albo przejedź po niej filtrem
 
