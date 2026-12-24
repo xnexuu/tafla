@@ -560,6 +560,29 @@ fn a_dry_queue_ends_the_song_and_a_late_packet_goes_on() {
 }
 
 #[test]
+fn left_and_right_stay_in_place_after_a_dry_end() {
+    for tempo in [sped(1.25), sped(0.8), apart(1.25, 0.)] {
+        for odd in 0..5 {
+            let mut music = tones(1., RATE, &[300.]);
+            music.truncate(music.len() - odd * 2);
+            let mut rig = Rig::new(tempo, music.clone());
+            rig.hear(RATE as usize * 2);
+            for _ in 0..2 {
+                rig.waiting = music.clone();
+                rig.at = 0;
+                let heard = rig.hear(RATE as usize * 2);
+                let side = |from: usize| {
+                    let samples: Vec<f32> = heard[from..].iter().step_by(2).copied().collect();
+                    peak(&samples)
+                };
+                let (left, right) = (side(0), side(1));
+                assert!(left > right * 1.4, "{tempo:?} {odd}: {left} and {right}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_live_stream_keeps_its_own_speed() {
     let music = noise(4., 0.4);
     let mut rig = Rig::new(sped(1.4), music.clone());

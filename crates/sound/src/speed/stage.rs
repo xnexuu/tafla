@@ -19,6 +19,7 @@ pub(crate) struct SpeedStage {
     told: Format,
     cuts: u32,
     dry: bool,
+    width: usize,
 }
 
 impl SpeedStage {
@@ -34,6 +35,7 @@ impl SpeedStage {
             at: 0,
             told: Format::default(),
             dry: true,
+            width: 1,
         }
     }
 
@@ -111,8 +113,8 @@ impl SpeedStage {
             motor.hush();
             return;
         }
-        let frames = &mut self.frames;
-        self.active = motor.turn(self.reader.ratios(), || next(frames, input));
+        let (frames, width) = (&mut self.frames, &mut self.width);
+        self.active = motor.turn(self.reader.ratios(), || next(frames, input, width));
         self.dry = !self.active && self.frames.format() == Format::default();
         self.line.hold_back(motor.held());
     }
@@ -169,9 +171,16 @@ impl SpeedStage {
     }
 }
 
-fn next(frames: &mut Frames, input: &mut impl Source) -> Fed {
+fn next(frames: &mut Frames, input: &mut impl Source, width: &mut usize) -> Fed {
     let mut frame: Frame = [0.; MAX_CHANNELS];
+    *width = match frames.format().width() {
+        0 => *width,
+        width => width,
+    };
     let Some((sample, Some(_))) = frames.pull(input) else {
+        for _ in 1..*width {
+            frames.pull(input);
+        }
         return Fed::Dry;
     };
     frame[0] = sample;
