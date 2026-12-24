@@ -50,7 +50,14 @@ impl SettingsView {
         };
         let updates = self.updates.read(cx);
         let checking = updates.checking();
+        let named = |version: &str| match updates.percent() {
+            Some(percent) => format!("{version} · {percent}%"),
+            None => version.to_owned(),
+        };
         let status = match (updates.state(), checking) {
+            _ if let Some(version) = updates.staging() => {
+                t!("update-downloading", name = named(version))
+            }
             (_, true) => t!("settings-update-status-checking"),
             (UpdateState::Offered(release), false) => t!(
                 "settings-update-status-found",
@@ -61,7 +68,7 @@ impl SettingsView {
                 version = release.version.as_str()
             ),
             (UpdateState::Fetching(release), false) => {
-                t!("update-downloading", name = release.version.as_str())
+                t!("update-downloading", name = named(&release.version))
             }
             (UpdateState::Failed, false) => t!("update-failed"),
             (UpdateState::Quiet, false) if !updates.can_check() => {

@@ -143,7 +143,7 @@ impl Spectrum {
         self.absolute.store(absolute, Ordering::Relaxed);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub(crate) fn set_lift(&self, lift: f32) {
         self.lift.store(lift.to_bits(), Ordering::Relaxed);
     }

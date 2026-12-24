@@ -74,6 +74,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An update shows how much of it has downloaded, and starts over when the connection stalls.
+- The members button goes back to the playing song on a second click.
 - Friend activity shows everyone you follow with what they play now, not just a few.
 - Spotify works again after a long sleep without a restart.
 - Lyrics are found for songs whose titles carry featured artists or version tags.

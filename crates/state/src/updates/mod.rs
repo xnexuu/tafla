@@ -40,6 +40,10 @@ const POLL: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long a look waits on GitHub before it counts as failed, so a stalled connection never
 /// leaves a check loading.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
+const STALLED: Duration = Duration::from_secs(30);
+const ATTEMPTS: u32 = 4;
+const BREATHER: Duration = Duration::from_secs(3);
+const TELLING: Duration = Duration::from_millis(500);
 /// Held while an update is prepared or cleared away.
 static STAGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) const AGENT: &str = concat!(
@@ -168,6 +172,7 @@ pub struct Updates {
     staging: Option<String>,
     /// How far the running download has got, in [`PROGRESS_STEPS`], written on tokio.
     progress: Arc<AtomicU32>,
+    telling: Option<Task<()>>,
     _settings: Subscription,
     _poll: Task<()>,
 }
@@ -185,6 +190,7 @@ impl Updates {
             this.automatic = automatic;
             this.task = None;
             this.staging = None;
+            this.telling = None;
             if moved {
                 this.found = None;
                 this.checked_at = None;
@@ -228,6 +234,7 @@ impl Updates {
             found: None,
             staging: None,
             progress: Arc::default(),
+            telling: None,
             _settings: watch,
             _poll: poll,
         };
@@ -276,13 +283,45 @@ impl Updates {
     /// the server has not said how large the update is. It is written off the main thread, so a
     /// view that shows it redraws on its own while the state is [`UpdateState::Fetching`].
     pub fn progress(&self) -> Option<f32> {
-        if !matches!(self.state, UpdateState::Fetching(_)) {
+        if !matches!(self.state, UpdateState::Fetching(_)) && self.staging.is_none() {
             return None;
         }
         match self.progress.load(Ordering::Relaxed) {
             0 => None,
             steps => Some(steps as f32 / PROGRESS_STEPS),
         }
+    }
+
+    pub fn staging(&self) -> Option<&str> {
+        self.staging.as_deref()
+    }
+
+    fn tell(&mut self, cx: &mut Context<Self>) {
+        self.telling = Some(cx.spawn(async move |this, cx| {
+            let mut told = None;
+            loop {
+                cx.background_executor().timer(TELLING).await;
+                let staging = this.update(cx, |this, cx| {
+                    let Some(version) = this.staging.clone() else {
+                        return false;
+                    };
+                    let percent = this.percent();
+                    if percent != told {
+                        told = percent;
+                        this.downloading(&version, cx);
+                        cx.notify();
+                    }
+                    true
+                });
+                if !staging.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub fn percent(&self) -> Option<u32> {
+        self.progress().map(|done| (done * 100.) as u32)
     }
 
     /// Whether this copy can look for updates at all. A nightly a package manager installed
@@ -336,11 +375,12 @@ impl Updates {
     /// found downloads in the background, since the card only shows once it is ready.
     fn downloading(&mut self, version: &str, cx: &mut Context<Self>) {
         if let Some(id) = self.checking {
-            Toasts::settle(
-                id,
-                Toast::new(Outcome::Loading, "update-downloading").name(version.to_owned()),
-                cx,
-            );
+            let toast = Toast::new(Outcome::Loading, "update-downloading");
+            let toast = match self.percent() {
+                Some(percent) => toast.name(format!("{version} · {percent}%")),
+                None => toast.name(version.to_owned()),
+            };
+            Toasts::settle(id, toast, cx);
         }
     }
 
@@ -506,15 +546,21 @@ impl Updates {
                 this.update(cx, |this, cx| this.offer(release, cx)).ok();
                 return;
             }
+            let progress = Arc::new(AtomicU32::new(0));
             this.update(cx, |this, cx| {
+                this.progress = progress.clone();
                 this.staging = Some(release.version.clone());
                 this.downloading(&release.version, cx);
+                this.tell(cx);
             })
             .ok();
             let staging = release.clone();
-            let staged = join(io.spawn(async move { stage(&http, &staging, channel).await })).await;
+            let staged =
+                join(io.spawn(async move { stage(&http, &staging, channel, &progress).await }))
+                    .await;
             this.update(cx, |this, cx| {
                 this.staging = None;
+                this.telling = None;
                 match staged {
                     Ok(staged) if this.channel == channel && this.automatic => {
                         // The manifest is written here rather than on tokio, so a look cancelled by
@@ -656,7 +702,12 @@ fn forget(io: &Io) {
 /// launch put in place without it starting is refused, so the card offers it instead.
 /// One stage runs at a time, and a clear waits for it, since a look a change in settings
 /// abandoned keeps running on tokio and prepares into the same place beside the running copy.
-async fn stage(http: &reqwest::Client, release: &Release, channel: Channel) -> Result<Staged> {
+async fn stage(
+    http: &reqwest::Client,
+    release: &Release,
+    channel: Channel,
+    progress: &AtomicU32,
+) -> Result<Staged> {
     let _staging = STAGING.lock().await;
     let earlier = tokio::task::spawn_blocking(Staged::read).await?;
     if let Some(earlier) =
@@ -683,7 +734,7 @@ async fn stage(http: &reqwest::Client, release: &Release, channel: Channel) -> R
         .sums
         .as_deref()
         .context("the release has no checksums")?;
-    let path = download(http, package, sums, &release.version, &AtomicU32::new(0)).await?;
+    let path = download(http, package, sums, &release.version, progress).await?;
     let prepared = tokio::task::spawn_blocking(move || Install::current().prepare(path)).await??;
     Ok(Staged {
         version: release.version.clone(),
@@ -693,9 +744,6 @@ async fn stage(http: &reqwest::Client, release: &Release, channel: Channel) -> R
     })
 }
 
-/// Streams the asset into the update folder while hashing it, and keeps it only when the hash
-/// matches the one the release lists. The file is deleted when the returned path is dropped. How far it has got goes into `progress` in
-/// [`PROGRESS_STEPS`] whenever the server says how large the asset is.
 async fn download(
     http: &reqwest::Client,
     package: &Asset,
@@ -703,15 +751,46 @@ async fn download(
     version: &str,
     progress: &AtomicU32,
 ) -> Result<tempfile::TempPath> {
-    let listed = http
-        .get(sums)
-        .header("User-Agent", AGENT)
-        .send()
+    let mut attempt = 1;
+    loop {
+        match fetch(http, package, sums, version, progress).await {
+            Err(error) if attempt < ATTEMPTS => {
+                log::warn!("updates: download {attempt} of {version} failed: {error:#}");
+                progress.store(0, Ordering::Relaxed);
+                tokio::time::sleep(BREATHER * attempt).await;
+                attempt += 1;
+            }
+            done => return done,
+        }
+    }
+}
+
+async fn moving<T, E>(step: impl Future<Output = std::result::Result<T, E>>) -> Result<T>
+where
+    E: Into<anyhow::Error>,
+{
+    tokio::time::timeout(STALLED, step)
+        .await
+        .context("the connection stalled")?
+        .map_err(Into::into)
+}
+
+/// Streams the asset into the update folder while hashing it, and keeps it only when the hash
+/// matches the one the release lists. The file is deleted when the returned path is dropped. How far it has got goes into `progress` in
+/// [`PROGRESS_STEPS`] whenever the server says how large the asset is.
+async fn fetch(
+    http: &reqwest::Client,
+    package: &Asset,
+    sums: &str,
+    version: &str,
+    progress: &AtomicU32,
+) -> Result<tempfile::TempPath> {
+    let listed = moving(http.get(sums).header("User-Agent", AGENT).send())
         .await
         .context("cannot reach the checksums")?
         .error_for_status()
-        .context("the checksums are missing")?
-        .text()
+        .context("the checksums are missing")?;
+    let listed = moving(listed.text())
         .await
         .context("cannot read the checksums")?;
     let expected = listed
@@ -721,10 +800,10 @@ async fn download(
         .map(|(sum, _)| sum.trim().to_ascii_lowercase())
         .context("the release lists no checksum for the update")?;
 
-    let mut response = http
+    let asked = http
         .get(&package.browser_download_url)
-        .header("User-Agent", AGENT)
-        .send()
+        .header("User-Agent", AGENT);
+    let mut response = moving(asked.send())
         .await
         .context("cannot reach the update")?
         .error_for_status()
@@ -738,7 +817,10 @@ async fn download(
     let keeper = tokio::task::spawn_blocking(move || keep(queued, &prefix, &suffix));
     let total = response.content_length().filter(|total| *total > 0);
     let mut received = 0_u64;
-    while let Some(chunk) = response.chunk().await.context("cannot read the update")? {
+    while let Some(chunk) = moving(response.chunk())
+        .await
+        .context("cannot read the update")?
+    {
         received += chunk.len() as u64;
         // a keeper that stopped taking chunks failed, and says why below
         if chunks.send(chunk).await.is_err() {
