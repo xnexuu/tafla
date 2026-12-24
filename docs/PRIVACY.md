@@ -98,6 +98,10 @@ Local files are never shared with a session. Covers from Subsonic, Jellyfin and 
 
 Opening a spotify.link or Deezer short link (link.deezer.com, deezer.page.link or dzr.page.link), or a YouTube channel link written with an @ handle, makes Tafla fetch that link from its host to find out where it points. The host receives the request like it would from a web browser.
 
+## Headphone corrections
+
+Picking your headphones on the equalizer page asks GitHub (raw.githubusercontent.com) for that model's file from the AutoEq repository, so GitHub sees which model was asked for and the IP address the request comes from. The request carries the Tafla version and nothing about you or your device. The correction is kept in the settings and is not asked for again. Searching the list and recognising headphones from the device's name happen on your device, and offline mode asks nothing.
+
 ## SponsorBlock
 
 SponsorBlock is off by default. When it is on, Tafla asks SponsorBlock (sponsor.ajay.app) which parts of a YouTube video to skip. The request carries only the first four characters of a hash of the video's ID, and SponsorBlock answers with every video it knows whose hash starts the same way. SponsorBlock can only narrow the video down to those, and it can tell which one it was when no other video shares the prefix.
