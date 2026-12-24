@@ -7,11 +7,10 @@ const FASTEST: f64 = 8.;
 const SWING: f64 = 0.03;
 const SETTLING: f64 = 0.05;
 const LONGEST_FRAME: f64 = 0.1;
-const NUDGE_SPEED: f64 = 1.6;
+const NUDGE_SPEED: f64 = 1.;
 const NUDGES: f64 = 2.;
 const NUDGE: f64 = 0.0625;
 const TREMOR: f64 = 0.004;
-const GEAR: f64 = 0.6;
 
 #[derive(Default)]
 pub(super) struct Platter {
@@ -37,7 +36,7 @@ impl Platter {
     }
 
     pub(super) fn seconds(&self) -> f32 {
-        (self.hand * TURN * GEAR) as f32
+        (self.hand * TURN) as f32
     }
 
     pub(super) fn drive(&mut self, on: bool) {
@@ -176,7 +175,7 @@ mod tests {
         for _ in 0..50 {
             platter.drag(0.002, 0.016);
         }
-        assert!((f64::from(platter.seconds()) / TURN / GEAR - 0.1).abs() < 0.008);
+        assert!((f64::from(platter.seconds()) / TURN - 0.1).abs() < 0.008);
     }
 
     #[test]
@@ -251,7 +250,7 @@ mod tests {
         platter.advance(1.);
         assert!(platter.turns() == from && !platter.moving());
         platter.drag(-1.25, 0.5);
-        assert!((platter.seconds() + 2.25 * GEAR as f32).abs() < 0.01);
+        assert!((platter.seconds() + 2.25).abs() < 0.01);
         assert!(((platter.turns() - from + 1.25).rem_euclid(1.)).min(1.) < 0.005);
         platter.let_go(0.);
         assert!(platter.moving());
@@ -270,6 +269,22 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_as_fast_as_the_record_moves_the_song_as_fast_as_it_plays() {
+        let mut playing = Platter::default();
+        playing.drive(true);
+        playing.rest();
+        let mut dragged = Platter::default();
+        dragged.grab();
+        for _ in 0..50 {
+            playing.advance(0.01);
+            dragged.drag(0.01 / TURN, 0.01);
+        }
+        assert!((playing.turns() - dragged.turns()).abs() < TREMOR * 1.01);
+        let passed = f64::from(dragged.seconds());
+        assert!((passed - 0.5).abs() < TREMOR * TURN * 1.01, "{passed}");
+    }
+
+    #[test]
     fn a_nudge_glides_and_does_not_pile_up() {
         let mut platter = Platter::default();
         platter.grab();
@@ -282,13 +297,13 @@ mod tests {
             platter.advance(0.016);
         }
         assert!(!platter.nudging());
-        assert!((f64::from(platter.seconds()) + NUDGE * TURN * GEAR).abs() < 1e-6);
+        assert!((f64::from(platter.seconds()) + NUDGE * TURN).abs() < 1e-6);
         for _ in 0..50 {
             platter.nudge(1.);
         }
         for _ in 0..40 {
             platter.advance(0.016);
         }
-        assert!((f64::from(platter.seconds()) - NUDGE * TURN * GEAR).abs() < 1e-6);
+        assert!((f64::from(platter.seconds()) - NUDGE * TURN).abs() < 1e-6);
     }
 }
