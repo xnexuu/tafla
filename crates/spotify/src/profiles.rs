@@ -34,7 +34,7 @@ async fn view(
         .profile(id, playlists)
         .await
         .map_err(sign_in_error)
-        .with_context(|| format!("cannot read the profile of {id}"))?;
+        .context("cannot read a profile")?;
     let own = decoded(session.username()) == id;
     let follow = follow(&found, own);
     Ok((found, follow))

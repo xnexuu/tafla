@@ -8,7 +8,7 @@ const OWNER: &str = "<user>";
 /// The characters that end a url written into running text, besides whitespace.
 const URL_END: &[char] = &[')', '"', '\'', '<', '>', '`', ']'];
 /// What a user name follows: Spotify uris and the paths of several provider apis.
-const OWNERS: &[&str] = &[":user:", "/user/", "/users/"];
+const OWNERS: &[&str] = &[":user:", "/user/", "/users/", "/profile/"];
 
 /// The home folder as text, which usually holds the account name. A path as short as `/` is
 /// left out, since replacing it would mangle every path.
@@ -109,4 +109,24 @@ fn hide_owners(text: &str) -> String {
         text = out;
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_profile_read_names_nobody() {
+        let failed = "cannot read a profile: HTTP status client error (404 Not Found) for url \
+            (https://spclient.example/user-profile-view/v3/profile/za%C5%BC%C3%B3?playlist_limit=1)";
+        let undecoded = "cannot decode Spotify response from /user-profile-view/v3/profile/ada?x=1";
+        for (text, name) in [(failed, "za%C5"), (undecoded, "ada")] {
+            let clean = redact(text);
+            assert!(
+                clean.contains("/user-profile-view/v3/profile/<user>?"),
+                "{clean}"
+            );
+            assert!(!clean.contains(name), "{clean}");
+        }
+    }
 }
