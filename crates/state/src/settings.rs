@@ -1310,9 +1310,7 @@ struct StateValues {
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
     closed_announcements: Vec<String>,
-    /// Whether the equalizer screen shows its advanced controls, off so a first look shows only
-    /// the switch, the curve and the presets.
-    equalizer_advanced: bool,
+    equalizer_folded: bool,
     /// The unnamed equalizer profile presets load into, while there is one.
     equalizer_scratch: Option<Profile>,
     /// Whether the tag editor puts back the dates of the files it rewrites, as the listener
@@ -1356,7 +1354,7 @@ impl Default for StateValues {
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
             closed_announcements: Vec::new(),
-            equalizer_advanced: false,
+            equalizer_folded: false,
             equalizer_scratch: None,
             keep_tag_dates: false,
         }

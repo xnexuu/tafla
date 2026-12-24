@@ -565,7 +565,7 @@ impl AppSettings {
     }
 
     pub fn set_equalizer_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
-        self.state.equalizer_advanced = advanced;
+        self.state.equalizer_folded = !advanced;
         self.schedule_state_save(cx);
     }
 
@@ -583,7 +583,7 @@ impl AppSettings {
     }
 
     pub fn equalizer_advanced(&self) -> bool {
-        self.state.equalizer_advanced
+        !self.state.equalizer_folded
     }
 
     /// The bass and treble laid over whichever sound plays.
