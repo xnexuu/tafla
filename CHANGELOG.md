@@ -44,6 +44,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Sweep a DJ filter over the music with one knob.
 - Grab a spinning record and scratch the playing song.
 - Choose whether Tafla may count its users anonymously, off until you agree.
+- Pick a ready panel layout, or save your own under a name.
+- See what every bar holds and undo changes while customizing panels.
+- Move and remove panel items from a menu or with the keyboard.
+- Put friends, the playing song, likes, effects and more on any bar.
+- Set a sleep timer or switch to the dark theme from a bar.
 
 ### Changed
 
