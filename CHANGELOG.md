@@ -94,6 +94,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Friend activity shows everyone you follow with what they play now, not just a few.
 - Spotify works again after a long sleep without a restart.
 - A Spotify song that gets stuck recovers by itself.
+- Tafla notices when Spotify's player goes silent while it says it plays, and tells you when it looks like an outage at Spotify.
 - Skipping quickly through Spotify songs asks only for the last one.
 - Lyrics are found for songs whose titles carry featured artists or version tags.
 - Lyrics from LRCLIB no longer go missing when a file leaves a list empty.
