@@ -514,6 +514,45 @@ fn a_window_not_painted_to_its_edges_looks_the_same_in_part_and_whole() -> Resul
 }
 
 #[::core::prelude::v1::test]
+fn frames_there_is_no_memory_to_keep_are_drawn_whole() -> Result<()> {
+    for blurs in [false, true] {
+        Pair::run(|pair| {
+            let scene = |x: usize| {
+                finished(|scene| {
+                    scene.insert_primitive(quad(rect(x as f32, 20., 12., 12.), red()));
+                    if blurs {
+                        scene.insert_primitive(backdrop(rect(0., 0., 80., 60.), 8.));
+                    }
+                })
+            };
+            for step in 0..4 {
+                pair.check(&scene(step), step % 2 == 0)?;
+            }
+            assert!(pair.parts > 0);
+            let rested = Instant::now() + IDLE_RELEASE * 2;
+            pair.partial.release_targets_idle_at(rested);
+            let resources = pair.partial.resources.as_mut().unwrap();
+            resources.filters.room = usize::from(blurs);
+            pair.parts = 0;
+            for step in 0..90 {
+                pair.check(&scene(step), step % 2 == 0)?;
+            }
+            assert_eq!(pair.parts, 0);
+
+            let resources = pair.partial.resources.as_mut().unwrap();
+            resources.filters.room = 2;
+            pair.partial.keep_after = Instant::now();
+            for step in 0..6 {
+                pair.check(&scene(step), step % 2 == 0)?;
+            }
+            assert!(pair.parts > 0);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
 fn a_frame_after_a_lost_device_is_drawn_whole() -> Result<()> {
     Pair::run(|pair| {
         let scene = |x: f32| {

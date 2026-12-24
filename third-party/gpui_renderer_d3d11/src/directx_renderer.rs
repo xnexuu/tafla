@@ -51,6 +51,8 @@ const REFRESH_WHOLE: Duration = Duration::from_secs(1);
 /// blur or layer on screen touches its targets every time, so only targets that nothing on
 /// screen draws through are released.
 const IDLE_RELEASE: Duration = Duration::from_secs(2);
+/// How long frames are drawn whole after there was no memory to keep one.
+const KEEP_AGAIN: Duration = Duration::from_secs(10);
 const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
 
 /// Renders GPUI scenes into a window using Direct3D 11.
@@ -94,6 +96,8 @@ pub struct D3D11Renderer {
     /// When the frame was last drawn whole, and how long parts may follow it.
     refreshed: Instant,
     refresh_after: Duration,
+    /// When a frame may be kept again, see `KEEP_AGAIN`.
+    keep_after: Instant,
 }
 
 /// Direct3D objects
@@ -182,6 +186,9 @@ struct FilterTargets {
     levels: [Option<Scratch>; BLUR_LEVELS + 1],
     spreads: [Option<Scratch>; BLUR_LEVELS + 1],
     scratch: Option<Scratch>,
+    /// How many of `frame` and `whole` there is memory for.
+    #[cfg(test)]
+    room: usize,
 }
 
 impl FilterTargets {
@@ -196,6 +203,8 @@ impl FilterTargets {
             levels: std::array::from_fn(|_| None),
             spreads: std::array::from_fn(|_| None),
             scratch: None,
+            #[cfg(test)]
+            room: 2,
         }
     }
 
@@ -238,6 +247,13 @@ impl FilterTargets {
     ) -> Result<RenderTexture> {
         let shrink = target.shrink();
         let (width, height) = (self.width.div_ceil(shrink), self.height.div_ceil(shrink));
+        #[cfg(test)]
+        if matches!(target, FilterTarget::Frame | FilterTarget::Whole)
+            && self.slot(target).is_none()
+        {
+            let held = usize::from(self.frame.is_some()) + usize::from(self.whole.is_some());
+            anyhow::ensure!(held < self.room, "out of memory");
+        }
         let slot = self.slot(target);
         if slot.is_none() {
             *slot = Some(Scratch {
@@ -479,6 +495,7 @@ impl D3D11Renderer {
             lacks: [None; BUFFER_COUNT],
             refreshed: Instant::now(),
             refresh_after: REFRESH_WHOLE,
+            keep_after: Instant::now(),
         })
     }
 
@@ -1321,7 +1338,10 @@ impl D3D11Renderer {
             // and so likely do not have the textures anymore that are required for drawing
             return Ok(());
         }
-        self.render(scene, background_appearance)?;
+        if let Err(error) = self.render(scene, background_appearance) {
+            self.release_targets_idle_at(self.frame_time);
+            return Err(error);
+        }
         let presented = self.present();
         if presented.is_err() {
             self.last.forget();
@@ -1335,7 +1355,44 @@ impl D3D11Renderer {
     /// [`draw`](Self::draw) (which then presents) and
     /// [`render_to_image`](Self::render_to_image) (which reads the target back
     /// instead), so the two cannot drift.
+    ///
+    /// Keeping the frame takes textures that drawing it does not. When it fails, it is drawn
+    /// once more without them.
     fn render(
+        &mut self,
+        scene: &Scene,
+        background_appearance: WindowBackgroundAppearance,
+    ) -> Result<()> {
+        let Err(error) = self.render_once(scene, background_appearance) else {
+            return Ok(());
+        };
+        if !self.stop_keeping() {
+            return Err(error);
+        }
+        log::warn!("Cannot keep the frame, drawing it whole: {error:#}");
+        self.render_once(scene, background_appearance)
+    }
+
+    /// Lets go of the kept frame and keeps none for `KEEP_AGAIN`. Returns whether the frame just
+    /// tried was to be kept.
+    fn stop_keeping(&mut self) -> bool {
+        self.last.forget();
+        let Some(resources) = self.resources.as_mut() else {
+            return false;
+        };
+        let filters = &mut resources.filters;
+        let whole = filters.whole.take();
+        if self.keep_whole == 0 && whole.is_none() {
+            return false;
+        }
+        // A frame with backdrops still needs one of the two.
+        filters.frame = filters.frame.take().or(whole);
+        self.keep_whole = 0;
+        self.keep_after = self.frame_time + KEEP_AGAIN;
+        true
+    }
+
+    fn render_once(
         &mut self,
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
@@ -1638,7 +1695,10 @@ impl D3D11Renderer {
         );
         let whole_held = resources.filters.whole.is_some();
         self.atlas.take_refilled(&mut self.refilled);
-        let damage = self.last.advance(scene, window, &self.refilled);
+        let damage = self
+            .last
+            .advance(scene, window, &self.refilled)
+            .filter(|_| self.frame_time >= self.keep_after);
         self.keep_whole = match damage {
             Some(_) => KEEP_WHOLE,
             None => self.keep_whole.saturating_sub(1),
