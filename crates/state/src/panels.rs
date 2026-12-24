@@ -49,6 +49,7 @@ pub enum Item {
     Artists,
     Playlists,
     Radio,
+    Transitions,
     Equalizer,
     Back,
     Forward,
@@ -84,7 +85,7 @@ pub struct Panels {
 
 pub(crate) type StoredPanels = BTreeMap<String, Vec<String>>;
 
-const NEWCOMERS: [Item; 1] = [Item::Statistics];
+const NEWCOMERS: [Item; 2] = [Item::Statistics, Item::Transitions];
 const OFFERED: &str = "offered";
 
 impl Slot {
@@ -157,7 +158,7 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Home,
         Self::Search,
         Self::Picks,
@@ -170,6 +171,7 @@ impl Item {
         Self::Artists,
         Self::Playlists,
         Self::Radio,
+        Self::Transitions,
         Self::Equalizer,
         Self::Back,
         Self::Forward,
@@ -209,6 +211,7 @@ impl Item {
             Self::Artists => "artists",
             Self::Playlists => "playlists",
             Self::Radio => "radio",
+            Self::Transitions => "transitions",
             Self::Equalizer => "equalizer",
             Self::Back => "back",
             Self::Forward => "forward",
@@ -279,7 +282,7 @@ impl Default for Panels {
                 Vec::new(),
                 vec![Home, Search, History, Statistics],
                 vec![Songs, Albums, Artists, Playlists, Radio],
-                vec![Sessions, Comments, Lyrics, Queue, Equalizer],
+                vec![Sessions, Comments, Lyrics, Queue, Transitions, Equalizer],
                 vec![Fullscreen],
             ],
         }
@@ -335,7 +338,7 @@ impl Panels {
         let offered = stored.get(OFFERED);
         for item in NEWCOMERS {
             if !offered.is_some_and(|ids| ids.iter().any(|id| id == item.id())) {
-                panels.show(item);
+                panels.welcome(item);
             }
         }
         panels
@@ -420,6 +423,17 @@ impl Panels {
     pub fn show(&mut self, item: Item) -> Option<Slot> {
         let slot = item.usual();
         self.show_in(item, slot).then_some(slot)
+    }
+
+    fn welcome(&mut self, item: Item) {
+        let beside = match item {
+            Item::Transitions if !self.holds(item) => self.find(Item::Equalizer),
+            _ => None,
+        };
+        match beside {
+            Some((slot, index)) => self.slot_mut(slot).insert(index, item),
+            None => _ = self.show(item),
+        }
     }
 
     pub fn show_in(&mut self, item: Item, slot: Slot) -> bool {
@@ -548,12 +562,60 @@ mod tests {
     }
 
     #[test]
+    fn a_new_arrangement_has_the_transitions_before_the_equalizer() {
+        assert_eq!(
+            Panels::default().slot(Slot::Player)[4..],
+            [Item::Transitions, Item::Equalizer]
+        );
+    }
+
+    #[test]
+    fn a_stored_arrangement_gains_the_transitions_beside_its_equalizer_once() {
+        let older = BTreeMap::from([
+            (
+                Slot::TitleEnd.id().to_owned(),
+                vec!["refresh".to_owned(), "equalizer".to_owned()],
+            ),
+            (Slot::Player.id().to_owned(), vec!["queue".to_owned()]),
+            (
+                Slot::PlayerEnd.id().to_owned(),
+                vec!["fullscreen".to_owned()],
+            ),
+            (OFFERED.to_owned(), vec!["statistics".to_owned()]),
+        ]);
+        let mut panels = Panels::read(&older);
+        assert_eq!(
+            panels.slot(Slot::TitleEnd),
+            [Item::Refresh, Item::Transitions, Item::Equalizer]
+        );
+        assert_eq!(panels.slot(Slot::Player), [Item::Queue]);
+        assert!(!panels.holds(Item::Statistics));
+        assert_eq!(Panels::read(&panels.stored()), panels);
+
+        panels.hide(Item::Transitions);
+        assert!(!Panels::read(&panels.stored()).holds(Item::Transitions));
+    }
+
+    #[test]
+    fn a_stored_arrangement_without_the_equalizer_gains_the_transitions_in_the_player_bar() {
+        let older = stored(&[
+            (Slot::Player, &[Item::Lyrics, Item::Queue]),
+            (Slot::PlayerEnd, &[Item::Fullscreen]),
+        ]);
+        let panels = Panels::read(&older);
+        assert_eq!(
+            panels.slot(Slot::Player),
+            [Item::Lyrics, Item::Queue, Item::Transitions]
+        );
+    }
+
+    #[test]
     fn stored_ids_never_change() {
         let ids: Vec<&str> = Item::ALL.into_iter().map(Item::id).collect();
         assert_eq!(
             ids.join(" "),
             "home search new releases history statistics settings songs albums artists playlists \
-             radio equalizer back forward refresh fullscreen mini-player-button lyrics queue \
+             radio transitions equalizer back forward refresh fullscreen mini-player-button lyrics queue \
              members comments sessions quick-search now-playing friends like effects sleep-timer \
              dark-theme separator"
         );
@@ -594,7 +656,7 @@ mod tests {
         newer.insert("ceiling".to_owned(), vec!["lamp".to_owned()]);
         assert_eq!(
             Panels::read(&newer).slot(Slot::Player),
-            [Item::Lyrics, Item::Queue]
+            [Item::Lyrics, Item::Queue, Item::Transitions]
         );
     }
 

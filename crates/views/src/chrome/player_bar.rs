@@ -64,6 +64,7 @@ pub(crate) const COVER_GAP: f32 = 0.75;
 const SEEK_KEEP: f32 = 300.;
 const SEEK_LEAST: f32 = 260.;
 const SEEK_FLOOR: f32 = 220.;
+const SEEK_TIGHT: f32 = 120.;
 /// The room a side of the classic bar keeps for the track's title once the volume has folded,
 /// as a share of the cover metric.
 const TITLE_ROOM: f32 = 1.4;
@@ -647,25 +648,18 @@ impl PlayerBar {
     /// hover. From there the middle gives the track's title `TITLE_ROOM`, down to
     /// `SEEK_FLOOR`.
     fn classic(row: Pixels, window: &Window, cx: &gpui::App) -> (Pixels, Volume) {
-        let title = cx.theme().metrics.cover * TITLE_ROOM;
+        let cover = cx.theme().metrics.cover;
         let rem = window.rem_size();
-        let row = row - rem * COLUMN_GAP * 2.;
-        let rising = Self::rising_side(window, cx);
-        let around = rising + rem * VOLUME_GAP;
-        let keep = (row / 3.).max(px(SEEK_KEEP)).min(px(SEEK_MAX));
-        let slider = (row - keep) / 2. - around;
-        if slider >= px(VOLUME_TIGHT) {
-            return (keep, Volume::Slider(slider.min(px(VOLUME_WIDTH))));
-        }
-        let middle = row - (around + px(VOLUME_TIGHT)) * 2.;
-        if middle >= px(SEEK_LEAST) {
-            return (middle, Volume::Slider(px(VOLUME_TIGHT)));
-        }
-        let middle = (row - title * 2.)
-            .max(px(SEEK_FLOOR))
-            .min(keep)
-            .min(row - rising * 2.);
-        (middle, Volume::Rising)
+        split(
+            row - rem * COLUMN_GAP * 2.,
+            Split {
+                gap: rem * VOLUME_GAP,
+                rising: Self::rising_side(window, cx),
+                title: cover * TITLE_ROOM,
+                transport: Self::transport_width(window, cx),
+                cover: Self::cover_side(window, cx),
+            },
+        )
     }
 
     /// The layout the settings pick for the bar.
@@ -1242,7 +1236,7 @@ impl PlayerBar {
                         div()
                             .flex()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(Self::rising_side(window, cx))
                             .items_center()
                             .justify_end()
                             .gap_2()
@@ -1366,6 +1360,15 @@ impl Render for PlayerBar {
 
         let content = match (stacked, layout) {
             (false, PlayerBarLayout::Centered) => {
+                let rising = Self::rising_side(window, cx);
+                let slid = rising + window.rem_size() * VOLUME_GAP + px(VOLUME_WIDTH);
+                let gaps = window.rem_size() * WING_GAP * 2.;
+                let crowded = row - centered_wing - slid.max(centered_wing) - gaps < px(SEEK_TIGHT);
+                let (volume, end) = match island_volume {
+                    Some(volume) => (volume, rising),
+                    None if crowded => (Volume::Rising, rising),
+                    None => (Volume::Slider(px(VOLUME_WIDTH)), slid),
+                };
                 let (beside, under) = Away::split(away);
                 base.items_center()
                     .gap_3()
@@ -1418,7 +1421,7 @@ impl Render for PlayerBar {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(centered_wing)
+                            .min_w(centered_wing.max(end))
                             .h_full()
                             .flex()
                             .items_center()
@@ -1427,10 +1430,7 @@ impl Render for PlayerBar {
                             .relative()
                             .children(beside)
                             .child(buttons)
-                            .child(self.sound(
-                                island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
-                                cx,
-                            ))
+                            .child(self.sound(volume, cx))
                             .child(self.items(Slot::PlayerEnd, window, cx))
                             .children(under),
                     )
@@ -1538,6 +1538,35 @@ impl Render for PlayerBar {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Split {
+    gap: Pixels,
+    rising: Pixels,
+    title: Pixels,
+    transport: Pixels,
+    cover: Pixels,
+}
+
+fn split(row: Pixels, room: Split) -> (Pixels, Volume) {
+    let around = room.rising + room.gap;
+    let keep = (row / 3.).max(px(SEEK_KEEP)).min(px(SEEK_MAX));
+    let slider = (row - keep) / 2. - around;
+    if slider >= px(VOLUME_TIGHT) {
+        return (keep, Volume::Slider(slider.min(px(VOLUME_WIDTH))));
+    }
+    let middle = row - (around + px(VOLUME_TIGHT)) * 2.;
+    if middle >= px(SEEK_LEAST) {
+        return (middle, Volume::Slider(px(VOLUME_TIGHT)));
+    }
+    let least = room.transport.min(row - room.rising - room.cover);
+    let middle = (row - room.title * 2.)
+        .max(px(SEEK_FLOOR))
+        .min(keep)
+        .min(row - room.rising * 2.)
+        .max(least);
+    (middle, Volume::Rising)
+}
+
 fn wing(row: Pixels, gap: Pixels, least: Pixels) -> Pixels {
     let shared = row - gap * 2.;
     let middle = (shared / 3.).min(px(SEEK_MAX));
@@ -1553,4 +1582,51 @@ fn under_line<E: Styled + FluentBuilder>(element: E, opened: Option<f32>) -> E {
         .when(opened.is_some_and(|open| open >= 1.), |this| {
             this.invisible()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room(tools: usize) -> Split {
+        let count = tools as f32;
+        Split {
+            gap: px(4.),
+            rising: px(ICON_BUTTON * (count + 2.) + 4. * (count - 1.) + 16.),
+            title: px(100.),
+            transport: px(200.),
+            cover: px(60.),
+        }
+    }
+
+    #[test]
+    fn a_narrow_classic_bar_keeps_the_transport_and_every_button_apart() {
+        for tools in 1..=7 {
+            let room = room(tools);
+            let least = room.cover + room.transport + room.rising;
+            for width in (f32::from(least) as u32)..1400 {
+                let row = px(width as f32);
+                let (middle, volume) = split(row, room);
+                let right = ((row - middle) / 2.).max(room.rising);
+                assert!(
+                    middle >= room.transport,
+                    "{tools} tools in {width}: {middle:?}"
+                );
+                assert!(
+                    row - middle - right >= room.cover,
+                    "{tools} tools in {width}"
+                );
+                if let Volume::Slider(slider) = volume {
+                    assert!(room.rising + room.gap + slider <= right);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_classic_bar_with_room_stays_centred() {
+        let room = room(6);
+        let (middle, _) = split(px(1100.), room);
+        assert!((px(1100.) - middle) / 2. >= room.rising);
+    }
 }

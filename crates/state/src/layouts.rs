@@ -87,7 +87,15 @@ impl Preset {
                     Home, Search, Picks, Releases, History, Statistics, Effects, Settings,
                 ],
                 vec![Songs, Albums, Artists, Playlists, Radio],
-                vec![Sessions, Comments, Lyrics, Queue, Equalizer, Sleep],
+                vec![
+                    Sessions,
+                    Comments,
+                    Lyrics,
+                    Queue,
+                    Transitions,
+                    Equalizer,
+                    Sleep,
+                ],
                 vec![Fullscreen],
             ]),
         }

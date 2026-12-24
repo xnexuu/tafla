@@ -14,6 +14,7 @@ use super::Row;
 use super::rows::{Announced as _, grid};
 use super::{Group, SettingsView, Slot};
 use crate::shared::confirm::{Confirm, Kind};
+use crate::shared::transition;
 
 /// How many quality cards a row is laid out for, however few levels a service has.
 const QUALITY_COLUMNS: usize = 4;
@@ -107,15 +108,10 @@ impl SettingsView {
         let playback = self.playback.read(cx);
         let (current, waits) = (playback.transition(), playback.transition_waits());
         let soloist = self.soloist_plays(cx);
-        let status = match (waits, current, soloist) {
-            (true, ..) => Some(t!("settings-transition-waits")),
-            (false, TransitionKind::Mix, true) => Some(t!("settings-transition-mix-soloist")),
-            (false, TransitionKind::Mix, false) => Some(t!("settings-transition-mix-own")),
-            _ => None,
-        };
+        let status = transition::note(waits, current, soloist).map(|key| i18n::lookup(key, None));
         let kinds = ui::TabBar::segmented(
             "transition",
-            TransitionKind::ALL.map(|kind| (kind, i18n::lookup(transition_key(kind), None))),
+            TransitionKind::ALL.map(|kind| (kind, i18n::lookup(transition::key(kind), None))),
             current,
             cx.listener(|this, kind: &TransitionKind, _, cx| {
                 let kind = *kind;
@@ -750,14 +746,6 @@ fn sleep_label(sleep: Option<Sleep>) -> SharedString {
         Some(Sleep::EndOfTrack) => t!("settings-sleep-end-of-track"),
         Some(Sleep::After(after)) => t!("settings-sleep-minutes", count = after.as_secs() / 60),
         None => t!("settings-sleep-off"),
-    }
-}
-
-fn transition_key(kind: TransitionKind) -> &'static str {
-    match kind {
-        TransitionKind::Off => "settings-transition-off",
-        TransitionKind::Crossfade => "settings-transition-crossfade",
-        TransitionKind::Mix => "settings-transition-dj-mix",
     }
 }
 

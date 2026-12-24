@@ -40,6 +40,13 @@ impl TransitionKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransitionPick {
+    Kind(TransitionKind),
+    Seconds(u32),
+    Apply,
+}
+
 pub(crate) fn follows_on_the_album(track: &Track, next: &Track) -> bool {
     let together = match (&track.album_id, &next.album_id) {
         (Some(album), Some(other)) => album == other,
