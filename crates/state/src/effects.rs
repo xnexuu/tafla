@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{Context, Entity, Subscription, Task, WeakEntity};
 use music::TrackId;
-use music::effects::{Dose, Doses, Effect, EffectsWriter};
+use music::effects::{Dose, Doses, Effect, EffectsWriter, SILENT};
 use music::speed::{FASTER, SLOWER, SpeedWriter, Tempo};
 
 use crate::{AppSettings, Playback, PlaybackState, Reloaded};
@@ -66,12 +66,14 @@ impl Effects {
             this.store = None;
             this.writer.set_all(settings.read(cx).effects());
             this.writer.set_turn(settings.read(cx).circling_turn());
+            this.lent = settings.read(cx).lent_reverb();
             this.retime(settings.read(cx).tempo(), cx);
             this.tell_pace(cx);
             cx.notify();
         });
         let mut writer = EffectsWriter::new(settings.read(cx).effects());
         writer.set_turn(settings.read(cx).circling_turn());
+        let lent = settings.read(cx).lent_reverb();
         Self {
             writer,
             speed: SpeedWriter::new(settings.read(cx).tempo()),
@@ -80,7 +82,7 @@ impl Effects {
             store: None,
             hold: false,
             parked: false,
-            lent: None,
+            lent,
             leaving: None,
             record: Record::default(),
             _reloaded: reloaded,
@@ -135,12 +137,19 @@ impl Effects {
 
     pub fn pick_tempo(&mut self, pick: TempoPick, cx: &mut Context<Self>) {
         let reverb = self.dose(Effect::Reverb);
-        match (pick, self.lent) {
+        let unnoted = self.picked_tempo() == Some(TempoPick::Slowed) && reverb == slowed_reverb();
+        let lent = self
+            .lent
+            .or_else(|| unnoted.then(|| SILENT[Effect::Reverb as usize]));
+        match (pick, lent) {
             (TempoPick::Slowed, None) => {
                 self.lent = Some(reverb);
                 self.writer.set(Effect::Reverb, slowed_reverb());
             }
-            (TempoPick::Slowed, Some(_)) => self.writer.set(Effect::Reverb, slowed_reverb()),
+            (TempoPick::Slowed, Some(_)) => {
+                self.lent = lent;
+                self.writer.set(Effect::Reverb, slowed_reverb());
+            }
             (_, Some(before)) => {
                 self.lent = None;
                 if reverb == slowed_reverb() {
@@ -383,8 +392,9 @@ impl Effects {
     fn save(&mut self, cx: &mut Context<Self>) {
         self.store = None;
         let (doses, turn, tempo) = (*self.writer.doses(), self.writer.turn(), self.tempo());
+        let lent = self.lent;
         self.settings.update(cx, |settings, cx| {
-            settings.set_effects(&doses, turn, tempo, cx)
+            settings.set_effects(&doses, turn, tempo, lent, cx)
         });
         self.tell_pace(cx);
         cx.notify();
@@ -393,11 +403,9 @@ impl Effects {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{AppContext as _, TestAppContext};
-    use music::effects::SILENT;
-
     use super::*;
     use crate::playback::tests::Deck;
+    use gpui::{AppContext as _, TestAppContext};
 
     #[gpui::test]
     fn the_reverb_of_a_slowed_song_goes_back_to_how_it_was(cx: &mut TestAppContext) {
@@ -429,6 +437,40 @@ mod tests {
         });
         let kept = cx.read_entity(&settings, |settings, _| settings.tempo());
         assert_eq!(kept, Tempo::USUAL);
+    }
+
+    #[gpui::test]
+    fn a_restart_does_not_make_the_reverb_of_a_slowed_song_the_listeners_own(
+        cx: &mut TestAppContext,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        for before in [Dose::new(false, 0.2), Dose::new(true, 0.7)] {
+            for left in [TempoPick::Usual, TempoPick::Fast] {
+                for noted in [true, false] {
+                    let settings = cx.new(|_| AppSettings::scratch(root.path()));
+                    let first = cx.new(|cx| Effects::new(settings.clone(), cx));
+                    first.update(cx, |effects, cx| {
+                        effects.writer.set(Effect::Reverb, before);
+                        effects.pick_tempo(TempoPick::Slowed, cx);
+                        if !noted {
+                            effects.lent = None;
+                            effects.save(cx);
+                        }
+                    });
+                    let restarted = cx.new(|cx| Effects::new(settings, cx));
+                    restarted.update(cx, |effects, cx| {
+                        assert_eq!(effects.picked_tempo(), Some(TempoPick::Slowed));
+                        effects.pick_tempo(TempoPick::Slowed, cx);
+                        effects.pick_tempo(left, cx);
+                        let wanted = match noted {
+                            true => before,
+                            false => SILENT[Effect::Reverb as usize],
+                        };
+                        assert_eq!(effects.dose(Effect::Reverb), wanted);
+                    });
+                }
+            }
+        }
     }
 
     #[gpui::test]

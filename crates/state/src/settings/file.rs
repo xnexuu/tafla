@@ -599,6 +599,26 @@ mod tests {
     }
 
     #[test]
+    fn the_reverb_from_before_a_slowed_song_is_kept() {
+        use music::effects::Dose;
+
+        let mut text = String::new();
+        for lent in [
+            Some(Dose::new(true, 0.7)),
+            Some(Dose::new(false, 0.2)),
+            Some(Dose::new(false, 0.)),
+            None,
+        ] {
+            let mut values = Values::default();
+            values.effects.3 = lent;
+            text = write(&values, &text).unwrap();
+            assert_eq!(read(&text).unwrap().effects.3, lent, "{text}");
+            assert!(unknown(&text).is_empty());
+        }
+        assert!(!text.contains("before_slowed"), "{text}");
+    }
+
+    #[test]
     fn the_limiter_is_on_until_it_is_turned_off() {
         assert!(Values::default().equalizer.limiter);
         let mut values = read("[equalizer]\nenabled = true\n").unwrap();

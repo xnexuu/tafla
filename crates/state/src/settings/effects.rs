@@ -14,20 +14,31 @@ const CIRCLING_TURN: &str = "circling_turn";
 const SPEED: &str = "speed";
 const PITCH: &str = "pitch";
 const PITCH_TIED: &str = "pitch_follows_speed";
+const LENT: &str = "reverb_before_slowed";
+const LENT_STRENGTH: &str = "reverb_before_slowed_strength";
+const LENT_ON: &str = "on";
+const LENT_OFF: &str = "off";
+const LENT_NONE: &str = "none";
 
 #[derive(Clone, Debug)]
-pub(super) struct Effects(pub(super) Doses, pub(super) f32, pub(super) Tempo);
+pub(super) struct Effects(
+    pub(super) Doses,
+    pub(super) f32,
+    pub(super) Tempo,
+    pub(super) Option<Dose>,
+);
 
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Stored {
     On(bool),
     Number(f32),
+    Word(&'static str),
 }
 
 impl Default for Effects {
     fn default() -> Self {
-        Self(SILENT, TURN, Tempo::USUAL)
+        Self(SILENT, TURN, Tempo::USUAL, None)
     }
 }
 
@@ -44,6 +55,12 @@ impl Serialize for Effects {
         });
         let rounded = |value: f32, parts: f32| (value * parts).round() / parts;
         let tempo = self.2;
+        let lent = match self.3 {
+            Some(dose) if dose.on() => LENT_ON,
+            Some(_) => LENT_OFF,
+            None => LENT_NONE,
+        };
+        let lent_strength = self.3.map_or(0., Dose::strength);
         serializer.collect_map(doses.chain([
             (CIRCLING_TURN.to_owned(), Stored::Number(turn)),
             (
@@ -55,6 +72,11 @@ impl Serialize for Effects {
                 Stored::Number(rounded(tempo.own_pitch(), 10.)),
             ),
             (PITCH_TIED.to_owned(), Stored::On(tempo.is_tied())),
+            (LENT.to_owned(), Stored::Word(lent)),
+            (
+                LENT_STRENGTH.to_owned(),
+                Stored::Number(rounded(lent_strength * WHOLE, 1.)),
+            ),
         ]))
     }
 }
@@ -86,16 +108,27 @@ impl<'de> Deserialize<'de> for Effects {
             Some(tied) => serde_json::from_value(tied).map_err(D::Error::custom)?,
             None => usual.is_tied(),
         };
+        let lent = match stored.remove(LENT) {
+            Some(lent) => serde_json::from_value::<String>(lent).map_err(D::Error::custom)?,
+            None => LENT_NONE.to_owned(),
+        };
         let mut number = |key: &str, usual: f32| match stored.remove(key) {
             Some(value) => serde_json::from_value::<f32>(value).map_err(D::Error::custom),
             None => Ok(usual),
         };
         let speed = number(SPEED, usual.speed() * WHOLE)? / WHOLE;
         let pitch = number(PITCH, usual.own_pitch())?;
+        let strength = number(LENT_STRENGTH, 0.)? / WHOLE;
+        let lent = match lent.as_str() {
+            LENT_ON => Some(Dose::new(true, strength)),
+            LENT_OFF => Some(Dose::new(false, strength)),
+            _ => None,
+        };
         Ok(Self(
             doses,
             turn.clamp(*TURNS.start(), *TURNS.end()),
             Tempo::apart(speed, pitch).tie(tied),
+            lent,
         ))
     }
 }
@@ -117,8 +150,19 @@ impl AppSettings {
         self.values.effects.2
     }
 
-    pub fn set_effects(&mut self, doses: &Doses, turn: f32, tempo: Tempo, cx: &mut Context<Self>) {
-        self.values.effects = Effects(*doses, turn, tempo);
+    pub(crate) fn lent_reverb(&self) -> Option<Dose> {
+        self.values.effects.3
+    }
+
+    pub(crate) fn set_effects(
+        &mut self,
+        doses: &Doses,
+        turn: f32,
+        tempo: Tempo,
+        lent: Option<Dose>,
+        cx: &mut Context<Self>,
+    ) {
+        self.values.effects = Effects(*doses, turn, tempo, lent);
         self.schedule_save(cx);
     }
 }
