@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+bench = []
+
 [dependencies]
 # `zeroize` wipes the key schedule of a sealed spool when it drops.
 aes = { workspace = true, features = ["zeroize"] }

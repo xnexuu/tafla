@@ -334,9 +334,82 @@ impl Drop for Chunk {
 /// queued, which keeps a decoder in step with playback. A write on an output that has to reopen
 /// reports it gone; the output also says so on `changed` itself, playing or not.
 pub struct Paced {
-    output: Output,
+    output: Port,
     queue: Queue,
     changed: UnboundedSender<()>,
+}
+
+enum Port {
+    Device(Box<Output>),
+    #[cfg(any(test, feature = "bench"))]
+    Bench(Arc<rodio::Player>, u32),
+}
+
+impl Port {
+    fn failed(&self) -> bool {
+        match self {
+            Self::Device(output) => output.failed(),
+            #[cfg(any(test, feature = "bench"))]
+            Self::Bench(..) => false,
+        }
+    }
+
+    fn play(&self) {
+        match self {
+            Self::Device(output) => output.play(),
+            #[cfg(any(test, feature = "bench"))]
+            Self::Bench(player, _) => player.play(),
+        }
+    }
+
+    fn pause(&self) {
+        match self {
+            Self::Device(output) => output.pause(),
+            #[cfg(any(test, feature = "bench"))]
+            Self::Bench(player, _) => player.pause(),
+        }
+    }
+
+    fn rest(&self) {
+        match self {
+            Self::Device(output) => output.rest(),
+            #[cfg(any(test, feature = "bench"))]
+            Self::Bench(..) => {}
+        }
+    }
+
+    fn set_volume(&self, gain: f32) {
+        match self {
+            Self::Device(output) => output.set_volume(gain),
+            #[cfg(any(test, feature = "bench"))]
+            Self::Bench(..) => {}
+        }
+    }
+
+    fn rate(&self) -> u32 {
+        match self {
+            Self::Device(output) => output.rate(),
+            #[cfg(any(test, feature = "bench"))]
+            Self::Bench(_, rate) => *rate,
+        }
+    }
+}
+
+#[cfg(any(test, feature = "bench"))]
+pub struct Bench {
+    source: Box<dyn Iterator<Item = f32> + Send>,
+    live: Arc<AtomicUsize>,
+}
+
+#[cfg(any(test, feature = "bench"))]
+impl Bench {
+    pub fn queued(&self) -> usize {
+        self.live.load(Ordering::Relaxed)
+    }
+
+    pub fn pull(&mut self, samples: usize) -> Vec<f32> {
+        self.source.by_ref().take(samples).collect()
+    }
 }
 
 /// What one player is fed, all at the device's rate already, so a pause or a clear acts on it at
@@ -372,10 +445,28 @@ impl Paced {
             cue,
         );
         Ok(Self {
-            output,
+            output: Port::Device(Box::new(output)),
             queue,
             changed,
         })
+    }
+
+    #[cfg(any(test, feature = "bench"))]
+    pub fn bench(cue: Cue, rate: u32) -> (Self, Bench) {
+        let (player, source) = rodio::Player::new();
+        player.pause();
+        let player = Arc::new(player);
+        let queue = Queue::new(player.clone(), PublishedFormat::default(), rate, cue);
+        let bench = Bench {
+            source: Box::new(source),
+            live: queue.live.clone(),
+        };
+        let paced = Self {
+            output: Port::Bench(player, rate),
+            queue,
+            changed: unbounded_channel().0,
+        };
+        (paced, bench)
     }
 
     pub fn play(&mut self) -> Result<(), Gone> {
@@ -458,6 +549,10 @@ impl Paced {
     /// the device's rate either way, so a device that refuses, or a shared one, changes nothing.
     pub fn follow_rate(&self, rate: u32) {
         output::follow_track_rate(rate);
+    }
+
+    pub fn follows_rate(&self) -> bool {
+        matches!(self.output, Port::Device(_)) && output::follows_track_rate()
     }
 
     /// The short wait between looks at the queue, for a writer that has to see the moment a
@@ -741,6 +836,52 @@ mod tests {
         );
         player.play();
         assert!(chain.take(256).any(|sample| sample != 0.));
+    }
+
+    #[test]
+    fn a_change_of_rate_inside_a_held_tone_makes_no_click() {
+        for (first, second, device) in [
+            (44_100, 48_000, 44_100),
+            (44_100, 48_000, 48_000),
+            (48_000, 44_100, 48_000),
+            (44_100, 96_000, 48_000),
+        ] {
+            let (cue, _written) = Cue::new();
+            let (mut paced, mut bench) = Paced::bench(cue, device);
+            let pitch = 997f64;
+            let turn = |frame: usize, rate: u32, from: f64| {
+                let time = from + frame as f64 / f64::from(rate);
+                (std::f64::consts::TAU * pitch * time).sin() as f32 * 0.5
+            };
+            let tone = |rate: u32, from: f64| -> Vec<f32> {
+                (0..rate as usize)
+                    .flat_map(|frame| [turn(frame, rate, from); 2])
+                    .collect()
+            };
+            let mut queued = paced
+                .write(packet(tone(first, 0.), 2, first).unwrap())
+                .unwrap();
+            queued += paced
+                .write(packet(tone(second, 1.), 2, second).unwrap())
+                .unwrap();
+            queued += paced.flush();
+            paced.play().unwrap();
+            let heard: Vec<f32> = bench.pull(queued).into_iter().step_by(2).collect();
+            let steepest = (std::f64::consts::TAU * pitch / f64::from(device)) as f32 * 0.5;
+            let seam = device as usize;
+            let around = seam - 400..seam + 400;
+            let worst = around
+                .clone()
+                .map(|at| (heard[at + 1] - heard[at]).abs())
+                .fold(0f32, f32::max);
+            let off = around
+                .map(|at| (heard[at] - turn(at, device, 0.)).abs())
+                .fold(0f32, f32::max);
+            assert!(
+                worst < steepest * 1.15,
+                "{first} to {second}: {worst} over {steepest}, {off}"
+            );
+        }
     }
 
     /// A player and the chain its queue plays through, as an output opens them.
