@@ -6,6 +6,8 @@
 
 Nieoficjalny odtwarzacz muzyki na Windows, macOS i Linuksa, napisany w Ruście. Układ znany z aplikacji na komputer, wygląd z przezroczystego szkła i tło w kolorach okładki tego, co akurat gra.
 
+Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jellyfina, Plexa, Subsonica** i z plików na twoim komputerze.
+
 **[Pobierz Taflę](https://github.com/xnexuu/tafla/releases/latest)**
 
 <img src="docs/screenshots/panels.jpg" alt="Strona główna w stylu Panele, z biblioteką po lewej i granym utworem po prawej">
@@ -33,16 +35,27 @@ Nieoficjalny odtwarzacz muzyki na Windows, macOS i Linuksa, napisany w Ruście. 
 - tło w kolorach okładki albo jedna z sześciu stałych palet
 - playlisty z wyszukiwarką, informacją, kto dodał utwór, listą uczestników i filtrem powtórek
 - statystyki słuchania, liczone i trzymane tylko na twoim komputerze
-- przenoszenie muzyki między urządzeniami i wspólne słuchanie w Jamie
+- przenoszenie muzyki między urządzeniami i wspólne słuchanie w Jamie, na Spotify
 - tekst piosenki w panelu albo na środku ekranu, z podświetlaniem słów
 - korektor z 10 suwakami, gotowymi brzmieniami, własnymi profilami i kodami do wysłania znajomym
 - efekty: 8D, pogłos, subwoofer, karaoke, tryb nocny i inne, a do tego konsoleta DJ-a do skreczowania
-- jakość bezstratna przez Soloist, odtwarzacz od Spotify
+- jakość bezstratna tam, gdzie daje ją serwis, a na Spotify przez jego własny odtwarzacz, Soloist
 - status na Discordzie, mini odtwarzacz i automatyczne aktualizacje
+
+## Skąd gra muzyka
+
+| Źródło | Czego potrzebujesz |
+|---|---|
+| Spotify | konta Premium |
+| YouTube Music, Apple Music, Tidal, Deezer, SoundCloud | konta w tym serwisie, a jeśli serwis tego wymaga, także abonamentu |
+| Jellyfin, Plex, Navidrome i inne serwery Subsonic | własnego serwera |
+| Własne pliki | niczego, nawet konta |
+
+Część funkcji zależy od serwisu. Jam, przenoszenie muzyki między urządzeniami i aktywność znajomych działają ze Spotify.
 
 ## Instalacja
 
-Potrzebujesz konta **Spotify Premium**. Po instalacji kliknij **Połącz ze Spotify** i zaloguj się w przeglądarce, na stronie Spotify.
+Po instalacji wybierz swój serwis i zaloguj się: **Połącz ze Spotify** albo **Inne serwisy**. Kolejne możesz dodać później w ustawieniach.
 
 ### Windows 10 lub 11
 
@@ -72,7 +85,7 @@ chmod +x Tafla-x86_64.AppImage
 
 Potrzebujesz systemu z glibc 2.35 lub nowszym, na przykład Ubuntu 22.04 albo Debiana 12, i sterownika Vulkan.
 
-## Gdy muzyka nie chce grać
+## Gdy Spotify nie chce grać
 
 Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim powie, a ustawiasz go raz:
 
@@ -102,7 +115,7 @@ Jeśli masz Spotify podłączone do Discorda, pokaże on dwa statusy: „Słucha
 
 ## Czego nie ma
 
-Teledysków, AI DJ-a i podcastów. Aktywność znajomych jest eksperymentalna i może nie działać. Planem i płatnościami zarządzasz na stronie Spotify.
+Teledysków, AI DJ-a i podcastów. Aktywność znajomych jest eksperymentalna i może nie działać. Planem i płatnościami zarządzasz na stronie swojego serwisu.
 
 ## Kompilacja
 
@@ -116,4 +129,4 @@ cargo run --locked --release --package sonora
 
 Tafla jest przeróbką projektu [Sonora](https://github.com/sonorahq/sonora) i korzysta z pracy jego autorów. [Oryginalny opis Sonory](docs/SONORA-README.md) został zachowany. Kod jest udostępniony na licencji [GPL-3.0](COPYING), tak jak oryginał.
 
-Tafla nie jest powiązana ze Spotify ani z autorami Sonory i nie jest przez nich wspierana. Nie służy do kopiowania muzyki ani omijania zabezpieczeń.
+Tafla nie jest powiązana ze Spotify, innymi serwisami muzycznymi ani z autorami Sonory i nie jest przez nich wspierana. Nie służy do kopiowania muzyki ani omijania zabezpieczeń.
