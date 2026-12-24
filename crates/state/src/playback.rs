@@ -847,6 +847,7 @@ pub struct Playback {
     suggest: Option<Task<()>>,
     /// The track the engine was asked to fetch ahead, so it is asked once.
     preloaded: Option<Preloaded>,
+    joining: Option<TrackId>,
     /// When the user last skipped, for telling a burst of skips from one.
     skipped: Option<Instant>,
     /// No load goes out before this after a track failed, so a bad key cannot be hammered.
@@ -1015,6 +1016,7 @@ impl Playback {
         })
         .detach();
         cx.observe(&queue, |this, _, cx| {
+            this.recall_unwanted(cx);
             this.continue_station(cx);
             this.suggest_similar(false, cx);
             if let Some(engine) = this.active_engine() {
@@ -1096,6 +1098,7 @@ impl Playback {
             enqueue: None,
             suggest: None,
             preloaded: None,
+            joining: None,
             skipped: None,
             blocked_until: None,
             failures: 0,
@@ -1538,9 +1541,13 @@ impl Playback {
         if segue && self.transition != TransitionKind::Off {
             engine.blend_next(blends);
         }
-        if let Err(error) = engine.preload(id, segue) {
-            self.preloaded = None;
-            log::warn!("playback: cannot preload {}: {error:#}", track.name);
+        match engine.preload(id, segue) {
+            Ok(()) if segue => self.joining = Some(id.clone()),
+            Ok(()) => {}
+            Err(error) => {
+                self.preloaded = None;
+                log::warn!("playback: cannot preload {}: {error:#}", track.name);
+            }
         }
     }
 
@@ -1612,6 +1619,7 @@ impl Playback {
         self.position = at;
         self.clock.reset(at, false);
         self.preloaded = None;
+        self.joining = None;
         self.resume_at = None;
         self.seek_in_flight = None;
         self.seek_next = None;
@@ -2707,9 +2715,30 @@ impl Playback {
     /// Asks the engine to fetch the next track, borrowing it from the queue.
     /// With `segue` it also queues that track for gapless playback near the end of the current track.
     fn preload_upcoming(&mut self, segue: bool, cx: &Context<Self>) {
+        self.recall_unwanted(cx);
         let queue = self.queue.clone();
-        let queue = queue.read(cx);
-        let next = match self.repeat {
+        let Some(next) = self.following(queue.read(cx)) else {
+            self.preloaded = None;
+            return;
+        };
+
+        self.preload_internal(next, segue);
+    }
+
+    fn recall_unwanted(&mut self, cx: &App) {
+        let Some(joining) = &self.joining else {
+            return;
+        };
+        let stays = self
+            .following(self.queue.read(cx))
+            .is_some_and(|next| next.playable && next.id.as_ref() == Some(joining));
+        if !stays {
+            self.unline();
+        }
+    }
+
+    fn following<'a>(&self, queue: &'a Queue) -> Option<&'a Track> {
+        match self.repeat {
             // nothing plays after the track a sleep request ends on
             _ if self.sleep == Some(Sleep::EndOfTrack) => None,
             Repeat::One => None,
@@ -2719,13 +2748,7 @@ impl Playback {
                 .chain(queue.current())
                 .find(|track| track.playable),
             _ => queue.upcoming().next(),
-        };
-        let Some(next) = next else {
-            self.preloaded = None;
-            return;
-        };
-
-        self.preload_internal(next, segue);
+        }
     }
 
     pub fn radio(&self) -> bool {
@@ -2951,6 +2974,7 @@ impl Playback {
     /// follows it.
     fn unline(&mut self) {
         self.preloaded = None;
+        self.joining = None;
         if let Some(engine) = self.active_engine() {
             engine.unline();
         }
@@ -3076,6 +3100,9 @@ impl Playback {
     fn finish_queue(&mut self, cx: &mut Context<Self>) {
         if self.repeat == Repeat::Off && self.track.is_none() && !self.queue.read(cx).has_next() {
             self.fetch = None;
+            for engine in [&self.engine, &self.local_engine].into_iter().flatten() {
+                engine.stop();
+            }
             self.queue.update(cx, |queue, cx| queue.finish(cx));
             cx.notify();
         }
@@ -5618,6 +5645,10 @@ pub(crate) mod tests {
             self.note("pause".to_owned());
         }
 
+        fn stop(&self) {
+            self.note("stop".to_owned());
+        }
+
         fn seek(&self, at: Duration) {
             self.note(format!("seek {}", at.as_secs()));
         }
@@ -6042,6 +6073,80 @@ pub(crate) mod tests {
         deck.calls();
         deck.reaches(177);
         assert_eq!(deck.calls(), ["blend false", "line up b"]);
+    }
+
+    #[gpui::test]
+    fn a_song_that_no_longer_follows_is_taken_back(cx: &mut TestAppContext) {
+        fn song(id: TrackId) -> Track {
+            Track {
+                name: id.to_string(),
+                id: Some(id),
+                duration: Duration::from_secs(180),
+                playable: true,
+                ..Track::default()
+            }
+        }
+        fn put_next(track: Track, playback: &mut Playback, cx: &mut Context<Playback>) {
+            playback.queue.update(cx, |queue, cx| {
+                queue.insert([track], None, QueuePlacement::Next, cx)
+            });
+        }
+        type Edit = fn(&mut Playback, &mut Context<Playback>);
+        let edits: [(&str, bool, Edit); 6] = [
+            ("clear", true, |playback, cx| {
+                playback.queue.update(cx, Queue::clear_upcoming)
+            }),
+            ("remove", true, |playback, cx| {
+                playback
+                    .queue
+                    .update(cx, |queue, cx| queue.remove(QueuePosition::Upcoming(0), cx))
+            }),
+            ("station", false, |playback, cx| {
+                put_next(song(TrackId::Station("radio".into())), playback, cx)
+            }),
+            ("file", false, |playback, cx| {
+                put_next(song(TrackId::Local("file".into())), playback, cx)
+            }),
+            ("autoplay", true, Playback::toggle_radio),
+            ("nothing", false, |_, _| {}),
+        ];
+        for kind in TransitionKind::ALL {
+            for (name, ends, edit) in edits {
+                let suggested = name == "autoplay";
+                let songs: &[&str] = match suggested {
+                    true => &["a"],
+                    false => &["a", "b"],
+                };
+                let mut deck = Deck::new(false, songs, cx);
+                deck.act(|playback, cx| {
+                    playback.set_transition(kind, cx);
+                    if suggested {
+                        let origin = Origin::radio(&TrackId::from("a"));
+                        let more = (0..60).map(|at| song(TrackId::from(format!("{at}").as_str())));
+                        let like = std::iter::once(song(TrackId::from("b")))
+                            .chain(more)
+                            .collect();
+                        playback
+                            .queue
+                            .update(cx, |queue, cx| queue.suggest(like, origin, cx));
+                    }
+                });
+                deck.plays(1);
+                deck.reaches(175);
+                assert!(deck.calls().contains(&"line up b".to_owned()));
+                deck.act(edit);
+                let case = format!("{name} with {kind:?}");
+                let taken = usize::from(name != "nothing");
+                let calls = deck.calls();
+                assert_eq!(calls, vec!["unline"; taken], "{case}");
+                deck.reaches(176);
+                assert!(!deck.calls().contains(&"line up b".to_owned()), "{case}");
+                if ends {
+                    deck.hear(|id| BackendEvent::Ended { id });
+                    assert_eq!(deck.calls(), ["stop"], "{case}");
+                }
+            }
+        }
     }
 
     #[gpui::test]
