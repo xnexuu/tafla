@@ -327,6 +327,13 @@ impl TitleBar {
             .any(|slot| panels::items(slot, cx).contains(&item))
     }
 
+    fn back(window: &Window, cx: &App) -> AnyElement {
+        panels::control(Item::Back, Slot::TitleStart, Variant::Compact, window, cx)
+            .map(Self::held)
+            .unwrap_or_else(div)
+            .into_any_element()
+    }
+
     fn fixed(item: Item, slot: Slot, window: &Window, cx: &App) -> Option<AnyElement> {
         if Self::placed(item, cx) {
             return None;
@@ -372,8 +379,24 @@ impl TitleBar {
         }
         let theme = *cx.theme();
         let side = theme.metrics.title_control;
-        let quick = quick_search_key(&self.settings, cx)
-            .filter(|_| Chrome::window_room(window).fits(Room::Roomy));
+        let open = |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+            window.dispatch_action(Box::new(OpenSearch), cx)
+        };
+        if !Chrome::window_room(window).fits(Room::Roomy) {
+            let button = Button::new("title-search")
+                .ghost()
+                .icon("icons/search.svg")
+                .name(t!("nav-search"))
+                .tooltip("nav-search")
+                .tint(theme.muted_foreground)
+                .size(side)
+                .px_0()
+                .rounded(crate::chrome::softened(side / 2., cx))
+                .field_surface(cx)
+                .on_click(open);
+            return Some(Self::held(button).into_any_element());
+        }
+        let quick = quick_search_key(&self.settings, cx);
         let field = Button::new("title-search")
             .ghost()
             .icon("icons/search.svg")
@@ -390,7 +413,7 @@ impl TitleBar {
             .when_some(quick, |field, key| {
                 field.aside(Kbd::new(key).spoken("title-search-key"))
             })
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSearch), cx));
+            .on_click(open);
         Some(
             Self::held(field)
                 .flex_initial()
@@ -746,10 +769,7 @@ impl TitleBar {
         let turn = self.turn(window, cx);
         let start = match room.fits(Room::Roomy) || panels::tiled(cx) {
             true => self.items(Slot::TitleStart, turn, window, cx),
-            false => panels::control(Item::Back, Slot::TitleStart, Variant::Compact, window, cx)
-                .map(Self::held)
-                .unwrap_or_else(div)
-                .into_any_element(),
+            false => Self::back(window, cx),
         };
         let center = self.items(Slot::TitleCenter, turn, window, cx);
         let end = self.items(Slot::TitleEnd, turn, window, cx);
@@ -896,11 +916,22 @@ impl Render for TitleBar {
             return self.floating(window, cx);
         }
         let turn = self.turn(window, cx);
-        let start = self.items(Slot::TitleStart, turn, window, cx);
+        let fold = Fold::of(
+            Chrome::window_room(window),
+            panels::tiled(cx),
+            self.options.content.is_some(),
+        );
+        let start = match fold.back_only {
+            true => Self::back(window, cx),
+            false => self.items(Slot::TitleStart, turn, window, cx),
+        };
         let center = self.items(Slot::TitleCenter, turn, window, cx);
         let end = self.items(Slot::TitleEnd, turn, window, cx);
         self.slots.settle();
-        let home = Self::fixed(Item::Home, Slot::TitleCenter, window, cx);
+        let home = fold
+            .home
+            .then(|| Self::fixed(Item::Home, Slot::TitleCenter, window, cx))
+            .flatten();
         let search = self.search_way(window, cx);
         let extra: Vec<AnyElement> = match Chrome::window_room(window).fits(Room::Wide) {
             true => [
@@ -1036,6 +1067,21 @@ impl Render for TitleBar {
             .children(trailing)
             .children(menu)
             .into_any_element()
+    }
+}
+
+struct Fold {
+    back_only: bool,
+    home: bool,
+}
+
+impl Fold {
+    fn of(room: Room, tiled: bool, tooled: bool) -> Self {
+        let narrow = !room.fits(Room::Roomy) && !tiled;
+        Self {
+            back_only: narrow,
+            home: !(narrow && tooled),
+        }
     }
 }
 
@@ -1296,5 +1342,23 @@ impl Element for Centred {
         cx: &mut App,
     ) {
         self.child.paint(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_narrow_bar_folds_to_make_room() {
+        let fold = |room, tiled, tooled| {
+            let fold = Fold::of(room, tiled, tooled);
+            (fold.back_only, fold.home)
+        };
+
+        assert_eq!(fold(Room::Roomy, false, true), (false, true));
+        assert_eq!(fold(Room::Snug, true, true), (false, true));
+        assert_eq!(fold(Room::Snug, false, false), (true, true));
+        assert_eq!(fold(Room::Snug, false, true), (true, false));
     }
 }
