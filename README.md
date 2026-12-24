@@ -29,6 +29,7 @@ An unofficial music player for Windows, macOS and Linux, written in Rust. It has
 
 - your library, playlists, liked songs and search, straight from your account
 - two styles: glass **Panels**, and **Capsule** with a floating player, each in dark and light
+- 34 themes, your own accent colour, a theme editor, six icon packs and bars you arrange yourself
 - a background in the colours of the cover, or one of six fixed palettes
 - playlists with search, who added each song, who takes part, and a filter for repeated songs
 - listening statistics, counted and kept only on your computer

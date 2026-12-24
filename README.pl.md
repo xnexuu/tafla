@@ -29,6 +29,7 @@ Nieoficjalny odtwarzacz muzyki na Windows, macOS i Linuksa, napisany w Ruście. 
 
 - biblioteka, playlisty, polubione utwory i wyszukiwarka z twojego konta
 - dwa style: szklane **Panele** i **Kapsuła** z pływającym odtwarzaczem, w wersji ciemnej i jasnej
+- 34 motywy, własny kolor, kreator motywów, sześć zestawów ikon i paski, które układasz po swojemu
 - tło w kolorach okładki albo jedna z sześciu stałych palet
 - playlisty z wyszukiwarką, informacją, kto dodał utwór, listą uczestników i filtrem powtórek
 - statystyki słuchania, liczone i trzymane tylko na twoim komputerze
