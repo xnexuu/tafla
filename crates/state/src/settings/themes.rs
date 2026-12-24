@@ -39,6 +39,7 @@ const LABEL_LIMIT: usize = 64;
 const SLUG_LIMIT: usize = 40;
 /// How many numbered names an install tries before it gives up on finding a free one.
 const NAME_ATTEMPTS: usize = 100;
+const OWN_AUTHOR: &str = "Tafla";
 /// Names Windows keeps for devices whatever the extension, so a theme file never takes one.
 const DEVICE_NAMES: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
@@ -46,13 +47,23 @@ const DEVICE_NAMES: [&str; 22] = [
 ];
 /// The bundled themes in the order the Appearance page lists them. A bundled file missing here
 /// sorts after these by id.
-const ORDER: [&str; 21] = [
+const ORDER: [&str; 31] = [
     "nokturn/grafit",
     "nokturn/morski",
     "nokturn/atrament",
     "nokturn/sliwka",
     "nokturn/kawa",
     "nokturn/mech",
+    "zar",
+    "zorza",
+    "smola",
+    "granat",
+    "bordo",
+    "neon",
+    "papier",
+    "szron",
+    "pistacja",
+    "malina",
     "catppuccin/latte",
     "catppuccin/frappe",
     "catppuccin/macchiato",
@@ -143,6 +154,13 @@ impl ThemeFamily {
     pub fn variant(&self, id: &str) -> Option<&ThemeVariant> {
         self.variants.iter().find(|variant| variant.id == id)
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemeDraft {
+    pub id: Option<String>,
+    pub name: String,
+    pub overrides: ThemeOverrides,
 }
 
 /// A theme a link offered, checked and waiting for the user to install it or turn it down. A
@@ -544,6 +562,86 @@ pub(super) fn install(
     anyhow::bail!("cannot find a free name for theme {base}")
 }
 
+pub(super) fn save(
+    draft: &ThemeDraft,
+    directory: &Path,
+    installed: &[ThemeVariant],
+) -> Result<String> {
+    let name: String = draft
+        .name
+        .chars()
+        .filter(|character| !hidden(*character))
+        .take(LABEL_LIMIT)
+        .collect();
+    let name = name.trim();
+    anyhow::ensure!(!name.is_empty(), "theme name is empty");
+
+    let edited = draft
+        .id
+        .as_ref()
+        .and_then(|id| installed.iter().find(|theme| theme.id == *id));
+    let author = edited.map_or(OWN_AUTHOR, |theme| theme.author.as_str());
+    let file = encode(name, author, &draft.overrides)?;
+    parse(&file, "the theme", "")?;
+
+    fs::create_dir_all(directory).context("cannot create the themes folder")?;
+    let id = match edited {
+        Some(theme) => theme.id.clone(),
+        None => free_id(&slug(&latin(name)), directory)?,
+    };
+    let path = directory.join(format!("{id}.json"));
+    write(path.parent().unwrap_or(directory), &path, &file)?;
+    Ok(id)
+}
+
+fn free_id(base: &str, directory: &Path) -> Result<String> {
+    let taken = |path: &Path| fs::symlink_metadata(path).is_ok();
+    (1..=NAME_ATTEMPTS)
+        .map(|attempt| match attempt {
+            1 => base.to_owned(),
+            attempt => format!("{base}-{attempt}"),
+        })
+        .find(|id| {
+            !reserved(id)
+                && !BUNDLED_THEMES
+                    .iter()
+                    .any(|theme| theme.id == *id || theme.family == *id)
+                && !taken(&directory.join(id))
+                && !taken(&directory.join(format!("{id}.json")))
+        })
+        .with_context(|| format!("cannot find a free name for theme {base}"))
+}
+
+fn encode(name: &str, author: &str, overrides: &ThemeOverrides) -> Result<Vec<u8>> {
+    let mut colors = serde_json::to_value(overrides).context("cannot encode the theme")?;
+    if let Some(colors) = colors.as_object_mut() {
+        colors.retain(|_, color| color.is_string());
+    }
+    serde_json::to_vec_pretty(&serde_json::json!({
+        "name": name,
+        "author": author,
+        "version": FORMAT_VERSION,
+        "theme": colors,
+    }))
+    .context("cannot encode the theme")
+}
+
+fn latin(name: &str) -> String {
+    name.chars()
+        .map(|character| match character {
+            'ą' | 'Ą' => 'a',
+            'ć' | 'Ć' => 'c',
+            'ę' | 'Ę' => 'e',
+            'ł' | 'Ł' => 'l',
+            'ń' | 'Ń' => 'n',
+            'ó' | 'Ó' => 'o',
+            'ś' | 'Ś' => 's',
+            'ź' | 'Ź' | 'ż' | 'Ż' => 'z',
+            other => other,
+        })
+        .collect()
+}
+
 /// Whether `earlier`, the installed variants of family `id`, are an older copy of `offer`: the
 /// same family name from the same authors.
 fn same(id: &str, earlier: Vec<ThemeVariant>, offer: &ThemeFamily) -> bool {
@@ -768,4 +866,148 @@ fn write(directory: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
         .map_err(std::io::Error::from)
         .with_context(|| format!("cannot publish {}", path.display()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ui::contrast;
+
+    const TEXT: f32 = 4.5;
+    const NEW: [&str; 10] = [
+        "zar", "zorza", "smola", "granat", "bordo", "neon", "papier", "szron", "pistacja", "malina",
+    ];
+
+    const WEAK_SINCE_BEFORE: [&str; 4] = [
+        "catppuccin/latte",
+        "rose-pine/dawn",
+        "solarized/dark",
+        "solarized/light",
+    ];
+
+    fn weak(theme: &Theme) -> Vec<&'static str> {
+        let page = theme.background;
+        let grounds = [page, page.blend(theme.sidebar), page.blend(theme.popover)];
+        let reads = |text| grounds.iter().all(|&ground| contrast(text, ground) >= TEXT);
+        [
+            (
+                "text",
+                reads(theme.foreground) && reads(theme.popover_foreground),
+            ),
+            ("muted", reads(theme.muted_foreground)),
+            ("accent", reads(theme.primary)),
+            (
+                "on accent",
+                contrast(theme.primary_foreground, theme.primary) >= TEXT,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, reads)| !reads)
+        .map(|(what, _)| what)
+        .collect()
+    }
+
+    #[test]
+    fn every_bundled_theme_loads_and_reads() {
+        assert_eq!(BUNDLED_THEMES.len(), BUNDLED.len());
+        assert_eq!(BUNDLED.len(), ORDER.len());
+        let failing: Vec<_> = BUNDLED_THEMES
+            .iter()
+            .map(|theme| (theme.id.as_str(), weak(&theme.palette())))
+            .filter(|(_, weak)| !weak.is_empty())
+            .collect();
+        assert_eq!(failing, WEAK_SINCE_BEFORE.map(|id| (id, vec!["accent"])));
+    }
+
+    #[test]
+    fn the_new_themes_are_there_and_unlike_any_other() {
+        let palettes: Vec<_> = BUNDLED_THEMES
+            .iter()
+            .map(|theme| (theme.id.as_str(), theme.palette(), theme.is_light()))
+            .collect();
+        let new: Vec<_> = palettes
+            .iter()
+            .filter(|(id, ..)| NEW.contains(id))
+            .collect();
+        assert_eq!(new.len(), NEW.len());
+        assert!(new.iter().filter(|(.., light)| *light).count() >= 3);
+
+        let gap = |a: gpui::Hsla, b: gpui::Hsla| {
+            let (a, b) = (a.to_rgb(), b.to_rgb());
+            (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
+        };
+        for (id, palette, _) in new {
+            for (other, theirs, _) in palettes.iter().filter(|(other, ..)| other != id) {
+                let apart = gap(palette.background, theirs.background)
+                    + gap(palette.primary, theirs.primary);
+                assert!(apart > 0.25, "{id} looks like {other}: {apart}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_accent_of_your_own_reads_on_every_bundled_theme() {
+        for theme in BUNDLED_THEMES.iter() {
+            for step in 0..12 {
+                let accent = gpui::hsla(step as f32 / 12., 0.7, 0.5, 1.);
+                let worn = theme.palette().accented(accent);
+                assert!(worn.accent_reads(), "{} {step}", theme.id);
+                assert!(contrast(worn.primary_foreground, worn.primary) >= TEXT);
+                assert_eq!(worn.background, theme.palette().background);
+            }
+        }
+    }
+
+    #[test]
+    fn an_own_theme_round_trips_through_its_file() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("themes");
+        let mut seeds = Theme::dark().seeds();
+        seeds.set(ui::Seed::Background, ui::read_hex("#fff7ec").unwrap());
+        seeds.set(ui::Seed::Accent, ui::read_hex("#0a7d6c").unwrap());
+        let made = Theme::dark().reseeded(seeds.readable());
+        let mut draft = ThemeDraft {
+            id: None,
+            name: " Żółta łódź\u{202E} ".to_owned(),
+            overrides: ThemeOverrides::of(&made),
+        };
+
+        let id = save(&draft, &folder, &[]).unwrap();
+        assert_eq!(id, "zolta-lodz");
+        let themes = load(&folder, &[]).themes;
+        assert_eq!(themes.len(), 1);
+        assert_eq!(themes[0].title, "Żółta łódź");
+        assert_eq!(themes[0].overrides, draft.overrides);
+        assert!(!themes[0].bundled && themes[0].is_light());
+        assert_eq!(ThemeOverrides::of(&themes[0].palette()), draft.overrides);
+
+        let copy = save(&draft, &folder, &themes).unwrap();
+        assert_eq!(copy, "zolta-lodz-2");
+
+        draft.id = Some(id.clone());
+        draft.name = "Nowa nazwa".to_owned();
+        draft.overrides = ThemeOverrides::of(&Theme::dark());
+        assert_eq!(save(&draft, &folder, &themes).unwrap(), id);
+        let themes = load(&folder, &[]).themes;
+        assert_eq!(themes.len(), 2, "an edit writes over the same file");
+        let edited = themes.iter().find(|theme| theme.id == id).unwrap();
+        assert_eq!(edited.title, "Nowa nazwa");
+        assert_eq!(edited.overrides, draft.overrides);
+    }
+
+    #[test]
+    fn an_own_theme_never_takes_a_bundled_or_built_in_name() {
+        let root = tempfile::tempdir().unwrap();
+        let draft = |name: &str| ThemeDraft {
+            id: None,
+            name: name.to_owned(),
+            overrides: ThemeOverrides::of(&Theme::dark()),
+        };
+        for (name, id) in [("Nord", "nord-2"), ("Dark", "dark-2"), ("Żar", "zar-2")] {
+            assert_eq!(save(&draft(name), root.path(), &[]).unwrap(), id);
+        }
+        assert!(save(&draft("  "), root.path(), &[]).is_err());
+        let long = save(&draft(&"a".repeat(300)), root.path(), &[]).unwrap();
+        assert!(long.len() <= SLUG_LIMIT);
+    }
 }

@@ -234,6 +234,7 @@ toast-link-unreadable = That link does not lead anywhere Tafla can open
 toast-theme-link-unreadable = That theme link is damaged or holds something other than a theme
 toast-theme-install-failed = Cannot install { $name }
 toast-theme-delete-failed = Cannot delete { $name }
+toast-theme-save-failed = Cannot save { $name }
 toast-code-copied = Code copied
 toast-settings-save-failed = Settings could not be saved
 toast-settings-overwritten = settings.toml changed on disk, so your last change was not saved

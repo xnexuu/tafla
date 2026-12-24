@@ -13,7 +13,7 @@ mod legacy;
 mod themes;
 
 pub use self::equalizer::equalizer_profile_label;
-pub use self::themes::{ThemeFamily, ThemeOffer, ThemeVariant};
+pub use self::themes::{ThemeDraft, ThemeFamily, ThemeOffer, ThemeVariant};
 pub(crate) use self::themes::{is_own_link, read_link as read_theme_link};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -27,7 +27,7 @@ use anyhow::{Context as _, Result};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::WindowDecorations;
 use gpui::{
-    App, Bounds, Context, DisplayId, EventEmitter, Pixels, Size, Subscription, Task, Window,
+    App, Bounds, Context, DisplayId, EventEmitter, Hsla, Pixels, Size, Subscription, Task, Window,
     WindowBounds, point, px, size,
 };
 use lyrics::LOCAL;
@@ -535,6 +535,8 @@ struct Appearance {
     style: String,
     theme: String,
     adaptive_theme: bool,
+    accent: String,
+    cover_strength: String,
     ambient: bool,
     ambient_motion: bool,
     icons: String,
@@ -1050,6 +1052,8 @@ impl Default for Appearance {
             style: AppStyle::default().id().to_owned(),
             theme: "dark".to_owned(),
             adaptive_theme: true,
+            accent: String::new(),
+            cover_strength: ui::CoverStrength::default().id().to_owned(),
             ambient: true,
             ambient_motion: true,
             icons: icons::BASE.to_owned(),
@@ -1493,6 +1497,7 @@ pub struct AppSettings {
     save_profiles: Option<Task<()>>,
     /// The theme files in the user's themes folder.
     themes: Vec<ThemeVariant>,
+    preview: Option<ThemeOverrides>,
     /// The bundled themes and `themes`, grouped the way the Appearance page lists them.
     families: Vec<ThemeFamily>,
     store: Arc<StateStore>,
@@ -1627,6 +1632,7 @@ impl AppSettings {
             profile_files,
             save_profiles: None,
             themes,
+            preview: None,
             families,
             store: Arc::new(store),
             save: None,
@@ -2139,7 +2145,19 @@ impl AppSettings {
     }
 
     pub fn adaptive_theme(&self) -> bool {
-        self.values.appearance.adaptive_theme && self.theme_variant().is_none()
+        self.values.appearance.adaptive_theme && !self.wears_own_colours()
+    }
+
+    pub fn wears_own_colours(&self) -> bool {
+        self.preview.is_some() || self.theme_variant().is_some()
+    }
+
+    pub fn accent(&self) -> Option<Hsla> {
+        ui::read_hex(&self.values.appearance.accent)
+    }
+
+    pub fn cover_strength(&self) -> ui::CoverStrength {
+        ui::CoverStrength::from_id(&self.values.appearance.cover_strength)
     }
 
     /// The arrangement of the workspace's playback controls. Unknown saved ids use Classic, and
@@ -2202,7 +2220,7 @@ impl AppSettings {
     pub fn cover_tint(&self, fullscreen: bool) -> bool {
         let field = match fullscreen {
             true => self.ambient(),
-            false => self.live_field() && self.theme_variant().is_none(),
+            false => self.live_field() && !self.wears_own_colours(),
         };
         self.adaptive_theme() || field
     }
@@ -2293,7 +2311,10 @@ impl AppSettings {
 
     pub fn look(&self) -> Look {
         Look {
-            kind: ThemeKind::from_id(self.theme()),
+            kind: match self.preview {
+                Some(_) => ThemeKind::Dark,
+                None => ThemeKind::from_id(self.theme()),
+            },
             rounding: Rounding::from_id(self.rounding()),
             rows: self.row_size(),
             font: self.font_size(),
@@ -2306,6 +2327,8 @@ impl AppSettings {
             tint: None,
             tint_secondary: None,
             wash: self.adaptive_theme() && self.style() == AppStyle::Panels,
+            strength: self.cover_strength(),
+            accent: self.accent().filter(|_| self.preview.is_none()),
         }
     }
 
@@ -2400,6 +2423,9 @@ impl AppSettings {
 
     /// The colours and sizes the selected theme file sets, none for a built-in theme.
     pub fn theme_overrides(&self) -> ThemeOverrides {
+        if let Some(preview) = &self.preview {
+            return preview.clone();
+        }
         self.theme_variant()
             .map(|(_, variant)| variant.overrides.clone())
             .unwrap_or_default()
@@ -2460,6 +2486,84 @@ impl AppSettings {
         }
         cx.notify();
         true
+    }
+
+    pub fn preview_theme(&mut self, preview: Option<ThemeOverrides>, cx: &mut Context<Self>) {
+        if self.preview != preview {
+            self.preview = preview;
+            cx.notify();
+        }
+    }
+
+    pub fn save_theme(&mut self, draft: &ThemeDraft, cx: &mut Context<Self>) -> Option<String> {
+        let directory = themes_path(&self.path);
+        let saved = themes::save(draft, &directory, &self.themes).and_then(|id| {
+            let loaded = themes::load(&directory, &self.themes).themes;
+            anyhow::ensure!(
+                loaded.iter().any(|theme| theme.id == id),
+                "cannot load the saved theme {id}"
+            );
+            Ok((id, loaded))
+        });
+        let (id, loaded) = match saved {
+            Ok(saved) => saved,
+            Err(error) => {
+                log::warn!("settings: cannot save a theme: {error:#}");
+                Toasts::about(
+                    Outcome::Failed,
+                    "toast-theme-save-failed",
+                    draft.name.clone(),
+                    cx,
+                );
+                return None;
+            }
+        };
+        self.families = themes::catalog(&loaded);
+        self.themes = loaded;
+        self.preview = None;
+        self.values.appearance.accent.clear();
+        self.set_theme(id.clone(), cx);
+        cx.notify();
+        Some(id)
+    }
+
+    pub fn delete_theme(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(variant) = self.themes.iter().find(|theme| theme.id == id).cloned() else {
+            return false;
+        };
+        let directory = themes_path(&self.path);
+        let alone = ThemeFamily {
+            id: variant.family.clone(),
+            name: variant.title.clone(),
+            variants: vec![variant],
+            bundled: false,
+        };
+        if let Err(error) = themes::remove(&alone, &directory) {
+            log::warn!("settings: cannot delete theme {id}: {error:#}");
+            Toasts::about(Outcome::Failed, "toast-theme-delete-failed", alone.name, cx);
+            return false;
+        }
+        let loaded = themes::load(&directory, &self.themes);
+        self.families = themes::catalog(&loaded.themes);
+        self.themes = loaded.themes;
+        if self.theme() == id && self.theme_variant().is_none() {
+            self.set_theme(ThemeKind::Dark.id(), cx);
+        }
+        if self
+            .state
+            .theme_variants
+            .get(&alone.id)
+            .is_some_and(|held| held == id)
+        {
+            self.state.theme_variants.remove(&alone.id);
+            self.schedule_state_save(cx);
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn theme_file(&self, id: &str) -> PathBuf {
+        themes_path(&self.path).join(format!("{id}.json"))
     }
 
     /// Creates and returns the folder that holds custom themes.
@@ -3286,6 +3390,20 @@ impl AppSettings {
 
     pub fn set_adaptive_theme(&mut self, adaptive: bool, cx: &mut Context<Self>) {
         self.values.appearance.adaptive_theme = adaptive;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_accent(&mut self, accent: Option<Hsla>, cx: &mut Context<Self>) {
+        let accent = accent.map(ui::write_hex).unwrap_or_default();
+        if self.values.appearance.accent == accent {
+            return;
+        }
+        self.values.appearance.accent = accent;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_cover_strength(&mut self, strength: ui::CoverStrength, cx: &mut Context<Self>) {
+        self.values.appearance.cover_strength = strength.id().to_owned();
         self.schedule_save(cx);
     }
 
@@ -4411,6 +4529,7 @@ fn place_lyrics_provider(
 mod tests {
     use super::*;
     use crate::queue::Stub;
+    use gpui::AppContext as _;
     use ui::PinKind;
 
     #[test]
@@ -4527,6 +4646,95 @@ mod tests {
             loaded("[appearance]\nadaptive_theme = false\n[window]\ntransparent = true\n");
         assert!(!seen_through.cover_tint(false));
         assert!(seen_through.cover_tint(true));
+    }
+
+    #[test]
+    fn settings_from_before_the_accent_load_and_save_unchanged() {
+        let old = format!(
+            "{}\n# Theme, icons and the shape of the interface\n[appearance]\n\
+             style = \"capsule\"\ntheme = \"nokturn/kawa\"\nadaptive_theme = false\n\
+             icons = \"solar\"\nrounding = \"subtle\"\n",
+            file::HEADER
+        );
+        assert!(file::unknown(&old).is_empty());
+        let settings = loaded(&old);
+        assert_eq!(settings.theme(), "nokturn/kawa");
+        assert_eq!(settings.icons(), "solar");
+        assert_eq!(settings.accent(), None);
+        assert_eq!(settings.cover_strength(), ui::CoverStrength::Regular);
+        assert_eq!(settings.look().accent, None);
+        assert_eq!(file::write(&settings.values, &old).unwrap(), old);
+
+        let fresh = loaded("");
+        assert_eq!(fresh.look().accent, None);
+        assert!(fresh.adaptive_theme());
+        assert_eq!(
+            file::write(&fresh.values, file::HEADER).unwrap(),
+            file::HEADER
+        );
+    }
+
+    #[test]
+    fn an_accent_goes_on_top_of_any_theme_and_a_broken_one_is_ignored() {
+        let settings = loaded("[appearance]\naccent = \"#4fc3a1\"\ncover_strength = \"strong\"\n");
+        assert_eq!(settings.look().accent, ui::read_hex("#4fc3a1"));
+        assert_eq!(settings.look().strength, ui::CoverStrength::Strong);
+        assert!(settings.look().wash, "the cover still tints the page");
+        assert!(settings.cover_tint(false));
+
+        let nord = loaded("[appearance]\naccent = \"#4fc3a1\"\ntheme = \"nord\"\n");
+        assert_eq!(nord.look().accent, ui::read_hex("#4fc3a1"));
+
+        let broken = loaded("[appearance]\naccent = \"teal\"\ncover_strength = \"loud\"\n");
+        assert_eq!(broken.accent(), None);
+        assert_eq!(broken.cover_strength(), ui::CoverStrength::Regular);
+    }
+
+    #[gpui::test]
+    fn an_own_theme_previews_saves_and_deletes(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.toml");
+        fs::write(&path, "[appearance]\naccent = \"#4fc3a1\"\n").unwrap();
+        let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
+        let settings = cx.new(|_| AppSettings::load_from(path, store));
+
+        settings.update(cx, |settings, cx| {
+            let before = settings.look();
+            let draft = ThemeDraft {
+                id: None,
+                name: "Mój motyw".to_owned(),
+                overrides: ThemeOverrides::of(&ui::Theme::light()),
+            };
+            settings.preview_theme(Some(draft.overrides.clone()), cx);
+            assert_eq!(settings.theme_overrides(), draft.overrides);
+            assert_eq!(
+                settings.look().accent,
+                None,
+                "the draft shows its own accent"
+            );
+            assert!(!settings.adaptive_theme());
+            assert!(!settings.cover_tint(false));
+
+            settings.preview_theme(None, cx);
+            assert_eq!(settings.look(), before);
+            assert_eq!(settings.theme_overrides(), ThemeOverrides::default());
+
+            let id = settings.save_theme(&draft, cx).unwrap();
+            assert_eq!(id, "moj-motyw");
+            assert_eq!(settings.theme(), id);
+            assert_eq!(settings.theme_overrides(), draft.overrides);
+            assert_eq!(
+                settings.accent(),
+                None,
+                "the saved theme looks as previewed"
+            );
+            assert!(settings.theme_file(&id).exists());
+
+            assert!(!settings.delete_theme("nord", cx), "bundled themes stay");
+            assert!(settings.delete_theme(&id, cx));
+            assert_eq!(settings.theme(), "dark");
+            assert!(settings.adaptive_theme(), "the cover is back as it was");
+        });
     }
 
     #[test]
