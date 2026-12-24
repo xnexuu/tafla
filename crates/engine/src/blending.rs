@@ -250,10 +250,9 @@ impl<F: Fetch> Blender<F> {
         fade: Duration,
         left: usize,
     ) -> Step<F> {
-        let quiet = *self.quiet.get_or_insert_with(|| match held.audible() {
-            0 => 0,
-            heard => left - heard,
-        });
+        let quiet = *self
+            .quiet
+            .get_or_insert_with(|| left.saturating_sub(held.audible()));
         let sounding = left.saturating_sub(quiet);
         let left_for =
             |frames: usize| Duration::from_secs_f64(frames as f64 / f64::from(held.rate));

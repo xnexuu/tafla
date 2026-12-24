@@ -361,6 +361,17 @@ fn silence_at_the_end_is_not_faded() {
 }
 
 #[test]
+fn a_long_silence_at_the_end_is_played_as_it_is() {
+    let mut one = noise(1, 8., 2, RATE);
+    one.extend(vec![0.; RATE as usize * 2 * 10]);
+    let songs = [("one", wav(&one, 2, RATE)), two(1., 9.)[1].clone()];
+    let meant = [decoded(&songs[0].1), decoded(&songs[1].1)].concat();
+    let mut rig = Rehearsal::new(crossfade(2), &songs);
+    rig.start().listen_to_the_end();
+    same(&rig.heard, &meant, "a song with a long silence");
+}
+
+#[test]
 fn short_songs_fade_for_a_third_of_the_shorter_one() {
     let songs = two(9., 6.);
     rig_with_length(&songs, 6., 2.);
