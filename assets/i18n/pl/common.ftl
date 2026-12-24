@@ -417,5 +417,5 @@ usage-sent-version-only = Wersja Tafli
 usage-sent-playing = Czy muzyka teraz gra
 usage-sent-style = Wybrany styl: Panele albo Kapsuła
 usage-sent-language = Język aplikacji
-usage-sent-trouble = Rodzaj problemu, jeśli muzyka nie może grać, na przykład brak sieci
+usage-sent-trouble = Rodzaj problemu, jeśli muzyka nie może grać, na przykład brak sieci. Gdy nie chcą grać piosenki ze Spotify, zdradza to też, że używasz Spotify
 usage-rhythm = Co około 5 minut, gdy Tafla jest włączona. Zdanie zmienisz w ustawieniach, na karcie Ogólne.

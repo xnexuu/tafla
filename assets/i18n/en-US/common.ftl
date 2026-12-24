@@ -394,5 +394,5 @@ usage-sent-version-only = Tafla's version
 usage-sent-playing = Whether music is playing right now
 usage-sent-style = The chosen style: Panels or Capsule
 usage-sent-language = The app's language
-usage-sent-trouble = The kind of problem when music cannot play, such as no network
+usage-sent-trouble = The kind of problem when music cannot play, such as no network. If Spotify's songs will not play, this also shows that you use Spotify
 usage-rhythm = About every 5 minutes while Tafla is open. Change your mind in the settings, under General.

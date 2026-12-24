@@ -16,7 +16,9 @@ After a yes, Tafla creates a random number for this installation and keeps it in
 - whether music is playing right now
 - the chosen style, Panels or Capsule
 - the language of the app
-- the kind of problem that keeps music from playing, if there is one: sign-in, refused by the service, network or player
+- the kind of problem that keeps music from playing, if there is one: sign-in, refused by the service, network, player or Spotify
+
+The kind "Spotify" means that the account in use is Spotify, the computer is online, and Spotify's songs will not play: two different songs in a row got stuck, or three in a row failed to load or ended after their first seconds. It therefore also shows that you use Spotify. Tafla keeps reporting it until a song plays properly for 45 seconds, or for 15 minutes after the last failure. It is only sent if you agreed after this kind was added. If you agreed earlier, your reports stay as before, unless you turn counting off and on again.
 
 A report never contains a name, an account, a song, a playlist, an error message or anything else about what you listen to. The random number is not made from the computer, the account or anything else that could identify you. Nothing is sent in offline mode.
 
