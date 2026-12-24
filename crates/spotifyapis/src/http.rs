@@ -213,6 +213,11 @@ pub(crate) fn proto_headers(mime: &'static str) -> header::HeaderMap {
     header::HeaderMap::from_iter([(header::ACCEPT, header::HeaderValue::from_static(mime))])
 }
 
+pub(crate) fn json_headers() -> header::HeaderMap {
+    let json = header::HeaderValue::from_static("application/json");
+    header::HeaderMap::from_iter([(header::ACCEPT, json.clone()), (header::CONTENT_TYPE, json)])
+}
+
 /// Sends a bearer-authenticated request to the regional Spotify API.
 pub(crate) async fn send(
     session: &Session,

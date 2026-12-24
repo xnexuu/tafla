@@ -25,6 +25,31 @@ pub struct UserProfile {
     pub avatar: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Follow {
+    #[default]
+    Unavailable,
+    No,
+    Yes,
+}
+
+impl Follow {
+    pub fn of(following: bool) -> Self {
+        match following {
+            true => Self::Yes,
+            false => Self::No,
+        }
+    }
+
+    pub fn known(self) -> Option<bool> {
+        match self {
+            Self::Unavailable => None,
+            Self::No => Some(false),
+            Self::Yes => Some(true),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserDetail {
     pub id: String,
@@ -32,6 +57,7 @@ pub struct UserDetail {
     pub avatar: Option<String>,
     pub followers: Option<u64>,
     pub following: Option<u64>,
+    pub follow: Follow,
     pub playlists: Vec<Playlist>,
 }
 

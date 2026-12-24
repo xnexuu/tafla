@@ -4,13 +4,14 @@ use crate::session::Session;
 use anyhow::{Context as _, Result};
 
 use crate::{auth::sign_in_error, collection, wire};
-use music::{Contributor, ItemId, Playlist, UserDetail, UserProfile};
+use music::{Contributor, Follow, ItemId, Playlist, UserDetail, UserProfile};
 use spotifyapis::proto::extended_metadata::{ExtensionKind, IdentityProfile};
-use spotifyapis::proto::user_profile_view::PublicPlaylist;
+use spotifyapis::proto::user_profile_view::{self, PublicPlaylist};
 
 const USER_PREFIX: &str = "spotify:user:";
 const PLAYLIST_PREFIX: &str = "spotify:playlist:";
 const PLAYLISTS: u32 = 50;
+const GLANCE: u32 = 1;
 const PROFILE_BATCH: usize = 100;
 
 pub(super) fn username(uri: &str) -> &str {
@@ -23,14 +24,38 @@ pub(super) fn decoded(name: &str) -> String {
         .into_owned()
 }
 
-pub async fn profile(session: &Session, user_id: &str) -> Result<UserDetail> {
-    let id = decoded(username(user_id));
+async fn view(
+    session: &Session,
+    id: &str,
+    playlists: u32,
+) -> Result<(user_profile_view::Profile, Follow)> {
     let found = session
         .api()
-        .profile(&id, PLAYLISTS)
+        .profile(id, playlists)
         .await
         .map_err(sign_in_error)
         .with_context(|| format!("cannot read the profile of {id}"))?;
+    let own = decoded(session.username()) == id;
+    let follow = follow(&found, own);
+    Ok((found, follow))
+}
+
+fn follow(found: &user_profile_view::Profile, own: bool) -> Follow {
+    match own || found.is_current_user || found.follow_disabled {
+        true => Follow::Unavailable,
+        false => Follow::of(found.is_following),
+    }
+}
+
+pub(super) async fn follow_of(session: &Session, user_id: &str) -> Result<Follow> {
+    let id = decoded(username(user_id));
+    let (_, follow) = view(session, &id, GLANCE).await?;
+    Ok(follow)
+}
+
+pub async fn profile(session: &Session, user_id: &str) -> Result<UserDetail> {
+    let id = decoded(username(user_id));
+    let (found, follow) = view(session, &id, PLAYLISTS).await?;
     let playlists = found
         .public_playlists
         .into_iter()
@@ -46,6 +71,7 @@ pub async fn profile(session: &Session, user_id: &str) -> Result<UserDetail> {
         avatar: (!found.image_url.is_empty()).then_some(found.image_url),
         followers: found.followers_count,
         following: found.following_count,
+        follow,
         playlists,
         id,
     })
@@ -162,4 +188,33 @@ fn listed(found: PublicPlaylist) -> Option<Playlist> {
         modified_at: None,
         read_only: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use user_profile_view::Profile;
+
+    #[test]
+    fn following_is_offered_only_where_spotify_allows_it() {
+        let stranger = Profile::default();
+        let followed = Profile {
+            is_following: true,
+            ..Profile::default()
+        };
+        assert_eq!(follow(&stranger, false), Follow::No);
+        assert_eq!(follow(&followed, false), Follow::Yes);
+        assert_eq!(follow(&stranger, true), Follow::Unavailable);
+
+        let me = Profile {
+            is_current_user: true,
+            ..Profile::default()
+        };
+        let closed = Profile {
+            follow_disabled: true,
+            ..Profile::default()
+        };
+        assert_eq!(follow(&me, false), Follow::Unavailable);
+        assert_eq!(follow(&closed, false), Follow::Unavailable);
+    }
 }
