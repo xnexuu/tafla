@@ -99,6 +99,7 @@ toast-open-all-failed = { $count ->
 toast-open-some-failed = Nie udało się otworzyć części plików
 toast-keys-error = Błąd klucza odtwarzania
 toast-keys-refused = Spotify może nie grać
+toast-keys-soloist = Spotify nie daje wbudowanemu odtwarzaczowi kluczy do całych utworów. Możesz włączyć Soloist
 toast-why = Dlaczego?
 toast-soloist-refused = Soloist nie może się już zalogować
 toast-soloist-remove-failed = Nie udało się usunąć Soloist

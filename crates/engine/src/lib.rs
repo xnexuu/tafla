@@ -171,6 +171,10 @@ pub trait Fetch: Send + Sync + 'static {
         false
     }
 
+    fn broken(&self, _loaded: &Self::Loaded) -> Option<Arc<anyhow::Error>> {
+        None
+    }
+
     /// What a live stream says it plays now, as it changes, for a track that names it. Every
     /// track but a radio station answers `None`.
     fn titles(
@@ -888,19 +892,7 @@ async fn engine_loop<F: Fetch>(
                         log::warn!("playback: cannot load {}: {error:#}", logged(&id));
                         if current_load {
                             announcing = None;
-                            let plan = error.downcast_ref::<music::Unsubscribed>().copied();
-                            let refusal = match plan {
-                                Some(plan) => PlaybackEvent::Unsubscribed { upgrade: plan.upgrade },
-                                None if fetch.refused(&error) => PlaybackEvent::Refused,
-                                _ if error.is::<music::Throttled>() => PlaybackEvent::Throttled { id: Some(id) },
-                                _ if fetch.gated(&error) => PlaybackEvent::Gated,
-                                _ if fetch.blocked(&error) => PlaybackEvent::Blocked,
-                                _ => PlaybackEvent::Unavailable {
-                                    id: Some(id),
-                                    cause: Unplayable::of(&error),
-                                },
-                            };
-                            events.send(refusal).ok();
+                            events.send(refusal(fetch.as_ref(), id, &error)).ok();
                         }
                         continue;
                     }
@@ -955,6 +947,39 @@ async fn engine_loop<F: Fetch>(
             }
         }
     }
+}
+
+fn refusal<F: Fetch>(fetch: &F, id: TrackId, error: &anyhow::Error) -> PlaybackEvent {
+    let plan = error.downcast_ref::<music::Unsubscribed>().copied();
+    match plan {
+        Some(plan) => PlaybackEvent::Unsubscribed {
+            upgrade: plan.upgrade,
+        },
+        None if fetch.refused(error) => PlaybackEvent::Refused,
+        _ if error.is::<music::Throttled>() => PlaybackEvent::Throttled { id: Some(id) },
+        _ if fetch.gated(error) => PlaybackEvent::Gated,
+        _ if fetch.blocked(error) => PlaybackEvent::Blocked,
+        _ => PlaybackEvent::Unavailable {
+            id: Some(id),
+            cause: Unplayable::of(error),
+        },
+    }
+}
+
+fn breakage<F: Fetch>(fetch: &F, id: &TrackId, loaded: &F::Loaded) -> Option<PlaybackEvent> {
+    let error = fetch.broken(loaded)?;
+    log::warn!(
+        "playback: only the start of {} can play: {error:#}",
+        logged(id)
+    );
+    Some(refusal(fetch, id.clone(), &error))
+}
+
+fn unopened<F: Fetch>(fetch: &F, id: TrackId, loaded: &F::Loaded) -> PlaybackEvent {
+    breakage(fetch, &id, loaded).unwrap_or(PlaybackEvent::Unavailable {
+        id: Some(id),
+        cause: Unplayable::Failed,
+    })
 }
 
 /// The same announcement, but as a start. A play pressed while the track is still loading has
@@ -1310,6 +1335,7 @@ struct Join<F: Fetch> {
     loaded: F::Loaded,
     next: Option<(TrackId, Option<Duration>)>,
     at: u64,
+    broken: Option<PlaybackEvent>,
 }
 
 /// Decodes and writes until told otherwise. Every wait here is on the queue draining or on a
@@ -1386,14 +1412,21 @@ fn audio_loop<F: Fetch>(
         if let Some(join) = &joining
             && cue.played() >= join.at
         {
-            let Join { ended, next, .. } = joining.take().unwrap_or_else(|| unreachable!());
+            let Join {
+                ended,
+                next,
+                broken,
+                ..
+            } = joining.take().unwrap_or_else(|| unreachable!());
             joins
                 .send(Joined {
                     ended: ended.clone(),
                     next: next.as_ref().map(|(id, _)| id.clone()),
                 })
                 .ok();
-            events.send(PlaybackEvent::Ended { id: Some(ended) }).ok();
+            events
+                .send(broken.unwrap_or(PlaybackEvent::Ended { id: Some(ended) }))
+                .ok();
             heard.set(current.as_ref().map(|held| held.mark(paced.rate())));
             match next {
                 Some((id, duration)) => {
@@ -1438,6 +1471,7 @@ fn audio_loop<F: Fetch>(
                     queued = None;
                     joining = None;
                     written = 0;
+                    let held = loaded.clone();
                     current = Playing::open(fetch.as_ref(), &id, loaded, at, 0, normalise, &events);
                     heard.set(current.as_ref().map(|held| held.mark(paced.rate())));
                     if let Some(held) = &current {
@@ -1453,12 +1487,7 @@ fn audio_loop<F: Fetch>(
                         // the next write is the new track, so it is the one worth reporting
                         true => cue.arm(),
                         false => {
-                            events
-                                .send(PlaybackEvent::Unavailable {
-                                    id: Some(id),
-                                    cause: Unplayable::Failed,
-                                })
-                                .ok();
+                            events.send(unopened(fetch.as_ref(), id, &held)).ok();
                         }
                     }
                 }
@@ -1470,7 +1499,10 @@ fn audio_loop<F: Fetch>(
                 // the sample, since the join has not been heard yet.
                 Job::Queue { id, loaded } => match &mut joining {
                     Some(join)
-                        if current.is_none() && join.next.is_none() && !fetch.spoiled(&loaded) =>
+                        if current.is_none()
+                            && join.next.is_none()
+                            && join.broken.is_none()
+                            && !fetch.spoiled(&loaded) =>
                     {
                         let duration = fetch.length(&loaded);
                         current = Playing::open(
@@ -1537,7 +1569,7 @@ fn audio_loop<F: Fetch>(
                     current = Playing::open(
                         fetch.as_ref(),
                         &join.ended,
-                        join.loaded,
+                        join.loaded.clone(),
                         position,
                         0,
                         normalise,
@@ -1546,10 +1578,7 @@ fn audio_loop<F: Fetch>(
                     if current.is_none() {
                         log::warn!("playback: cannot seek {}", join.ended);
                         events
-                            .send(PlaybackEvent::Unavailable {
-                                id: Some(join.ended),
-                                cause: Unplayable::Failed,
-                            })
+                            .send(unopened(fetch.as_ref(), join.ended, &join.loaded))
                             .ok();
                         continue;
                     }
@@ -1565,6 +1594,7 @@ fn audio_loop<F: Fetch>(
                         // has moved.
                         true => {
                             let (id, loaded) = (held.id.clone(), held.loaded.clone());
+                            let kept = loaded.clone();
                             match Playing::open(
                                 fetch.as_ref(),
                                 &id,
@@ -1579,12 +1609,7 @@ fn audio_loop<F: Fetch>(
                                 // would go on unheard. The app moves on as from a failed load.
                                 None => {
                                     log::warn!("playback: cannot seek {id}");
-                                    events
-                                        .send(PlaybackEvent::Unavailable {
-                                            id: Some(id),
-                                            cause: Unplayable::Failed,
-                                        })
-                                        .ok();
+                                    events.send(unopened(fetch.as_ref(), id, &kept)).ok();
                                     continue;
                                 }
                             }
@@ -1630,7 +1655,10 @@ fn audio_loop<F: Fetch>(
             };
             // A queued track that broke would only play the part it holds, so the track ahead
             // ends without a join and the load that follows fetches it again.
-            let next = queued.take().filter(|(_, loaded)| !fetch.spoiled(loaded));
+            let broken = breakage(fetch.as_ref(), &ended, &loaded);
+            let next = queued
+                .take()
+                .filter(|(_, loaded)| broken.is_none() && !fetch.spoiled(loaded));
             let next = next.and_then(|(id, loaded)| {
                 let duration = fetch.length(&loaded);
                 current = Playing::open(
@@ -1664,6 +1692,7 @@ fn audio_loop<F: Fetch>(
                 loaded,
                 next,
                 at,
+                broken,
             });
             continue;
         };
@@ -1999,6 +2028,55 @@ mod tests {
         })
         .await;
         assert_eq!(fetch.opened_of(&two), vec![2], "the broken fetch played");
+    }
+
+    struct Heads(Option<Arc<anyhow::Error>>);
+
+    #[async_trait]
+    impl Fetch for Heads {
+        type Loaded = ();
+
+        fn name(&self) -> &'static str {
+            "heads"
+        }
+
+        async fn load(&self, _: &TrackId, _: Ask) -> Result<()> {
+            Ok(())
+        }
+
+        fn refused(&self, error: &anyhow::Error) -> bool {
+            error.to_string() == "denied"
+        }
+
+        fn broken(&self, (): &()) -> Option<Arc<anyhow::Error>> {
+            self.0.clone()
+        }
+
+        fn open(&self, _: &TrackId, (): &(), _: Duration) -> Option<Decoded> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_track_cut_short_reports_the_reason() {
+        let id = TrackId::from("one");
+        let told =
+            |error: Option<anyhow::Error>| unopened(&Heads(error.map(Arc::new)), id.clone(), &());
+        assert!(matches!(
+            told(Some(anyhow!("denied"))),
+            PlaybackEvent::Refused
+        ));
+        assert!(matches!(
+            told(Some(anyhow!("limit").context(music::Throttled))),
+            PlaybackEvent::Throttled { .. }
+        ));
+        assert!(matches!(
+            told(None),
+            PlaybackEvent::Unavailable {
+                cause: Unplayable::Failed,
+                ..
+            }
+        ));
     }
 
     /// Keeps a resource alive until a pending provider load is cancelled.

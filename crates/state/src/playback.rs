@@ -5156,6 +5156,7 @@ impl Playback {
             .is_some_and(soloist::ready_for)
         {
             true => "toast-soloist-refused",
+            false if soloist::supported() => "toast-keys-soloist",
             false => "toast-keys-refused",
         };
         let toast = Toast::new(Outcome::Failed, "toast-keys-error").note(note);

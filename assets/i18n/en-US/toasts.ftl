@@ -89,6 +89,7 @@ toast-open-all-failed = { $count ->
 toast-open-some-failed = Some files could not be opened
 toast-keys-error = Playback key error
 toast-keys-refused = Spotify may not work here
+toast-keys-soloist = Spotify gives the built-in player no keys to whole songs. Soloist can play them
 toast-why = Why?
 toast-soloist-refused = Soloist can no longer sign in
 toast-soloist-remove-failed = Soloist could not be removed

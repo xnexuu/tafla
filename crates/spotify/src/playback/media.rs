@@ -104,7 +104,7 @@ pub(super) struct Unlocked {
 enum Grant {
     Waiting,
     Granted([u8; 16]),
-    Refused(String),
+    Refused(Arc<anyhow::Error>),
     /// Nothing plays the track any more.
     GaveUp,
 }
@@ -284,6 +284,10 @@ impl Fetch for Audio {
             .deferred
             .as_ref()
             .is_some_and(|deferred| deferred.refused())
+    }
+
+    fn broken(&self, loaded: &Loaded) -> Option<Arc<anyhow::Error>> {
+        loaded.deferred.as_ref()?.problem()
     }
 
     fn refused(&self, error: &anyhow::Error) -> bool {
@@ -629,9 +633,10 @@ async fn fetch_later(
             Grant::Granted(key)
         }
         Err(error) => {
+            let error = key_error(error);
             log::warn!("spotify: cannot get the key of a track playing from its head: {error:#}");
             session.refuse_heads();
-            Grant::Refused(format!("{error:#}"))
+            Grant::Refused(Arc::new(error))
         }
     };
     deferred.settle(grant);
@@ -814,6 +819,16 @@ impl Deferred {
         matches!(*self.grant.borrow(), Grant::Refused(_))
     }
 
+    fn problem(&self) -> Option<Arc<anyhow::Error>> {
+        match &*self.grant.borrow() {
+            Grant::Refused(error) => Some(error.clone()),
+            Grant::Waiting => Some(Arc::new(anyhow::anyhow!(
+                "Spotify audio-key request timed out"
+            ))),
+            Grant::Granted(_) | Grant::GaveUp => None,
+        }
+    }
+
     /// Records how the fetch ended, unless the track was given up on first.
     fn settle(&self, grant: Grant) {
         self.grant.send_if_modified(|held| {
@@ -852,7 +867,7 @@ impl<S: Source> Source for Late<S> {
                     Ok(Grant::Granted(key)) => self
                         .cipher
                         .insert(Cipher::new(&key.into(), &MEDIA_COUNTER.into())),
-                    Ok(Grant::Refused(problem)) => anyhow::bail!(problem),
+                    Ok(Grant::Refused(problem)) => anyhow::bail!("{problem:#}"),
                     // only a stream nothing reads any more gives up, so it ends quietly
                     _ => return Ok(None),
                 }
@@ -935,6 +950,80 @@ mod tests {
         assert!(!spoiled(Grant::Waiting));
         assert!(!spoiled(Grant::Granted([0; 16])));
         assert!(!spoiled(Grant::GaveUp));
-        assert!(spoiled(Grant::Refused("throttled".to_owned())));
+        assert!(spoiled(Grant::Refused(Arc::new(
+            AudioKeyError::Throttled.into()
+        ))));
+    }
+
+    struct Whole(Option<Bytes>);
+
+    impl Source for Whole {
+        async fn chunk(&mut self) -> Result<Option<Bytes>> {
+            Ok(self.0.take())
+        }
+    }
+
+    fn headed(grant: Grant) -> (Arc<Deferred>, Stream<Unlocked>, Vec<u8>, impl FnOnce()) {
+        let key = [0x21; 16];
+        let plain: Vec<u8> = (0..=255).collect();
+        let mut sealed = Vec::new();
+        Unlocked::at(&key, 0).feed(&plain, &mut sealed);
+        let deferred = Arc::new(Deferred {
+            grant: watch::Sender::new(Grant::Waiting),
+        });
+        let head = Bytes::from(plain[..64].to_vec());
+        let late = Late {
+            source: Whole(Some(sealed.into())),
+            deferred: deferred.clone(),
+            cipher: None,
+            head: head.clone(),
+            at: 0,
+        };
+        let whole = Unlocked {
+            cipher: None,
+            _fetching: None,
+        };
+        let stream = Stream::seeded(&head, late, Some(256), whole);
+        let settled = deferred.clone();
+        (deferred, stream, plain, move || settled.settle(grant))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_seek_past_the_head_waits_for_the_key() {
+        for granted in [true, false] {
+            let grant = match granted {
+                true => Grant::Granted([0x21; 16]),
+                false => Grant::Refused(Arc::new(AudioKeyError::Throttled.into())),
+            };
+            let (_deferred, stream, plain, settle) = headed(grant);
+            let mut reader = stream.reader();
+            let read = tokio::task::spawn_blocking(move || {
+                let mut past = [0; 16];
+                reader.seek(SeekFrom::Start(200))?;
+                reader.read_exact(&mut past).map(|()| past)
+            });
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(!read.is_finished(), "the seek gave up before the key");
+            settle();
+            let past = read.await.unwrap();
+            assert_eq!(
+                past.ok().as_ref().map(|past| &past[..]),
+                granted.then(|| &plain[200..216])
+            );
+        }
+    }
+
+    #[test]
+    fn a_track_without_its_key_says_why_it_ends_early() {
+        let (deferred, ..) = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(async { headed(Grant::GaveUp) });
+        let late = deferred.problem().expect("the key never came");
+        assert_eq!(music::Unplayable::of(&late), music::Unplayable::TimedOut);
+        deferred.settle(Grant::Refused(Arc::new(key_error(
+            AudioKeyError::Throttled.into(),
+        ))));
+        let refused = deferred.problem().expect("the key was refused");
+        assert!(refused.is::<music::Throttled>());
     }
 }
