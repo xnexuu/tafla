@@ -24,8 +24,9 @@ use ui::{
 };
 
 use crate::chrome::{
-    Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite,
-    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper, foot_radius,
+    AppNotice, Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin,
+    ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
+    foot_radius,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -194,6 +195,7 @@ pub struct Root {
     playback: Entity<Playback>,
     io: Io,
     login: Entity<LoginView>,
+    login_notice: Entity<AppNotice>,
     title_bar: Entity<TitleBar>,
     ambient: Entity<Ambient>,
     /// The question before a Jam link is joined, drawn over whichever shell is up so a link
@@ -499,6 +501,7 @@ impl Root {
             dialogs: Dialogs::new(cx),
             overlays: Overlays::default(),
             toasts: cx.new(ToastStack::new),
+            login_notice: cx.new(AppNotice::announcements_only),
             background: None,
             wallpaper: Wallpaper::default(),
             font: None,
@@ -2001,6 +2004,13 @@ impl Render for Root {
             // The sign-in screen fills the whole window, under the bar.
             .when(show_sign_in, |this| {
                 this.child(div().absolute().inset_0().child(self.login.clone()))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(bar_height)
+                            .left_0()
+                            .child(self.login_notice.clone()),
+                    )
             })
             .children(strip_bar)
             .when(!show_sign_in, |this| this.child(shell))
