@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Focusable as _, Hsla, MouseButton, MouseDownEvent,
-    Pixels, SharedString, Window, div, relative, svg, transparent_black,
+    Pixels, SharedString, Window, div, px, relative, svg, transparent_black,
 };
 use i18n::t;
 use state::{Item, Panels, Preset, SavedLayout, Slot};
@@ -415,6 +415,7 @@ fn sketch(panels: &Panels, sidebar: bool, height: Pixels, theme: &Theme) -> Div 
         .size_full()
         .overflow_hidden()
         .bg(theme.highlight().opacity(GROUND))
+        .rounded((theme.radius - px(1.)).max(Pixels::ZERO))
         .flex()
         .flex_col()
         .gap(gap)
