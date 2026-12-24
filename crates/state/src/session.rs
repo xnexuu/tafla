@@ -294,6 +294,11 @@ impl Session {
         session
     }
 
+    #[cfg(test)]
+    pub(crate) fn play_through(&mut self, playback: Arc<dyn PlaybackFactory>) {
+        self.playback = Some(playback);
+    }
+
     pub fn state(&self) -> &SessionState {
         &self.state
     }

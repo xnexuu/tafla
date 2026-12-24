@@ -110,6 +110,7 @@ toast-widevine-failed = Playback failed
 toast-widevine-borrowed = Try updating Widevine
 toast-throttled = { $name } is limiting playback for now. Trying again in a moment
 toast-still-throttled = { $name } is still limiting playback. Press play to try again
+toast-song-stuck = Spotify isn't sending the rest of this song. Tafla keeps trying
 toast-network-blocked = { $name } is refusing connections from your network. If you use a VPN, try another server or turn it off
 toast-subsonic-library-failed = The library choice could not be saved
 toast-library-add-failed = { $name } could not be added to your library

@@ -1541,6 +1541,14 @@ impl AppSettings {
         Self::load_from(settings_path(), StateStore::new(database))
     }
 
+    #[cfg(test)]
+    pub(crate) fn scratch(root: &std::path::Path) -> Self {
+        Self::load_from(
+            root.join("settings.toml"),
+            StateStore::new(Database::at(root.join("state.sqlite"))),
+        )
+    }
+
     /// A missing or unreadable `state.sqlite` row yields the default runtime state. Without a
     /// `settings.toml`, the `settings.json` an older Sonora kept beside it is moved over once,
     /// and without either a file holding only the header is made, so there is one to edit.

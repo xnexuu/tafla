@@ -120,6 +120,7 @@ toast-widevine-failed = Odtwarzanie nie powiodło się
 toast-widevine-borrowed = Spróbuj zaktualizować Widevine
 toast-throttled = { $name } chwilowo ogranicza odtwarzanie. Ponowna próba za moment
 toast-still-throttled = { $name } nadal ogranicza odtwarzanie. Naciśnij Odtwórz, aby spróbować ponownie
+toast-song-stuck = Spotify nie wysyła reszty utworu. Nic nie musisz robić, Tafla próbuje dalej
 toast-network-blocked = { $name } odrzuca połączenia z twojej sieci. Jeśli używasz VPN, wybierz inny serwer albo go wyłącz
 toast-subsonic-library-failed = Nie udało się zapisać wyboru biblioteki
 toast-library-add-failed = Nie udało się dodać { $name } do biblioteki

@@ -38,7 +38,18 @@ impl Drop for Source {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outlet {
+    pub open: bool,
+    pub sounding: bool,
+}
+
 impl Loudness {
+    pub fn outlet(&self) -> Option<Outlet> {
+        let process = self.0.process.load(Ordering::Relaxed);
+        (process != 0).then(|| sessions::outlet(process)).flatten()
+    }
+
     pub fn set_process(&self, process: Option<u32>) {
         self.0
             .process
@@ -260,6 +271,10 @@ mod sessions {
         pub(super) fn read(&mut self, _process: Option<u32>) -> [f32; 2] {
             super::sides(&[])
         }
+    }
+
+    pub(super) fn outlet(_process: u32) -> Option<super::Outlet> {
+        None
     }
 }
 

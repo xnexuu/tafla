@@ -17,11 +17,15 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::daemon::{Daemon, RUNNING, launch};
-use super::desk::{Bridge, Desk, Order, Write, Written};
+use super::desk::{Bridge, Desk, Order, Suspicion, Write, Written};
+use super::still::console;
 use super::{METERED, binary, data, key, prefs, recheck};
 use music::connect::{Collection, QueueWindow, Repeat};
 use music::takeover::{Takeover, Tools};
-use music::{Loudness, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Spectrum, TrackId};
+use music::{
+    Loudness, Outlet, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Quality, Spectrum,
+    TrackId,
+};
 
 /// How often the port file is looked for while the daemon starts.
 const CONNECT_POLL: Duration = Duration::from_millis(250);
@@ -30,6 +34,7 @@ const PORT_FILE: &str = "ws.port";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Writing = BoxFuture<'static, (u64, Written)>;
+type Checking = BoxFuture<'static, (Suspicion, Option<Outlet>)>;
 
 /// Starts Soloist and stops it when the player is dropped. `bridge` starts songs inside their
 /// album or playlist through the provider's Connect session.
@@ -111,6 +116,7 @@ pub fn start(
                         child: &mut child,
                         loudness: metered.as_ref(),
                         takeover: taken.as_ref(),
+                        quality,
                     },
                     desk,
                     bridge,
@@ -149,6 +155,7 @@ struct Supervised<'a> {
     child: &'a mut Option<Daemon>,
     loudness: Option<&'a Loudness>,
     takeover: Option<&'a Takeover>,
+    quality: Quality,
 }
 
 /// Keeps the daemon running and talks to each one it starts until the player is dropped. Says
@@ -164,11 +171,15 @@ async fn drive(
     let data = supervised.data.to_owned();
     let (launched, mut launches) = watch::channel(0u64);
     let (stalls, stalled) = mpsc::unbounded_channel();
-    let supervision = supervise(supervised, &launched, stalled);
+    let loudness = supervised.loudness.cloned();
+    let quality = supervised.quality;
+    let (says, mut said) = mpsc::unbounded_channel();
+    let supervision = supervise(supervised, &launched, stalled, says);
     tokio::pin!(supervision);
     let mut socket: Option<Socket> = None;
     let mut opening: Option<BoxFuture<'static, Socket>> = None;
     let mut writing: Option<Writing> = None;
+    let mut checking: Option<Checking> = None;
     let mut jam = bridge.jam();
     jam.mark_changed();
     let current = Arc::new(AtomicU64::new(0));
@@ -180,6 +191,12 @@ async fn drive(
             writing = desk
                 .take_write()
                 .map(|write| send(bridge.clone(), current.clone(), write));
+        }
+        if checking.is_none() {
+            checking = desk
+                .suspicion
+                .take()
+                .map(|suspicion| check(suspicion, loudness.clone()));
         }
         let mut reconnect = None;
         tokio::select! {
@@ -208,6 +225,11 @@ async fn drive(
                 writing = None;
                 desk.written(result);
             }
+            Some(line) = said.recv() => desk.console(&line, Instant::now()),
+            (suspicion, outlet) = ready(&mut checking) => {
+                checking = None;
+                desk.confirm(suspicion, outlet, quality, Instant::now());
+            }
             _ = ticks.tick() => desk.tick(),
         }
         if std::mem::take(&mut desk.stalled) {
@@ -231,6 +253,16 @@ async fn drive(
             opening = Some(Box::pin(open(data.clone(), delay)));
         }
     }
+}
+
+fn check(suspicion: Suspicion, loudness: Option<Loudness>) -> Checking {
+    Box::pin(async move {
+        let outlet = tokio::task::spawn_blocking(move || loudness?.outlet())
+            .await
+            .ok()
+            .flatten();
+        (suspicion, outlet)
+    })
 }
 
 /// Sends one Connect command while the event loop keeps reading the socket. A command whose
@@ -264,6 +296,7 @@ async fn supervise(
     supervised: Supervised<'_>,
     launched: &watch::Sender<u64>,
     mut stalls: mpsc::UnboundedReceiver<()>,
+    says: mpsc::UnboundedSender<String>,
 ) {
     const RETRY_FIRST: Duration = Duration::from_secs(5);
     const RETRY_LAST: Duration = Duration::from_secs(60);
@@ -275,7 +308,13 @@ async fn supervise(
         child,
         loudness,
         takeover,
+        quality: _,
     } = supervised;
+    let tell = |line: &str| {
+        if console(line).is_some() {
+            says.send(line.to_owned()).ok();
+        }
+    };
     let meter = |process| {
         if let Some(loudness) = loudness {
             loudness.set_process(process);
@@ -298,7 +337,7 @@ async fn supervise(
                 let daemon = child.insert(daemon);
                 loop {
                     tokio::select! {
-                        exit = daemon.wait(|_| {}) => break exit.map_err(anyhow::Error::from),
+                        exit = daemon.wait(tell) => break exit.map_err(anyhow::Error::from),
                         Some(()) = stalls.recv() => {
                             if let Ok(Some(_)) = tokio::task::spawn_blocking(binary::earlier).await {
                                 meter(None);
@@ -461,6 +500,10 @@ impl Player for Remote {
     }
 
     fn takes_device_at_start(&self) -> bool {
+        true
+    }
+
+    fn gathers(&self) -> bool {
         true
     }
 
