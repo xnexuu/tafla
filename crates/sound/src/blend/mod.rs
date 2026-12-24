@@ -1,5 +1,5 @@
-#[cfg(test)]
-mod band;
+#[cfg(any(test, feature = "bench"))]
+pub mod band;
 mod beat;
 mod mix;
 mod stretch;
@@ -191,7 +191,7 @@ mod tests {
     fn noise(seed: u64, frames: usize, level: f32) -> Vec<f32> {
         let mut noise = Noise::new(seed);
         (0..frames * 2)
-            .map(|_| noise.next() as f32 * level)
+            .map(|_| noise.sample() as f32 * level)
             .collect()
     }
 

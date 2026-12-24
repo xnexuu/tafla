@@ -65,6 +65,7 @@ pub use smart::{
 };
 pub use sound::audio::Meter;
 pub use sound::audition::{self, Audition};
+pub use sound::blend::Transition;
 pub use sound::effects::{self, Effects};
 pub use sound::equalizer::{self, Equalizer};
 pub use sound::output::{self, Server as SoundServer, missing_bridge};
@@ -678,6 +679,7 @@ pub struct Tuning {
     pub normalisation: bool,
     /// Only Soloist reads this. Sonora's own engine joins whatever track the app lines up.
     pub gapless: bool,
+    pub transition: Transition,
     pub ask: Ask,
 }
 
@@ -1010,6 +1012,8 @@ pub trait Player: Send + Sync {
     /// queue item, which a gapless engine may already line up behind the current one.
     fn preload(&self, track_id: &TrackId, segue: bool) -> Result<()>;
 
+    fn blend_next(&self, _allowed: bool) {}
+
     /// Takes back what `preload` lined up behind the current track, as when a change of repeat
     /// altered what follows it. An engine that cannot is left as it is.
     fn unline(&self) {}
@@ -1043,6 +1047,10 @@ pub trait Player: Send + Sync {
     /// only as it starts returns false, and the caller rebuilds it.
     fn retune(&self, _tuning: Tuning) -> bool {
         false
+    }
+
+    fn transition_at_start(&self) -> Option<Transition> {
+        None
     }
 
     /// Whether the player sounds through a program of its own that stays on the device it opened

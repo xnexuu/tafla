@@ -527,7 +527,7 @@ mod tests {
         }
         let mut noise = Noise::new(3);
         let hiss: Vec<f32> = (0..44_100 * 40)
-            .map(|_| noise.next() as f32 * 0.2)
+            .map(|_| noise.sample() as f32 * 0.2)
             .collect();
         assert_eq!(listen(&hiss, 44_100), None);
         assert_eq!(listen(&vec![0.; 44_100 * 40], 44_100), None);

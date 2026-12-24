@@ -51,7 +51,7 @@ impl Noise {
         Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
 
-    pub fn next(&mut self) -> f64 {
+    pub fn sample(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -67,7 +67,7 @@ impl Song {
         let mut beats = Vec::new();
         while at < self.seconds {
             beats.push(at);
-            period = (period * (1. + noise.next() * self.wander)).clamp(0.2, 2.);
+            period = (period * (1. + noise.sample() * self.wander)).clamp(0.2, 2.);
             at += period;
         }
         beats
@@ -163,7 +163,7 @@ impl Song {
         let mut before = 0.;
         let level = level * self.drums;
         self.lay(stereo, at, length, |time| {
-            let sample = noise.next();
+            let sample = noise.sample();
             let shaped = sample - before * bright;
             before = sample;
             [shaped * level * (-time * 5. / length).exp(); 2]

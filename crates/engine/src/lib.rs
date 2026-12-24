@@ -15,6 +15,10 @@
 //! Loudness normalisation lives here too. A provider only reports how loud a track is, and the
 //! engine decides what gain that earns.
 
+mod blending;
+#[cfg(test)]
+mod rehearsal;
+
 use std::marker::PhantomData;
 use std::mem::DropGuard;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
@@ -30,11 +34,14 @@ use music::{
     PlaybackFactory, Player, TrackId, TrackSignal, Tuning, Unplayable,
 };
 use sound::audio::{Chain, Volume};
+use sound::blend::Transition;
 use sound::decode::{Codec, Decoded};
 use sound::sink::{Cue, Paced, packet, watch_for_output};
 use sound::spectrum::Spectrum;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
+
+use blending::{Ahead, Arrival, Blender, Lined, Scene, Step};
 
 /// How often a download reports how far it has got.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -237,7 +244,16 @@ pub fn start<F: Fetch>(
     let offline = fetch.plays_offline();
     let spawned = std::thread::Builder::new()
         .name(format!("{name}-playback"))
-        .spawn(move || run(Arc::new(fetch), config, command_rx, events, engine_spectrum));
+        .spawn(move || {
+            run(
+                Arc::new(fetch),
+                config,
+                command_rx,
+                events,
+                engine_spectrum,
+                Box::new(Paced::open),
+            )
+        });
     if let Err(error) = spawned {
         log::error!("playback: cannot spawn the {name} engine thread: {error}");
     }
@@ -276,6 +292,7 @@ enum Command {
         id: TrackId,
         segue: bool,
     },
+    Blend(bool),
     /// Take back the gapless join lined up behind the current track. A join the decoder has
     /// already crossed stays, and the load that follows replaces it.
     Unline,
@@ -310,12 +327,10 @@ enum Job<F: Fetch> {
         loaded: F::Loaded,
         at: Duration,
         playing: bool,
+        arrival: Arrival,
     },
     /// Line this track up behind the current one, for a gapless join.
-    Queue {
-        id: TrackId,
-        loaded: F::Loaded,
-    },
+    Queue(Lined<F>),
     /// Drop the track `Queue` lined up, so the current one ends with nothing after it.
     Unqueue,
     /// Drop whatever is decoding and hold the output silent. A load sends this before it waits
@@ -328,6 +343,7 @@ enum Job<F: Fetch> {
     Gain(f32),
     /// Turn normalisation on or off, for the track decoding now and every one after it.
     Normalise(bool),
+    Transition(Transition),
 }
 
 struct Handle {
@@ -370,6 +386,10 @@ impl Player for Handle {
                 segue,
             })
             .context("cannot reach the playback engine")
+    }
+
+    fn blend_next(&self, allowed: bool) {
+        self.commands.send(Command::Blend(allowed)).ok();
     }
 
     fn unline(&self) {
@@ -541,12 +561,15 @@ fn settle(current: &mut Option<TrackId>, join: Joined) {
     }
 }
 
+type Opener = Box<dyn FnOnce(Cue, Chain, UnboundedSender<()>) -> Result<Paced> + Send>;
+
 fn run<F: Fetch>(
     fetch: Arc<F>,
     config: PlaybackConfig,
     commands: UnboundedReceiver<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
+    opener: Opener,
 ) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -558,7 +581,9 @@ fn run<F: Fetch>(
             return;
         }
     };
-    runtime.block_on(engine_loop(fetch, config, commands, events, spectrum));
+    runtime.block_on(engine_loop(
+        fetch, config, commands, events, spectrum, opener,
+    ));
 }
 
 async fn engine_loop<F: Fetch>(
@@ -567,6 +592,7 @@ async fn engine_loop<F: Fetch>(
     mut commands: UnboundedReceiver<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
+    opener: Opener,
 ) {
     let (cue, mut written) = Cue::new();
     let (changed, mut gone) = unbounded_channel();
@@ -589,6 +615,7 @@ async fn engine_loop<F: Fetch>(
     let audio_fetch = fetch.clone();
     let interval = config.position_interval;
     let normalisation = config.tuning.normalisation;
+    let transition = config.tuning.transition;
     let spawned = std::thread::Builder::new()
         .name(format!("{}-audio", fetch.name()))
         .spawn(move || {
@@ -603,7 +630,9 @@ async fn engine_loop<F: Fetch>(
                 audio_events,
                 interval,
                 normalisation,
+                transition,
                 heard_audio,
+                opener,
             )
         });
     if let Err(error) = spawned {
@@ -615,6 +644,8 @@ async fn engine_loop<F: Fetch>(
     let mut announcing: Option<PlaybackEvent> = None;
     let mut ask = config.tuning.ask;
     let mut normalise = config.tuning.normalisation;
+    let mut transition = config.tuning.transition;
+    let mut blends = false;
     let mut epoch = 0u64;
     let mut inflight: Option<AbortOnDrop> = None;
     let mut ahead: Option<(TrackId, F::Loaded)> = None;
@@ -628,7 +659,7 @@ async fn engine_loop<F: Fetch>(
     // A segue that arrived before the track it follows had even started decoding. Its `Queue`
     // has to wait for that track's `Play`, which clears whatever was queued behind the last
     // one, or the join is dropped before it can happen.
-    let mut waiting: Option<(TrackId, F::Loaded)> = None;
+    let mut waiting: Option<Lined<F>> = None;
     // whether the listener wants sound. A play or pause during a fetch has to survive it, or
     // pressing play while a track loads would be forgotten by the time it arrives.
     let mut wanted = false;
@@ -733,11 +764,13 @@ async fn engine_loop<F: Fetch>(
                             Some(loaded) => {
                                 announce_length(&events, &id, fetch.length(&loaded));
                                 watching = Some(watch(&fetch, &id, &loaded, &downloads, &events));
+                                let arrival = Arrival::watch(&fetch, &id, &loaded);
                                 jobs.send(Job::Play {
                                     id,
                                     loaded,
                                     at: position,
                                     playing: wanted,
+                                    arrival,
                                 }).ok();
                                 announce_paused(&events, wanted, &mut announcing);
                                 queue_segue(&jobs, &mut waiting);
@@ -766,10 +799,11 @@ async fn engine_loop<F: Fetch>(
                                     continue;
                                 }
                                 segued = Some(id.clone());
+                                let lined = line_up(&fetch, id, loaded, blends);
                                 match inflight.is_some() {
-                                    true => waiting = Some((id, loaded)),
+                                    true => waiting = Some(lined),
                                     false => {
-                                        jobs.send(Job::Queue { id, loaded }).ok();
+                                        jobs.send(Job::Queue(lined)).ok();
                                     }
                                 }
                             }
@@ -780,6 +814,7 @@ async fn engine_loop<F: Fetch>(
                             }
                         }
                     }
+                    Command::Blend(allowed) => blends = allowed,
                     Command::Unline => {
                         segued = None;
                         waiting = None;
@@ -838,6 +873,10 @@ async fn engine_loop<F: Fetch>(
                         if tuning.normalisation != normalise {
                             normalise = tuning.normalisation;
                             jobs.send(Job::Normalise(normalise)).ok();
+                        }
+                        if tuning.transition != transition {
+                            transition = tuning.transition;
+                            jobs.send(Job::Transition(transition)).ok();
                         }
                         // The app reloads the current track at the new ask. What was fetched,
                         // is fetching or is lined up is at the old one, so it goes, and a fetch
@@ -900,11 +939,13 @@ async fn engine_loop<F: Fetch>(
                 if current_load {
                     announce_length(&events, &id, fetch.length(&loaded));
                     watching = Some(watch(&fetch, &id, &loaded, &downloads, &events));
+                    let arrival = Arrival::watch(&fetch, &id, &loaded);
                     jobs.send(Job::Play {
                         id,
                         loaded,
                         at: hold,
                         playing: wanted,
+                        arrival,
                     }).ok();
                     announce_paused(&events, wanted, &mut announcing);
                     queue_segue(&jobs, &mut waiting);
@@ -912,14 +953,13 @@ async fn engine_loop<F: Fetch>(
                 }
                 if segue {
                     segued = Some(id.clone());
-                    let held = (id.clone(), loaded.clone());
+                    let lined = line_up(&fetch, id.clone(), loaded.clone(), blends);
                     match inflight.is_some() {
                         // The track this follows has not started decoding yet, and its `Play`
                         // will clear the queue. Hold the join back until then.
-                        true => waiting = Some(held),
+                        true => waiting = Some(lined),
                         false => {
-                            let (id, loaded) = held;
-                            jobs.send(Job::Queue { id, loaded }).ok();
+                            jobs.send(Job::Queue(lined)).ok();
                         }
                     }
                 }
@@ -1127,12 +1167,19 @@ fn discard_spoiled<F: Fetch>(fetch: &F, ahead: &mut Option<(TrackId, F::Loaded)>
 }
 
 /// Hands the audio thread a join that was waiting for the track it follows to start.
-fn queue_segue<F: Fetch>(
-    jobs: &std::sync::mpsc::Sender<Job<F>>,
-    waiting: &mut Option<(TrackId, F::Loaded)>,
-) {
-    if let Some((id, loaded)) = waiting.take() {
-        jobs.send(Job::Queue { id, loaded }).ok();
+fn queue_segue<F: Fetch>(jobs: &std::sync::mpsc::Sender<Job<F>>, waiting: &mut Option<Lined<F>>) {
+    if let Some(lined) = waiting.take() {
+        jobs.send(Job::Queue(lined)).ok();
+    }
+}
+
+fn line_up<F: Fetch>(fetch: &Arc<F>, id: TrackId, loaded: F::Loaded, blends: bool) -> Lined<F> {
+    let arrival = Arrival::watch(fetch, &id, &loaded);
+    Lined {
+        id,
+        loaded,
+        arrival,
+        blends,
     }
 }
 
@@ -1189,15 +1236,21 @@ struct Playing<F: Fetch> {
     /// The track's normalisation gain, applied to every sample as it is decoded. Each track
     /// carries its own, so a gapless join changes it on the first sample of the next one.
     gain: f32,
+
+    arrival: Arrival,
+
+    ahead: Ahead,
 }
 
 impl<F: Fetch> Playing<F> {
     /// Opens a decoder for one track and reports what it decodes to as a `Signal` event, or
     /// returns `None` when it cannot be played.
+    #[allow(clippy::too_many_arguments)]
     fn open(
         fetch: &F,
         id: &TrackId,
         loaded: F::Loaded,
+        arrival: Arrival,
         at: Duration,
         offset: u64,
         normalise: bool,
@@ -1215,6 +1268,8 @@ impl<F: Fetch> Playing<F> {
             base,
             offset,
             gain,
+            arrival,
+            ahead: Ahead::default(),
         };
         playing.announce(fetch, normalise, events);
         Some(playing)
@@ -1259,14 +1314,6 @@ impl<F: Fetch> Playing<F> {
     /// How many samples `frames` frames of this track hold, across every channel.
     fn samples(&self, frames: usize) -> usize {
         frames * usize::from(self.channels).max(1)
-    }
-
-    /// Pulls up to `frames` frames out of the decoder into `samples`, which starts empty.
-    /// `None` means the track ended.
-    fn take(&mut self, frames: usize, samples: Vec<f32>) -> Option<Vec<f32>> {
-        let wanted = self.samples(frames);
-        let samples = self.source.take(wanted, self.gain, samples);
-        (!samples.is_empty()).then_some(samples)
     }
 }
 
@@ -1333,9 +1380,12 @@ impl Heard {
 struct Join<F: Fetch> {
     ended: TrackId,
     loaded: F::Loaded,
+    arrival: Arrival,
     next: Option<(TrackId, Option<Duration>)>,
     at: u64,
     broken: Option<PlaybackEvent>,
+    blends: bool,
+    blended: bool,
 }
 
 /// Decodes and writes until told otherwise. Every wait here is on the queue draining or on a
@@ -1351,9 +1401,11 @@ fn audio_loop<F: Fetch>(
     events: UnboundedSender<PlaybackEvent>,
     interval: Duration,
     mut normalise: bool,
+    transition: Transition,
     heard: Heard,
+    opener: Opener,
 ) {
-    let mut paced = match Paced::open(cue.clone(), chain, changed.clone()) {
+    let mut paced = match opener(cue.clone(), chain, changed.clone()) {
         Ok(paced) => paced,
         Err(error) => {
             // Nothing can be decoded without an output, so the thread only holds its channels
@@ -1370,7 +1422,8 @@ fn audio_loop<F: Fetch>(
     let mut current: Option<Playing<F>> = None;
     let mut written = 0u64;
     let mut joining: Option<Join<F>> = None;
-    let mut queued: Option<(TrackId, F::Loaded)> = None;
+    let mut queued: Option<Lined<F>> = None;
+    let mut blender = Blender::<F>::new(transition);
     let mut playing = false;
     let mut reported_at = Instant::now();
     // The job found behind a run of seeks, which goes next.
@@ -1433,12 +1486,12 @@ fn audio_loop<F: Fetch>(
                     if let Some(following) = &current {
                         paced.follow_rate(following.rate);
                     }
+                    let at = current
+                        .as_ref()
+                        .map_or(Duration::ZERO, |following| following.base);
                     announce_length(&events, &id, duration);
                     events
-                        .send(PlaybackEvent::Playing {
-                            id: Some(id),
-                            at: Duration::ZERO,
-                        })
+                        .send(PlaybackEvent::Playing { id: Some(id), at })
                         .ok();
                 }
                 None => playing = false,
@@ -1461,18 +1514,69 @@ fn audio_loop<F: Fetch>(
         }
 
         if let Some(job) = job {
+            let retracts = match &job {
+                Job::Unqueue => true,
+                Job::Queue(lined) => {
+                    current.as_ref().is_some_and(|held| held.id != lined.id)
+                        && queued.as_ref().is_none_or(|queued| queued.id != lined.id)
+                }
+                _ => false,
+            };
+            let blended = joining.as_ref().is_some_and(|join| join.blended);
+            if retracts && (blended || blender.departing()) {
+                let at = heard.get().map(|mark| mark.at(&cue)).unwrap_or_default();
+                let again = match joining.take() {
+                    Some(join) => Some((join.ended, join.loaded, join.arrival)),
+                    None => current
+                        .take()
+                        .map(|held| (held.id, held.loaded, held.arrival)),
+                };
+                queued = None;
+                blender.rest();
+                cue.clear();
+                if let Some((id, loaded, arrival)) = again {
+                    let kept = loaded.clone();
+                    current = Playing::open(
+                        fetch.as_ref(),
+                        &id,
+                        loaded,
+                        arrival,
+                        at,
+                        0,
+                        normalise,
+                        &events,
+                    );
+                    if current.is_none() {
+                        events.send(unopened(fetch.as_ref(), id, &kept)).ok();
+                    }
+                }
+                written = 0;
+                heard.set(current.as_ref().map(|held| held.mark(paced.rate())));
+                cue.arm();
+            }
             match job {
                 Job::Play {
                     id,
                     loaded,
                     at,
                     playing: start,
+                    arrival,
                 } => {
                     queued = None;
                     joining = None;
+                    blender.rest();
                     written = 0;
                     let held = loaded.clone();
-                    current = Playing::open(fetch.as_ref(), &id, loaded, at, 0, normalise, &events);
+                    current = Playing::open(
+                        fetch.as_ref(),
+                        &id,
+                        loaded,
+                        arrival,
+                        at,
+                        0,
+                        normalise,
+                        &events,
+                    );
                     heard.set(current.as_ref().map(|held| held.mark(paced.rate())));
                     if let Some(held) = &current {
                         paced.follow_rate(held.rate);
@@ -1493,22 +1597,30 @@ fn audio_loop<F: Fetch>(
                 }
                 // The decoder already crossed onto this track, which an unline that came too
                 // late to stop the join can line up a second time.
-                Job::Queue { id, .. } if current.as_ref().is_some_and(|held| held.id == id) => {}
+                Job::Queue(Lined { id, .. })
+                    if current.as_ref().is_some_and(|held| held.id == id) => {}
                 // The decoder ran out with nothing behind it while the end is still queued, as
                 // after a seek into the last seconds. The track lined up late still follows it on
                 // the sample, since the join has not been heard yet.
-                Job::Queue { id, loaded } => match &mut joining {
+                Job::Queue(lined) => match &mut joining {
                     Some(join)
                         if current.is_none()
                             && join.next.is_none()
                             && join.broken.is_none()
-                            && !fetch.spoiled(&loaded) =>
+                            && !fetch.spoiled(&lined.loaded) =>
                     {
+                        let Lined {
+                            id,
+                            loaded,
+                            arrival,
+                            ..
+                        } = lined;
                         let duration = fetch.length(&loaded);
                         current = Playing::open(
                             fetch.as_ref(),
                             &id,
                             loaded,
+                            arrival,
                             Duration::ZERO,
                             written,
                             normalise,
@@ -1518,10 +1630,19 @@ fn audio_loop<F: Fetch>(
                             join.next = Some((id, duration));
                         }
                     }
-                    _ => queued = Some((id, loaded)),
+                    _ => {
+                        if queued.as_ref().is_none_or(|queued| queued.id != lined.id) {
+                            blender.rest();
+                        }
+                        queued = Some(lined);
+                    }
                 },
-                Job::Unqueue => queued = None,
+                Job::Unqueue => {
+                    queued = None;
+                    blender.rest();
+                }
                 Job::Stop => {
+                    blender.rest();
                     current = None;
                     queued = None;
                     joining = None;
@@ -1564,12 +1685,19 @@ fn audio_loop<F: Fetch>(
                     // that track reopens and the next one goes back in the queue.
                     let Some(join) = joining.take() else { continue };
                     if let Some(next) = current.take() {
-                        queued = Some((next.id, next.loaded));
+                        queued = Some(Lined {
+                            id: next.id,
+                            loaded: next.loaded,
+                            arrival: next.arrival,
+                            blends: join.blends,
+                        });
                     }
+                    blender.rest();
                     current = Playing::open(
                         fetch.as_ref(),
                         &join.ended,
                         join.loaded.clone(),
+                        join.arrival,
                         position,
                         0,
                         normalise,
@@ -1588,7 +1716,8 @@ fn audio_loop<F: Fetch>(
                 }
                 Job::Seek(position) => {
                     let Some(held) = &mut current else { continue };
-                    match fetch.reopen_to_seek() {
+                    blender.rest();
+                    match fetch.reopen_to_seek() || held.finished() {
                         // A second decoder over the same download. Whatever is lined up behind
                         // this track is still what follows it; only the end it was waiting for
                         // has moved.
@@ -1599,6 +1728,7 @@ fn audio_loop<F: Fetch>(
                                 fetch.as_ref(),
                                 &id,
                                 loaded,
+                                held.arrival.clone(),
                                 position,
                                 0,
                                 normalise,
@@ -1618,6 +1748,7 @@ fn audio_loop<F: Fetch>(
                             if let Err(error) = held.source.try_seek(position) {
                                 log::warn!("playback: cannot seek {}: {error}", held.id);
                             }
+                            held.forget_ahead();
                             held.base = position;
                             held.offset = 0;
                         }
@@ -1630,11 +1761,15 @@ fn audio_loop<F: Fetch>(
                 Job::Gain(level) => paced.set_volume(level),
                 Job::Normalise(on) => {
                     normalise = on;
+                    if !blender.departing() {
+                        blender.rest();
+                    }
                     if let Some(held) = &mut current {
-                        held.gain = normalisation(on, fetch.loudness(&held.loaded));
+                        held.regain(normalisation(on, fetch.loudness(&held.loaded)));
                         held.announce(fetch.as_ref(), on, &events);
                     }
                 }
+                Job::Transition(transition) => blender.set(transition),
             }
             continue;
         }
@@ -1644,11 +1779,49 @@ fn audio_loop<F: Fetch>(
             continue;
         }
 
-        let buffer = paced.buffer(held.samples(CHUNK));
-        let Some(samples) = held.take(CHUNK, buffer) else {
+        let step = match joining.is_some() {
+            true => Step::Write(CHUNK),
+            false => {
+                let follows_rate = || paced.follows_rate();
+                let scene = Scene {
+                    fetch: fetch.as_ref(),
+                    events: &events,
+                    normalise,
+                    follows_rate: &follows_rate,
+                };
+                blender.step(&scene, held, queued.as_ref())
+            }
+        };
+        let frames = match step {
+            Step::Write(frames) => frames,
+            Step::Join(mut next) => {
+                queued = None;
+                next.offset = written + paced.held_back() as u64;
+                let at = next.offset;
+                let joined = Some((next.id.clone(), fetch.length(&next.loaded)));
+                if let Some(ended) = current.replace(*next) {
+                    joining = Some(Join {
+                        ended: ended.id,
+                        loaded: ended.loaded,
+                        arrival: ended.arrival,
+                        next: joined,
+                        at,
+                        broken: None,
+                        blends: true,
+                        blended: true,
+                    });
+                }
+                continue;
+            }
+        };
+        let buffer = paced.buffer(held.samples(frames));
+        let Some(samples) = held.take(frames, buffer) else {
             // the decoder is done, but its last samples are still queued
             let Some(Playing {
-                id: ended, loaded, ..
+                id: ended,
+                loaded,
+                arrival,
+                ..
             }) = current.take()
             else {
                 continue;
@@ -1658,13 +1831,22 @@ fn audio_loop<F: Fetch>(
             let broken = breakage(fetch.as_ref(), &ended, &loaded);
             let next = queued
                 .take()
-                .filter(|(_, loaded)| broken.is_none() && !fetch.spoiled(loaded));
-            let next = next.and_then(|(id, loaded)| {
+                .filter(|lined| broken.is_none() && !fetch.spoiled(&lined.loaded));
+            blender.rest();
+            let blends = next.as_ref().is_some_and(|lined| lined.blends);
+            let next = next.and_then(|lined| {
+                let Lined {
+                    id,
+                    loaded,
+                    arrival,
+                    ..
+                } = lined;
                 let duration = fetch.length(&loaded);
                 current = Playing::open(
                     fetch.as_ref(),
                     &id,
                     loaded,
+                    arrival,
                     Duration::ZERO,
                     0,
                     normalise,
@@ -1690,9 +1872,12 @@ fn audio_loop<F: Fetch>(
             joining = Some(Join {
                 ended,
                 loaded,
+                arrival,
                 next,
                 at,
                 broken,
+                blends,
+                blended: false,
             });
             continue;
         };
@@ -1952,7 +2137,7 @@ mod tests {
         wav
     }
 
-    fn config() -> PlaybackConfig {
+    pub(super) fn config() -> PlaybackConfig {
         PlaybackConfig {
             tuning: Tuning::default(),
             position_interval: Duration::from_millis(100),
