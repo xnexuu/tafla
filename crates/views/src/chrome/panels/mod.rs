@@ -33,6 +33,7 @@ use ui::{
 pub(crate) use self::tools::Look;
 use self::tools::tool;
 use crate::shared::nav::{nav_icon, nav_row};
+use crate::shared::transition::Wait;
 
 /// How quickly a grabbed item shrinks into the card it is held as.
 const SHRINK: SpringConfig = ui::spring(0.38, 0.);
@@ -269,7 +270,7 @@ pub(crate) struct Signs {
     liked: Option<bool>,
     likeable: bool,
     sleeping: bool,
-    transition: (TransitionKind, u32, bool),
+    transition: (TransitionKind, u32, Wait),
 }
 
 impl Signs {
@@ -284,7 +285,7 @@ impl Signs {
                 (
                     playback.transition(),
                     playback.crossfade_seconds(),
-                    playback.transition_waits(),
+                    Wait::of(playback),
                 )
             },
         }

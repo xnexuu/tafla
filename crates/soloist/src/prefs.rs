@@ -18,6 +18,8 @@ const GAPLESS: &str = "audio.gapless_v2";
 const LEVEL: &str = "audio.play_bitrate_enumeration";
 const LEVEL_UNMETERED: &str = "audio.play_bitrate_non_metered_enumeration";
 const LEVEL_MIGRATED: &str = "audio.play_bitrate_non_metered_migrated";
+const CARRIED: &str = "tafla-crossfade";
+const NO_FADE: &str = "off";
 
 /// Updates shared and per-account settings, preserving other lines. Blocks on disk I/O.
 pub(crate) fn write(data: &Path, tuning: &Tuning) -> Result<()> {
@@ -33,21 +35,46 @@ pub(crate) fn write(data: &Path, tuning: &Tuning) -> Result<()> {
         let folder = store.parent().context("the settings store has no folder")?;
         std::fs::create_dir_all(folder)
             .with_context(|| format!("cannot create {}", folder.display()))?;
+        let record = folder.join(CARRIED);
+        let carried = std::fs::read_to_string(&record).ok();
         let mut part = tempfile::NamedTempFile::new_in(folder)
             .with_context(|| format!("cannot stage {}", store.display()))?;
-        part.write_all(merged(&kept, tuning).as_bytes())
+        part.write_all(merged(&kept, tuning, carried.as_deref()).as_bytes())
             .with_context(|| format!("cannot write {}", store.display()))?;
         part.persist(&store)
             .map_err(std::io::Error::from)
             .with_context(|| format!("cannot replace {}", store.display()))?;
+        let carries = carries(tuning.transition);
+        if carried.as_ref() != Some(&carries) {
+            std::fs::write(&record, carries)
+                .with_context(|| format!("cannot write {}", record.display()))?;
+        }
     }
     Ok(())
 }
 
-fn merged(kept: &str, tuning: &Tuning) -> String {
+fn carries(transition: Transition) -> String {
+    transition
+        .fade()
+        .map_or_else(|| NO_FADE.to_owned(), |fade| milliseconds(fade).to_string())
+}
+
+fn holds(kept: &str, key: &str, value: &str) -> bool {
+    kept.lines()
+        .any(|line| line.split_once('=') == Some((key, value)))
+}
+
+fn merged(kept: &str, tuning: &Tuning, carried: Option<&str>) -> String {
     let level = level(tuning.ask.quality).to_string();
     let fade = tuning.transition.fade();
-    let faded_before = kept.lines().any(|line| line == format!("{CROSSFADE}=true"));
+    let carries = carries(tuning.transition);
+    let changed = match carried {
+        Some(carried) => carried != carries,
+        None => {
+            fade.is_some()
+                && !(holds(kept, CROSSFADE, "true") && holds(kept, CROSSFADE_TIME, &carries))
+        }
+    };
     let mut ours = vec![
         (CROSSFADE, fade.is_some().to_string()),
         (NORMALISE, tuning.normalisation.to_string()),
@@ -60,7 +87,7 @@ fn merged(kept: &str, tuning: &Tuning) -> String {
     if let Some(fade) = fade {
         ours.push((CROSSFADE_TIME, milliseconds(fade).to_string()));
     }
-    if fade.is_some() || faded_before {
+    if changed {
         ours.push((CROSSFADE_MOVED, "false".to_owned()));
     }
     let managed = |key: &str| key == CROSSFADE_TIME || ours.iter().any(|(ours, _)| *ours == key);
@@ -126,10 +153,11 @@ mod tests {
     }
 
     #[test]
-    fn a_crossfade_is_written_in_milliseconds_and_moved_to_the_account_again() {
+    fn a_crossfade_is_written_in_milliseconds_and_moved_to_the_account() {
         let prefs = merged(
             ACCOUNT,
             &tuning(Transition::Crossfade(Duration::from_secs(7))),
+            None,
         );
         assert_eq!(value(&prefs, CROSSFADE), ["true"]);
         assert_eq!(value(&prefs, CROSSFADE_TIME), ["7000"]);
@@ -140,30 +168,70 @@ mod tests {
 
     #[test]
     fn a_dj_mix_turns_on_automix_and_keeps_the_fade() {
-        let prefs = merged(ACCOUNT, &tuning(Transition::Mix(Duration::from_secs(5))));
+        let prefs = merged(
+            ACCOUNT,
+            &tuning(Transition::Mix(Duration::from_secs(5))),
+            None,
+        );
         assert_eq!(value(&prefs, AUTOMIX), ["true"]);
         assert_eq!(value(&prefs, CROSSFADE), ["true"]);
         assert_eq!(value(&prefs, CROSSFADE_TIME), ["5000"]);
     }
 
     #[test]
-    fn turning_it_off_is_carried_over_once_and_never_before() {
-        let never = merged(ACCOUNT, &tuning(Transition::Off));
-        assert_eq!(value(&never, CROSSFADE), ["false"]);
-        assert_eq!(value(&never, CROSSFADE_MOVED), ["true"]);
-        assert!(value(&never, CROSSFADE_TIME).is_empty());
+    fn only_a_changed_fade_is_carried_over_to_the_account() {
+        let secs = Duration::from_secs;
+        let data = tempfile::tempdir().unwrap();
+        let user = data.path().join("settings/Users/someone");
+        std::fs::create_dir_all(&user).unwrap();
+        let store = user.join("prefs");
+        let account = |fades: bool| {
+            format!("{CROSSFADE}={fades}\n{CROSSFADE_TIME}=8000\n{CROSSFADE_MOVED}=true\n")
+        };
+        for (step, fades, transition, carried) in [
+            ("off before", true, Transition::Off, false),
+            ("still off", true, Transition::Off, false),
+            ("picked", true, Transition::Crossfade(secs(6)), true),
+            ("started again", true, Transition::Crossfade(secs(6)), false),
+            (
+                "turned off in Spotify",
+                false,
+                Transition::Crossfade(secs(6)),
+                false,
+            ),
+            ("as long a mix", false, Transition::Mix(secs(6)), false),
+            ("longer", false, Transition::Mix(secs(9)), true),
+            ("turned off", true, Transition::Off, true),
+            ("left off", true, Transition::Off, false),
+        ] {
+            std::fs::write(&store, account(fades)).unwrap();
+            write(data.path(), &tuning(transition)).unwrap();
+            let prefs = std::fs::read_to_string(&store).unwrap();
+            let moved = match carried {
+                true => "false",
+                false => "true",
+            };
+            assert_eq!(value(&prefs, CROSSFADE_MOVED), [moved], "{step}");
+            let fades = transition.fade().is_some().to_string();
+            assert_eq!(value(&prefs, CROSSFADE), [fades], "{step}");
+        }
+    }
 
-        let on = merged(
-            ACCOUNT,
-            &tuning(Transition::Crossfade(Duration::from_secs(3))),
-        );
-        let taken = on.replace(
-            "audio.crossfade_migrated_to_ps=false",
-            "audio.crossfade_migrated_to_ps=true",
-        );
-        let off = merged(&taken, &tuning(Transition::Off));
-        assert_eq!(value(&off, CROSSFADE), ["false"]);
-        assert_eq!(value(&off, CROSSFADE_MOVED), ["false"]);
-        assert!(value(&off, CROSSFADE_TIME).is_empty());
+    #[test]
+    fn a_fade_an_earlier_version_carried_over_is_not_carried_again() {
+        let kept = format!("{CROSSFADE}=true\n{CROSSFADE_TIME}=6000\n{CROSSFADE_MOVED}=true\n");
+        for (seconds, moved) in [(6, "true"), (7, "false")] {
+            let fade = Transition::Crossfade(Duration::from_secs(seconds));
+            let prefs = merged(&kept, &tuning(fade), None);
+            assert_eq!(value(&prefs, CROSSFADE_MOVED), [moved]);
+        }
+    }
+
+    #[test]
+    fn a_fade_not_taken_up_yet_stays_marked() {
+        let fade = tuning(Transition::Crossfade(Duration::from_secs(6)));
+        let written = merged(ACCOUNT, &fade, None);
+        let again = merged(&written, &fade, Some("6000"));
+        assert_eq!(value(&again, CROSSFADE_MOVED), ["false"]);
     }
 }

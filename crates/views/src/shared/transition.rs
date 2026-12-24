@@ -57,6 +57,7 @@ pub(crate) struct Shown {
     seconds: u32,
     wait: Wait,
     soloist: bool,
+    account: bool,
 }
 
 impl Shown {
@@ -68,6 +69,7 @@ impl Shown {
             seconds: playback.crossfade_seconds(),
             wait: Wait::of(playback),
             soloist: sonora.soloist.read(cx).plays(cx),
+            account: sonora.soloist.read(cx).shown(cx),
         }
     }
 
@@ -104,9 +106,11 @@ impl Shown {
                     .checked(self.seconds == seconds)
                     .stays_open()
                 }));
-            if self.soloist {
-                menu = menu.item(line("transition-account", t!("settings-crossfade-account")));
-            }
+        }
+        if self.account {
+            menu = menu
+                .item(MenuItem::separator("transition-accounts"))
+                .item(line("transition-account", t!("settings-crossfade-account")));
         }
         if let Some(note) = note(self.wait, self.kind, self.soloist) {
             menu = menu
@@ -125,11 +129,11 @@ impl Shown {
 }
 
 fn line(id: &'static str, text: gpui::SharedString) -> MenuItem {
-    MenuItem::new(id, text.clone()).content(Note(text))
+    MenuItem::new(id, text.clone()).content(Note(id, text))
 }
 
 #[derive(IntoElement)]
-struct Note(gpui::SharedString);
+struct Note(&'static str, gpui::SharedString);
 
 impl RenderOnce for Note {
     fn render(self, _: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
@@ -138,7 +142,8 @@ impl RenderOnce for Note {
             .w(NOTE_WIDTH)
             .text_size(theme.text(Text::Small))
             .text_color(theme.muted_foreground)
-            .child(self.0)
+            .debug_selector(|| self.0.to_owned())
+            .child(self.1)
     }
 }
 
@@ -182,7 +187,7 @@ mod tests {
         }
     }
 
-    fn picked(shown: Shown, down: usize, cx: &mut TestAppContext) -> Vec<TransitionPick> {
+    fn opened(shown: Shown, cx: &mut TestAppContext) -> (Heard, VisualTestContext) {
         cx.update(|cx| cx.set_global(ui::Theme::dark()));
         let heard = Heard::default();
         let window = cx.open_window(size(px(400.), px(600.)), |_, _| Page {
@@ -190,9 +195,18 @@ mod tests {
             heard: heard.clone(),
             walk: MenuWalk::default(),
         });
-        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
+        (heard, cx)
+    }
+
+    fn named(shown: Shown, note: &'static str, cx: &mut TestAppContext) -> bool {
+        opened(shown, cx).1.debug_bounds(note).is_some()
+    }
+
+    fn picked(shown: Shown, down: usize, cx: &mut TestAppContext) -> Vec<TransitionPick> {
+        let (heard, mut cx) = opened(shown, cx);
         for _ in 0..down {
             cx.dispatch_action(SelectNext);
         }
@@ -207,6 +221,7 @@ mod tests {
             seconds: 6,
             wait,
             soloist: false,
+            account: false,
         }
     }
 
@@ -240,6 +255,21 @@ mod tests {
             ),
         ] {
             assert_eq!(picked(from, down, cx), [pick]);
+        }
+    }
+
+    #[gpui::test]
+    fn the_account_is_named_before_and_after_every_choice(cx: &mut TestAppContext) {
+        for kind in TransitionKind::ALL {
+            for wait in [Wait::Nothing, Wait::Pause, Wait::Jam] {
+                for account in [true, false] {
+                    let shown = Shown {
+                        account,
+                        ..shown(kind, wait)
+                    };
+                    assert_eq!(named(shown, "transition-account", cx), account, "{kind:?}");
+                }
+            }
         }
     }
 

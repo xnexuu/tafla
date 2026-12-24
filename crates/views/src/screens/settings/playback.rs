@@ -108,7 +108,12 @@ impl SettingsView {
         let playback = self.playback.read(cx);
         let (current, wait) = (playback.transition(), Wait::of(playback));
         let soloist = self.soloist_plays(cx);
-        let status = transition::note(wait, current, soloist).map(|key| i18n::lookup(key, None));
+        let account = current == TransitionKind::Off && self.soloist.read(cx).shown(cx);
+        let notes: Vec<_> = transition::note(wait, current, soloist)
+            .into_iter()
+            .chain(account.then_some("settings-crossfade-account"))
+            .map(|key| i18n::lookup(key, None))
+            .collect();
         let kinds = ui::TabBar::segmented(
             "transition",
             TransitionKind::ALL.map(|kind| (kind, i18n::lookup(transition::key(kind), None))),
@@ -141,9 +146,9 @@ impl SettingsView {
             })
             .child(kinds);
         let row = Row::new(t!("settings-transition"), control);
-        match status {
-            Some(status) => row.status(status),
-            None => row,
+        match notes.is_empty() {
+            true => row,
+            false => row.status(notes.join("\n").into()),
         }
         .into_any_element()
     }
@@ -199,7 +204,7 @@ impl SettingsView {
                     ),
             );
         let row = Row::new(t!("settings-crossfade-length"), control);
-        match self.soloist_plays(cx) {
+        match self.soloist.read(cx).shown(cx) {
             true => row.status(t!("settings-crossfade-account")),
             false => row,
         }
