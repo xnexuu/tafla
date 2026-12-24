@@ -1,42 +1,19 @@
-name: Feature request
-description: Suggest something Sonora should do
-labels: [enhancement, needs triage]
+name: Idea
+description: Suggest something Tafla could do
+labels: [enhancement]
 
 body:
   - type: textarea
-    id: problem
+    id: idea
     attributes:
-      label: The problem
-      description: What you are trying to do today and where Sonora gets in the way.
+      label: What would you like?
+      description: You can write in English or Polish. Możesz pisać po polsku.
     validations:
       required: true
 
   - type: textarea
-    id: proposal
+    id: reason
     attributes:
-      label: What you want instead
-    validations:
-      required: true
-
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives you considered
+      label: When would you use it?
     validations:
       required: false
-
-  - type: dropdown
-    id: area
-    attributes:
-      label: Area
-      options:
-        - Playback
-        - Library and browsing
-        - Local music
-        - Lyrics
-        - Appearance and themes
-        - Settings
-        - Packaging and distribution
-        - Something else
-    validations:
-      required: true
