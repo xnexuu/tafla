@@ -67,6 +67,7 @@ mod tags;
 mod tally;
 mod taskbar;
 mod toast;
+mod transfer;
 mod transition;
 mod updates;
 mod usage;
@@ -109,7 +110,11 @@ pub use listening::{
 pub use logging::log_file;
 pub use logic::headphones::{Headphones, Model as HeadphoneModel};
 pub use logic::live::ListenMode;
+pub use logic::matching::{Candidate, Doubt};
 pub use logic::taste::{Side, Taste};
+pub use logic::transfer::{
+    Row as TransferRow, Standing, Summary as TransferSummary, Tally as TransferTally,
+};
 pub use lyrics::{Lyrics, LyricsState};
 pub use music::connect::{Elsewhere, Repeat, Shuffle};
 pub use network::{Network, Reconnected};
@@ -162,6 +167,7 @@ pub use statistics::{
 pub use tags::{TagState, Tags};
 pub use tally::Tally;
 pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};
+pub use transfer::{Transfer, TransferProblem, TransferSource, TransferStage, TransferTarget};
 pub use transition::{TransitionKind, TransitionPick};
 pub use updates::{
     Channel, Release, UpdateState, Updates, commit, start_staged, updates_itself, version,
@@ -385,6 +391,7 @@ pub struct Sonora {
     pub settings: Entity<AppSettings>,
     pub signal: Entity<Signal>,
     pub statistics: Entity<Statistics>,
+    pub transfer: Entity<Transfer>,
     pub updates: Entity<Updates>,
     pub usage: Entity<Usage>,
     pub wake: Entity<Wake>,
@@ -571,8 +578,10 @@ pub fn init(
             soloist: soloist.clone(),
             settings: settings.clone(),
         };
-        Usage::new(watched, database, io.clone(), cx)
+        Usage::new(watched, database.clone(), io.clone(), cx)
     });
+    let transfer =
+        cx.new(|cx| Transfer::new(session.clone(), library.clone(), database, io.clone(), cx));
     let pins = cx.new(|cx| Pins::new(settings.clone(), library.clone(), session.clone(), cx));
     let playlist_members =
         cx.new(|cx| PlaylistMembers::new(session.clone(), library.clone(), io.clone(), cx));
@@ -695,6 +704,7 @@ pub fn init(
         settings,
         signal,
         statistics,
+        transfer,
         updates,
         usage,
         wake,

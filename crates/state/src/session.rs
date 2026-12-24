@@ -150,6 +150,11 @@ pub enum Source {
     },
 }
 
+pub(crate) enum Opening {
+    Live(Arc<dyn MusicApi>, Features),
+    Stored(Arc<dyn MusicProvider>),
+}
+
 pub struct Session {
     state: SessionState,
     providers: Vec<Arc<dyn MusicProvider>>,
@@ -300,6 +305,17 @@ impl Session {
     }
 
     #[cfg(test)]
+    pub(crate) fn serve(&mut self, slug: &str, api: Arc<dyn MusicApi>, features: Features) {
+        self.active = self
+            .providers
+            .iter()
+            .position(|provider| provider.slug() == slug);
+        self.client = Some(api);
+        self.features = features;
+        self.authenticated = true;
+    }
+
+    #[cfg(test)]
     pub(crate) fn sign_in_as(&mut self, profile: Option<UserProfile>, features: Features) {
         self.authenticated = profile.is_some();
         self.features = features;
@@ -401,6 +417,23 @@ impl Session {
             Shelf::Streaming => self.client.clone(),
             Shelf::Local => self.local_client.clone(),
         }
+    }
+
+    pub(crate) fn opening(&self, slug: &str) -> Option<Opening> {
+        if slug == self.local_slug() {
+            let api = self.local_client.clone()?;
+            return Some(Opening::Live(api, self.local_features.clone()));
+        }
+        if self.provider_slug() == Some(slug)
+            && self.authenticated
+            && let Some(api) = &self.client
+        {
+            return Some(Opening::Live(api.clone(), self.features.clone()));
+        }
+        self.providers
+            .iter()
+            .find(|provider| provider.slug() == slug && provider.stored())
+            .map(|provider| Opening::Stored(provider.clone()))
     }
 
     /// What a shelf's library is made of. The local shelf is always a fixed catalog.
