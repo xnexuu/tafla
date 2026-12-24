@@ -12,7 +12,9 @@ use crate::{Io, Outcome, Session, SessionEvent, Shelf, Toast, Toasts, join};
 
 const GATHERING: Duration = Duration::from_millis(400);
 
-pub struct FollowSettled;
+pub struct FollowSettled {
+    pub(crate) following: bool,
+}
 
 enum Landed {
     Settled,
@@ -231,7 +233,7 @@ impl Follows {
         match done {
             Ok(()) => {
                 if person.found(Follow::of(wish)) {
-                    cx.emit(FollowSettled);
+                    cx.emit(FollowSettled { following: wish });
                 }
             }
             Err(reason) => {
@@ -271,8 +273,8 @@ impl Follows {
         };
         let problem = match found {
             Ok(follow) => {
-                if person.found(follow) {
-                    cx.emit(FollowSettled);
+                if let Some(following) = follow.known().filter(|_| person.found(follow)) {
+                    cx.emit(FollowSettled { following });
                 }
                 (follow != Follow::of(wish)).then(|| failure(wish))
             }
@@ -337,7 +339,7 @@ pub(crate) mod tests {
     use crate::playback::tests::Deck;
 
     const PATIENCE: Duration = Duration::from_secs(10);
-    const ME: &str = "me";
+    pub(crate) const ME: &str = "me";
 
     #[derive(Clone, Copy)]
     enum Answer {

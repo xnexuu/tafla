@@ -6,6 +6,7 @@ use gpui::{Context, Entity, Task};
 use music::{ItemId, Playlist, UserDetail};
 use tokio::task::AbortHandle;
 
+use crate::follows::FollowSettled;
 use crate::{Follows, Io, Session, SessionEvent, join, mosaic};
 
 pub struct Profile {
@@ -40,6 +41,10 @@ impl Profile {
                 cx.notify();
             }
             SessionEvent::Reconnected | SessionEvent::WentOffline | SessionEvent::LocalChanged => {}
+        })
+        .detach();
+        cx.subscribe(&follows, |this, _, settled: &FollowSettled, cx| {
+            this.recount(settled.following, cx)
         })
         .detach();
 
@@ -139,6 +144,21 @@ impl Profile {
         self.open(&id, cx);
     }
 
+    fn recount(&mut self, followed: bool, cx: &mut Context<Self>) {
+        if self.id.is_none() || self.id.as_deref() != self.session.read(cx).own_id() {
+            return;
+        }
+        let user = self.user.as_mut().map(Arc::make_mut);
+        let Some(following) = user.and_then(|user| user.following.as_mut()) else {
+            return;
+        };
+        *following = match followed {
+            true => following.saturating_add(1),
+            false => following.saturating_sub(1),
+        };
+        cx.notify();
+    }
+
     fn adopt_mosaics(&mut self) -> Vec<(ItemId, u32)> {
         let Some(user) = self.user.as_mut() else {
             return Vec::new();
@@ -230,5 +250,43 @@ impl Profile {
         self.user = None;
         self.loading = false;
         self.error = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::follows::tests::{Account, Listener, ME};
+
+    #[gpui::test]
+    fn the_own_page_counts_who_was_just_followed(cx: &mut TestAppContext) {
+        let account = Account::new(&[]);
+        let mut listener = Listener::new(account.features(), cx);
+        let (session, _) = listener.deck.owners();
+        let follows = listener.follows.clone();
+        let cx = &mut *listener.deck.cx;
+        let io = cx.update(|cx| cx.global::<Io>().clone());
+        let profile = cx.new(|cx| Profile::new(session, follows, io, cx));
+        listener.learns("ada");
+
+        for (page, counts) in [(ME, [11, 10]), ("bo", [10, 10])] {
+            profile.update(listener.deck.cx, |profile, _| {
+                profile.id = Some(page.to_owned());
+                profile.user = Some(Arc::new(UserDetail {
+                    following: Some(10),
+                    ..UserDetail::default()
+                }));
+            });
+            for count in counts {
+                listener.clicks("ada");
+                listener.settles();
+                let shown = listener.deck.cx.read_entity(&profile, |profile, _| {
+                    profile.user().and_then(|user| user.following)
+                });
+                assert_eq!(shown, Some(count), "{page}");
+            }
+        }
     }
 }
