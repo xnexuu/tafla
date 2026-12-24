@@ -266,6 +266,10 @@ impl Chunk {
         }
     }
 
+    fn left_in_frame(&self) -> usize {
+        self.at.next_multiple_of(usize::from(self.channels.get())) - self.at
+    }
+
     /// Hands in what was played and counts the chunk out, once. What a retired chunk played
     /// belongs to the old position, whose count the clear has set back to zero, so it is dropped.
     fn end(&mut self) {
@@ -286,7 +290,7 @@ impl Iterator for Chunk {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        if self.generation.load(Ordering::Relaxed) != self.born {
+        if self.generation.load(Ordering::Relaxed) != self.born && self.left_in_frame() == 0 {
             self.end();
             return None;
         }
@@ -302,8 +306,10 @@ impl Iterator for Chunk {
         self.unreported += 1;
         if self.unreported == REPORT_EVERY {
             self.unreported = 0;
-            self.played
-                .fetch_add(u64::from(REPORT_EVERY), Ordering::Relaxed);
+            if self.generation.load(Ordering::Relaxed) == self.born {
+                self.played
+                    .fetch_add(u64::from(REPORT_EVERY), Ordering::Relaxed);
+            }
         }
         Some(sample)
     }
@@ -321,7 +327,7 @@ impl Source for Chunk {
     fn current_span_len(&self) -> Option<usize> {
         match self.generation.load(Ordering::Relaxed) == self.born {
             true => Some(self.samples.len() - self.at),
-            false => Some(0),
+            false => Some(self.left_in_frame()),
         }
     }
 
@@ -855,6 +861,32 @@ mod tests {
                 &heard[..6],
                 &alone[..6]
             );
+        }
+    }
+
+    #[test]
+    fn a_clear_never_cuts_a_frame_in_half() {
+        let every = REPORT_EVERY as usize;
+        for channels in [1u16, 2, 6] {
+            for pulled in [0, 1, 2, 3, 7, every - 1, every] {
+                let (cue, _) = Cue::new();
+                let mut chunk = Chunk::new(
+                    packet(vec![0.5; every * 6], channels, 48_000).unwrap(),
+                    cue.generation(),
+                    &PublishedFormat::default(),
+                    &cue,
+                    &Arc::default(),
+                    &Spares::new(),
+                );
+                chunk.by_ref().take(pulled).for_each(drop);
+                cue.clear();
+                let width = usize::from(channels);
+                let more = pulled.next_multiple_of(width) - pulled;
+                assert_eq!(chunk.current_span_len(), Some(more));
+                assert_eq!(chunk.by_ref().count(), more, "{pulled} of {channels}");
+                assert_eq!(chunk.current_span_len(), Some(0));
+                assert_eq!(cue.played(), 0);
+            }
         }
     }
 
