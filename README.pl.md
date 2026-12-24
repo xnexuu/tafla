@@ -10,6 +10,8 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 
 **[Pobierz Taflę](https://github.com/xnexuu/tafla/releases/latest)**
 
+<img src="docs/screenshots/tafla.webp" alt="Tafla przejmuje kolory trzech okładek, a potem pokazuje tekst piosenki na pełnym ekranie">
+
 <img src="docs/screenshots/panels.jpg" alt="Strona główna w stylu Panele, z biblioteką po lewej i granym utworem po prawej">
 
 <table>
