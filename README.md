@@ -57,6 +57,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - playlists with search, sorting, play counts, who added each song and a filter for repeated songs
 - a queue you reorder and save as a playlist, radio from a song, artist or playlist, and smart shuffle
 - internet radio stations, and music folders and M3U playlists from your computer
+- copying a playlist or your liked songs to another service, with every match shown to you first
 - offline mode, and downloads from your own servers
 - a switch that keeps music marked as made by AI out of the queue and radio
 
@@ -66,7 +67,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 
 **Together**
 - Spotify Jams, and Sessions where everyone listens on their own service
-- what your Spotify friends play, live
+- what your Spotify friends play, live, and following people on Spotify (experimental)
 - moving playback to other devices, with Spotify and with YouTube Music on TVs and speakers
 
 **Statistics**
@@ -80,8 +81,8 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 
 **Everyday things**
 - Discord status, media keys, your own keyboard shortcuts and quick search from anywhere in Windows
-- a sleep timer, starting hidden in the tray, and control from the command line
-- automatic updates, and a small card when something important happens, such as an outage of a service
+- a sleep timer that fades the music out, starting hidden in the tray, and control from the command line
+- automatic updates, on Windows also while Tafla rests in the tray, and a small card when something important happens, such as an outage of a service
 - 21 languages, some of them translated only in part
 
 Some of these depend on the service and the system. On macOS and Linux, for example, the equalizer and effects do not reach Spotify played through Soloist.

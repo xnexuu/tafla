@@ -57,6 +57,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - playlisty z wyszukiwarką, sortowaniem, liczbą odtworzeń, informacją, kto dodał utwór, i filtrem powtórek
 - kolejka, którą przestawiasz i zapisujesz jako playlistę, radio z utworu, wykonawcy albo playlisty i inteligentne losowanie
 - stacje radia internetowego oraz foldery z muzyką i playlisty M3U z komputera
+- kopiowanie playlisty albo polubionych utworów do innego serwisu, a każde dopasowanie najpierw widzisz
 - tryb offline i pobieranie z własnych serwerów
 - przełącznik, który nie wpuszcza do kolejki i radia muzyki oznaczonej jako zrobiona przez AI
 
@@ -66,7 +67,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 
 **Razem**
 - Jam na Spotify i Sesje, w których każdy słucha na swoim serwisie
-- to, czego słuchają twoi znajomi ze Spotify, na żywo
+- to, czego słuchają twoi znajomi ze Spotify, na żywo, i obserwowanie osób na Spotify (na próbę)
 - przenoszenie muzyki na inne urządzenia: na Spotify oraz z YouTube Music na telewizory i głośniki
 
 **Statystyki**
@@ -80,8 +81,8 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 
 **Na co dzień**
 - status na Discordzie, klawisze multimedialne, własne skróty i szybkie wyszukiwanie z każdego miejsca w Windows
-- wyłącznik czasowy, start w zasobniku i sterowanie z wiersza poleceń
-- automatyczne aktualizacje i mała karta, gdy dzieje się coś ważnego, na przykład awaria serwisu
+- wyłącznik czasowy, który powoli wycisza muzykę, start w zasobniku i sterowanie z wiersza poleceń
+- automatyczne aktualizacje, w Windows także wtedy, gdy Tafla siedzi w zasobniku, i mała karta, gdy dzieje się coś ważnego, na przykład awaria serwisu
 - 21 języków, część przetłumaczona tylko częściowo
 
 Część z tego zależy od serwisu i systemu. Na przykład na macOS i Linuksie korektor i efekty nie działają na Spotify granym przez Soloist.
