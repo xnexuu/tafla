@@ -11,14 +11,14 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 use gpui::{Context, SharedString};
 use music::equalizer::{
-    Curve, Filter, Kind, MAX_FILTERS, PREAMP_RANGE, Preamp, Preset, Tone, Width,
+    Correction, Curve, Filter, Kind, MAX_FILTERS, PREAMP_RANGE, Preamp, Preset, Tone, Width,
 };
 use music::output::OutputId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{AppSettings, SAVE_DELAY, Values, file, write_settings};
-use crate::equalizer::{DeviceRule, RuleDevice, Sound};
+use crate::equalizer::{DeviceRule, RuleDevice, Sound, Worn};
 
 /// How a rule for every output no other rule names stores its output.
 const OTHER_OUTPUTS: &str = "other";
@@ -98,6 +98,10 @@ impl Values {
     pub(super) fn settle_equalizer(&mut self, profiles: &[Profile]) {
         self.upgrade_rule_keys();
         self.settle_rules(profiles);
+        let mut seen = HashSet::new();
+        self.equalizer
+            .headphones
+            .retain(|worn| seen.insert(worn.output.id.clone()));
     }
 
     /// Moves rules an older Sonora keyed by a sound server's bare sink name to the key the sink
@@ -823,6 +827,51 @@ impl AppSettings {
         }
     }
 
+    pub fn equalizer_headphones(&self) -> &[Worn] {
+        &self.values.equalizer.headphones
+    }
+
+    pub fn equalizer_headphones_on(&self, output: &str) -> Option<&Worn> {
+        self.values
+            .equalizer
+            .headphones
+            .iter()
+            .find(|worn| worn.output.id == output)
+    }
+
+    pub fn set_equalizer_headphones(&mut self, worn: Worn, cx: &mut Context<Self>) {
+        let held = &mut self.values.equalizer.headphones;
+        match held
+            .iter_mut()
+            .find(|held| held.output.id == worn.output.id)
+        {
+            Some(held) => *held = worn,
+            None => held.push(worn),
+        }
+        self.schedule_save(cx);
+    }
+
+    pub fn equalizer_suggestion_dismissed(&self, output: &str) -> bool {
+        let dismissed = &self.values.equalizer.dismissed_headphones;
+        dismissed.iter().any(|held| held == output)
+    }
+
+    pub fn dismiss_equalizer_suggestion(&mut self, output: &str, cx: &mut Context<Self>) {
+        if !self.equalizer_suggestion_dismissed(output) {
+            let dismissed = &mut self.values.equalizer.dismissed_headphones;
+            dismissed.push(output.to_owned());
+            self.schedule_save(cx);
+        }
+    }
+
+    pub fn remove_equalizer_headphones(&mut self, output: &str, cx: &mut Context<Self>) {
+        self.values
+            .equalizer
+            .headphones
+            .retain(|worn| worn.output.id != output);
+        self.schedule_save(cx);
+    }
+
     /// Stores `curve` as the profile that plays, keeping its name.
     pub fn set_equalizer_curve(&mut self, curve: &Curve, cx: &mut Context<Self>) {
         let playing = self.equalizer_profile();
@@ -890,6 +939,67 @@ pub(super) fn read_rules<'de, D: Deserializer<'de>>(
             rule
         })
         .collect())
+}
+
+pub(super) fn read_headphones<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Worn>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(items) = value else {
+        log::warn!(
+            "settings: the equalizer's headphones are not a list, starting with none; the stored value is replaced the next time settings are saved"
+        );
+        return Ok(Vec::new());
+    };
+    Ok(items
+        .into_iter()
+        .filter_map(|item| {
+            let worn = serde_json::from_value::<Worn>(item.clone())
+                .ok()
+                .filter(|worn| !worn.output.id.is_empty() && !worn.model.is_empty());
+            if worn.is_none() {
+                log::warn!(
+                    "settings: dropping the headphones {item}, which need an output, a model and its filters; they are gone the next time settings are saved"
+                );
+            }
+            worn
+        })
+        .collect())
+}
+
+pub(super) fn read_dismissed<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(items) = value else {
+        log::warn!("settings: the dismissed headphones are not a list, starting with none");
+        return Ok(Vec::new());
+    };
+    Ok(items
+        .into_iter()
+        .filter_map(|item| Some(item.as_str()?.to_owned()))
+        .collect())
+}
+
+pub(crate) fn write_correction<S: Serializer>(
+    correction: &Correction,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(correction.filters().iter().map(StoredFilter::of))
+}
+
+pub(crate) fn read_correction<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Correction, D::Error> {
+    let filters = Vec::<StoredFilter>::deserialize(deserializer)?
+        .iter()
+        .map(StoredFilter::parse)
+        .collect::<Result<Vec<_>>>()
+        .map_err(serde::de::Error::custom)?;
+    Some(filters)
+        .filter(|filters| !filters.is_empty())
+        .and_then(Correction::new)
+        .ok_or_else(|| serde::de::Error::custom("not a correction"))
 }
 
 /// Writes the device rules as `read_rules` reads them.
@@ -1116,5 +1226,70 @@ mod tests {
         assert!(!settings.equalizer_dice());
         assert!(settings.name_edited_scratch("Custom"));
         assert_eq!(settings.equalizer_profiles().count(), 2);
+    }
+
+    #[test]
+    fn worn_headphones_survive_a_restart_and_old_settings_have_none() {
+        let old = "[equalizer]\nenabled = true\nprofile = \"Mine\"\nbass = 2.0\n";
+        let values = file::read(old).unwrap();
+        assert!(values.equalizer.enabled && values.equalizer.headphones.is_empty());
+
+        let worn = Worn {
+            output: OutputId {
+                id: "wasapi:{0.0.0}.{a-b}".to_owned(),
+                name: "Headphones (Arctis Nova 5)".to_owned(),
+            },
+            model: "SteelSeries Arctis Nova 5".to_owned(),
+            source: "Lab".to_owned(),
+            on: false,
+            correction: Correction::new(vec![
+                Filter::new(Kind::LowShelf, 100., 3., Width::Q(0.7), true).unwrap(),
+                Filter::new(Kind::Peak, 1_000., -2.5, Width::Q(1.41), true).unwrap(),
+            ])
+            .unwrap(),
+        };
+        let mut worn_values = values.clone();
+        worn_values.equalizer.headphones = vec![worn.clone()];
+        let text = file::write(&worn_values, old).unwrap();
+        assert!(file::unknown(&text).is_empty(), "{text}");
+        assert_eq!(file::read(&text).unwrap().equalizer.headphones, [worn]);
+        assert!(!file::write(&values, &text).unwrap().contains("Arctis"));
+
+        let mut dismissed = values;
+        dismissed.equalizer.dismissed_headphones = vec!["jack".to_owned()];
+        let text = file::write(&dismissed, old).unwrap();
+        assert!(file::unknown(&text).is_empty(), "{text}");
+        let read = file::read(&text).unwrap().equalizer;
+        assert_eq!(read.dismissed_headphones, ["jack"]);
+
+        let edited = r#"
+[equalizer]
+headphones = [
+    { model = "No output" },
+    7,
+    { output = { id = "a", name = "A" }, model = "No filters" },
+    { output = { id = "a", name = "A" }, model = "Empty", filters = [] },
+    { output = { id = "a", name = "A" }, model = "Wild", filters = [{ kind = "peak", frequency = 100.0, gain = 90.0, q = 1.0, enabled = true }] },
+    { output = { id = "a", name = "A" }, model = "HD 650", filters = [{ kind = "peak", frequency = 100.0, gain = 1.0, q = 1.0, enabled = true }] },
+    { output = { id = "a", name = "A" }, model = "Twice", filters = [{ kind = "peak", frequency = 100.0, gain = 1.0, q = 1.0, enabled = true }] },
+]
+"#;
+        let read = file::read(edited).unwrap().settled(&[]);
+        let [kept] = read.equalizer.headphones.as_slice() else {
+            panic!("{:?}", read.equalizer.headphones);
+        };
+        assert!(kept.model == "HD 650" && kept.on);
+    }
+
+    #[test]
+    fn the_editor_is_open_until_it_is_hidden_whatever_an_older_tafla_stored() {
+        for stored in ["{}", r#"{"equalizer_advanced": false}"#] {
+            let mut state: super::super::StateValues = serde_json::from_str(stored).unwrap();
+            assert!(!state.equalizer_folded, "{stored}");
+            state.equalizer_folded = true;
+            let kept = serde_json::to_string(&state).unwrap();
+            let state: super::super::StateValues = serde_json::from_str(&kept).unwrap();
+            assert!(state.equalizer_folded);
+        }
     }
 }

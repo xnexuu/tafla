@@ -42,7 +42,8 @@ use ui::{
 
 use self::effects::Effects;
 use self::equalizer::{Profile, ProfileFiles};
-use crate::equalizer::DeviceRule;
+pub(crate) use self::equalizer::{read_correction, write_correction};
+use crate::equalizer::{DeviceRule, Worn};
 use crate::layouts::{Arrangement, Layouts, SavedLayout};
 use crate::panels::{Item, Panels, StoredPanels};
 use crate::pins::PinSort;
@@ -699,6 +700,10 @@ struct Equalizer {
         serialize_with = "equalizer::write_rules"
     )]
     rules: Vec<DeviceRule>,
+    #[serde(deserialize_with = "equalizer::read_headphones")]
+    headphones: Vec<Worn>,
+    #[serde(deserialize_with = "equalizer::read_dismissed")]
+    dismissed_headphones: Vec<String>,
 }
 
 impl Default for Equalizer {
@@ -711,6 +716,8 @@ impl Default for Equalizer {
             bass: 0.,
             treble: 0.,
             rules: Vec::new(),
+            headphones: Vec::new(),
+            dismissed_headphones: Vec::new(),
         }
     }
 }

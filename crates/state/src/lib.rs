@@ -90,7 +90,7 @@ pub use downloads::{
 };
 pub use drm::{CdmState, Drm};
 pub use effects::Effects;
-pub use equalizer::{DeviceRule, Equalizer, RuleDevice, Sound};
+pub use equalizer::{DeviceRule, Equalizer, Fetch, RuleDevice, Sound, Worn};
 pub use folder::FolderShuffle;
 pub use friends::{Friends, FriendsWatch};
 pub use genre::{BrowsePage, GenreDetails, Genres};
@@ -106,6 +106,7 @@ pub use listening::{
     CODE_LENGTH as SESSION_CODE_LENGTH, Held, Listening, Member as RoomMember, Room,
 };
 pub use logging::log_file;
+pub use logic::headphones::{Headphones, Model as HeadphoneModel};
 pub use logic::live::ListenMode;
 pub use logic::taste::{Side, Taste};
 pub use lyrics::{Lyrics, LyricsState};
