@@ -17,7 +17,7 @@
 //! Art with no colour leaves no tint and the stage stays neutral. `painted` eases the colours on
 //! screen toward those, so a cover change washes in rather than cuts.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{App, Context, EventEmitter, Hsla, Pixels, Render, Rgba, Task, Window, div, px};
@@ -64,6 +64,7 @@ const DRIFT_TICKS: u32 = 12;
 /// How many ticks pass between frames while the colours still wash onto a new cover, which makes
 /// 30 Hz. The wash moves far faster than the drift and steps visibly at the drift's pace.
 const WASH_TICKS: u32 = 4;
+const LONGEST_DRIFT: Duration = Duration::from_millis(500);
 /// How close every channel of the painted colours has to sit to its target before the wash
 /// counts as done.
 const SETTLED: f32 = 1. / 255.;
@@ -265,7 +266,7 @@ impl Ambient {
         match drifting {
             true => {
                 if let Some(drifted) = self.drifted {
-                    self.drift += now.duration_since(drifted).as_secs_f32();
+                    self.drift += now.duration_since(drifted).min(LONGEST_DRIFT).as_secs_f32();
                 }
                 self.drifted = Some(now);
             }
@@ -289,17 +290,16 @@ impl Ambient {
         let handle = window.window_handle();
         self.pacing = Some(cx.spawn(async move |this, cx| {
             timer.await;
-            if this
-                .update(cx, |this, cx| {
-                    this.pacing = None;
-                    cx.notify();
-                })
-                .is_err()
-            {
-                return;
-            }
             handle
-                .update(cx, |_, window, _| window.on_next_frame(|_, _| {}))
+                .update(cx, |_, window, cx| {
+                    super::animation::on_beat(window, cx, move |_, cx| {
+                        this.update(cx, |this, cx| {
+                            this.pacing = None;
+                            cx.notify();
+                        })
+                        .ok();
+                    });
+                })
                 .ok();
         }));
     }

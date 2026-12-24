@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 
 use gpui::{
-    App, Context, EntityId, Hsla, Pixels, SpringConfig, SpringState, Subscription, Task, Window,
-    div,
+    App, Context, EntityId, Hsla, Pixels, SpringConfig, SpringState, Subscription, Window, div,
 };
 use music::{Listening, Spectrum};
 use state::Sonora;
 use ui::{Levels, Visualizer, VisualizerStyle};
+
+use crate::shared::animation::{on_beat, unseen};
 
 /// How long the drawn levels take to close 63% of the gap to the analyzer's. A time constant
 /// rather than a share per frame, so the motion is the same on a 60 Hz and a 144 Hz display
@@ -53,8 +54,6 @@ struct State {
     beat: Option<Instant>,
     /// When the view was last asked to redraw.
     drawn: Option<Instant>,
-    /// Owns the next update without retaining a hidden or dropped visualizer.
-    pacing: Option<Task<()>>,
     /// Waits for the window to become visible so rendering can resume the updates.
     visibility: Option<Subscription>,
     /// The view that draws the spectrum alone, which a step that only moves the levels redraws
@@ -64,8 +63,8 @@ struct State {
     presence: SpringState,
 }
 
-/// Eases the analyzer levels at most 120 times a second and redraws only when they move.
-/// Its timer keeps the update rate independent of frames that GPUI chooses not to draw.
+/// Eases the analyzer levels on the shared beat of decorative motion and redraws only when they
+/// move.
 #[derive(Clone, Default)]
 pub struct VisualizerDrive {
     state: Rc<RefCell<State>>,
@@ -91,19 +90,38 @@ impl VisualizerDrive {
 
     /// Call from each render that shows the visualizer. A paused spectrum stops updating
     /// once it settles and resumes when playback does.
-    pub fn show(&self, watch: EntityId, spectrum: Spectrum, playing: bool, window: &mut Window) {
+    pub fn show(
+        &self,
+        watch: EntityId,
+        spectrum: Spectrum,
+        playing: bool,
+        window: &mut Window,
+        cx: &App,
+    ) {
         let mut state = self.state.borrow_mut();
         state.visible = true;
         state.playing = playing;
         state.seen = Some(Instant::now());
+        let weak = Rc::downgrade(&self.state);
         state.visibility.get_or_insert_with(|| {
             window.observe_window_visibility(move |visibility, _, cx| {
-                if visibility.is_visible() {
-                    cx.notify(watch);
+                let Some(state) = weak.upgrade() else {
+                    return;
+                };
+                match visibility.is_visible() {
+                    true => {
+                        state.borrow_mut().seen = Some(Instant::now());
+                        cx.notify(watch);
+                    }
+                    false => state.borrow_mut().listening = None,
                 }
             })
         });
-        if !window.is_visible() || (state.resting && !playing) {
+        if unseen(window, cx) {
+            state.listening = None;
+            return;
+        }
+        if state.resting && !playing {
             return;
         }
         state.resting = false;
@@ -163,16 +181,14 @@ impl VisualizerDrive {
             let gone = state
                 .seen
                 .is_none_or(|seen| now.duration_since(seen) > HEARTBEAT + STALL);
-            // A covered window draws nothing, so the updates stop until it shows again and its
-            // visibility observer has the owner draw.
-            if gone || !window.is_visible() {
+            if gone {
                 state.armed = false;
                 state.listening = None;
-                state.pacing = None;
-                if gone {
-                    state.presence = HIDDEN;
-                }
+                state.presence = HIDDEN;
                 return;
+            }
+            if state.visible && state.listening.is_none() {
+                state.listening = Some(state.spectrum.listen());
             }
             let since = state
                 .beat
@@ -198,7 +214,6 @@ impl VisualizerDrive {
             if !state.visible && state.presence == HIDDEN {
                 state.armed = false;
                 state.listening = None;
-                state.pacing = None;
                 drop(state);
                 // The owner draws once more, to drop a visualizer that has sunk.
                 cx.notify(watch);
@@ -227,7 +242,6 @@ impl VisualizerDrive {
                 state.armed = false;
                 state.resting = true;
                 state.listening = None;
-                state.pacing = None;
                 return;
             }
             let redraw = left
@@ -254,21 +268,13 @@ impl VisualizerDrive {
             if let Some(second) = second {
                 cx.notify(second);
             }
-            // Arm the platform frame source as well as dirtying the view.
-            window.on_next_frame(|_, _| {});
         }
         let weak = Rc::downgrade(&self.state);
-        let handle = window.window_handle();
-        let timer = super::animation::next(1, cx);
-        self.state.borrow_mut().pacing = Some(cx.spawn(async move |cx| {
-            timer.await;
-            let Some(state) = weak.upgrade() else {
-                return;
-            };
-            handle
-                .update(cx, |_, window, cx| Self { state }.step(watch, window, cx))
-                .ok();
-        }));
+        on_beat(window, cx, move |window, cx| {
+            if let Some(state) = weak.upgrade() {
+                Self { state }.step(watch, window, cx);
+            }
+        });
     }
 }
 

@@ -17,6 +17,7 @@ use ui::{ActiveTheme as _, SelectLeft, SelectRight, Spun, VINYL_WIDTH, Vinyl, co
 use super::matching::Hearing;
 use super::platter::{Platter, swept};
 use super::toolbar::holds;
+use crate::shared::animation::Follow;
 
 const SIZE: Pixels = px(200.);
 const LEAST: f32 = 0.18;
@@ -34,6 +35,7 @@ pub(super) struct Turntable {
     art: Option<Art>,
     drawn: Option<Instant>,
     arm: f32,
+    following: Follow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,6 +82,7 @@ impl Turntable {
             art: None,
             drawn: None,
             arm: 0.,
+            following: Follow::default(),
         }
     }
 
@@ -211,8 +214,10 @@ impl Turntable {
         };
         let moving = tapping || self.platter.moving() || self.arm != goal;
         self.drawn = moving.then_some(now);
-        if moving {
-            window.request_animation_frame();
+        match moving {
+            true if self.grip.is_some() => window.request_animation_frame(),
+            true => self.following.next(cx.entity_id(), window, cx),
+            false => {}
         }
     }
 
@@ -376,10 +381,12 @@ mod tests {
     struct Page {
         turntable: Entity<Turntable>,
         other: FocusHandle,
+        renders: usize,
     }
 
     impl Render for Page {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
             div()
                 .size_full()
                 .key_context(input::WORKSPACE_CONTEXT)
@@ -397,6 +404,7 @@ mod tests {
         let (page, cx) = cx.add_window_view(|window, cx| Page {
             turntable: cx.new(|cx| Turntable::new(window, cx)),
             other: cx.focus_handle(),
+            renders: 0,
         });
         let heard = Heard::default();
         let turntable = page.read_with(cx, |page, _| page.turntable.clone());
@@ -521,5 +529,41 @@ mod tests {
             cx.run_until_parked();
         }
         assert_eq!(last(&heard), Some(Touch::Released));
+    }
+
+    fn frames(page: &Entity<Page>, refreshes: usize, cx: &mut VisualTestContext) -> usize {
+        let before = page.read_with(cx, |page, _| page.renders);
+        for _ in 0..refreshes {
+            std::thread::sleep(Duration::from_millis(3));
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+        page.read_with(cx, |page, _| page.renders) - before
+    }
+
+    #[gpui::test]
+    fn a_turning_record_draws_on_the_beat_and_a_stopped_one_not_at_all(cx: &mut TestAppContext) {
+        let (page, _, cx) = page(cx);
+        let started = Instant::now();
+        let turning = frames(&page, 150, cx);
+        let most = started.elapsed().as_secs_f64() * 66.;
+        assert!(turning > 10 && turning as f64 <= most, "{turning} frames");
+
+        press(cx, 60., 0.);
+        frames(&page, 20, cx);
+        assert_eq!(
+            frames(&page, 40, cx),
+            0,
+            "a held record moves with the hand"
+        );
+        cx.simulate_mouse_up(spot(60., 0.), MouseButton::Left, Modifiers::default());
+        assert!(frames(&page, 60, cx) > 3);
+
+        let turntable = page.read_with(cx, |page, _| page.turntable.clone());
+        turntable.update(cx, |turntable, cx| {
+            turntable.follow(Hearing::Nothing, None, cx)
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        frames(&page, 500, cx);
+        assert_eq!(frames(&page, 60, cx), 0, "silence stops the record");
     }
 }

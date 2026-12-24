@@ -1994,7 +1994,7 @@ impl Render for FullscreenView {
                     PlaybackState::Playing | PlaybackState::Loading
                 );
                 self.visualizer
-                    .show(cx.entity_id(), spectrum, playing, window)
+                    .show(cx.entity_id(), spectrum, playing, window, cx)
             }
             None => self.visualizer.hide(cx.entity_id(), window),
         }

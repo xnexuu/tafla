@@ -2,7 +2,9 @@ use std::time::{Duration, Instant};
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, EventEmitter, Pixels, Render, Task, Window, div};
+use gpui::{
+    AnyWindowHandle, App, Context, Entity, EventEmitter, Pixels, Render, Task, Window, div,
+};
 use i18n::t;
 use music::Level;
 use music::equalizer::{
@@ -16,6 +18,7 @@ use ui::{
 };
 
 use super::rows::{NEW_FILTER, figure};
+use crate::shared::animation::Follow;
 
 /// The graph's frequency axis in hertz, the band people hear.
 const GRAPH_FREQUENCIES: (f64, f64) = (20., 20_000.);
@@ -521,6 +524,8 @@ pub(super) struct EqualizerSpectrum {
     since: Option<Instant>,
     /// The wait for the next redraw between reads, while one is due.
     frame: Option<Task<()>>,
+    shown_in: Option<AnyWindowHandle>,
+    following: Follow,
 }
 
 impl EqualizerSpectrum {
@@ -531,7 +536,7 @@ impl EqualizerSpectrum {
                 this.from = this.shown(cx);
                 this.arrived = Instant::now();
                 this.levels = levels.to_vec();
-                cx.notify();
+                this.following.soon(cx.entity_id(), this.shown_in, cx);
             }
         })
         .detach();
@@ -542,6 +547,8 @@ impl EqualizerSpectrum {
             arrived: Instant::now(),
             since: None,
             frame: None,
+            shown_in: None,
+            following: Follow::default(),
         }
     }
 
@@ -599,7 +606,8 @@ impl EqualizerSpectrum {
 /// in, a gain that climbs from below the plot's floor to none, so it rises from the bottom rather
 /// than appearing at once.
 impl Render for EqualizerSpectrum {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.shown_in = Some(window.window_handle());
         let rise = match self.levels.is_empty() {
             true => {
                 self.since = None;

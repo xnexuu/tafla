@@ -6,6 +6,8 @@ mod app_icon;
 #[macro_use]
 mod assets;
 mod console;
+#[cfg(windows)]
+mod covered;
 mod dock;
 #[cfg(target_os = "macos")]
 mod gestures;
@@ -187,6 +189,8 @@ fn main() -> ExitCode {
         state::init(cx, io, database, providers, local_provider, lyrics);
         #[cfg(target_os = "windows")]
         state::install_rounded_window_hook(set_corner_preference, cx);
+        #[cfg(target_os = "windows")]
+        views::install_covered_check(covered::covered, cx);
         #[cfg(target_os = "macos")]
         state::install_rounded_window_hook(set_toolbar_style, cx);
         let startup = Sonora::global(cx).settings.read(cx).startup().to_owned();

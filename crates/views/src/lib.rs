@@ -25,6 +25,7 @@ pub use screens::settings::SettingsView;
 use screens::song::SongView;
 use screens::user::UserView;
 use shared::adaptive::Adaptive;
+pub use shared::animation::install_covered_check;
 use shells::fullscreen::FullscreenView;
 #[cfg(windows)]
 pub use tray_menu::{TrayChoice, TrayMenu};

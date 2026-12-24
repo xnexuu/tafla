@@ -1,11 +1,15 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Entity, FontWeight, Render, SharedString, Window, div, svg};
+use gpui::{
+    AnyElement, AnyWindowHandle, App, Context, Entity, FontWeight, Render, SharedString, Window,
+    div, svg,
+};
 use i18n::t;
 use state::{Change, Equalizer, FLOAT_BITS, OutputLevel, Signal};
 use ui::{ActiveTheme as _, Button, Label, LevelMeter, Perch, Text, Tipped as _};
 
 use super::rows::figure;
+use crate::shared::animation::Follow;
 
 /// Below this an overload rounds to no tenth of a decibel at all.
 const SLIGHT_OVERLOAD: f64 = 0.05;
@@ -31,6 +35,8 @@ pub(super) struct OutputMeter {
     /// The status's verdict and tooltip as last spelled out, with the status and the language
     /// they were spelled for, so the meter's reads redraw the strip without formatting them again.
     said: Option<(Status, i18n::Language, Said)>,
+    shown_in: Option<AnyWindowHandle>,
+    following: Follow,
 }
 
 /// The status's short verdict and the tooltip that lists every change.
@@ -82,7 +88,10 @@ impl OutputMeter {
         cx: &mut Context<Self>,
     ) -> Self {
         let level = equalizer.read(cx).output_level();
-        cx.observe(&level, |_, _, cx| cx.notify()).detach();
+        cx.observe(&level, |this, _, cx| {
+            this.following.soon(cx.entity_id(), this.shown_in, cx)
+        })
+        .detach();
         cx.observe(&equalizer, |this, _, cx| {
             let warning = this.warning(cx);
             if warning != this.warning {
@@ -105,6 +114,8 @@ impl OutputMeter {
             status: status(signal.read(cx)),
             warning: None,
             said: None,
+            shown_in: None,
+            following: Follow::default(),
         };
         meter.warning = meter.warning(cx);
         meter
@@ -174,7 +185,8 @@ impl OutputMeter {
 }
 
 impl Render for OutputMeter {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.shown_in = Some(window.window_handle());
         let theme = *cx.theme();
         let level = self.level.read(cx);
         let size = theme.text(Text::Small);
