@@ -310,6 +310,10 @@ impl Session {
         &self.state
     }
 
+    pub(crate) fn signing_in(&self) -> bool {
+        self.window.is_some()
+    }
+
     pub(crate) fn has_account(&self, kind: &str) -> bool {
         self.providers
             .iter()

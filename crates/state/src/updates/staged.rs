@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
@@ -20,17 +20,27 @@ pub(super) struct Staged {
     /// Set by the launch that starts the swap, so the one after can tell it did not take.
     #[serde(default)]
     pub tried: bool,
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 impl Staged {
     pub fn read() -> Option<Self> {
-        let bytes = std::fs::read(folder()?.join(MANIFEST)).ok()?;
+        Self::read_in(&folder()?)
+    }
+
+    pub fn read_in(folder: &Path) -> Option<Self> {
+        let bytes = std::fs::read(folder.join(MANIFEST)).ok()?;
         serde_json::from_slice(&bytes).ok()
     }
 
     pub fn write(&self) -> Result<()> {
         let folder = folder().context("there is no cache folder to stage the update in")?;
-        std::fs::create_dir_all(&folder).context("cannot make the update folder")?;
+        self.write_in(&folder)
+    }
+
+    pub fn write_in(&self, folder: &Path) -> Result<()> {
+        std::fs::create_dir_all(folder).context("cannot make the update folder")?;
         let bytes = serde_json::to_vec(self).context("cannot write the staged update")?;
         std::fs::write(folder.join(MANIFEST), bytes).context("cannot keep the staged update")
     }
@@ -42,14 +52,19 @@ impl Staged {
 
     /// Marks the update as tried, then puts it in place and schedules the new version to start
     /// once this process exits. The caller quits right after a success.
-    pub fn begin(mut self) -> Result<()> {
+    pub fn begin(self) -> Result<()> {
+        let folder = folder().context("there is no cache folder to stage the update in")?;
+        self.begin_in(&folder, |prepared| Install::current().swap(prepared))
+    }
+
+    pub fn begin_in(mut self, folder: &Path, swap: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
         let prepared = self
             .prepared
             .clone()
             .context("the staged update was already tried")?;
         self.tried = true;
-        self.write()?;
-        Install::current().swap(&prepared)
+        self.write_in(folder)?;
+        swap(&prepared)
     }
 
     /// Drops the prepared files but keeps the manifest as a note that this version would not go

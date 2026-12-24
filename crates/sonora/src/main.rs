@@ -111,6 +111,7 @@ fn main() -> ExitCode {
     };
     // Only the instance that owns the socket may replace Sonora, never a hand-off to one that runs.
     let quiet = (state::quiet_relaunch() || at_login) && args.is_empty();
+    let returned = state::returned_unseen() && args.is_empty();
     if state::start_staged(!args.is_empty()) {
         if quiet {
             state::mark_quiet_relaunch();
@@ -238,10 +239,15 @@ fn main() -> ExitCode {
         gestures::install(cx);
         memory::watch(cx);
 
-        let tucked = quiet && lingers && {
+        let tucked = lingers && {
             let settings = Sonora::global(cx).settings.read(cx);
-            settings.start_in_tray() && settings.tray_icon()
+            settings.tray_icon() && (returned || (quiet && settings.start_in_tray()))
         };
+        let errand = !args.is_empty();
+        Sonora::global(cx)
+            .updates
+            .clone()
+            .update(cx, |updates, cx| updates.placed(lingers, errand, cx));
         match tucked {
             true => {
                 dock::show(false);

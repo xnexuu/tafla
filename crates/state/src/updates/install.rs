@@ -114,6 +114,24 @@ impl Install {
         }
     }
 
+    pub(super) fn restarts_unseen(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        if *self == Self::Setup {
+            static UNSEEN: OnceLock<bool> = OnceLock::new();
+            return *UNSEEN.get_or_init(|| !for_everyone());
+        }
+        false
+    }
+
+    pub(super) fn swap_unseen(&self, prepared: &Path) -> Result<()> {
+        #[cfg(target_os = "windows")]
+        if *self == Self::Setup {
+            return run_installer(installer(prepared, true, false));
+        }
+        let _ = prepared;
+        anyhow::bail!("this copy of sonora cannot restart unseen")
+    }
+
     /// Prepares the downloaded asset and puts it in place at once.
     pub(super) fn apply(&self, download: tempfile::TempPath) -> Result<()> {
         let prepared = self.prepare(download)?;
@@ -205,21 +223,34 @@ fn writable(folder: &Path) -> bool {
 /// earlier install it finds first. An install for all users makes the installer ask for
 /// elevation.
 #[cfg(target_os = "windows")]
-fn setup(installer: &Path) -> Result<()> {
-    let scope = match for_everyone() {
+fn setup(prepared: &Path) -> Result<()> {
+    run_installer(installer(prepared, false, for_everyone()))
+}
+
+#[cfg(target_os = "windows")]
+fn installer(prepared: &Path, unseen: bool, everyone: bool) -> Command {
+    let shown = match unseen {
+        true => "/VERYSILENT",
+        false => "/SILENT",
+    };
+    let scope = match everyone {
         true => "/ALLUSERS",
         false => "/CURRENTUSER",
     };
-    Command::new(installer)
-        .args([
-            "/SILENT",
-            "/SUPPRESSMSGBOXES",
-            "/NORESTART",
-            scope,
-            "/relaunch=1",
-        ])
-        .spawn()
-        .context("cannot start the installer")?;
+    let mut command = Command::new(prepared);
+    command.args([
+        shown,
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        scope,
+        "/relaunch=1",
+    ]);
+    command
+}
+
+#[cfg(target_os = "windows")]
+fn run_installer(mut command: Command) -> Result<()> {
+    command.spawn().context("cannot start the installer")?;
     Ok(())
 }
 
@@ -454,5 +485,41 @@ fn remove(path: &Path) -> Result<()> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error).with_context(|| format!("cannot delete {}", path.display())),
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+
+    fn asked(unseen: bool, everyone: bool) -> Vec<String> {
+        installer(Path::new("Tafla-Setup.exe"), unseen, everyone)
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn an_unseen_install_shows_no_progress_window_and_never_asks_for_elevation() {
+        let quiet = asked(true, false);
+        assert!(quiet.contains(&"/VERYSILENT".to_owned()));
+        assert!(!quiet.contains(&"/SILENT".to_owned()));
+        assert!(quiet.contains(&"/CURRENTUSER".to_owned()));
+        assert!(quiet.contains(&"/relaunch=1".to_owned()));
+    }
+
+    #[test]
+    fn the_install_a_person_asked_for_is_as_it_was() {
+        assert_eq!(
+            asked(false, true),
+            [
+                "/SILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/ALLUSERS",
+                "/relaunch=1"
+            ]
+        );
+        assert!(asked(false, false).contains(&"/CURRENTUSER".to_owned()));
     }
 }
