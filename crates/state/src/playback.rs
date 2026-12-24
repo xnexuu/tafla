@@ -311,6 +311,13 @@ pub enum PaceBound {
 }
 
 impl PaceBound {
+    fn of(steered: &Elsewhere) -> Self {
+        match steered.ours {
+            true => Self::Together,
+            false => Self::Elsewhere,
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Soloist => "equalizer-tempo-soloist",
@@ -4414,7 +4421,7 @@ impl Playback {
             return Some(PaceBound::AppleMusic);
         }
         match self.steered(cx) {
-            Some(_) => Some(PaceBound::Elsewhere),
+            Some(steered) => Some(PaceBound::of(&steered)),
             None => self.bound_pace(),
         }
     }
@@ -6149,6 +6156,22 @@ pub(crate) mod tests {
         });
         deck.shows(TrackId::from("one"), PlaybackState::Playing);
         deck.act(|playback, _| assert_eq!(playback.pace(), 1.3));
+    }
+
+    #[test]
+    fn a_jam_on_this_computer_does_not_play_on_another_device() {
+        let steered = |ours| Elsewhere {
+            device: connect::Device {
+                id: String::new(),
+                name: String::new(),
+                kind: connect::DeviceKind::Computer,
+                volume: 1.,
+            },
+            ours,
+            state: Arc::default(),
+        };
+        assert_eq!(PaceBound::of(&steered(true)), PaceBound::Together);
+        assert_eq!(PaceBound::of(&steered(false)), PaceBound::Elsewhere);
     }
 
     #[gpui::test]
