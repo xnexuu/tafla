@@ -131,7 +131,8 @@ impl Wallpaper {
             None => this,
         };
 
-        rounded(div().absolute().inset_0().bg(ground))
+        rounded(div().absolute().inset_0())
+            .when(field.is_none(), |this| this.bg(ground))
             .when_some(self.image.clone(), |this, image| {
                 this.child(
                     img(ImageSource::Render(image))
