@@ -154,10 +154,13 @@ pub(in crate::screens::settings) fn preview(
         });
     }
     let effects = Sonora::global(cx).effects.read(cx);
+    let playback = Sonora::global(cx).playback.read(cx);
+    let retimed = effects.tempo().changes() && playback.pace_bound(cx).is_none();
     let heard: Vec<String> = effects
         .heard()
         .map(effect_name)
         .chain(effects.knob_parked().then(|| t!("equalizer-knob")))
+        .chain(retimed.then(|| t!("equalizer-tempo")))
         .map(|name| name.to_string())
         .collect();
     if !heard.is_empty() && !direct {

@@ -17,6 +17,7 @@ enum Update {
     Metadata(Metadata),
     Playback(PlaybackStatus, Time),
     Seeked(Time),
+    Rate(f64),
     Volume(f64),
     Shuffle(bool),
     Loop(LoopStatus),
@@ -72,6 +73,10 @@ impl Controls {
             PlaybackState::Idle | PlaybackState::Failed(_) => PlaybackStatus::Stopped,
         };
         self.send(Update::Playback(status, time(at)));
+    }
+
+    pub fn set_rate(&mut self, rate: f64) {
+        self.send(Update::Rate(rate));
     }
 
     pub fn seeked(&mut self, at: Duration) {
@@ -191,6 +196,7 @@ async fn apply(player: &Player, update: Update) -> mpris_server::zbus::Result<()
             player.set_playback_status(status).await
         }
         Update::Seeked(at) => player.seeked(at).await,
+        Update::Rate(rate) => player.set_rate(rate).await,
         Update::Volume(level) => player.set_volume(level).await,
         Update::Shuffle(on) => player.set_shuffle(on).await,
         Update::Loop(status) => player.set_loop_status(status).await,

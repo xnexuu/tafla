@@ -78,7 +78,7 @@ const SECTIONS: &[Section] = &[
     },
     Section {
         table: "effects",
-        comment: "The sound effects and how strong each is, from 0 to 100",
+        comment: "The sound effects and how strong each is, from 0 to 100, with speed in percent and pitch in semitones",
         open: false,
     },
     Section {
@@ -579,6 +579,23 @@ mod tests {
         assert_eq!(doses[Effect::LoFi as usize], Dose::new(true, 1.));
         assert_eq!(doses[Effect::NextDoor as usize], Dose::new(false, 0.));
         assert_eq!(read("[effects]\nlofi = 3\n").err(), Some(2));
+    }
+
+    #[test]
+    fn the_speed_is_kept_and_hand_edits_are_clamped() {
+        use music::speed::Tempo;
+
+        let mut values = Values::default();
+        assert_eq!(values.effects.2, Tempo::USUAL);
+        for tempo in [Tempo::tied(1.25), Tempo::apart(0.83, -4.5)] {
+            values.effects.2 = tempo;
+            let text = write(&values, "").unwrap();
+            assert_eq!(read(&text).unwrap().effects.2, tempo, "{text}");
+            assert!(unknown(&text).is_empty());
+        }
+        let edited = "[effects]\nspeed = 900\npitch = -40\npitch_follows_speed = false\n";
+        assert_eq!(read(edited).unwrap().effects.2, Tempo::apart(1.5, -6.));
+        assert_eq!(read("[effects]\nspeed = true\n").err(), Some(2));
     }
 
     #[test]

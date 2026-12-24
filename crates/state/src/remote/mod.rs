@@ -114,6 +114,7 @@ pub struct Remote {
     /// The position last handed to the widget. macOS runs its own clock from it, so it is not
     /// moved by the ticks that are not sent there.
     at: Duration,
+    pace: f32,
     /// When `at` was published, so the next position can be checked against steady playback.
     stamp: Instant,
     /// Set when a playing seek has landed, so the next publish hands the position over as a seek.
@@ -173,6 +174,7 @@ impl Remote {
             named: None,
             reported: None,
             at: Duration::ZERO,
+            pace: 1.,
             stamp: Instant::now(),
             landed: false,
             volume: None,
@@ -221,6 +223,10 @@ impl Remote {
             None => playback.state().clone(),
         };
         let (at, _) = playback.shown_time(cx);
+        let pace = match &steered {
+            Some(_) => 1.,
+            None => playback.pace(),
+        };
         // this runs on every position report, so this app's own track is read where it is
         // rather than copied
         let track = match steered {
@@ -288,22 +294,30 @@ impl Remote {
         }
 
         let expected = match self.reported {
-            Some(PlaybackState::Playing) => self.at.saturating_add(self.stamp.elapsed()),
+            Some(PlaybackState::Playing) => self
+                .at
+                .saturating_add(self.stamp.elapsed().mul_f32(self.pace)),
             _ => self.at,
         };
         let jumped = !moved && (landed || at.abs_diff(expected) > SEEK_SLACK);
+        let paced = pace != self.pace;
+        if paced {
+            self.pace = pace;
+            self.controls.set_rate(pace.into());
+        }
         if !moved
             && !jumped
+            && !paced
             && self.reported.as_ref() == Some(&state)
             && self.at.as_secs() == at.as_secs()
         {
             return;
         }
-        let steady = !moved && !jumped && self.reported.as_ref() == Some(&state);
+        let steady = !moved && !jumped && !paced && self.reported.as_ref() == Some(&state);
         self.reported = Some(state.clone());
 
         // macos runs the clock from what it was last told
-        if cfg!(target_os = "macos") && steady {
+        if cfg!(target_os = "macos") && steady && pace == 1. {
             return;
         }
         self.at = at;

@@ -75,7 +75,9 @@ impl EqualizerView {
     pub(super) fn categories(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let effects = Sonora::global(cx).effects.read(cx);
-        let on = effects.on_count() + usize::from(effects.knob_parked());
+        let on = effects.on_count()
+            + usize::from(effects.knob_parked())
+            + usize::from(effects.tempo().changes());
         let segments = Category::ALL.map(|category| {
             let marked = category == Category::Effects && on > 0;
             Button::new(("equalizer-category", category as usize))

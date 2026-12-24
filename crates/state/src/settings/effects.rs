@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use gpui::Context;
 use music::effects::{Dose, Doses, Effect, SILENT, TURN, TURNS};
+use music::speed::Tempo;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -10,9 +11,12 @@ use super::AppSettings;
 const WHOLE: f32 = 100.;
 const STRENGTH: &str = "_strength";
 const CIRCLING_TURN: &str = "circling_turn";
+const SPEED: &str = "speed";
+const PITCH: &str = "pitch";
+const PITCH_TIED: &str = "pitch_follows_speed";
 
 #[derive(Clone, Debug)]
-pub(super) struct Effects(pub(super) Doses, pub(super) f32);
+pub(super) struct Effects(pub(super) Doses, pub(super) f32, pub(super) Tempo);
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -23,7 +27,7 @@ enum Stored {
 
 impl Default for Effects {
     fn default() -> Self {
-        Self(SILENT, TURN)
+        Self(SILENT, TURN, Tempo::USUAL)
     }
 }
 
@@ -38,7 +42,20 @@ impl Serialize for Effects {
                 (strength_key(effect), Stored::Number(percent)),
             ]
         });
-        serializer.collect_map(doses.chain([(CIRCLING_TURN.to_owned(), Stored::Number(turn))]))
+        let rounded = |value: f32, parts: f32| (value * parts).round() / parts;
+        let tempo = self.2;
+        serializer.collect_map(doses.chain([
+            (CIRCLING_TURN.to_owned(), Stored::Number(turn)),
+            (
+                SPEED.to_owned(),
+                Stored::Number(rounded(tempo.speed() * WHOLE, 1.)),
+            ),
+            (
+                PITCH.to_owned(),
+                Stored::Number(rounded(tempo.own_pitch(), 10.)),
+            ),
+            (PITCH_TIED.to_owned(), Stored::On(tempo.is_tied())),
+        ]))
     }
 }
 
@@ -64,7 +81,22 @@ impl<'de> Deserialize<'de> for Effects {
             Some(turn) => serde_json::from_value::<f32>(turn).map_err(D::Error::custom)?,
             None => TURN,
         };
-        Ok(Self(doses, turn.clamp(*TURNS.start(), *TURNS.end())))
+        let usual = Tempo::USUAL;
+        let tied = match stored.remove(PITCH_TIED) {
+            Some(tied) => serde_json::from_value(tied).map_err(D::Error::custom)?,
+            None => usual.is_tied(),
+        };
+        let mut number = |key: &str, usual: f32| match stored.remove(key) {
+            Some(value) => serde_json::from_value::<f32>(value).map_err(D::Error::custom),
+            None => Ok(usual),
+        };
+        let speed = number(SPEED, usual.speed() * WHOLE)? / WHOLE;
+        let pitch = number(PITCH, usual.own_pitch())?;
+        Ok(Self(
+            doses,
+            turn.clamp(*TURNS.start(), *TURNS.end()),
+            Tempo::apart(speed, pitch).tie(tied),
+        ))
     }
 }
 
@@ -81,8 +113,12 @@ impl AppSettings {
         self.values.effects.1
     }
 
-    pub fn set_effects(&mut self, doses: &Doses, turn: f32, cx: &mut Context<Self>) {
-        self.values.effects = Effects(*doses, turn);
+    pub fn tempo(&self) -> Tempo {
+        self.values.effects.2
+    }
+
+    pub fn set_effects(&mut self, doses: &Doses, turn: f32, tempo: Tempo, cx: &mut Context<Self>) {
+        self.values.effects = Effects(*doses, turn, tempo);
         self.schedule_save(cx);
     }
 }

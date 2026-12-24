@@ -1,20 +1,31 @@
 use std::time::Duration;
 
-use gpui::{Context, Entity, Subscription, Task};
+use gpui::{Context, Entity, Subscription, Task, WeakEntity};
 use music::TrackId;
 use music::effects::{Dose, Doses, Effect, EffectsWriter};
+use music::speed::{FASTER, SLOWER, SpeedWriter, Tempo};
 
 use crate::{AppSettings, Playback, PlaybackState, Reloaded};
 
 const GLIDE_STORE: Duration = Duration::from_millis(300);
 const LINGER: Duration = Duration::from_secs(5);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TempoPick {
+    Usual,
+    Fast,
+    Slowed,
+}
+
 pub struct Effects {
     settings: Entity<AppSettings>,
     writer: EffectsWriter,
+    speed: SpeedWriter,
+    playback: Option<WeakEntity<Playback>>,
     store: Option<Task<()>>,
     hold: bool,
     parked: bool,
+    lent: Option<Dose>,
     leaving: Option<Task<()>>,
     record: Record,
     _reloaded: Subscription,
@@ -25,6 +36,10 @@ struct Record {
     track: Option<TrackId>,
     seeks: u64,
     turning: bool,
+}
+
+fn slowed_reverb() -> Dose {
+    Dose::new(true, 0.45)
 }
 
 impl Record {
@@ -51,16 +66,21 @@ impl Effects {
             this.store = None;
             this.writer.set_all(settings.read(cx).effects());
             this.writer.set_turn(settings.read(cx).circling_turn());
+            this.retime(settings.read(cx).tempo(), cx);
+            this.tell_pace(cx);
             cx.notify();
         });
         let mut writer = EffectsWriter::new(settings.read(cx).effects());
         writer.set_turn(settings.read(cx).circling_turn());
         Self {
             writer,
+            speed: SpeedWriter::new(settings.read(cx).tempo()),
+            playback: None,
             settings,
             store: None,
             hold: false,
             parked: false,
+            lent: None,
             leaving: None,
             record: Record::default(),
             _reloaded: reloaded,
@@ -69,6 +89,10 @@ impl Effects {
 
     pub(crate) fn reader(&self) -> music::Effects {
         self.writer.reader()
+    }
+
+    pub(crate) fn speed_reader(&self) -> music::Speed {
+        self.speed.reader()
     }
 
     pub fn dose(&self, effect: Effect) -> Dose {
@@ -89,6 +113,79 @@ impl Effects {
         self.doses().iter().filter(|dose| dose.on()).count()
     }
 
+    pub fn tempo(&self) -> Tempo {
+        self.speed.tempo()
+    }
+
+    pub fn untouched(&self) -> bool {
+        self.idle() && !self.tempo().changes()
+    }
+
+    pub fn set_tempo(&mut self, tempo: Tempo, cx: &mut Context<Self>) {
+        self.retime(tempo, cx);
+        self.save(cx);
+    }
+
+    pub fn glide_tempo(&mut self, tempo: Tempo, cx: &mut Context<Self>) {
+        if tempo != self.tempo() {
+            self.retime(tempo, cx);
+            self.save_later(cx);
+        }
+    }
+
+    pub fn pick_tempo(&mut self, pick: TempoPick, cx: &mut Context<Self>) {
+        let reverb = self.dose(Effect::Reverb);
+        match (pick, self.lent) {
+            (TempoPick::Slowed, None) => {
+                self.lent = Some(reverb);
+                self.writer.set(Effect::Reverb, slowed_reverb());
+            }
+            (TempoPick::Slowed, Some(_)) => self.writer.set(Effect::Reverb, slowed_reverb()),
+            (_, Some(before)) => {
+                self.lent = None;
+                if reverb == slowed_reverb() {
+                    self.writer.set(Effect::Reverb, before);
+                }
+            }
+            (_, None) => {}
+        }
+        let tempo = match pick {
+            TempoPick::Usual => self.tempo().plain(),
+            TempoPick::Fast => Tempo::tied(FASTER),
+            TempoPick::Slowed => Tempo::tied(SLOWER),
+        };
+        self.set_tempo(tempo, cx);
+    }
+
+    pub fn picked_tempo(&self) -> Option<TempoPick> {
+        let tempo = self.tempo();
+        match tempo.changes() {
+            false => Some(TempoPick::Usual),
+            true if tempo.is_tied() && tempo.speed() == FASTER => Some(TempoPick::Fast),
+            true if tempo.is_tied()
+                && tempo.speed() == SLOWER
+                && self.dose(Effect::Reverb).heard() =>
+            {
+                Some(TempoPick::Slowed)
+            }
+            true => None,
+        }
+    }
+
+    fn retime(&mut self, tempo: Tempo, cx: &mut Context<Self>) {
+        self.speed.set(tempo);
+        if let Some(playback) = self.playback.as_ref().and_then(WeakEntity::upgrade) {
+            self.speed.hold(playback.read(cx).in_company());
+            playback.update(cx, |playback, _| playback.keep_pace(tempo.speed()));
+        }
+    }
+
+    fn tell_pace(&self, cx: &mut Context<Self>) {
+        if let Some(playback) = self.playback.as_ref().and_then(WeakEntity::upgrade) {
+            playback.update(cx, |playback, cx| playback.settle_pace(cx));
+        }
+    }
+
     pub fn engaged(&self) -> bool {
         self.writer.engaged()
     }
@@ -100,14 +197,22 @@ impl Effects {
     pub fn turn_all_off(&mut self, cx: &mut Context<Self>) {
         let off = self.doses().map(|dose| Dose::new(false, dose.strength()));
         self.writer.set_all(off);
-        self.save(cx);
+        self.lent = None;
+        self.set_tempo(self.tempo().plain(), cx);
         self.centre_knob(cx);
         self.release_deck(cx);
     }
 
     pub(crate) fn follow(&mut self, playback: &Entity<Playback>, cx: &mut Context<Self>) {
         self.record = Record::of(playback.read(cx));
+        self.playback = Some(playback.downgrade());
+        self.retime(self.tempo(), cx);
         cx.observe(playback, |this, playback, cx| {
+            let together = playback.read(cx).in_company();
+            if together != this.speed.held() {
+                this.speed.hold(together);
+                cx.notify();
+            }
             let record = Record::of(playback.read(cx));
             this.put_on(record, cx);
         })
@@ -223,8 +328,14 @@ impl Effects {
         self.save(cx);
     }
 
-    pub fn take(&mut self, carried: &[(Effect, f32)], turn: Option<f32>, cx: &mut Context<Self>) {
-        if carried.is_empty() {
+    pub fn take(
+        &mut self,
+        carried: &[(Effect, f32)],
+        turn: Option<f32>,
+        tempo: Option<Tempo>,
+        cx: &mut Context<Self>,
+    ) {
+        if carried.is_empty() && tempo.is_none() {
             return;
         }
         for &(effect, strength) in carried {
@@ -232,6 +343,9 @@ impl Effects {
         }
         if let Some(turn) = turn {
             self.writer.set_turn(turn);
+        }
+        if let Some(tempo) = tempo {
+            self.retime(tempo, cx);
         }
         self.save(cx);
     }
@@ -268,18 +382,84 @@ impl Effects {
 
     fn save(&mut self, cx: &mut Context<Self>) {
         self.store = None;
-        let (doses, turn) = (*self.writer.doses(), self.writer.turn());
-        self.settings
-            .update(cx, |settings, cx| settings.set_effects(&doses, turn, cx));
+        let (doses, turn, tempo) = (*self.writer.doses(), self.writer.turn(), self.tempo());
+        self.settings.update(cx, |settings, cx| {
+            settings.set_effects(&doses, turn, tempo, cx)
+        });
+        self.tell_pace(cx);
         cx.notify();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use gpui::{AppContext as _, TestAppContext};
     use music::effects::SILENT;
 
     use super::*;
+    use crate::playback::tests::Deck;
+
+    #[gpui::test]
+    fn the_reverb_of_a_slowed_song_goes_back_to_how_it_was(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let effects = cx.new(|cx| Effects::new(settings.clone(), cx));
+        effects.update(cx, |effects, cx| {
+            let before = effects.dose(Effect::Reverb);
+            assert_eq!(effects.picked_tempo(), Some(TempoPick::Usual));
+            effects.pick_tempo(TempoPick::Slowed, cx);
+            effects.pick_tempo(TempoPick::Slowed, cx);
+            assert_eq!(effects.picked_tempo(), Some(TempoPick::Slowed));
+            assert!(effects.dose(Effect::Reverb).heard());
+            assert_eq!(effects.tempo(), Tempo::tied(SLOWER));
+            effects.pick_tempo(TempoPick::Fast, cx);
+            assert_eq!(effects.picked_tempo(), Some(TempoPick::Fast));
+            assert_eq!(effects.dose(Effect::Reverb), before);
+
+            effects.pick_tempo(TempoPick::Slowed, cx);
+            let own = Dose::new(true, 0.9);
+            effects.glide_strength(Effect::Reverb, own.strength(), cx);
+            effects.pick_tempo(TempoPick::Usual, cx);
+            assert_eq!(effects.dose(Effect::Reverb), own);
+            assert!(!effects.untouched());
+
+            effects.pick_tempo(TempoPick::Slowed, cx);
+            effects.turn_all_off(cx);
+            assert!(effects.untouched());
+        });
+        let kept = cx.read_entity(&settings, |settings, _| settings.tempo());
+        assert_eq!(kept, Tempo::USUAL);
+    }
+
+    #[gpui::test]
+    fn a_speed_set_among_others_waits_until_they_leave(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["one", "two"], cx);
+        let (_, settings) = deck.owners();
+        let playback = deck.playback.clone();
+        let effects = deck.cx.new(|cx| Effects::new(settings, cx));
+        let heard = |cx: &mut TestAppContext| {
+            let pace = cx.read_entity(&playback, |playback, _| playback.pace());
+            let sped = cx.read_entity(&effects, |effects, _| effects.speed_reader().engaged());
+            (pace, sped)
+        };
+        let together = |on: bool, cx: &mut TestAppContext| {
+            playback.update(cx, |playback, cx| playback.keep_together(on, cx));
+            cx.run_until_parked();
+        };
+        effects.update(deck.cx, |effects, cx| effects.follow(&playback, cx));
+        effects.update(deck.cx, |effects, cx| {
+            effects.set_tempo(Tempo::tied(1.25), cx)
+        });
+        assert_eq!(heard(deck.cx), (1.25, true));
+        together(true, deck.cx);
+        assert_eq!(heard(deck.cx), (1., false));
+        effects.update(deck.cx, |effects, cx| {
+            effects.set_tempo(Tempo::tied(0.8), cx)
+        });
+        assert_eq!(heard(deck.cx), (1., false));
+        together(false, deck.cx);
+        assert_eq!(heard(deck.cx), (0.8, true));
+    }
 
     #[test]
     fn a_pause_a_seek_and_another_song_take_the_hand_off_the_record() {
