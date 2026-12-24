@@ -99,7 +99,7 @@ impl Shown {
             );
         }
         if let Some(note) = note(self.wait, self.kind, self.soloist) {
-            menu = menu.item(line("transition-note", i18n::lookup(note, None)));
+            menu = menu.item(line("transition-note", i18n::lookup(brief(note), None)));
         }
         if self.account {
             menu = menu.item(line("transition-account", t!("transition-account-short")));
@@ -111,6 +111,14 @@ impl Shown {
             );
         }
         menu
+    }
+}
+
+fn brief(note: &'static str) -> &'static str {
+    match note {
+        "settings-transition-mix-soloist" => "transition-mix-soloist-short",
+        "settings-transition-mix-own" => "transition-mix-own-short",
+        _ => note,
     }
 }
 

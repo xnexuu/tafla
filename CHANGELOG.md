@@ -70,6 +70,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The transitions button opens cards with pictures and a slider for the length.
 - Tafla looks for a new version every hour instead of every six.
 - On Windows, Tafla resting in the tray updates itself and stays in the tray. If the new version
   does not start well, the earlier one comes back.
