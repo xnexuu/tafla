@@ -275,6 +275,10 @@ impl Ambient {
         self.drift
     }
 
+    fn awaits_step(&self, drifting: bool) -> bool {
+        drifting && !self.washing && self.pacing.is_some()
+    }
+
     /// Schedules the next drift update without keeping display callbacks pending between updates.
     /// It comes at the wash's pace while the colours still ease and at the drift's once they
     /// settle, so `wash` has to run first in a frame.
@@ -412,6 +416,7 @@ impl Render for Ambient {
         // washes in. A preview drifts whatever plays, to show what the setting does.
         let drifting = animates && (self.playing || self.framed.is_some());
         let elapsed = match animates {
+            true if self.awaits_step(drifting) => self.drift,
             true => {
                 match drifting || self.washing {
                     true => self.pace(window, cx),
@@ -638,6 +643,31 @@ mod tests {
         }
         assert!(colors[1].l > colors[0].l, "highlight lifts");
         assert!(colors[3].l < colors[0].l, "shadow sinks");
+    }
+
+    #[test]
+    fn a_redraw_between_two_drift_steps_leaves_the_field_where_it_is() {
+        let mut field = Ambient {
+            drift: 4.,
+            drifted: Some(Instant::now()),
+            playing: true,
+            still: false,
+            stepped: Instant::now(),
+            painted: None,
+            washing: false,
+            pacing: Some(Task::ready(())),
+            fullscreen: false,
+            framed: None,
+        };
+        assert!(field.awaits_step(true));
+        assert!(!field.awaits_step(false), "a paused field stands still");
+
+        field.washing = true;
+        assert!(!field.awaits_step(true), "a wash keeps its own pace");
+
+        field.washing = false;
+        field.pacing = None;
+        assert!(!field.awaits_step(true), "a due step moves the field on");
     }
 
     #[test]
