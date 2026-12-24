@@ -39,7 +39,7 @@ const KEPT_CHUNKS: usize = 16;
 const POLL: Duration = Duration::from_secs(6 * 60 * 60);
 /// How long a look waits on GitHub before it counts as failed, so a stalled connection never
 /// leaves a check loading.
-const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
 const STALLED: Duration = Duration::from_secs(30);
 const ATTEMPTS: u32 = 4;
 const BREATHER: Duration = Duration::from_secs(3);
@@ -882,7 +882,7 @@ fn wanted(channel: Channel, offered: &str) -> bool {
 
 /// Splits a version into its release numbers and, for a nightly label such as
 /// `0.44.2-nightly.20261026`, the date it was built. A stable version has 0 for the date.
-fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
+pub(crate) fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
     let (core, rest) = version
         .trim()
         .split_once(['-', '+'])

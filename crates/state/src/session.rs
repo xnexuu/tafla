@@ -303,6 +303,12 @@ impl Session {
         &self.state
     }
 
+    pub(crate) fn has_account(&self, kind: &str) -> bool {
+        self.providers
+            .iter()
+            .any(|provider| provider.kind() == kind && provider.stored())
+    }
+
     /// The signed-in account that can use a matching Soloist pairing.
     pub(crate) fn soloist_account(&self) -> Option<&str> {
         match &self.state {
