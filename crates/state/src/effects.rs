@@ -142,12 +142,8 @@ impl Effects {
             .lent
             .or_else(|| unnoted.then(|| SILENT[Effect::Reverb as usize]));
         match (pick, lent) {
-            (TempoPick::Slowed, None) => {
-                self.lent = Some(reverb);
-                self.writer.set(Effect::Reverb, slowed_reverb());
-            }
-            (TempoPick::Slowed, Some(_)) => {
-                self.lent = lent;
+            (TempoPick::Slowed, _) => {
+                self.lent = lent.filter(|_| reverb == slowed_reverb()).or(Some(reverb));
                 self.writer.set(Effect::Reverb, slowed_reverb());
             }
             (_, Some(before)) => {
@@ -331,7 +327,14 @@ impl Effects {
         }
     }
 
+    fn keep_own(&mut self, effect: Effect) {
+        if effect == Effect::Reverb {
+            self.lent = None;
+        }
+    }
+
     pub fn set_on(&mut self, effect: Effect, on: bool, cx: &mut Context<Self>) {
+        self.keep_own(effect);
         let strength = self.dose(effect).strength();
         self.writer.set(effect, Dose::new(on, strength));
         self.save(cx);
@@ -348,6 +351,7 @@ impl Effects {
             return;
         }
         for &(effect, strength) in carried {
+            self.keep_own(effect);
             self.writer.set(effect, Dose::new(true, strength));
         }
         if let Some(turn) = turn {
@@ -365,6 +369,7 @@ impl Effects {
         if glided == dose {
             return;
         }
+        self.keep_own(effect);
         self.writer.set(effect, glided);
         self.save_later(cx);
     }
@@ -471,6 +476,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[gpui::test]
+    fn a_reverb_set_by_hand_outlives_what_a_slowed_song_remembered(cx: &mut TestAppContext) {
+        type Set = fn(&mut Effects, &mut Context<Effects>);
+        let sets: [Set; 3] = [
+            |effects, cx| effects.glide_strength(Effect::Reverb, 0.7, cx),
+            |effects, cx| {
+                effects.set_on(Effect::Reverb, false, cx);
+                effects.set_on(Effect::Reverb, true, cx);
+            },
+            |effects, cx| effects.take(&[(Effect::Reverb, 0.6)], None, None, cx),
+        ];
+        let root = tempfile::tempdir().unwrap();
+        for set in sets {
+            for slowed_again in [true, false] {
+                let settings = cx.new(|_| AppSettings::scratch(root.path()));
+                let first = cx.new(|cx| Effects::new(settings.clone(), cx));
+                let own = first.update(cx, |effects, cx| {
+                    effects.pick_tempo(TempoPick::Slowed, cx);
+                    effects.set_tempo(Tempo::USUAL, cx);
+                    set(effects, cx);
+                    effects.save(cx);
+                    effects.dose(Effect::Reverb)
+                });
+                assert!(own.on());
+                let restarted = cx.new(|cx| Effects::new(settings, cx));
+                restarted.update(cx, |effects, cx| {
+                    if slowed_again {
+                        effects.pick_tempo(TempoPick::Slowed, cx);
+                    }
+                    effects.pick_tempo(TempoPick::Usual, cx);
+                    assert_eq!(effects.dose(Effect::Reverb), own);
+                });
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_stale_note_gives_way_to_the_reverb_that_is_on(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let effects = cx.new(|cx| Effects::new(settings, cx));
+        effects.update(cx, |effects, cx| {
+            let own = Dose::new(true, 0.7);
+            effects.lent = Some(Dose::new(false, 0.4));
+            effects.writer.set(Effect::Reverb, own);
+            effects.pick_tempo(TempoPick::Slowed, cx);
+            effects.pick_tempo(TempoPick::Usual, cx);
+            assert_eq!(effects.dose(Effect::Reverb), own);
+        });
     }
 
     #[gpui::test]
