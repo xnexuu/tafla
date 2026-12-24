@@ -14,7 +14,7 @@ Relative HTTP paths use Spotify’s regional API host. Search and Lyrics send `a
 | Connect player commands | `POST /connect-state/v1/player/command/from/{from}/to/{to}` | Sends playback and queue commands as gzipped JSON. Forward queue jumps name the target in `skip_next`. History jumps use `play` with the selected track and its context when available. |
 | Connect transfer | `POST /connect-state/v1/connect/transfer/from/{from}/to/{to}` | Moves playback between devices. |
 | Friend activity | `POST /listening-activity/v1/feed` | Reads what followed people are playing now. Not yet checked against a live account. |
-| Following people | `POST /socialgraph/v2/following?format=json` | Follows one person, named in `target_uris`. `DELETE` with the same body unfollows them. The route Spotify's Android app uses. Not yet checked against a live account. |
+| Following people | `POST /socialgraph/v2/following?format=json` | Follows one person, named in `target_uris`. `DELETE` with the same body unfollows them. The route Spotify's Android app uses. A lost answer, or one that says the opposite, is checked against the profile. Not yet checked against a live account. |
 | Friend activity | `GET /presence-view/v1/buddylist` | Fills in people the live feed leaves out. It names only a few, often days late. |
 
 History jumps require a collection and an occurrence ID. Manually queued

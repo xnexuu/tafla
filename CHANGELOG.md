@@ -61,7 +61,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   every sound. The chosen model's correction is downloaded from AutoEq.
 - Crossfade or DJ-mix songs, set in settings or the player bar.
 - Make sped up and slowed + reverb versions of any song.
-- Follow and unfollow people on Spotify from their profile or friend activity.
+- Follow and unfollow people on Spotify from their profile or friend activity. This is
+  experimental and may not work.
 
 ### Changed
 
