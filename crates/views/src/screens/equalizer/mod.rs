@@ -296,6 +296,15 @@ impl EqualizerView {
             cx.on_blur(&focus, window, move |this, _, cx| this.commit(field, cx))
                 .detach();
         }
+        cx.observe_window_visibility(window, |this, visibility, _, cx| {
+            if this.watch.is_some() {
+                this.watch = Some(match visibility.is_visible() {
+                    true => this.signal.update(cx, |signal, cx| signal.watch(cx)),
+                    false => Task::ready(()),
+                });
+            }
+        })
+        .detach();
         view.watch_hold(window, cx);
         view.show_curve(cx);
         view.drawn = Some(view.drawing(cx));
