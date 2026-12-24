@@ -56,9 +56,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Two more icon packs, the filled Material and the thin Phosphor.
 - Choose how strongly the cover colours the background.
 - See important messages in Tafla, such as news of a Spotify outage.
+- Pick your headphones, or accept the model Tafla recognises, and hear them corrected under
+  every sound. The chosen model's correction is downloaded from AutoEq.
 
 ### Changed
 
+- The full equalizer editor stays open until you hide it.
 - Plain lyrics you scroll yourself stay put until you press follow.
 - The mini player's heart sits beside its close button.
 - Quick search lists your library first, and the search field shows its key.

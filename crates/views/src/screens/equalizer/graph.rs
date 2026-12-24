@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyWindowHandle, App, Context, Entity, EventEmitter, Pixels, Render, Task, Window, div,
+    AnyView, AnyWindowHandle, App, Context, Entity, EventEmitter, Pixels, Render, StyleRefinement,
+    Task, Window, div,
 };
 use i18n::t;
 use music::Level;
@@ -13,8 +14,8 @@ use music::equalizer::{
 };
 use state::{Equalizer, Outputs, Signal};
 use ui::{
-    ActiveTheme as _, GraphEdit, ResponseAxes, ResponseGraph, ResponseGraphState, ResponseNode,
-    ResponsePoint, Room, ease_out_cubic,
+    ActiveTheme as _, GraphEdit, Lazy, ResponseAxes, ResponseGraph, ResponseGraphState,
+    ResponseNode, ResponsePoint, Room, ease_out_cubic,
 };
 
 use super::rows::{NEW_FILTER, figure};
@@ -431,12 +432,12 @@ impl Render for EqualizerGraph {
         let equalizer = self.equalizer.read(cx);
         let on = equalizer.enabled();
         let curve = equalizer.curve().clone();
-        let played = equalizer.played().clone();
+        let shaped = equalizer.shaped().clone();
         let rate = rate(&self.outputs, cx);
         let tone = equalizer.tone().response(rate);
         let preamp = equalizer.preamp_db();
         let (ids, selected) = (self.graph.ids.clone(), self.graph.selected);
-        let plotted = self.graph.plotted(&played, rate);
+        let plotted = self.graph.plotted(&shaped, rate);
         let nodes: Vec<_> = curve
             .filters()
             .iter()
@@ -526,6 +527,7 @@ pub(super) struct EqualizerSpectrum {
     frame: Option<Task<()>>,
     shown_in: Option<AnyWindowHandle>,
     following: Follow,
+    on_screen: bool,
 }
 
 impl EqualizerSpectrum {
@@ -533,13 +535,14 @@ impl EqualizerSpectrum {
         cx.observe(&signal, |this, signal, cx| {
             let levels = signal.read(cx).levels().unwrap_or_default();
             if this.levels != levels {
-                this.from = this.shown(cx);
-                this.arrived = Instant::now();
-                this.levels = levels.to_vec();
-                this.following.soon(cx.entity_id(), this.shown_in, cx);
+                this.hear(levels.to_vec(), cx);
             }
         })
         .detach();
+        Self::silent()
+    }
+
+    fn silent() -> Self {
         Self {
             state: ResponseGraphState::new("equalizer-spectrum"),
             levels: Vec::new(),
@@ -549,6 +552,26 @@ impl EqualizerSpectrum {
             frame: None,
             shown_in: None,
             following: Follow::default(),
+            on_screen: false,
+        }
+    }
+
+    pub(super) fn set_on_screen(&mut self, on_screen: bool) {
+        self.on_screen = on_screen;
+        if !on_screen {
+            self.frame = None;
+        }
+    }
+
+    fn hear(&mut self, levels: Vec<Level>, cx: &mut Context<Self>) {
+        self.from = match self.on_screen {
+            true => self.shown(cx),
+            false => Vec::new(),
+        };
+        self.arrived = Instant::now();
+        self.levels = levels;
+        if self.on_screen {
+            self.following.soon(cx.entity_id(), self.shown_in, cx);
         }
     }
 
@@ -643,6 +666,33 @@ impl Render for EqualizerSpectrum {
                 graph.spectrum(points, floor..=ceiling)
             })
     }
+}
+
+pub(super) fn live(spectrum: &Entity<EqualizerSpectrum>, graph: AnyView, height: Pixels) -> Lazy {
+    let layer = || {
+        StyleRefinement::default()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+    };
+    let watched = spectrum.clone();
+    let spectrum = spectrum.clone();
+    Lazy::new("equalizer-live", move |_, _| {
+        div()
+            .relative()
+            .w_full()
+            .h(height)
+            .child(spectrum.cached(layer()))
+            .child(graph.cached(layer()))
+            .into_any_element()
+    })
+    .revision(u64::from(f32::from(height).to_bits()))
+    .on_visibility(move |shown, _, cx| {
+        watched.update(cx, |spectrum, _| spectrum.set_on_screen(shown))
+    })
+    .h(height)
+    .mt_3()
 }
 
 /// How tall the graph stands in `room`, which the screen lays its view out at.
@@ -752,4 +802,96 @@ fn lift(kind: Kind) -> f64 {
 
 fn plotted_db(db: f64) -> f32 {
     (db as f32).max(gain_floor())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui::{ScrollHandle, TestAppContext, VisualTestContext, point, px};
+
+    use super::*;
+
+    struct Page {
+        spectrum: Entity<EqualizerSpectrum>,
+        graph: Entity<Blank>,
+        scroll: ScrollHandle,
+    }
+
+    struct Blank;
+
+    impl Render for Blank {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("page")
+                .size_full()
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(live(&self.spectrum, self.graph.clone().into(), px(200.)))
+                .child(div().flex_none().h(px(10_000.)))
+        }
+    }
+
+    fn levels(dbfs: f32) -> Vec<Level> {
+        [100., 1_000., 10_000.]
+            .map(|frequency| Level { frequency, dbfs })
+            .to_vec()
+    }
+
+    #[gpui::test]
+    fn the_spectrum_rests_while_it_is_scrolled_out_of_view(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ui::Theme::dark()));
+        let spectrum = cx.new(|_| EqualizerSpectrum::silent());
+        let drawn = Rc::new(Cell::new(0));
+        let count = drawn.clone();
+        cx.update(|cx| {
+            cx.observe(&spectrum, move |_, _| count.set(count.get() + 1))
+                .detach()
+        });
+        let shown = spectrum.clone();
+        let (page, cx) = cx.add_window_view(|_, cx| Page {
+            spectrum: shown,
+            graph: cx.new(|_| Blank),
+            scroll: ScrollHandle::new(),
+        });
+        cx.run_until_parked();
+        let scroll_to = |y: f32, cx: &mut VisualTestContext| {
+            page.update(cx, |page, cx| {
+                page.scroll.set_offset(point(px(0.), px(-y)));
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        let play = |cx: &mut VisualTestContext| {
+            let before = drawn.get();
+            for step in 0..20 {
+                spectrum.update(cx, |spectrum, cx| {
+                    spectrum.hear(levels(-60. + step as f32), cx)
+                });
+                std::thread::sleep(Duration::from_millis(20));
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+            }
+            cx.run_until_parked();
+            drawn.get() - before
+        };
+
+        assert!(spectrum.read_with(cx, |spectrum, _| spectrum.on_screen));
+        assert!(play(cx) >= 10);
+        scroll_to(5_000., cx);
+        assert!(!spectrum.read_with(cx, |spectrum, _| spectrum.on_screen));
+        play(cx);
+        assert_eq!(play(cx), 0);
+        scroll_to(0., cx);
+        assert!(spectrum.read_with(cx, |spectrum, _| spectrum.on_screen));
+        assert!(play(cx) >= 10);
+    }
 }

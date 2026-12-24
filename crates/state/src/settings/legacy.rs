@@ -42,7 +42,6 @@ struct Legacy {
     equalizer_profiles: Vec<Profile>,
     #[serde(deserialize_with = "equalizer::read_index")]
     equalizer_profile: usize,
-    equalizer_advanced: bool,
     sessions_button: bool,
     hidden_nav: Vec<String>,
     added_nav: Vec<String>,
@@ -58,7 +57,6 @@ impl Default for Legacy {
             equalizer_bands: Vec::new(),
             equalizer_profiles: Vec::new(),
             equalizer_profile: 0,
-            equalizer_advanced: false,
             sessions_button: true,
             hidden_nav: Vec::new(),
             added_nav: Vec::new(),
@@ -121,7 +119,6 @@ pub(super) fn import(
     let text = file::write(&values, "").context("cannot serialize the settings")?;
 
     state.equalizer_scratch = scratch.into_iter().next();
-    state.equalizer_advanced = legacy.equalizer_advanced;
     state.silenced_requirements = legacy.silenced_requirements;
     store
         .stage(state)
@@ -227,7 +224,7 @@ mod tests {
             .expect("moved over");
         assert!(!imported.values.playback.gapless);
         assert_eq!(imported.values.equalizer.profile, "Warm");
-        assert!(state.equalizer_advanced);
+        assert!(!state.equalizer_folded);
         assert_eq!(state.silenced_requirements, ["web-engine"]);
         assert!(state.equalizer_scratch.is_some());
         assert!(profiles.join("Warm.json").exists());

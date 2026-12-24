@@ -58,7 +58,13 @@ impl EqualizerView {
     }
 
     pub(super) fn follow_match(&mut self, cx: &mut Context<Self>) {
-        if !self.matching || self.audition.read(cx).trial().is_some() {
+        if !self.matching {
+            return;
+        }
+        let correction = self.equalizer.read(cx).correction().cloned();
+        self.audition
+            .update(cx, |audition, _| audition.correct(correction.as_ref()));
+        if self.audition.read(cx).trial().is_some() {
             return;
         }
         if matches!(self.hearing(cx), Hearing::Music | Hearing::Waiting) {

@@ -42,7 +42,8 @@ use ui::{
 
 use self::effects::Effects;
 use self::equalizer::{Profile, ProfileFiles};
-use crate::equalizer::DeviceRule;
+pub(crate) use self::equalizer::{read_correction, write_correction};
+use crate::equalizer::{DeviceRule, Worn};
 use crate::layouts::{Arrangement, Layouts, SavedLayout};
 use crate::panels::{Item, Panels, StoredPanels};
 use crate::pins::PinSort;
@@ -699,6 +700,10 @@ struct Equalizer {
         serialize_with = "equalizer::write_rules"
     )]
     rules: Vec<DeviceRule>,
+    #[serde(deserialize_with = "equalizer::read_headphones")]
+    headphones: Vec<Worn>,
+    #[serde(deserialize_with = "equalizer::read_dismissed")]
+    dismissed_headphones: Vec<String>,
 }
 
 impl Default for Equalizer {
@@ -711,6 +716,8 @@ impl Default for Equalizer {
             bass: 0.,
             treble: 0.,
             rules: Vec::new(),
+            headphones: Vec::new(),
+            dismissed_headphones: Vec::new(),
         }
     }
 }
@@ -1310,9 +1317,7 @@ struct StateValues {
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
     closed_announcements: Vec<String>,
-    /// Whether the equalizer screen shows its advanced controls, off so a first look shows only
-    /// the switch, the curve and the presets.
-    equalizer_advanced: bool,
+    equalizer_folded: bool,
     /// The unnamed equalizer profile presets load into, while there is one.
     equalizer_scratch: Option<Profile>,
     /// Whether the tag editor puts back the dates of the files it rewrites, as the listener
@@ -1356,7 +1361,7 @@ impl Default for StateValues {
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
             closed_announcements: Vec::new(),
-            equalizer_advanced: false,
+            equalizer_folded: false,
             equalizer_scratch: None,
             keep_tag_dates: false,
         }

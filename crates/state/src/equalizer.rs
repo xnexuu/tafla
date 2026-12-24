@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Subscription, Task};
 use music::Meter;
-use music::equalizer::{Curve, Edit, EqualizerWriter, PREAMP_RANGE, Preamp, Preset, Tone, apo};
+use music::equalizer::{
+    Correction, Curve, Edit, EqualizerWriter, PREAMP_RANGE, Preamp, Preset, Tone, apo,
+};
 use music::output::OutputId;
 use music::takeover;
 
@@ -15,9 +17,12 @@ use crate::overload::{OutputLevel, Overload};
 use crate::{AppSettings, Outputs, Playback, Reloaded};
 
 mod dice;
+mod headphones;
 mod steps;
 
 use dice::Dice;
+use headphones::Headset;
+pub use headphones::{Fetch, Worn};
 use steps::Step;
 
 /// How long after the last glided edit the curve is stored, so a drag or a run of wheel steps
@@ -45,7 +50,8 @@ pub struct Equalizer {
     dice: Dice,
     /// The id of the output played on as `Outputs` last settled it, so a rule added for it can
     /// play at once and the same output again is not a move.
-    output: Option<String>,
+    output: Option<OutputId>,
+    headset: Headset,
     /// The volume as playback last had it, so a change to it takes the clip warning down.
     volume: f32,
     _subscriptions: Vec<Subscription>,
@@ -133,6 +139,7 @@ impl Equalizer {
             history: History::default(),
             dice: Dice::new(),
             output: None,
+            headset: Headset::default(),
             volume: 0.,
             _subscriptions: vec![reloaded],
         }
@@ -157,9 +164,8 @@ impl Equalizer {
             }));
         self._subscriptions
             .push(cx.observe(outputs, |this, outputs, cx| {
-                let playing = outputs.read(cx).binding_key().map(|output| output.id);
-                if let Some(id) = playing {
-                    this.follow_output(id, cx);
+                if let Some(output) = outputs.read(cx).binding_key() {
+                    this.follow_output(output, cx);
                 }
             }));
     }
@@ -186,6 +192,14 @@ impl Equalizer {
     /// The bass and treble laid over every sound.
     pub fn tone(&self) -> Tone {
         self.writer.tone()
+    }
+
+    pub fn shaped(&self) -> &Curve {
+        self.writer.shaped()
+    }
+
+    pub fn correction(&self) -> Option<&Correction> {
+        self.writer.correction()
     }
 
     /// The curve heard: the sound's own with the tone's shelves after it, and the preamp that
@@ -355,10 +369,10 @@ impl Equalizer {
         let device = rule.device.clone();
         self.settings
             .update(cx, |settings, cx| settings.set_equalizer_rule(rule, cx));
-        let governs = self.output.as_deref().is_some_and(|id| {
+        let governs = self.output.as_ref().is_some_and(|output| {
             self.settings
                 .read(cx)
-                .equalizer_rule_for_output(id)
+                .equalizer_rule_for_output(&output.id)
                 .is_some_and(|rule| rule.device.id() == device.id())
         });
         if governs {
@@ -531,19 +545,28 @@ impl Equalizer {
 
     /// Takes in output `id` as the one played on, and plays the sound its rule names when it is
     /// another output than the last one.
-    fn follow_output(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.output.as_ref() == Some(&id) {
+    fn follow_output(&mut self, output: OutputId, cx: &mut Context<Self>) {
+        let same = self
+            .output
+            .as_ref()
+            .is_some_and(|last| last.id == output.id);
+        self.output = Some(output);
+        if same {
             return;
         }
-        self.output = Some(id);
+        self.fit(cx);
         self.play_output_sound(cx);
+        cx.notify();
     }
 
     /// The sound the output played on asks for: its own rule's, else the one for any other
     /// device.
     fn output_sound(&self, cx: &App) -> Option<Sound> {
-        let id = self.output.as_deref()?;
-        let rule = self.settings.read(cx).equalizer_rule_for_output(id)?;
+        let output = self.output.as_ref()?;
+        let rule = self
+            .settings
+            .read(cx)
+            .equalizer_rule_for_output(&output.id)?;
         Some(rule.sound.clone())
     }
 
@@ -569,6 +592,7 @@ impl Equalizer {
             self.writer
                 .set_tone(settings.equalizer_tone(), Edit::Replace);
         }
+        self.fit(cx);
         self.history = History::default();
         self.overload.settle(Instant::now());
         // Whichever change is heard goes last, so only one replace reaches the ear.

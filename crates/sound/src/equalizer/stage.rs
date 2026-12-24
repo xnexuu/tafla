@@ -528,7 +528,9 @@ mod tests {
 
     use super::*;
     use crate::equalizer::design::{Biquad, phi};
-    use crate::equalizer::{Curve, Edit, EqualizerWriter, Filter, Kind, Preamp, Preset, Width};
+    use crate::equalizer::{
+        Correction, Curve, Edit, EqualizerWriter, Filter, Kind, Preamp, Preset, Width,
+    };
 
     const RATE: u32 = 48_000;
     const TOLERANCE_DB: f64 = 1e-6;
@@ -1125,6 +1127,85 @@ mod tests {
 
         let (_writer, mut engine) = build(true, Preset::Flat.curve(), 2);
         through(&mut engine, &mut seed, "flat and on");
+    }
+
+    fn correction() -> Correction {
+        let filter = |kind, frequency, gain, q| {
+            Filter::new(kind, frequency, gain, Width::Q(q), true).unwrap()
+        };
+        Correction::new(vec![
+            filter(Kind::LowShelf, 105., 8., 0.7),
+            filter(Kind::Peak, 450., 6.4, 1.17),
+            filter(Kind::Peak, 4_320., 5.2, 3.73),
+            filter(Kind::HighShelf, 10_000., 4.1, 0.7),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn a_corrected_strong_preset_keeps_every_full_scale_tone_under_full_scale() {
+        for preset in [Preset::BassBoost, Preset::Rock, Preset::TrebleBoost] {
+            let (mut writer, mut engine) = build(true, preset.curve(), 1);
+            writer.set_correction(Some(correction()));
+            play(&mut engine, RATE / 2, || 0.);
+            for step in 0..60 {
+                let frequency = 25. * 700f64.powf(f64::from(step) / 59.);
+                let turn = TAU * frequency / f64::from(RATE);
+                let frames = RATE / 4;
+                let loudest = (0..frames)
+                    .map(|frame| {
+                        engine.begin();
+                        let swell = (f64::from(frame) / f64::from(frames / 2)).min(1.);
+                        let tone = (turn * f64::from(frame)).sin() * swell;
+                        engine.process(0, tone as f32).abs()
+                    })
+                    .fold(0., f32::max);
+                assert!(loudest <= 1.001, "{preset:?} at {frequency}: {loudest}");
+                engine.reset();
+            }
+        }
+    }
+
+    #[test]
+    fn putting_a_correction_on_and_off_never_clicks_and_leaves_nothing_behind() {
+        let (mut writer, mut engine) = build(true, Preset::Flat.curve(), 1);
+        let turn = TAU * 440. / f64::from(RATE);
+        let mut frame = 0;
+        let mut heard = |engine: &mut FilterStage, frames: u32| -> Vec<f32> {
+            (0..frames)
+                .map(|_| {
+                    engine.begin();
+                    frame += 1;
+                    engine.process(0, ((turn * f64::from(frame)).sin() * 0.5) as f32)
+                })
+                .collect()
+        };
+        let bend = |samples: &[f32]| {
+            samples
+                .windows(3)
+                .map(|near| (near[0] - 2. * near[1] + near[2]).abs())
+                .fold(0., f32::max)
+        };
+        let plain = heard(&mut engine, RATE / 2);
+        assert_eq!(engine.used, 0);
+        writer.set_correction(Some(correction()));
+        let on = heard(&mut engine, RATE / 2);
+        let running = engine.slots.iter().filter(|slot| slot.running).count();
+        assert_eq!(running, 4);
+        let settled = heard(&mut engine, RATE / 2);
+        writer.set_correction(None);
+        let off = heard(&mut engine, RATE / 2);
+        let steady = bend(&plain).max(bend(&settled));
+        for (what, part) in [("on", on), ("off", off)] {
+            assert!(
+                bend(&part) < steady * 1.2,
+                "{what}: {} {steady}",
+                bend(&part)
+            );
+        }
+        assert_eq!(engine.used, 0);
+        assert!(!engine.active);
+        through(&mut engine, &mut 0x9E37_79B9_7F4A_7C15, "taken off");
     }
 
     #[test]

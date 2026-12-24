@@ -513,6 +513,7 @@ impl Outputs {
             this.update(cx, |this, cx| {
                 this.listing = None;
                 this.listed = true;
+                this.drop_left_behind(&devices, cx);
                 if let Some(id) = retired.filter(|id| this.selected.as_ref() == Some(id)) {
                     log::info!(
                         "playback: the saved output device {id} is not offered here anymore, \
@@ -530,5 +531,66 @@ impl Outputs {
             })
             .ok();
         }));
+    }
+
+    pub fn refresh_idle(&mut self, cx: &mut Context<Self>) {
+        if output::active_device_info().is_none() {
+            self.refresh(cx);
+        }
+    }
+
+    fn drop_left_behind(&mut self, devices: &[DeviceOption], cx: &mut Context<Self>) {
+        if self.trying.is_some()
+            || self.handover.is_some()
+            || output::active_device_info().is_some()
+        {
+            return;
+        }
+        self.active = None;
+        let left = self
+            .known
+            .as_ref()
+            .is_some_and(|known| left_behind(&known.id, self.selected.as_deref(), devices));
+        if left {
+            self.known = None;
+            cx.notify();
+        }
+    }
+}
+
+fn left_behind(known: &str, selected: Option<&str>, devices: &[DeviceOption]) -> bool {
+    devices
+        .iter()
+        .find(|device| selected == Some(device.id.as_str()))
+        .or_else(|| devices.iter().find(|device| device.system))
+        .is_some_and(|next| output::plain(&next.id) != output::plain(known))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(id: &str, system: bool) -> DeviceOption {
+        DeviceOption {
+            id: id.to_owned(),
+            card: None,
+            label: id.to_owned(),
+            name: id.to_owned(),
+            detail: None,
+            direct: false,
+            system,
+            sink: None,
+        }
+    }
+
+    #[test]
+    fn a_closed_stream_is_forgotten_once_the_sound_would_go_elsewhere() {
+        let devices = [device("speakers", false), device("headset", true)];
+        assert!(left_behind("speakers", None, &devices));
+        assert!(!left_behind("headset", None, &devices));
+        assert!(!left_behind("speakers", Some("speakers"), &devices));
+        assert!(left_behind("headset", Some("speakers"), &devices));
+        assert!(left_behind("speakers", Some("unplugged"), &devices));
+        assert!(!left_behind("speakers", None, &[]));
     }
 }

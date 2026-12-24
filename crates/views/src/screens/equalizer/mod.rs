@@ -15,8 +15,8 @@ use music::output::{DeviceOption, OutputId, Port};
 use music::takeover::{self, Standing};
 use router::Destination;
 use state::{
-    AppSettings, Audition, Effects, Equalizer, Outputs, RuleDevice, Signal, Soloist, Sonora, Sound,
-    equalizer_profile_label,
+    AppSettings, Audition, Effects, Equalizer, Fetch, Outputs, RuleDevice, Signal, Soloist, Sonora,
+    Sound, Worn, equalizer_profile_label,
 };
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, Menu, MenuItem,
@@ -35,6 +35,7 @@ use category::Landing;
 use effects::Strengths;
 pub(crate) use effects::{effect_name, effects_text};
 use graph::{EqualizerGraph, EqualizerSpectrum};
+use headphones::Shelf;
 use knob::DjKnob;
 use matching::Hearing;
 use meter::OutputMeter;
@@ -48,6 +49,7 @@ mod category;
 mod console;
 mod effects;
 mod graph;
+mod headphones;
 mod knob;
 mod matching;
 mod meter;
@@ -72,6 +74,7 @@ const SOUND_WIDTH: f32 = 2.2;
 const SOUND_ICON: &str = "icons/sliders-horizontal.svg";
 const FILTERS_ICON: &str = "icons/funnel.svg";
 const REACH_CHECK: Duration = Duration::from_millis(250);
+const IDLE_CHECK: Duration = Duration::from_secs(3);
 /// The equalizer's tab of settings. From the top it holds the presets and saved profiles as chips,
 /// three sliders for bass, mids and treble, a slider for every band and the preamp, and the output
 /// meter. The full editor folds out under those: the profiles, the response graph, the preamp, the
@@ -105,6 +108,7 @@ pub(crate) struct EqualizerView {
     /// The device and the sound chosen in the row that adds a device rule, until it is added.
     rule_device: Option<RuleDevice>,
     rule_sound: Option<Sound>,
+    shelf: Shelf,
     /// The add row's device menu, the same one the output picker opens.
     device_menu: DeviceMenu,
     /// The name dialog's own focus, and what had focus before it opened, given back on close.
@@ -126,6 +130,7 @@ pub(crate) struct EqualizerView {
     /// the one shown and dropped with it.
     watch: Option<Task<()>>,
     reach_watch: Option<Task<()>>,
+    idle_watch: Option<Task<()>>,
     /// The file being read in or written out.
     file: Option<Task<()>>,
 }
@@ -151,6 +156,9 @@ struct Drawn {
     history: (bool, bool),
     preamp: f64,
     limiter: bool,
+    headphones: Option<Worn>,
+    picking: Option<(&'static str, Fetch)>,
+    suggested: Vec<&'static str>,
     doses: Doses,
     hearing: Option<Hearing>,
     scratching: Option<Hearing>,
@@ -275,6 +283,7 @@ impl EqualizerView {
             sound_menu: None,
             rule_device: None,
             rule_sound: None,
+            shelf: Shelf::new(cx),
             device_menu: DeviceMenu::new(cx),
             focus: cx.focus_handle(),
             restore: None,
@@ -286,6 +295,7 @@ impl EqualizerView {
             drawn: None,
             watch: None,
             reach_watch: None,
+            idle_watch: None,
             file: None,
         };
         let fields: Vec<_> = view
@@ -338,6 +348,15 @@ impl EqualizerView {
             history: equalizer.history(),
             preamp: equalizer.preamp_db(),
             limiter: equalizer.limiter(),
+            headphones: equalizer.headphones(cx),
+            picking: equalizer
+                .picking()
+                .map(|(model, state)| (model.name(), state)),
+            suggested: equalizer
+                .suggested(cx)
+                .iter()
+                .map(|model| model.name())
+                .collect(),
             doses: *self.effects.read(cx).doses(),
             hearing: self.matching.then(|| self.hearing(cx)),
             scratching: self.scratching().then(|| self.record_hearing(cx)),
@@ -372,6 +391,7 @@ impl EqualizerView {
         if visible != self.watch.is_some() {
             self.watch = visible.then(|| self.signal.update(cx, |signal, cx| signal.watch(cx)));
             self.reach_watch = (visible && takeover::SUPPORTED).then(|| self.watch_reach(cx));
+            self.idle_watch = visible.then(|| self.watch_idle(cx));
             self.audition
                 .update(cx, |audition, cx| audition.listen(visible, cx));
             if !visible {
@@ -379,11 +399,29 @@ impl EqualizerView {
                 self.match_focus.clear();
             }
             self.stand_by(cx);
+            self.spectrum
+                .update(cx, |spectrum, _| spectrum.set_on_screen(false));
             if visible {
+                headphones::preload(cx);
                 self.outputs.update(cx, |outputs, cx| outputs.refresh(cx));
                 self.redraw(cx);
             }
         }
+    }
+
+    fn watch_idle(&self, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(IDLE_CHECK).await;
+                let updated = this.update(cx, |this, cx| {
+                    this.outputs
+                        .update(cx, |outputs, cx| outputs.refresh_idle(cx))
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     fn watch_reach(&self, cx: &mut Context<Self>) -> Task<()> {
@@ -747,7 +785,8 @@ impl EqualizerView {
         playback.update(cx, |playback, cx| playback.set_quality(Quality::High, cx));
     }
 
-    fn simple(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn simple(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let headphones = self.headphones_card(window, cx);
         let theme = *cx.theme();
         let chips = sound_chips(&self.equalizer, &self.settings, cx)
             .into_iter()
@@ -771,6 +810,7 @@ impl EqualizerView {
             .flex()
             .flex_col()
             .gap(theme.metrics.inset)
+            .child(headphones)
             .child(self.sound_actions(cx))
             .child(
                 div()
@@ -1034,15 +1074,11 @@ impl Render for EqualizerView {
         let unfolded = self.unfolded(cx);
         let parts = self.parts(cx);
         let theme = *cx.theme();
-        let layer = || {
-            StyleRefinement::default()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-        };
-
         let sound = self.category == Category::Sound;
+        if !(sound && unfolded) {
+            self.spectrum
+                .update(cx, |spectrum, _| spectrum.set_on_screen(false));
+        }
         let page = match sound {
             true => &parts.simple,
             false => &parts.effects,
@@ -1063,15 +1099,11 @@ impl Render for EqualizerView {
             .child(Part::shown(&parts.fold, cx))
             .when(unfolded, |this| {
                 this.child(Part::shown(&parts.controls, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .w_full()
-                            .h(graph::height(room, cx))
-                            .mt_3()
-                            .child(self.spectrum.clone().cached(layer()))
-                            .child(self.graph.clone().cached(layer())),
-                    )
+                    .child(graph::live(
+                        &self.spectrum,
+                        self.graph.clone().into(),
+                        graph::height(room, cx),
+                    ))
                     .child(Part::shown(&parts.below, cx))
             });
         let body = div()

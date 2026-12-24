@@ -5,7 +5,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
 
-use super::{Curve, Filter, Kind, MAX_CHANNELS, Preamp, SLOTS, Tone, Width};
+use super::correction::Layers;
+use super::{Correction, Curve, Filter, Kind, MAX_CHANNELS, Preamp, SLOTS, Tone, Width};
 
 /// How a curve change should reach the ear. A glide is a permission rather than an order, since
 /// the reader replaces any move too big to glide, while a replace is never glided.
@@ -21,10 +22,7 @@ pub struct EqualizerWriter {
     shared: Arc<Shared>,
     enabled: bool,
     limiter: bool,
-    curve: Curve,
-    tone: Tone,
-    /// The curve the outputs play, `curve` under `tone`.
-    played: Curve,
+    layers: Layers,
     /// The filter each slot holds. An unchanged filter keeps its slot, so deleting, adding or
     /// reordering rows starts no transition in any other slot, and slot order is not heard.
     held: [Option<Filter>; SLOTS],
@@ -87,9 +85,7 @@ impl EqualizerWriter {
             shared,
             enabled,
             limiter,
-            played: curve.toned(Tone::default()),
-            curve,
-            tone: Tone::default(),
+            layers: Layers::new(curve),
             held: [None; SLOTS],
         };
         writer.place();
@@ -106,7 +102,7 @@ impl EqualizerWriter {
     }
 
     pub fn curve(&self) -> &Curve {
-        &self.curve
+        &self.layers.curve
     }
 
     /// Whether the output is limited under full scale while the equalizer is on.
@@ -124,12 +120,20 @@ impl EqualizerWriter {
     }
 
     pub fn tone(&self) -> Tone {
-        self.tone
+        self.layers.tone
     }
 
-    /// The curve the outputs play: the sound's own under the tone.
+    pub fn correction(&self) -> Option<&Correction> {
+        self.layers.correction.as_ref()
+    }
+
+    pub fn shaped(&self) -> &Curve {
+        &self.layers.shaped
+    }
+
+    /// The curve the outputs play: the sound's own under the tone, over the correction.
     pub fn played(&self) -> &Curve {
-        &self.played
+        &self.layers.played
     }
 
     /// The preamp the played curve resolves to in decibels, as published to the outputs, so an
@@ -139,13 +143,9 @@ impl EqualizerWriter {
     }
 
     pub fn own_preamp_db(&self) -> f64 {
-        self.resolved(&self.curve)
-    }
-
-    fn resolved(&self, curve: &Curve) -> f64 {
-        match (self.limiter, curve.preamp()) {
+        match (self.limiter, self.curve().preamp()) {
             (true, Preamp::Auto) => 0.,
-            _ => curve.preamp_db(),
+            _ => self.curve().preamp_db(),
         }
     }
 
@@ -158,24 +158,34 @@ impl EqualizerWriter {
     }
 
     pub fn set_curve(&mut self, curve: Curve, edit: Edit) {
-        if curve == self.curve {
+        if curve == self.layers.curve {
             return;
         }
-        self.curve = curve;
-        self.played = self.curve.toned(self.tone);
+        self.layers.curve = curve;
+        self.layers.settle();
         self.place();
         self.publish(edit);
     }
 
     /// Lays `tone` over the curve. A glide moves its shelves smoothly like a dragged filter.
     pub fn set_tone(&mut self, tone: Tone, edit: Edit) {
-        if tone == self.tone {
+        if tone == self.layers.tone {
             return;
         }
-        self.tone = tone;
-        self.played = self.curve.toned(tone);
+        self.layers.tone = tone;
+        self.layers.settle();
         self.place();
         self.publish(edit);
+    }
+
+    pub fn set_correction(&mut self, correction: Option<Correction>) {
+        if correction == self.layers.correction {
+            return;
+        }
+        self.layers.correction = correction;
+        self.layers.settle();
+        self.place();
+        self.publish(Edit::Replace);
     }
 
     /// Gives every filter of the played curve a slot. An unchanged filter stays where it is, so a
@@ -183,7 +193,7 @@ impl EqualizerWriter {
     fn place(&mut self) {
         let mut placed = [None; SLOTS];
         let mut moved = Vec::new();
-        for filter in self.played.filters() {
+        for filter in self.layers.played.filters() {
             let kept =
                 (0..SLOTS).find(|&slot| placed[slot].is_none() && self.held[slot] == Some(*filter));
             match kept {
@@ -200,7 +210,7 @@ impl EqualizerWriter {
     }
 
     fn publish(&self, edit: Edit) {
-        let preamp = self.resolved(&self.played);
+        let preamp = self.layers.preamp_db(self.limiter);
         if self.shared.unprocessed.swap(false, Ordering::Relaxed) {
             log::warn!(
                 "equalizer: a stream with more than {MAX_CHANNELS} channels played unequalized"
@@ -327,5 +337,84 @@ mod tests {
         let manual = Curve::new(Preamp::Manual(-4.), boosted.filters().to_vec()).unwrap();
         writer.set_curve(manual, Edit::Replace);
         assert_eq!(writer.preamp_db(), -4.);
+    }
+
+    fn strong_correction() -> Correction {
+        let filters = [
+            (Kind::LowShelf, 105., 9.5),
+            (Kind::Peak, 62., 6.),
+            (Kind::Peak, 3_200., -8.),
+            (Kind::Peak, 6_300., 7.),
+            (Kind::HighShelf, 10_000., 5.),
+        ];
+        let filter = |(kind, frequency, gain)| {
+            Filter::new(kind, frequency, gain, Width::Q(0.7), true).unwrap()
+        };
+        Correction::new(filters.into_iter().map(filter).collect()).unwrap()
+    }
+
+    fn loudest(writer: &EqualizerWriter) -> f64 {
+        [44_100, 48_000, 96_000, 192_000]
+            .into_iter()
+            .flat_map(|rate| {
+                let response = writer.played().response(rate);
+                (0..2_000)
+                    .map(move |step| response.db(20. * 1_000f64.powf(f64::from(step) / 1_999.)))
+            })
+            .fold(f64::MIN, f64::max)
+            + writer.preamp_db()
+    }
+
+    #[test]
+    fn a_correction_and_any_sound_share_one_preamp_that_never_clips() {
+        let correction = strong_correction();
+        for preset in Preset::ALL {
+            let mut writer = EqualizerWriter::new(true, false, preset.curve());
+            writer.set_tone(Tone::new(12., 12.), Edit::Replace);
+            let own = writer.own_preamp_db();
+            writer.set_correction(Some(correction.clone()));
+            assert!(loudest(&writer) < 0.01, "{preset:?}: {}", loudest(&writer));
+            assert_eq!(writer.own_preamp_db(), own);
+            assert_eq!(*writer.curve(), preset.curve());
+
+            let automatic = writer.preamp_db();
+            let manual = Curve::new(Preamp::Manual(own), preset.curve().filters().to_vec());
+            writer.set_curve(manual.unwrap(), Edit::Replace);
+            assert!(loudest(&writer) < 0.01, "{preset:?} by hand");
+            assert!(writer.preamp_db() <= automatic + 0.01, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn a_correction_keeps_its_own_room_under_the_limiter() {
+        let correction = strong_correction();
+        let mut writer = EqualizerWriter::new(true, true, Preset::Flat.curve());
+        writer.set_correction(Some(correction.clone()));
+        assert!((writer.preamp_db() + correction.room()).abs() < 1e-9);
+        writer.set_curve(Preset::BassBoost.curve(), Edit::Replace);
+        assert!((writer.preamp_db() + correction.room()).abs() < 1e-9);
+        writer.set_curve(Curve::bands(&[-24.; 10]), Edit::Replace);
+        assert!(writer.preamp_db() > -correction.room());
+        writer.set_correction(None);
+        assert_eq!(writer.preamp_db(), 0.);
+        assert_eq!(writer.played(), writer.shaped());
+    }
+
+    #[test]
+    fn a_new_preset_moves_no_filter_of_the_correction() {
+        let mut writer = EqualizerWriter::new(true, false, Preset::Rock.curve());
+        writer.set_correction(Some(strong_correction()));
+        let places = |writer: &EqualizerWriter| {
+            strong_correction()
+                .filters()
+                .iter()
+                .map(|filter| writer.held.iter().position(|held| *held == Some(*filter)))
+                .collect::<Vec<_>>()
+        };
+        let before = places(&writer);
+        assert!(before.iter().all(Option::is_some));
+        writer.set_curve(Preset::Loudness.curve(), Edit::Replace);
+        writer.set_tone(Tone::new(3., -3.), Edit::Glide);
+        assert_eq!(places(&writer), before);
     }
 }

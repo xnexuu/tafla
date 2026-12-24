@@ -393,7 +393,7 @@ impl EqualizerView {
         let on = equalizer.enabled();
         let preamp = equalizer.curve().preamp();
         let merged = Bands::of(equalizer.curve())
-            .and_then(|_| Bands::fitting(equalizer.played(), rate).curve(preamp));
+            .and_then(|_| Bands::fitting(equalizer.shaped(), rate).curve(preamp));
         self.equalizer.update(cx, |equalizer, cx| {
             equalizer.set_tone(Tone::default(), cx);
             if !on {

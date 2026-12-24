@@ -1,7 +1,7 @@
 use gpui::Context;
 use logic::taste::{Side, Taste};
 use music::audition::{AuditionWriter, Pick};
-use music::equalizer::Curve;
+use music::equalizer::{Correction, Curve};
 
 #[derive(Default)]
 pub struct Audition {
@@ -54,6 +54,10 @@ impl Audition {
         self.trial
             .as_ref()
             .is_some_and(|trial| trial.heard == [true; 2])
+    }
+
+    pub fn correct(&mut self, correction: Option<&Correction>) {
+        self.writer.correct(correction);
     }
 
     pub fn start_trial(&mut self, cx: &mut Context<Self>) {

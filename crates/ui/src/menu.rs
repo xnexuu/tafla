@@ -331,6 +331,10 @@ impl MenuSearch {
         }
     }
 
+    pub fn put_away(&self, window: &mut Window, cx: &mut App) {
+        self.release(true, window, cx);
+    }
+
     /// Forgets the focus to hand back, for an owner about to open the menu afresh after it may
     /// have gone away without closing. The next open takes focus and empties the field.
     pub fn reset(&self) {
