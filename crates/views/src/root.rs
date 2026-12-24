@@ -4,8 +4,9 @@ use gpui::{Pixels, Window, deferred, div};
 use input::{
     CloseWindow, MinimizeWindow, NavigateBack, NavigateForward, OpenAlbums, OpenArtists,
     OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio, OpenSearch, OpenSettings,
-    OpenSongs, Refresh, ShowMembers, Throttle as _, ToggleComments, ToggleFullscreen, ToggleLyrics,
-    ToggleMembers, TogglePowerbar, ToggleQueue, ToggleSidebar, ToggleWindowFullscreen, ZoomWindow,
+    OpenSongs, Refresh, ShowMembers, Throttle as _, ToggleComments, ToggleFriends,
+    ToggleFullscreen, ToggleLyrics, ToggleMembers, ToggleNowPlaying, TogglePowerbar, ToggleQueue,
+    ToggleSidebar, ToggleWindowFullscreen, ZoomWindow,
 };
 use music::TrackId;
 use music::features::Playcounts;
@@ -1941,6 +1942,14 @@ impl Render for Root {
             )
             .on_action(
                 cx.listener(|this, _: &ToggleMembers, _, cx| this.show_side(SideTab::Members, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ToggleFriends, _, cx| this.show_side(SideTab::Friends, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ToggleNowPlaying, _, cx| {
+                    this.show_side(SideTab::Playing, cx)
+                }),
             )
             .when(backed, |this| {
                 this.child(self.wallpaper.layer(

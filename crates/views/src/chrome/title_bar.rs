@@ -147,6 +147,7 @@ pub(crate) struct TitleBar {
     /// Where a right click on the bar opened its menu.
     context_menu: Option<Point<Pixels>>,
     library: LibraryTab,
+    signs: panels::Signs,
 }
 
 struct Controls {
@@ -186,6 +187,14 @@ impl TitleBar {
         // and Comments while a song can carry them
         cx.observe(&Sonora::global(cx).comments.clone(), |_, _, cx| cx.notify())
             .detach();
+        let (playback, songs) = {
+            let sonora = Sonora::global(cx);
+            (sonora.playback.clone(), sonora.library.clone())
+        };
+        cx.observe(&playback, |this, _, cx| this.follow_signs(cx))
+            .detach();
+        cx.observe(&songs, |this, _, cx| this.follow_signs(cx))
+            .detach();
         cx.observe(&Sonora::global(cx).listening.clone(), |this, _, cx| {
             if this.options.floating {
                 cx.notify();
@@ -206,6 +215,15 @@ impl TitleBar {
             providers: HashMap::new(),
             context_menu: None,
             library,
+            signs: panels::Signs::read(cx),
+        }
+    }
+
+    fn follow_signs(&mut self, cx: &mut Context<Self>) {
+        let signs = panels::Signs::read(cx);
+        if self.signs != signs {
+            self.signs = signs;
+            cx.notify();
         }
     }
 
@@ -303,11 +321,14 @@ impl TitleBar {
             .into_any_element()
     }
 
-    fn fixed(item: Item, slot: Slot, window: &Window, cx: &App) -> Option<AnyElement> {
-        let placed = [Slot::TitleStart, Slot::TitleCenter, Slot::TitleEnd]
+    fn placed(item: Item, cx: &App) -> bool {
+        [Slot::TitleStart, Slot::TitleCenter, Slot::TitleEnd]
             .into_iter()
-            .any(|slot| panels::items(slot, cx).contains(&item));
-        if placed {
+            .any(|slot| panels::items(slot, cx).contains(&item))
+    }
+
+    fn fixed(item: Item, slot: Slot, window: &Window, cx: &App) -> Option<AnyElement> {
+        if Self::placed(item, cx) {
             return None;
         }
         let button = panels::control(item, slot, Variant::Compact, window, cx)?;
@@ -316,7 +337,7 @@ impl TitleBar {
 
     fn friends(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let available = Sonora::global(cx).friends.read(cx).available(cx);
-        if !available || !SidebarRight::available(window) {
+        if !available || !SidebarRight::available(window) || Self::placed(Item::Friends, cx) {
             return None;
         }
         let theme = *cx.theme();

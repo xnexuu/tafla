@@ -2,15 +2,21 @@
 //! implementation here and one line in [`tool`], and the bars, the customize page and the drag
 //! that arranges them ask the tool rather than knowing the item.
 
+use std::time::Duration;
+
 use gpui::{App, Window};
+use i18n::t;
 use input::{
-    OpenMiniPlayer, OpenSearch, ToggleComments, ToggleFullscreen, ToggleLyrics, ToggleMembers,
-    TogglePowerbar, ToggleQueue,
+    OpenMiniPlayer, OpenSearch, ToggleComments, ToggleFriends, ToggleFullscreen, ToggleLyrics,
+    ToggleMembers, ToggleNowPlaying, TogglePowerbar, ToggleQueue,
 };
 use router::{Destination, LibraryTab, NavEntry, SettingsPage, navigate, open_settings};
-use state::{Item, SideTab, Slot, Sonora};
+use state::{Item, SideTab, Sleep as SleepTimer, Slot, Sonora};
+use ui::{ActiveTheme as _, Menu, MenuItem};
 
+use super::shade;
 use crate::chrome::SidebarRight;
+use crate::screens::equalizer::Category;
 use crate::shared::nav::{any_stations, entry_offered};
 
 /// How an item draws in a slot.
@@ -31,6 +37,14 @@ pub(crate) trait Tool {
 
     /// The icon standing for the item.
     fn icon(&self) -> &'static str;
+
+    fn icon_now(&self, _cx: &App) -> &'static str {
+        self.icon()
+    }
+
+    fn menu(&self, _cx: &App) -> Option<Menu> {
+        None
+    }
 
     /// The page the item opens, if it opens one.
     fn route(&self) -> Option<Destination> {
@@ -87,6 +101,8 @@ pub(crate) trait Tool {
     }
 }
 
+const SLEEP_MINUTES: [u64; 4] = [15, 30, 45, 60];
+
 /// The tool of `item`.
 pub(crate) fn tool(item: Item) -> &'static dyn Tool {
     match item {
@@ -114,6 +130,12 @@ pub(crate) fn tool(item: Item) -> &'static dyn Tool {
         Item::Comments => &Side(SideTab::Comments),
         Item::Sessions => &Sessions,
         Item::QuickSearch => &QuickSearch,
+        Item::Playing => &Side(SideTab::Playing),
+        Item::Friends => &Side(SideTab::Friends),
+        Item::Like => &Like,
+        Item::Effects => &Effects,
+        Item::Sleep => &Sleep,
+        Item::DarkTheme => &DarkTheme,
         Item::Separator => &Separator,
     }
 }
@@ -435,7 +457,7 @@ impl Tool for Side {
 
     fn icon(&self) -> &'static str {
         match self.0 {
-            SideTab::Playing => "icons/music.svg",
+            SideTab::Playing => "icons/disc-3.svg",
             SideTab::Lyrics => "icons/mic-vocal.svg",
             SideTab::Queue => "icons/list-music.svg",
             SideTab::Members => "icons/users-round-collaboration.svg",
@@ -468,8 +490,8 @@ impl Tool for Side {
 
     fn press(&self, window: &mut Window, cx: &mut App) {
         match self.0 {
-            SideTab::Playing => {}
-            SideTab::Friends => {}
+            SideTab::Playing => window.dispatch_action(Box::new(ToggleNowPlaying), cx),
+            SideTab::Friends => window.dispatch_action(Box::new(ToggleFriends), cx),
             SideTab::Lyrics => window.dispatch_action(Box::new(ToggleLyrics), cx),
             SideTab::Queue => window.dispatch_action(Box::new(ToggleQueue), cx),
             SideTab::Members => window.dispatch_action(Box::new(ToggleMembers), cx),
@@ -532,6 +554,148 @@ impl Tool for QuickSearch {
 
     fn press(&self, window: &mut Window, cx: &mut App) {
         window.dispatch_action(Box::new(TogglePowerbar), cx);
+    }
+}
+
+struct Like;
+
+impl Tool for Like {
+    fn label(&self) -> &'static str {
+        "panels-like"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/heart.svg"
+    }
+
+    fn icon_now(&self, cx: &App) -> &'static str {
+        match self.on(cx) {
+            Some(true) => "icons/heart-filled.svg",
+            _ => self.icon(),
+        }
+    }
+
+    fn enabled(&self, cx: &App) -> bool {
+        let playback = Sonora::global(cx).playback.read(cx);
+        !playback.shown_listen_mode(cx).live()
+            && playback
+                .shown_track(cx)
+                .is_some_and(|track| track.id.is_some())
+    }
+
+    fn on(&self, cx: &App) -> Option<bool> {
+        let sonora = Sonora::global(cx);
+        let track = sonora.playback.read(cx).shown_track(cx);
+        let saved = track
+            .and_then(|track| track.id)
+            .is_some_and(|id| sonora.library.read(cx).saved(&id));
+        Some(saved)
+    }
+
+    fn selects(&self) -> bool {
+        false
+    }
+
+    fn press(&self, _window: &mut Window, cx: &mut App) {
+        let sonora = Sonora::global(cx);
+        let library = sonora.library.clone();
+        if let Some(track) = sonora.playback.read(cx).shown_track(cx) {
+            library.update(cx, |library, cx| library.toggle(track, cx));
+        }
+    }
+}
+
+struct Effects;
+
+impl Tool for Effects {
+    fn label(&self) -> &'static str {
+        "equalizer-effects"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/audio-lines.svg"
+    }
+
+    fn present(&self, _window: &Window, cx: &App) -> bool {
+        !Sonora::global(cx).soloist.read(cx).hides_equalizer(cx)
+    }
+
+    fn on(&self, cx: &App) -> Option<bool> {
+        let open = router::trail(cx).read(cx).current() == Destination::Equalizer;
+        Some(open && Category::shown(cx) == Category::Effects)
+    }
+
+    fn press(&self, _window: &mut Window, cx: &mut App) {
+        Category::Effects.open(cx);
+    }
+}
+
+struct Sleep;
+
+impl Sleep {
+    fn choices() -> impl Iterator<Item = Option<SleepTimer>> {
+        let minutes = SLEEP_MINUTES
+            .into_iter()
+            .map(|minutes| SleepTimer::After(Duration::from_secs(minutes * 60)));
+        std::iter::once(None).chain(minutes.chain([SleepTimer::EndOfTrack]).map(Some))
+    }
+}
+
+impl Tool for Sleep {
+    fn label(&self) -> &'static str {
+        "settings-sleep"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/clock.svg"
+    }
+
+    fn on(&self, cx: &App) -> Option<bool> {
+        Some(Sonora::global(cx).playback.read(cx).sleep().is_some())
+    }
+
+    fn menu(&self, cx: &App) -> Option<Menu> {
+        let now = Sonora::global(cx).playback.read(cx).sleep();
+        let items = Self::choices().enumerate().map(|(place, choice)| {
+            let label = match choice {
+                None => t!("settings-sleep-off"),
+                Some(SleepTimer::EndOfTrack) => t!("settings-sleep-end-of-track"),
+                Some(SleepTimer::After(after)) => {
+                    t!("settings-sleep-minutes", count = after.as_secs() / 60)
+                }
+            };
+            MenuItem::new(("sleep-timer", place), label)
+                .checked(now == choice)
+                .on_click(move |_, _, cx| {
+                    let playback = Sonora::global(cx).playback.clone();
+                    playback.update(cx, |playback, cx| playback.set_sleep(choice, cx));
+                })
+        });
+        Some(
+            Menu::new("sleep-timer-menu")
+                .name(t!("settings-sleep"))
+                .items(items),
+        )
+    }
+}
+
+struct DarkTheme;
+
+impl Tool for DarkTheme {
+    fn label(&self) -> &'static str {
+        "panels-dark-theme"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/moon.svg"
+    }
+
+    fn on(&self, cx: &App) -> Option<bool> {
+        Some(cx.theme().is_dark())
+    }
+
+    fn press(&self, _window: &mut Window, cx: &mut App) {
+        shade::flip(cx);
     }
 }
 

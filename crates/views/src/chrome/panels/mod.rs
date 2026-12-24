@@ -7,6 +7,7 @@
 //! pointer as a small card with its icon, and the items of the slot under it step aside to
 //! leave a hole where it would land.
 
+mod shade;
 mod tools;
 
 use std::cell::{Cell, RefCell};
@@ -24,7 +25,10 @@ use gpui::{
 use i18n::t;
 use router::Destination;
 use state::{Item, Slot, Sonora, Variant};
-use ui::{ActiveTheme as _, Button, Flight, Glass as _, MenuItem, Springs, Sprung, Text};
+use ui::{
+    ActiveTheme as _, Button, Flight, Glass as _, MenuItem, Popover, Popovers, Springs, Sprung,
+    SubmenuState, Text,
+};
 
 pub(crate) use self::tools::Look;
 use self::tools::tool;
@@ -246,6 +250,32 @@ struct CentreRoom(Cell<Option<Pixels>>);
 impl Global for CentreRoom {}
 
 impl Global for Installed {}
+
+#[derive(Default)]
+struct Menus {
+    popovers: Popovers,
+    submenu: SubmenuState,
+}
+
+impl Global for Menus {}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct Signs {
+    liked: Option<bool>,
+    likeable: bool,
+    sleeping: bool,
+}
+
+impl Signs {
+    pub(crate) fn read(cx: &App) -> Self {
+        let liking = tool(Item::Like);
+        Self {
+            liked: liking.on(cx),
+            likeable: liking.enabled(cx),
+            sleeping: tool(Item::Sleep).on(cx) == Some(true),
+        }
+    }
+}
 
 /// An item on its way into a slot or back onto the customize page.
 #[derive(Clone)]
@@ -1071,6 +1101,7 @@ pub(crate) fn install(cx: &mut App) {
     if cx.try_global::<Reveal>().is_none() {
         cx.set_global(Reveal(RefCell::new(Sprung::at(0.))));
     }
+    cx.default_global::<Menus>();
     // A removal before any drag still closes its gap and flies its item, which both live here.
     Arranging::entity(cx);
 }
@@ -1299,8 +1330,18 @@ pub(crate) fn control(
     }
     let id = SharedString::from(format!("{}-{}", slot.id(), item.id()));
     let button = lit(item, slot, face(item, slot, variant, id, cx), cx)
-        .disabled(!tool.enabled(cx))
-        .on_click(move |_, window, cx| tool.press(window, cx));
+        .icon(tool.icon_now(cx))
+        .disabled(!tool.enabled(cx));
+    if let (Some(menu), Some(menus)) = (tool.menu(cx), cx.try_global::<Menus>()) {
+        return Some(
+            Popover::new(item.id(), menus.popovers.clone())
+                .button(button)
+                .menu(menu)
+                .commands()
+                .into_any_element(),
+        );
+    }
+    let button = button.on_click(move |_, window, cx| tool.press(window, cx));
     Some(button.into_any_element())
 }
 
@@ -1310,11 +1351,14 @@ pub(crate) fn pressable(item: Item, window: &Window, cx: &App) -> bool {
 
 pub(crate) fn menu_item(item: Item, cx: &App) -> MenuItem {
     let tool = tool(item);
-    MenuItem::new(item.id(), i18n::lookup(tool.label(), None))
-        .icon(tool.icon())
+    let row = MenuItem::new(item.id(), i18n::lookup(tool.label(), None))
+        .icon(tool.icon_now(cx))
         .selected(tool.on(cx) == Some(true))
-        .when(!tool.enabled(cx), MenuItem::disabled)
-        .on_click(move |_, window, cx| tool.press(window, cx))
+        .when(!tool.enabled(cx), MenuItem::disabled);
+    match (tool.menu(cx), cx.try_global::<Menus>()) {
+        (Some(menu), Some(menus)) => row.submenu(menu, menus.submenu.clone()),
+        _ => row.on_click(move |_, window, cx| tool.press(window, cx)),
+    }
 }
 
 /// Whether what `item` opens is on show, or `None` for an item that opens nothing to light it by.

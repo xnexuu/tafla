@@ -66,6 +66,12 @@ pub enum Item {
     Sessions,
     /// The quick search over pages, songs and actions.
     QuickSearch,
+    Playing,
+    Friends,
+    Like,
+    Effects,
+    Sleep,
+    DarkTheme,
     /// A thin rule between two items.
     Separator,
 }
@@ -151,7 +157,7 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 31] = [
         Self::Home,
         Self::Search,
         Self::Picks,
@@ -176,6 +182,12 @@ impl Item {
         Self::Comments,
         Self::Sessions,
         Self::QuickSearch,
+        Self::Playing,
+        Self::Friends,
+        Self::Like,
+        Self::Effects,
+        Self::Sleep,
+        Self::DarkTheme,
         Self::Separator,
     ];
 
@@ -209,6 +221,12 @@ impl Item {
             Self::Comments => "comments",
             Self::Sessions => "sessions",
             Self::QuickSearch => "quick-search",
+            Self::Playing => "now-playing",
+            Self::Friends => "friends",
+            Self::Like => "like",
+            Self::Effects => "effects",
+            Self::Sleep => "sleep-timer",
+            Self::DarkTheme => "dark-theme",
             Self::Separator => "separator",
         }
     }
@@ -233,6 +251,22 @@ impl Item {
     pub fn repeats(self) -> bool {
         self == Self::Separator
     }
+
+    pub fn usual(self) -> Slot {
+        match Panels::default().find(self) {
+            Some((slot, _)) => slot,
+            None => match self {
+                Self::Picks | Self::Releases | Self::Settings | Self::Separator => Slot::Sidebar,
+                Self::Members
+                | Self::Playing
+                | Self::Friends
+                | Self::Like
+                | Self::Effects
+                | Self::Sleep => Slot::Player,
+                _ => Slot::TitleEnd,
+            },
+        }
+    }
 }
 
 impl Default for Panels {
@@ -253,6 +287,10 @@ impl Default for Panels {
 }
 
 impl Panels {
+    pub(crate) fn of(slots: [Vec<Item>; Slot::ALL.len()]) -> Self {
+        Self { slots }
+    }
+
     /// The arrangement an older Sonora implies: the default slots without the sidebar rows the
     /// listener hid, with Settings when they added it, and without Sessions when they turned
     /// its button off.
@@ -389,13 +427,41 @@ impl Panels {
     /// Puts an item that is in no slot back where it usually stands: its default slot, after the
     /// items that come before it there. Answers the slot, or `None` when it was placed already.
     pub fn show(&mut self, item: Item) -> Option<Slot> {
-        if !item.repeats() && self.holds(item) {
+        let slot = item.usual();
+        self.show_in(item, slot).then_some(slot)
+    }
+
+    pub fn show_in(&mut self, item: Item, slot: Slot) -> bool {
+        if !item.fits(slot) || (!item.repeats() && self.holds(item)) {
+            return false;
+        }
+        let at = match item.repeats() {
+            true => self.slot(slot).len(),
+            false => self.usual_place(item, slot),
+        };
+        self.slot_mut(slot).insert(at, item);
+        true
+    }
+
+    pub fn shift(&mut self, slot: Slot, index: usize, by: isize) -> Option<usize> {
+        let to = index.checked_add_signed(by)?;
+        let items = self.slot_mut(slot);
+        if index >= items.len() || to >= items.len() {
             return None;
         }
-        let slot = usual(item);
-        let at = self.usual_place(item, slot);
-        self.slot_mut(slot).insert(at, item);
-        Some(slot)
+        let item = items.remove(index);
+        items.insert(to, item);
+        Some(to)
+    }
+
+    pub fn transfer(&mut self, slot: Slot, index: usize, to: Slot) -> Option<usize> {
+        let item = *self.slot(slot).get(index)?;
+        if slot == to || !item.fits(to) {
+            return None;
+        }
+        self.slot_mut(slot).remove(index);
+        self.slot_mut(to).push(item);
+        Some(self.slot(to).len() - 1)
     }
 
     /// Takes every copy of `item` out of the slots.
@@ -422,20 +488,6 @@ impl Panels {
             .iter()
             .rposition(|held| rank(*held).is_some_and(|known| known < own))
             .map_or(0, |index| index + 1)
-    }
-}
-
-/// The slot an item goes back to when it is added without a drag: the one the default
-/// arrangement gives it, the sidebar for the pages it leaves out and the title bar's end for the
-/// controls.
-fn usual(item: Item) -> Slot {
-    match Panels::default().find(item) {
-        Some((slot, _)) => slot,
-        None => match item {
-            Item::Picks | Item::Releases | Item::Settings => Slot::Sidebar,
-            Item::Members => Slot::Player,
-            _ => Slot::TitleEnd,
-        },
     }
 }
 
@@ -502,6 +554,92 @@ mod tests {
 
         panels.hide(Item::Statistics);
         assert!(!Panels::read(&panels.stored()).holds(Item::Statistics));
+    }
+
+    #[test]
+    fn stored_ids_never_change() {
+        let ids: Vec<&str> = Item::ALL.into_iter().map(Item::id).collect();
+        assert_eq!(
+            ids.join(" "),
+            "home search new releases history statistics settings songs albums artists playlists \
+             radio equalizer back forward refresh fullscreen mini-player-button lyrics queue \
+             members comments sessions quick-search now-playing friends like effects sleep-timer \
+             dark-theme separator"
+        );
+        for item in Item::ALL {
+            assert_eq!(Item::from_id(item.id()), Some(item));
+            assert!(item.fits(item.usual()), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn newer_items_wait_until_they_are_added() {
+        let kept = stored(&[
+            (Slot::Player, &[Item::Lyrics, Item::Queue]),
+            (Slot::PlayerEnd, &[Item::Fullscreen]),
+            (Slot::Sidebar, &[Item::Home, Item::Statistics]),
+        ]);
+        for panels in [Panels::default(), Panels::read(&kept)] {
+            for item in [
+                Item::Playing,
+                Item::Friends,
+                Item::Like,
+                Item::Effects,
+                Item::Sleep,
+                Item::DarkTheme,
+            ] {
+                assert!(!panels.holds(item), "{item:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_items_are_skipped_and_the_rest_keeps_its_order() {
+        let mut newer = stored(&[(Slot::Player, &[Item::Lyrics, Item::Queue])]);
+        newer
+            .get_mut(Slot::Player.id())
+            .unwrap()
+            .insert(1, "teleport".to_owned());
+        newer.insert("ceiling".to_owned(), vec!["lamp".to_owned()]);
+        assert_eq!(
+            Panels::read(&newer).slot(Slot::Player),
+            [Item::Lyrics, Item::Queue]
+        );
+    }
+
+    #[test]
+    fn items_move_within_a_slot_and_between_slots_without_a_drag() {
+        let mut panels = Panels::default();
+        assert_eq!(panels.shift(Slot::TitleStart, 0, -1), None);
+        assert_eq!(panels.shift(Slot::TitleStart, 2, 1), None);
+        assert_eq!(panels.shift(Slot::TitleStart, 9, -1), None);
+        assert_eq!(panels.shift(Slot::TitleStart, 0, 1), Some(1));
+        assert_eq!(
+            panels.slot(Slot::TitleStart),
+            [Item::Forward, Item::Back, Item::Refresh]
+        );
+
+        assert_eq!(panels.transfer(Slot::TitleStart, 2, Slot::Player), None);
+        assert_eq!(
+            panels.transfer(Slot::TitleStart, 2, Slot::TitleEnd),
+            Some(0)
+        );
+        assert_eq!(panels.transfer(Slot::Player, 3, Slot::PlayerEnd), Some(1));
+        assert_eq!(
+            panels.slot(Slot::PlayerEnd),
+            [Item::Fullscreen, Item::Queue]
+        );
+        assert_eq!(panels.transfer(Slot::Player, 0, Slot::Player), None);
+        assert!(panels.remove(Slot::PlayerEnd, 1));
+        assert!(!panels.holds(Item::Queue));
+        assert!(panels.show_in(Item::Queue, Slot::TitleEnd));
+        assert!(!panels.show_in(Item::Queue, Slot::Player));
+        assert!(!panels.show_in(Item::Separator, Slot::Player));
+        assert!(panels.show_in(Item::Separator, Slot::TitleEnd));
+        assert_eq!(
+            panels.slot(Slot::TitleEnd),
+            [Item::Refresh, Item::Queue, Item::Separator]
+        );
     }
 
     #[test]

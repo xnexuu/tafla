@@ -60,6 +60,12 @@ actions!(
         ShowMembers,
         ToggleMembers,
         ToggleComments,
+        ToggleFriends,
+        ToggleNowPlaying,
+        MoveItemBack,
+        MoveItemOn,
+        MoveItemUp,
+        MoveItemDown,
         CloseWindow,
         MinimizeWindow,
         ZoomWindow,
@@ -94,6 +100,8 @@ pub const CHECKLIST_CONTEXT: &str = "Checklist";
 pub const FILTER_CONTEXT: &str = "Filter";
 pub const KNOB_CONTEXT: &str = "Knob";
 pub const TURNTABLE_CONTEXT: &str = "Turntable";
+pub const PANELS_CONTEXT: &str = "Panels";
+pub const PANEL_ITEMS_CONTEXT: &str = "PanelItems";
 
 /// Every key binding, in precedence order: GPUI prefers the deepest matching context and,
 /// within one, the binding registered last, so the macOS set at the end overrides the shared one.
@@ -133,6 +141,8 @@ fn shared() -> Vec<KeyBinding> {
     let browsing = browsing();
     let results = format!("{SEARCH_CONTEXT} && !{INPUT_CONTEXT}");
     let typing = format!("{SEARCH_CONTEXT} > {INPUT_CONTEXT}");
+    let arranging =
+        format!("{PANELS_CONTEXT} && !{INPUT_CONTEXT} && !{MENU_CONTEXT} && !{FORM_CONTEXT}");
 
     vec![
         KeyBinding::new("down", SelectNext, table),
@@ -263,6 +273,20 @@ fn shared() -> Vec<KeyBinding> {
         KeyBinding::new("enter", HoldRecord, Some(TURNTABLE_CONTEXT)),
         KeyBinding::new("left", SelectLeft, Some(TURNTABLE_CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(TURNTABLE_CONTEXT)),
+        KeyBinding::new("space", gpui::NoAction {}, Some(&arranging)),
+        KeyBinding::new("enter", gpui::NoAction {}, Some(&arranging)),
+        KeyBinding::new("left", SelectLeft, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("right", SelectRight, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("up", SelectPrevious, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("down", SelectNext, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("delete", Remove, Some(&arranging)),
+        KeyBinding::new("backspace", Remove, Some(&arranging)),
+        KeyBinding::new("alt-left", MoveItemBack, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("alt-right", MoveItemOn, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("alt-up", MoveItemUp, Some(PANEL_ITEMS_CONTEXT)),
+        KeyBinding::new("alt-down", MoveItemDown, Some(PANEL_ITEMS_CONTEXT)),
         KeyBinding::new("+", ZoomIn, Some(COVER_VIEWER_CONTEXT)),
         KeyBinding::new("=", ZoomIn, Some(COVER_VIEWER_CONTEXT)),
         KeyBinding::new("-", ZoomOut, Some(COVER_VIEWER_CONTEXT)),
@@ -318,6 +342,53 @@ mod tests {
     use gpui::{KeyContext, Keymap, Keystroke, TestAppContext};
 
     use super::*;
+
+    #[gpui::test]
+    fn the_panels_page_keeps_its_keys_and_leaves_undo_to_the_workspace(cx: &mut TestAppContext) {
+        let keymap = Keymap::new(cx.update(|cx| bindings(&BTreeMap::new(), cx)));
+        let first = |key: &'static str, contexts: &[&'static str]| {
+            let stack: Vec<KeyContext> = contexts
+                .iter()
+                .map(|context| KeyContext::parse(context).unwrap())
+                .collect();
+            let (found, _) = keymap.bindings_for_input(&[Keystroke::parse(key).unwrap()], &stack);
+            found
+                .first()
+                .map(|binding| binding.action().name().to_owned())
+        };
+        let name = |action: &dyn gpui::Action| Some(action.name().to_owned());
+        let page = [WORKSPACE_CONTEXT, PANELS_CONTEXT];
+        let bar = [WORKSPACE_CONTEXT, PANELS_CONTEXT, PANEL_ITEMS_CONTEXT];
+        let menu = [WORKSPACE_CONTEXT, PANELS_CONTEXT, MENU_CONTEXT];
+        let field = [
+            WORKSPACE_CONTEXT,
+            PANELS_CONTEXT,
+            FORM_CONTEXT,
+            INPUT_CONTEXT,
+        ];
+        for stack in [&page[..], &bar[..]] {
+            for key in ["space", "enter"] {
+                assert_eq!(first(key, stack), None, "{key}");
+            }
+            assert_eq!(first("ctrl-z", stack), name(&Undo));
+            assert_eq!(first("ctrl-shift-z", stack), name(&Redo));
+            assert_eq!(first("tab", stack), name(&NextField));
+            assert_eq!(first("delete", stack), name(&Remove));
+        }
+        assert_eq!(first("ctrl-z", &[WORKSPACE_CONTEXT]), name(&Undo));
+        assert_eq!(first("left", &bar), name(&SelectLeft));
+        assert_eq!(first("down", &bar), name(&SelectNext));
+        assert_eq!(first("alt-left", &bar), name(&MoveItemBack));
+        assert_eq!(first("alt-right", &bar), name(&MoveItemOn));
+        assert_eq!(first("alt-up", &bar), name(&MoveItemUp));
+        assert_eq!(first("alt-down", &bar), name(&MoveItemDown));
+        assert_eq!(first("alt-left", &page), name(&NavigateBack));
+        assert_eq!(first("enter", &menu), name(&Submit));
+        assert_eq!(first("down", &menu), name(&SelectNext));
+        assert_eq!(first("delete", &field), name(&Delete));
+        assert_eq!(first("space", &field), name(&Space));
+        assert_eq!(first("ctrl-z", &field), None);
+    }
 
     #[gpui::test]
     fn space_holds_the_record_there_and_pauses_everywhere_else(cx: &mut TestAppContext) {
