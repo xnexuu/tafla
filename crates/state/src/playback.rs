@@ -71,8 +71,9 @@ enum Intent {
 }
 
 use crate::on_air::OnAir;
+use crate::outage::Outage;
 use crate::queue::{Queue, QueuePlacement};
-use crate::recovery::{Gather, Recovery, SILENCE, Step};
+use crate::recovery::{Gather, Notice, Recovery, SILENCE, Step};
 use crate::transition::{TransitionKind, TransitionPick, follows_on_the_album};
 use crate::usage::Trouble;
 use serde::{Deserialize, Serialize};
@@ -921,6 +922,7 @@ pub struct Playback {
     unsent: Option<Duration>,
     settling: Option<Task<()>>,
     recovery: Recovery,
+    outage: Outage,
     mend: Option<Task<()>>,
     mending: bool,
 }
@@ -1137,6 +1139,7 @@ impl Playback {
             unsent: None,
             settling: None,
             recovery: Recovery::default(),
+            outage: Outage::default(),
             mend: None,
             mending: false,
         };
@@ -1636,6 +1639,7 @@ impl Playback {
         self.settling = None;
         self.unsent = Some(at);
         self.recovery.paused();
+        self.outage.paused();
         self.intent = Intent::Play;
         self.resume_ready = false;
         cx.notify();
@@ -1660,6 +1664,7 @@ impl Playback {
                 engine.within(this.collection_for(&id, cx).as_ref());
                 if let Err(error) = engine.load(&id, at, start == Start::Segue) {
                     let reason = crate::blamed(&error, cx);
+                    this.note_failure(&id, cx);
                     this.failed(reason, cx);
                 }
             })
@@ -3848,7 +3853,11 @@ impl Playback {
         let plan = self.recovery.stalled(now, room, online);
         log::info!("playback: the song is stuck, next: {plan:?}");
         let song = self.track.as_ref().and_then(|track| track.id.as_ref());
-        if let Some(notice) = self.recovery.tell(song, plan.step, online, now) {
+        let notice = self.recovery.tell(song, plan.step, online, now);
+        if let Some(song) = song.filter(|song| online && self.is_spotify_song(song, cx)) {
+            self.outage.stuck(song, notice == Some(Notice::Outage), now);
+        }
+        if let Some(notice) = notice {
             Toasts::show(Outcome::Info, notice.toast(), cx);
             let announcements = cx
                 .try_global::<Sonora>()
@@ -4999,6 +5008,14 @@ impl Playback {
                 self.throttles = 0;
                 self.mend = None;
                 self.recovery.playing(cx.background_executor().now());
+                if self
+                    .track
+                    .as_ref()
+                    .and_then(|track| track.id.as_ref())
+                    .is_some_and(|id| self.is_spotify_song(id, cx))
+                {
+                    self.outage.playing(cx.background_executor().now());
+                }
                 self.position = at;
                 self.clock.reset(at, true);
                 if started {
@@ -5013,6 +5030,7 @@ impl Playback {
                 self.paused_at = Some(SystemTime::now());
                 self.mend = None;
                 self.recovery.paused();
+                self.outage.paused();
                 self.position = at;
                 self.clock.reset(at, false);
                 self.remember(true, cx);
@@ -5048,6 +5066,7 @@ impl Playback {
                 self.hear_position(at, cx);
                 if self.state == PlaybackState::Playing {
                     self.recovery.moving(cx.background_executor().now());
+                    self.outage.moving(cx.background_executor().now());
                 }
                 match (self.state == PlaybackState::Playing, failed) {
                     (true, true) => self.clock.reset(at, true),
@@ -5086,6 +5105,7 @@ impl Playback {
                 self.load_after(&station, Start::Retry, cx);
             }
             BackendEvent::Ended { .. } => {
+                self.note_end(cx);
                 let ended = self.track.take();
                 self.forget_position();
                 self.recovery.ended();
@@ -5116,6 +5136,9 @@ impl Playback {
             }
             BackendEvent::Unavailable { cause, .. } => {
                 let failed = self.track.take();
+                if let Some(id) = failed.as_ref().and_then(|track| track.id.as_ref()) {
+                    self.note_failure(id, cx);
+                }
                 self.fails += 1;
                 self.given_up = failed.as_ref().and_then(|track| track.id.clone());
                 let target = failed.as_ref().and_then(song_target);
@@ -5204,6 +5227,7 @@ impl Playback {
         self.disconnect_apple(cx);
         self.task = None;
         self.engine = None;
+        self.outage = Outage::default();
         self.signals.retain(|(id, _)| id.plays_locally());
         self.on_air.forget_covers();
 
@@ -5413,6 +5437,40 @@ impl Playback {
             .visit("toast-plan-upgrade", upgrade);
         Toasts::post(toast, cx);
         cx.notify();
+    }
+
+    fn is_spotify_song(&self, id: &TrackId, cx: &App) -> bool {
+        !id.plays_locally() && self.spotify_in_use(cx)
+    }
+
+    fn spotify_in_use(&self, cx: &App) -> bool {
+        let session = self.session.read(cx);
+        !session.local_only() && session.streaming_slug() == Some("spotify")
+    }
+
+    fn note_failure(&mut self, id: &TrackId, cx: &App) {
+        if !Network::lost(cx) && self.is_spotify_song(id, cx) {
+            self.outage.failed(id, cx.background_executor().now());
+        }
+    }
+
+    fn note_end(&mut self, cx: &App) {
+        let heard = self.position.max(self.live_position());
+        let Some((id, length)) = self
+            .track
+            .as_ref()
+            .and_then(|track| Some((track.id.clone()?, track.duration)))
+        else {
+            return;
+        };
+        if !Network::lost(cx) && self.is_spotify_song(&id, cx) {
+            self.outage
+                .ended(&id, heard, length, cx.background_executor().now());
+        }
+    }
+
+    pub(crate) fn spotify_trouble(&self, cx: &App) -> bool {
+        self.spotify_in_use(cx) && self.outage.reported(cx.background_executor().now())
     }
 
     pub(crate) fn trouble(&self) -> Trouble {
@@ -5765,6 +5823,42 @@ pub(crate) mod tests {
         fn sign_out(&self) {}
     }
 
+    struct Spotify;
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Spotify {
+        fn name(&self) -> &'static str {
+            "Spotify"
+        }
+
+        fn slug(&self) -> &'static str {
+            "spotify"
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            Vec::new()
+        }
+
+        fn stored(&self) -> bool {
+            true
+        }
+
+        async fn restore(&self) -> Result<Option<ProviderSession>> {
+            Ok(None)
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> Result<ProviderSession> {
+            anyhow::bail!("nothing to sign in to")
+        }
+
+        fn sign_out(&self) {}
+    }
+
     pub(crate) struct Deck<'a> {
         pub(crate) playback: Entity<Playback>,
         calls: Calls,
@@ -5922,6 +6016,135 @@ pub(crate) mod tests {
     }
 
     const SONGS: [&str; 12] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+
+    fn spotify<'a>(cx: &'a mut TestAppContext) -> Deck<'a> {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        let (session, _) = deck.owners();
+        session.update(deck.cx, |session, _| {
+            session.use_provider(Arc::new(Spotify));
+        });
+        deck
+    }
+
+    impl Deck<'_> {
+        fn reports_spotify(&mut self) -> bool {
+            self.cx
+                .read_entity(&self.playback, |playback, cx| playback.spotify_trouble(cx))
+        }
+
+        fn fails_to_load(&mut self) {
+            self.hear(|id| BackendEvent::Unavailable {
+                id,
+                cause: Unplayable::Failed,
+            });
+            self.wait(Duration::from_secs(2));
+        }
+
+        fn ends_at(&mut self, at: u64) {
+            self.plays(0);
+            self.reaches(at);
+            self.hear(|id| BackendEvent::Ended { id });
+            self.wait(Duration::from_secs(2));
+        }
+    }
+
+    #[gpui::test]
+    fn an_outage_is_reported_until_a_song_plays_properly(cx: &mut TestAppContext) {
+        let mut deck = spotify(cx);
+        deck.plays(0);
+        deck.stalls(9);
+        assert!(!deck.reports_spotify());
+        deck.act(|playback, cx| playback.next(cx));
+        deck.wait(Duration::from_secs(1));
+        deck.plays(0);
+        deck.stalls(3);
+        assert!(deck.reports_spotify());
+        deck.act(|playback, cx| playback.pause(cx));
+        assert!(deck.reports_spotify());
+        deck.act(|playback, cx| playback.resume(cx));
+        deck.wait(Duration::from_secs(1));
+        deck.plays(3);
+        deck.wait(Duration::from_secs(44));
+        deck.reaches(47);
+        assert!(deck.reports_spotify());
+        deck.wait(Duration::from_secs(1));
+        deck.reaches(48);
+        assert!(!deck.reports_spotify());
+    }
+
+    #[gpui::test]
+    fn an_outage_is_still_reported_once_playback_is_given_up(cx: &mut TestAppContext) {
+        let mut deck = spotify(cx);
+        deck.plays(0);
+        for wait in [5, 30, 10, 30, 60, 120, 240, 480, 600, 600] {
+            deck.stalls(8);
+            deck.wait(Duration::from_secs(wait));
+            deck.plays(8);
+        }
+        deck.stalls(8);
+        assert_eq!(deck.state().0, PlaybackState::Paused);
+        deck.wait(Duration::from_secs(15 * 60 - 1));
+        assert!(deck.reports_spotify());
+        deck.wait(Duration::from_secs(1));
+        assert!(!deck.reports_spotify());
+    }
+
+    #[gpui::test]
+    fn three_songs_that_do_not_load_are_reported(cx: &mut TestAppContext) {
+        let mut deck = spotify(cx);
+        deck.fails_to_load();
+        deck.fails_to_load();
+        assert!(!deck.reports_spotify());
+        deck.fails_to_load();
+        assert!(deck.reports_spotify());
+    }
+
+    #[gpui::test]
+    fn three_songs_that_end_at_once_are_reported(cx: &mut TestAppContext) {
+        let mut deck = spotify(cx);
+        deck.ends_at(2);
+        deck.ends_at(3);
+        assert!(!deck.reports_spotify());
+        deck.ends_at(1);
+        assert!(deck.reports_spotify());
+    }
+
+    #[gpui::test]
+    fn skipped_short_and_unavailable_songs_are_no_failures(cx: &mut TestAppContext) {
+        let mut deck = spotify(cx);
+        for _ in 0..4 {
+            deck.plays(0);
+            deck.act(|playback, cx| playback.next(cx));
+            deck.wait(Duration::from_secs(1));
+        }
+        for _ in 0..4 {
+            deck.hear(|id| BackendEvent::Length {
+                id,
+                duration: Duration::from_secs(8),
+            });
+            deck.ends_at(2);
+        }
+        for id in ["x", "y", "z"] {
+            deck.act(|playback, cx| {
+                let unavailable = Track {
+                    id: Some(TrackId::Provider(id.to_owned())),
+                    playable: false,
+                    ..Track::default()
+                };
+                playback.load_from(&unavailable, Duration::ZERO, Start::Segue, cx);
+            });
+        }
+        assert!(!deck.reports_spotify());
+    }
+
+    #[gpui::test]
+    fn another_account_never_reports_spotify(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        for _ in 0..3 {
+            deck.fails_to_load();
+        }
+        assert!(!deck.reports_spotify());
+    }
 
     #[gpui::test]
     fn a_stuck_song_is_recovered_step_by_step(cx: &mut TestAppContext) {

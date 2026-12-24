@@ -31,6 +31,7 @@ mod lyrics;
 mod mosaic;
 mod network;
 mod on_air;
+mod outage;
 mod outline;
 mod outputs;
 mod overload;

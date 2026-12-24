@@ -306,6 +306,12 @@ impl Session {
         self.state = profile.map_or(SessionState::SignedOut, SessionState::SignedIn);
     }
 
+    #[cfg(test)]
+    pub(crate) fn use_provider(&mut self, provider: Arc<dyn MusicProvider>) {
+        self.providers.push(provider);
+        self.active = Some(self.providers.len() - 1);
+    }
+
     pub fn state(&self) -> &SessionState {
         &self.state
     }
