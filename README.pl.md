@@ -41,7 +41,8 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 **Korektor**
 - 10 suwaków, do tego szybkie suwaki basu, środka i sopranów oraz 12 gotowych brzmień
 - korektor **parametryczny**: do 20 filtrów ośmiu rodzajów, które przeciągasz na wykresie nad grającą muzyką
-- import i eksport tekstu Equalizer APO, w tym formacie AutoEQ publikuje ustawienia pod słuchawki
+- **twoje słuchawki**, rozpoznane po nazwie albo wybrane z około 6000 modeli, wyrównane poprawką z AutoEq
+- import i eksport tekstu Equalizer APO
 - własne profile, inne brzmienie dla każdego urządzenia i kody brzmień do wysłania znajomym
 - **Dobierz pod siebie**: wybierasz między A i B, gdy gra twoja muzyka, a Tafla układa z tego brzmienie
 - limiter, automatyczny przedwzmacniacz i przycisk do porównania z oryginałem, tak samo głośno

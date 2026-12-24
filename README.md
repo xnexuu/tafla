@@ -41,7 +41,8 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 **Equalizer**
 - 10 sliders, plus quick ones for bass, mids and treble, and 12 presets
 - a **parametric** equalizer: up to 20 filters of eight kinds, which you drag on a graph over the playing music
-- import and export of Equalizer APO text, the format AutoEQ publishes for headphones
+- **your headphones**, recognised by name or picked from about 6,000 models, evened out with corrections from AutoEq
+- import and export of Equalizer APO text
 - your own profiles, a different sound for each output device, and sounds you share as a code
 - **Find my sound**: pick between A and B while your music plays, and Tafla works out the rest
 - a limiter, an automatic preamp, and a button to compare with the original, just as loud
