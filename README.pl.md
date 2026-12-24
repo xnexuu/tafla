@@ -29,18 +29,58 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 
 ## Co potrafi
 
-- biblioteka, playlisty, polubione utwory i wyszukiwarka z twojego konta
+**Wygląd**
 - dwa style: szklane **Panele** i **Kapsuła** z pływającym odtwarzaczem, w wersji ciemnej i jasnej
-- 34 motywy, własny kolor, kreator motywów, sześć zestawów ikon i paski, które układasz po swojemu
-- tło w kolorach okładki albo jedna z sześciu stałych palet
-- playlisty z wyszukiwarką, informacją, kto dodał utwór, listą uczestników i filtrem powtórek
-- statystyki słuchania, liczone i trzymane tylko na twoim komputerze
-- przenoszenie muzyki między urządzeniami i wspólne słuchanie w Jamie, na Spotify
-- tekst piosenki w panelu albo na środku ekranu, z podświetlaniem słów
-- korektor z 10 suwakami, gotowymi brzmieniami, własnymi profilami i kodami do wysłania znajomym
-- efekty: 8D, pogłos, subwoofer, karaoke, tryb nocny i inne, a do tego konsoleta DJ-a do skreczowania
-- jakość bezstratna tam, gdzie daje ją serwis, a na Spotify przez jego własny odtwarzacz, Soloist
-- status na Discordzie, mini odtwarzacz i automatyczne aktualizacje
+- 33 motywy, własny kolor, kreator motywów i sześć zestawów ikon
+- paski i panele, które układasz po swojemu, z gotowymi układami i cofaniem
+- ruszające się tło w kolorach okładki, jedna z sześciu stałych palet albo twoje zdjęcie
+- odtwarzacz na pełnym ekranie, mini odtwarzacz zawsze na wierzchu i wizualizator
+
+**Korektor**
+- 10 suwaków, do tego szybkie suwaki basu, środka i sopranów oraz 12 gotowych brzmień
+- korektor **parametryczny**: do 20 filtrów ośmiu rodzajów, które przeciągasz na wykresie nad grającą muzyką
+- import i eksport tekstu Equalizer APO, w tym formacie AutoEQ publikuje ustawienia pod słuchawki
+- własne profile, inne brzmienie dla każdego urządzenia i kody brzmień do wysłania znajomym
+- **Dobierz pod siebie**: wybierasz między A i B, gdy gra twoja muzyka, a Tafla układa z tego brzmienie
+- limiter, automatyczny przedwzmacniacz i przycisk do porównania z oryginałem, tak samo głośno
+
+**Efekty**
+- 8D, pogłos, impreza za ścianą, lo-fi, subwoofer, karaoke, tryb nocny i pompa
+- konsoleta DJ-a: złap płytę i skreczuj grającą piosenką albo przejedź po niej filtrem
+
+**Twoja muzyka**
+- biblioteka, playlisty, foldery playlist, polubione utwory i wyszukiwarka z twojego konta
+- playlisty z wyszukiwarką, sortowaniem, liczbą odtworzeń, informacją, kto dodał utwór, i filtrem powtórek
+- kolejka, którą przestawiasz i zapisujesz jako playlistę, radio z utworu, wykonawcy albo playlisty i inteligentne losowanie
+- stacje radia internetowego oraz foldery z muzyką i playlisty M3U z komputera
+- tryb offline i pobieranie z własnych serwerów
+- przełącznik, który nie wpuszcza do kolejki i radia muzyki oznaczonej jako zrobiona przez AI
+
+**Teksty piosenek**
+- w panelu, na środku ekranu albo w mini odtwarzaczu, z podświetlaniem słów
+- kilka źródeł w wybranej kolejności i zapis alfabetem łacińskim dla innych pism
+
+**Razem**
+- Jam na Spotify i Sesje, w których każdy słucha na swoim serwisie
+- to, czego słuchają twoi znajomi ze Spotify, na żywo
+- przenoszenie muzyki na inne urządzenia: na Spotify oraz z YouTube Music na telewizory i głośniki
+
+**Statystyki**
+- słuchanie z dnia, tygodnia, miesiąca, roku i całego czasu, liczone i trzymane tylko na twoim komputerze
+- podgląd dowolnego okresu i playlista z jego najczęściej granych utworów
+- wysyłanie odtworzeń do Last.fm, Libre.fm, ListenBrainz, Maloja i teal.fm
+
+**Jakość dźwięku**
+- jakość bezstratna i hi-res tam, gdzie daje ją serwis, a na Spotify przez jego własny odtwarzacz, Soloist
+- granie bez przerw, wyrównana głośność i dźwięk prosto do sprzętu z częstotliwością danego utworu
+
+**Na co dzień**
+- status na Discordzie, klawisze multimedialne, własne skróty i szybkie wyszukiwanie z każdego miejsca w Windows
+- wyłącznik czasowy, start w zasobniku i sterowanie z wiersza poleceń
+- automatyczne aktualizacje i mała karta, gdy dzieje się coś ważnego, na przykład awaria serwisu
+- 21 języków, część przetłumaczona tylko częściowo
+
+Część z tego zależy od serwisu i systemu. Na przykład na macOS i Linuksie korektor i efekty nie działają na Spotify granym przez Soloist.
 
 ## Skąd gra muzyka
 

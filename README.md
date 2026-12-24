@@ -29,18 +29,58 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 
 ## What it does
 
-- your library, playlists, liked songs and search, straight from your account
+**Look**
 - two styles: glass **Panels**, and **Capsule** with a floating player, each in dark and light
-- 34 themes, your own accent colour, a theme editor, six icon packs and bars you arrange yourself
-- a background in the colours of the cover, or one of six fixed palettes
-- playlists with search, who added each song, who takes part, and a filter for repeated songs
-- listening statistics, counted and kept only on your computer
-- moving playback between devices, and listening together in a Jam, with Spotify
-- lyrics in a side panel or in the middle of the screen, highlighted word by word
-- an equalizer with 10 sliders, presets, your own profiles and sounds you can share as a code
-- effects: 8D, reverb, subwoofer, karaoke, night mode and more, plus a DJ deck you can scratch
-- lossless quality where the service offers it, for Spotify through its own player, Soloist
-- Discord status, a mini player and automatic updates
+- 33 themes, your own accent colour, a theme editor and six icon packs
+- bars and panels you arrange yourself, with ready layouts and undo
+- a moving background in the colours of the cover, one of six fixed palettes, or your own picture
+- a full screen player, a mini player that stays on top, and a visualizer
+
+**Equalizer**
+- 10 sliders, plus quick ones for bass, mids and treble, and 12 presets
+- a **parametric** equalizer: up to 20 filters of eight kinds, which you drag on a graph over the playing music
+- import and export of Equalizer APO text, the format AutoEQ publishes for headphones
+- your own profiles, a different sound for each output device, and sounds you share as a code
+- **Find my sound**: pick between A and B while your music plays, and Tafla works out the rest
+- a limiter, an automatic preamp, and a button to compare with the original, just as loud
+
+**Effects**
+- 8D, reverb, party next door, lo-fi, subwoofer, karaoke, night mode and pump
+- a DJ deck: grab the record and scratch the playing song, or sweep a filter over it
+
+**Your music**
+- your library, playlists, playlist folders, liked songs and search, straight from your account
+- playlists with search, sorting, play counts, who added each song and a filter for repeated songs
+- a queue you reorder and save as a playlist, radio from a song, artist or playlist, and smart shuffle
+- internet radio stations, and music folders and M3U playlists from your computer
+- offline mode, and downloads from your own servers
+- a switch that keeps music marked as made by AI out of the queue and radio
+
+**Lyrics**
+- in a side panel, in the middle of the screen or in the mini player, highlighted word by word
+- several sources you put in order, and a spelling in Latin letters for other scripts
+
+**Together**
+- Spotify Jams, and Sessions where everyone listens on their own service
+- what your Spotify friends play, live
+- moving playback to other devices, with Spotify and with YouTube Music on TVs and speakers
+
+**Statistics**
+- your listening by day, week, month, year and all time, counted and kept only on your computer
+- a look inside any period, and its top songs as a playlist
+- scrobbling to Last.fm, Libre.fm, ListenBrainz, Maloja and teal.fm
+
+**Sound quality**
+- lossless and hi-res where the service offers them, for Spotify through its own player, Soloist
+- gapless playback, even loudness, and output straight to the hardware at the song's own sample rate
+
+**Everyday things**
+- Discord status, media keys, your own keyboard shortcuts and quick search from anywhere in Windows
+- a sleep timer, starting hidden in the tray, and control from the command line
+- automatic updates, and a small card when something important happens, such as an outage of a service
+- 21 languages, some of them translated only in part
+
+Some of these depend on the service and the system. On macOS and Linux, for example, the equalizer and effects do not reach Spotify played through Soloist.
 
 ## Where the music comes from
 
