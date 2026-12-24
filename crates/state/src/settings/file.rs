@@ -709,7 +709,18 @@ title-start = [\"back\", \"forward\"]
         let values = read(older).unwrap();
         let stored = values.panels.clone().unwrap();
         let panels = Panels::read(&stored);
-        assert_eq!(panels.stored(), stored);
+        assert_eq!(
+            panels.slot(Slot::Player),
+            [Item::Sessions, Item::Lyrics, Item::Transitions]
+        );
+        let mut gained = stored;
+        for slot in ["player", "offered"] {
+            gained
+                .entry(slot.to_owned())
+                .or_default()
+                .push("transitions".to_owned());
+        }
+        assert_eq!(panels.stored(), gained);
         assert_eq!(
             panels.slot(Slot::Library),
             [Item::Songs, Item::Albums, Item::Separator, Item::Radio]
@@ -751,7 +762,7 @@ slots = {}
         let names: Vec<&str> = values.layouts.all().iter().map(|own| own.name()).collect();
         assert_eq!(names, ["Jutro", "Pusty"]);
         let panels = values.layouts.all()[0].arrangement().panels();
-        assert_eq!(panels.slot(Slot::Player), [Item::Queue]);
+        assert_eq!(panels.slot(Slot::Player), [Item::Queue, Item::Transitions]);
 
         assert!(values.layouts.rename("Jutro", "Pojutrze"));
         let text = write(&values, newer).unwrap();

@@ -35,7 +35,8 @@ impl Group {
             Item::Songs | Item::Albums | Item::Artists | Item::Playlists | Item::Radio => {
                 Self::Library
             }
-            Item::Equalizer
+            Item::Transitions
+            | Item::Equalizer
             | Item::Effects
             | Item::Like
             | Item::Sleep
@@ -311,7 +312,7 @@ mod tests {
         panels.remove(Slot::PlayerEnd, 0);
         assert_eq!(
             after_removal(Slot::PlayerEnd, 0, &panels),
-            Some((Slot::Player, 4))
+            Some((Slot::Player, 5))
         );
     }
 
@@ -340,7 +341,7 @@ mod tests {
         assert_eq!(pages.standing(2, &panels), None);
         assert_eq!(pages.standing(99, &panels), None);
         let bar = Zone::Bar(Slot::Player);
-        assert_eq!(bar.standing(4, &panels), Some((Slot::Player, 4)));
-        assert_eq!(bar.standing(5, &panels), None);
+        assert_eq!(bar.standing(5, &panels), Some((Slot::Player, 5)));
+        assert_eq!(bar.standing(6, &panels), None);
     }
 }

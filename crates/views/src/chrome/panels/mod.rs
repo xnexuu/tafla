@@ -24,7 +24,7 @@ use gpui::{
 };
 use i18n::t;
 use router::Destination;
-use state::{AppStyle, Arrangement, Item, Slot, Sonora, Variant};
+use state::{AppStyle, Arrangement, Item, Slot, Sonora, TransitionKind, Variant};
 use ui::{
     ActiveTheme as _, Button, Flight, Glass as _, MenuItem, Popover, Popovers, Springs, Sprung,
     SubmenuState, Text,
@@ -269,6 +269,7 @@ pub(crate) struct Signs {
     liked: Option<bool>,
     likeable: bool,
     sleeping: bool,
+    transition: (TransitionKind, u32, bool),
 }
 
 impl Signs {
@@ -278,6 +279,14 @@ impl Signs {
             liked: liking.on(cx),
             likeable: liking.enabled(cx),
             sleeping: tool(Item::Sleep).on(cx) == Some(true),
+            transition: {
+                let playback = Sonora::global(cx).playback.read(cx);
+                (
+                    playback.transition(),
+                    playback.crossfade_seconds(),
+                    playback.transition_waits(),
+                )
+            },
         }
     }
 }
@@ -1282,13 +1291,14 @@ pub(crate) fn face(item: Item, slot: Slot, variant: Variant, id: SharedString, c
     let theme = *cx.theme();
     let accent = theme.sidebar_accent;
     let key = label(item);
+    let tip = tool(item).tip(cx);
     let glyph = icon(item);
     let button = match (slot.stacks(), variant) {
         (true, Variant::Full) => {
             return nav_row(id, key, theme.muted_foreground, accent).icon(glyph);
         }
         (true, Variant::Compact) => {
-            return nav_icon(id, key, glyph, theme.muted_foreground, accent);
+            return nav_icon(id, tip, glyph, theme.muted_foreground, accent);
         }
         (false, Variant::Full) => Button::new(id)
             .ghost()
@@ -1308,8 +1318,8 @@ pub(crate) fn face(item: Item, slot: Slot, variant: Variant, id: SharedString, c
     };
     let button = match (slot.in_player_bar(), variant) {
         (_, Variant::Full) => button,
-        (true, Variant::Compact) => button.tooltip_above(key),
-        (false, Variant::Compact) => button.tooltip(key),
+        (true, Variant::Compact) => button.tooltip_above(tip),
+        (false, Variant::Compact) => button.tooltip(tip),
     };
     match slot.in_player_bar() {
         true => button,

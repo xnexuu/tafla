@@ -11,13 +11,14 @@ use input::{
     ToggleMembers, ToggleNowPlaying, TogglePowerbar, ToggleQueue,
 };
 use router::{Destination, LibraryTab, NavEntry, SettingsPage, navigate, open_settings};
-use state::{Item, SideTab, Sleep as SleepTimer, Slot, Sonora};
+use state::{Item, SideTab, Sleep as SleepTimer, Slot, Sonora, TransitionKind};
 use ui::{ActiveTheme as _, Menu, MenuItem};
 
 use super::shade;
 use crate::chrome::SidebarRight;
 use crate::screens::equalizer::Category;
 use crate::shared::nav::{any_stations, entry_offered};
+use crate::shared::transition;
 
 /// How an item draws in a slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +41,10 @@ pub(crate) trait Tool {
 
     fn icon_now(&self, _cx: &App) -> &'static str {
         self.icon()
+    }
+
+    fn tip(&self, _cx: &App) -> &'static str {
+        self.label()
     }
 
     fn menu(&self, _cx: &App) -> Option<Menu> {
@@ -118,6 +123,7 @@ pub(crate) fn tool(item: Item) -> &'static dyn Tool {
         Item::Artists => &Library(LibraryTab::Artists),
         Item::Playlists => &Library(LibraryTab::Playlists),
         Item::Radio => &Radio,
+        Item::Transitions => &Transitions,
         Item::Equalizer => &Equalizer,
         Item::Back => &Back,
         Item::Forward => &Forward,
@@ -322,6 +328,34 @@ impl Tool for Radio {
 
     fn present(&self, _window: &Window, cx: &App) -> bool {
         any_stations(cx)
+    }
+}
+
+struct Transitions;
+
+impl Tool for Transitions {
+    fn label(&self) -> &'static str {
+        "settings-transition"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/transition.svg"
+    }
+
+    fn tip(&self, cx: &App) -> &'static str {
+        transition::tip(Sonora::global(cx).playback.read(cx).transition())
+    }
+
+    fn on(&self, cx: &App) -> Option<bool> {
+        Some(Sonora::global(cx).playback.read(cx).transition() != TransitionKind::Off)
+    }
+
+    fn menu(&self, cx: &App) -> Option<Menu> {
+        let menu = transition::Shown::read(cx).menu(|pick, cx| {
+            let playback = Sonora::global(cx).playback.clone();
+            playback.update(cx, |playback, cx| playback.pick_transition(pick, cx));
+        });
+        Some(menu)
     }
 }
 
