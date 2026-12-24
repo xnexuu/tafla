@@ -72,7 +72,7 @@ enum Intent {
 use crate::on_air::OnAir;
 use crate::queue::{Queue, QueuePlacement};
 use crate::recovery::{Gather, Recovery, SILENCE, Step};
-use crate::transition::{TransitionKind, follows_on_the_album};
+use crate::transition::{TransitionKind, TransitionPick, follows_on_the_album};
 use crate::usage::Trouble;
 use serde::{Deserialize, Serialize};
 
@@ -4302,6 +4302,14 @@ impl Playback {
         }
     }
 
+    pub fn pick_transition(&mut self, pick: TransitionPick, cx: &mut Context<Self>) {
+        match pick {
+            TransitionPick::Kind(kind) => self.set_transition(kind, cx),
+            TransitionPick::Seconds(seconds) => self.set_crossfade_seconds(seconds, cx),
+            TransitionPick::Apply => self.apply_transition(cx),
+        }
+    }
+
     pub(crate) fn keep_together(&mut self, in_company: bool) {
         if std::mem::replace(&mut self.in_company, in_company) != in_company {
             self.line_up_again();
@@ -5955,6 +5963,29 @@ pub(crate) mod tests {
         assert!(!deck.waits());
         deck.act(|playback, cx| playback.set_crossfade_seconds(9, cx));
         assert_eq!(deck.calls(), ["start", "hold a 20"]);
+    }
+
+    #[gpui::test]
+    fn a_picked_transition_is_kept_in_the_settings(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(10);
+        let (_, settings) = deck.owners();
+        let kept = |deck: &mut Deck| {
+            deck.cx.read_entity(&settings, |settings, _| {
+                (settings.transition(), settings.crossfade_seconds())
+            })
+        };
+        assert_eq!(kept(&mut deck), (TransitionKind::Off, 6));
+        deck.act(|playback, cx| {
+            playback.pick_transition(TransitionPick::Kind(TransitionKind::Crossfade), cx);
+            playback.pick_transition(TransitionPick::Seconds(9), cx);
+        });
+        assert_eq!(kept(&mut deck), (TransitionKind::Crossfade, 9));
+        assert!(deck.waits());
+        deck.calls();
+        deck.act(|playback, cx| playback.pick_transition(TransitionPick::Apply, cx));
+        assert!(!deck.waits());
+        assert_eq!(deck.calls().first().map(String::as_str), Some("start"));
     }
 
     #[gpui::test]
