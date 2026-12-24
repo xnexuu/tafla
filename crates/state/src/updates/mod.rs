@@ -1,4 +1,5 @@
 mod build;
+mod guard;
 mod install;
 mod quiet;
 mod staged;
@@ -21,6 +22,7 @@ use install::Install;
 use quiet::{Signs, Standing, Stopped, Wait};
 use staged::Staged;
 
+pub use guard::tended;
 pub use staged::start_staged;
 
 const RELEASES: &str = "https://api.github.com/repos/xnexuu/tafla/releases";
@@ -414,6 +416,7 @@ impl Updates {
     pub fn placed(&mut self, tray: bool, errand: bool, cx: &mut Context<Self>) {
         self.tray = tray;
         self.errand = errand;
+        self.settle(cx);
         let Some(sonora) = cx.try_global::<crate::Sonora>() else {
             return;
         };
@@ -431,6 +434,28 @@ impl Updates {
             cx.observe(&session, |this, _, cx| this.stir(cx)),
             cx.observe(&downloads, |this, _, cx| this.stir(cx)),
         ]);
+    }
+
+    fn settle(&self, cx: &mut Context<Self>) {
+        if !Install::current().restarts_unseen() {
+            return;
+        }
+        let Some(home) = quiet::home() else {
+            return;
+        };
+        let io = self.io.clone();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(quiet::SETTLING).await;
+            let (kept, noted) = (guard::folder(&home), home);
+            io.spawn_blocking(move || quiet::settle(&noted, version()))
+                .await
+                .ok();
+            cx.background_executor().timer(quiet::TIDYING).await;
+            io.spawn_blocking(move || install::discard(&kept))
+                .await
+                .ok();
+        })
+        .detach();
     }
 
     fn stir(&mut self, cx: &mut Context<Self>) {
@@ -479,12 +504,12 @@ impl Updates {
                 .spawn_blocking(move || quiet::checked(&version, channel, &folder, &home))
                 .await
                 .unwrap_or_else(|error| Err(Stopped::Failed(error.into())));
-            this.update(cx, |this, cx| this.settle(release, checked, cx))
+            this.update(cx, |this, cx| this.begin(release, checked, cx))
                 .ok();
         }));
     }
 
-    fn settle(
+    fn begin(
         &mut self,
         release: Release,
         checked: std::result::Result<Staged, Stopped>,
@@ -498,8 +523,9 @@ impl Updates {
             let (Some(folder), Some(home)) = (staged::folder(), quiet::home()) else {
                 return Err(Stopped::Gone);
             };
+            let version = staged.version.clone();
             quiet::begin(staged, &folder, &home, SystemTime::now(), |prepared| {
-                Install::current().swap_unseen(prepared)
+                Install::current().swap_unseen(prepared, &version, &home)
             })
             .map(|()| true)
         });

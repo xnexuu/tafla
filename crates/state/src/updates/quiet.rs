@@ -15,6 +15,8 @@ pub(super) const LULL: Duration = Duration::from_secs(15 * 60);
 pub(super) const GLANCE: Duration = Duration::from_secs(60);
 const GAP: Duration = Duration::from_secs(5 * 60);
 const ARRIVAL: Duration = Duration::from_secs(5 * 60);
+pub(super) const SETTLING: Duration = Duration::from_secs(20);
+pub(super) const TIDYING: Duration = Duration::from_secs(20);
 const RECORD: &str = "quiet-restart.json";
 const HASHED_AT_ONCE: usize = 64 * 1024;
 
@@ -128,6 +130,10 @@ pub(super) struct Attempt {
     pub at: u64,
     #[serde(default)]
     pub landed: bool,
+    #[serde(default)]
+    pub settled: bool,
+    #[serde(default)]
+    pub undone: Option<String>,
 }
 
 impl Attempt {
@@ -144,7 +150,8 @@ impl Attempt {
 
     fn arrives(&self, running: &str, now: SystemTime) -> bool {
         let age = seconds(now).saturating_sub(self.at);
-        same(&self.version, running) && !self.landed && age < ARRIVAL.as_secs()
+        let meant = self.undone.is_some() || same(&self.version, running);
+        meant && !self.landed && age < ARRIVAL.as_secs()
     }
 }
 
@@ -196,6 +203,8 @@ pub(super) fn begin(
         version: staged.version.clone(),
         at: seconds(now),
         landed: false,
+        settled: false,
+        undone: None,
     };
     attempt.write(home).map_err(Stopped::Failed)?;
     staged.begin_in(folder, swap).map_err(Stopped::Failed)
@@ -209,7 +218,12 @@ pub(super) fn arrived(home: &Path, running: &str, now: SystemTime) -> bool {
         return false;
     }
     let arrives = attempt.arrives(running, now);
-    if !same(&attempt.version, running) {
+    if let Some(trouble) = &attempt.undone {
+        log::warn!(
+            "updates: {} did not start well and {running} is back: {trouble}",
+            attempt.version
+        );
+    } else if !same(&attempt.version, running) {
         log::warn!(
             "updates: the restart into {} did not bring it up",
             attempt.version
@@ -225,6 +239,22 @@ pub(super) fn arrived(home: &Path, running: &str, now: SystemTime) -> bool {
             log::warn!("updates: cannot note the restart: {error:#}");
             false
         }
+    }
+}
+
+pub(super) fn settle(home: &Path, running: &str) {
+    let Some(attempt) = Attempt::read(home) else {
+        return;
+    };
+    if attempt.settled || attempt.undone.is_some() || !same(&attempt.version, running) {
+        return;
+    }
+    let settled = Attempt {
+        settled: true,
+        ..attempt
+    };
+    if let Err(error) = settled.write(home) {
+        log::warn!("updates: cannot note the good start: {error:#}");
     }
 }
 
@@ -255,7 +285,7 @@ fn same(left: &str, right: &str) -> bool {
     }
 }
 
-fn seconds(moment: SystemTime) -> u64 {
+pub(super) fn seconds(moment: SystemTime) -> u64 {
     moment
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
@@ -572,6 +602,37 @@ mod tests {
         assert!(same("0.44.2-nightly.20261026", "0.44.2-nightly.20261026"));
         assert!(!same("0.44.2-nightly.20261026", "0.44.2-nightly.20261027"));
         assert!(!same("1.9.0", "1.10.0"));
+    }
+
+    #[test]
+    fn a_good_start_is_noted_only_for_the_version_that_was_put_in() {
+        let bench = Bench::new();
+        settle(&bench.home(), VERSION);
+        assert_eq!(Attempt::read(&bench.home()), None);
+        bench.stage_verified();
+        bench.begin(|_| Ok(())).unwrap();
+        settle(&bench.home(), "1.12.0");
+        assert!(!Attempt::read(&bench.home()).unwrap().settled);
+        settle(&bench.home(), VERSION);
+        assert!(Attempt::read(&bench.home()).unwrap().settled);
+    }
+
+    #[test]
+    fn a_version_put_back_returns_to_the_tray_once_and_the_bad_one_is_not_tried_again() {
+        let bench = Bench::new();
+        bench.stage_verified();
+        bench.begin(|_| Ok(())).unwrap();
+        let undone = Attempt {
+            undone: Some("the new version never came up".to_owned()),
+            ..Attempt::read(&bench.home()).unwrap()
+        };
+        undone.write(&bench.home()).unwrap();
+        assert!(arrived(&bench.home(), "1.12.0", moment(30)));
+        assert!(!arrived(&bench.home(), "1.12.0", moment(40)));
+        settle(&bench.home(), VERSION);
+        assert!(!Attempt::read(&bench.home()).unwrap().settled);
+        bench.stage_verified();
+        assert!(matches!(bench.checked(), Err(Stopped::Tried)));
     }
 
     #[test]

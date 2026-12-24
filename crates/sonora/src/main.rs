@@ -65,6 +65,9 @@ const THUMBNAILS: [fn(&str, u32) -> Option<String>; 8] = [
 ];
 
 fn main() -> ExitCode {
+    if let Some(code) = state::tended() {
+        return code;
+    }
     memory::tune();
     if let Some(code) = webview::probed() {
         exit(code);

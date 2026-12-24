@@ -123,12 +123,12 @@ impl Install {
         false
     }
 
-    pub(super) fn swap_unseen(&self, prepared: &Path) -> Result<()> {
+    pub(super) fn swap_unseen(&self, prepared: &Path, version: &str, home: &Path) -> Result<()> {
         #[cfg(target_os = "windows")]
         if *self == Self::Setup {
-            return run_installer(installer(prepared, true, false));
+            return super::guard::post(home, prepared, version);
         }
-        let _ = prepared;
+        let _ = (prepared, version, home);
         anyhow::bail!("this copy of sonora cannot restart unseen")
     }
 
@@ -228,7 +228,7 @@ fn setup(prepared: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn installer(prepared: &Path, unseen: bool, everyone: bool) -> Command {
+pub(super) fn installer(prepared: &Path, unseen: bool, everyone: bool) -> Command {
     let shown = match unseen {
         true => "/VERYSILENT",
         false => "/SILENT",
@@ -238,13 +238,10 @@ fn installer(prepared: &Path, unseen: bool, everyone: bool) -> Command {
         false => "/CURRENTUSER",
     };
     let mut command = Command::new(prepared);
-    command.args([
-        shown,
-        "/SUPPRESSMSGBOXES",
-        "/NORESTART",
-        scope,
-        "/relaunch=1",
-    ]);
+    command.args([shown, "/SUPPRESSMSGBOXES", "/NORESTART", scope]);
+    if !unseen {
+        command.arg("/relaunch=1");
+    }
     command
 }
 
@@ -505,7 +502,7 @@ mod tests {
         assert!(quiet.contains(&"/VERYSILENT".to_owned()));
         assert!(!quiet.contains(&"/SILENT".to_owned()));
         assert!(quiet.contains(&"/CURRENTUSER".to_owned()));
-        assert!(quiet.contains(&"/relaunch=1".to_owned()));
+        assert!(!quiet.contains(&"/relaunch=1".to_owned()));
     }
 
     #[test]

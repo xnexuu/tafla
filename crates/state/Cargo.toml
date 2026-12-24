@@ -53,7 +53,7 @@ souvlaki.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Media", "Media_Control", "Storage_Streams", "System", "Win32_System_WinRT"] }
-windows-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Diagnostics_Debug"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation.workspace = true
