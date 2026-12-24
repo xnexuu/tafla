@@ -43,6 +43,7 @@ use ui::{
 use self::effects::Effects;
 use self::equalizer::{Profile, ProfileFiles};
 use crate::equalizer::DeviceRule;
+use crate::layouts::{Arrangement, Layouts, SavedLayout};
 use crate::panels::{Item, Panels, StoredPanels};
 use crate::pins::PinSort;
 use crate::queue::{Resume, gap_target};
@@ -484,6 +485,7 @@ struct Values {
     /// What every slot of the title bar, the sidebar and the player bar holds, once the
     /// listener arranged them. Until then the slots follow the defaults.
     panels: Option<StoredPanels>,
+    layouts: Layouts,
     /// The keys the user chose for shortcuts under Settings, Keybinds, by shortcut id. A shortcut
     /// missing here keeps its defaults, and an empty list leaves it without a key.
     #[serde(deserialize_with = "read_keybinds")]
@@ -1730,6 +1732,18 @@ impl AppSettings {
         }
     }
 
+    pub fn arrangement(&self) -> Arrangement {
+        Arrangement(self.values.panels.clone())
+    }
+
+    pub fn layouts(&self) -> &[SavedLayout] {
+        self.values.layouts.all()
+    }
+
+    pub fn layout(&self, name: &str) -> Option<&SavedLayout> {
+        self.values.layouts.find(name)
+    }
+
     /// Whether Sonora Sessions go through the official server.
     pub fn sessions_official(&self) -> bool {
         self.values.sessions.official
@@ -2561,6 +2575,37 @@ impl AppSettings {
     pub fn reset_panels(&mut self, cx: &mut Context<Self>) {
         self.values.panels = None;
         self.schedule_save(cx);
+    }
+
+    pub fn set_arrangement(&mut self, arrangement: Arrangement, cx: &mut Context<Self>) {
+        if self.values.panels == arrangement.0 {
+            return;
+        }
+        self.values.panels = arrangement.0;
+        self.schedule_save(cx);
+    }
+
+    pub fn save_layout(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        let panels = self.panels();
+        let saved = self.values.layouts.save(name, &panels);
+        if saved {
+            self.schedule_save(cx);
+        }
+        saved
+    }
+
+    pub fn rename_layout(&mut self, from: &str, to: &str, cx: &mut Context<Self>) -> bool {
+        let renamed = self.values.layouts.rename(from, to);
+        if renamed {
+            self.schedule_save(cx);
+        }
+        renamed
+    }
+
+    pub fn delete_layout(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.values.layouts.delete(name) {
+            self.schedule_save(cx);
+        }
     }
 
     pub fn set_sessions_official(&mut self, official: bool, cx: &mut Context<Self>) {
