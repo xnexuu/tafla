@@ -650,7 +650,7 @@ impl LyricsSheet {
         // Rising letters and a plain sheet move a pixel or two over a second, which only reads as
         // smooth in step with the frames the display draws. A timer of its own beats against the display and stutters.
         if saved.is_none() && ui::motion::animates(cx) {
-            self.following.next(cx.entity_id(), window);
+            self.following.next(cx.entity_id(), window, cx);
             return;
         }
         let interval = KARAOKE_FRAME.max(saved.unwrap_or_default());

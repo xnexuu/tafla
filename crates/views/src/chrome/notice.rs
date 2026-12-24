@@ -17,6 +17,8 @@ use ui::{
     corners, spring,
 };
 
+use crate::shared::animation::Follow;
+
 const ICON: Pixels = px(18.);
 /// The title's line height as a multiple of its size, which the icon centres on.
 const LEADING: f32 = 1.4;
@@ -46,6 +48,7 @@ pub(crate) struct AppNotice {
     updates: Entity<Updates>,
     requirements: Entity<Requirements>,
     settings: Entity<AppSettings>,
+    following: Follow,
 }
 
 /// One card's content. The layout is shared, so every card closes and silences the same way.
@@ -141,6 +144,7 @@ impl AppNotice {
             updates,
             requirements,
             settings,
+            following: Follow::default(),
         }
     }
 
@@ -301,7 +305,7 @@ impl Render for AppNotice {
         // The download writes its progress off the main thread, so the bar follows it by
         // drawing again on every frame while it runs.
         if matches!(self.updates.read(cx).state(), UpdateState::Fetching(_)) {
-            window.request_animation_frame();
+            self.following.next(cx.entity_id(), window, cx);
         }
 
         div()
