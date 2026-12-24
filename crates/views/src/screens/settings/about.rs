@@ -31,8 +31,12 @@ impl SettingsView {
     pub(super) fn about_groups(&self) -> Vec<Group> {
         let itself = state::updates_itself().then_some(Slot::AutoUpdate);
         vec![
-            Group::new("settings-group-updates")
-                .rows([Slot::Version, Slot::Updates].into_iter().chain(itself)),
+            Group::new("settings-group-updates").rows(
+                [Slot::Version, Slot::Updates]
+                    .into_iter()
+                    .chain(itself)
+                    .chain([Slot::Announcements]),
+            ),
             Group::new("settings-group-project").rows([Slot::Log, Slot::License, Slot::Source]),
         ]
     }
@@ -145,6 +149,20 @@ impl SettingsView {
                     .update(cx, |settings, cx| settings.set_auto_update(!on, cx));
             })),
         )
+        .into_any_element()
+    }
+
+    pub(super) fn announcements_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.settings.read(cx).announcements();
+
+        Row::switch(
+            t!("settings-announcements"),
+            Switch::new("announcements", on).on_click(cx.listener(move |this, _, _, cx| {
+                this.settings
+                    .update(cx, |settings, cx| settings.set_announcements(!on, cx));
+            })),
+        )
+        .detail(t!("settings-announcements-detail"))
         .into_any_element()
     }
 

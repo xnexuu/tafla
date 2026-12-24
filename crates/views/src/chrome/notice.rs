@@ -11,7 +11,10 @@ use gpui::{
 };
 use i18n::t;
 use music::SoundServer;
-use state::{AppSettings, Requirement, Requirements, Sonora, UpdateState, Updates};
+use state::{
+    AnnouncementKind, Announcements, AppSettings, Requirement, Requirements, Sonora, UpdateState,
+    Updates,
+};
 use ui::{
     ActiveTheme as _, ArrowRing, Button, Disc, Glass as _, Linger, Springs, Sprung, Text, Unfold,
     corners, spring,
@@ -46,6 +49,8 @@ type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 pub(crate) struct AppNotice {
     updates: Entity<Updates>,
+    announcements: Entity<Announcements>,
+    announcements_only: bool,
     requirements: Entity<Requirements>,
     settings: Entity<AppSettings>,
     following: Follow,
@@ -56,6 +61,7 @@ struct Card {
     id: &'static str,
     mark: Mark,
     title: SharedString,
+    whole_title: bool,
     detail: Option<SharedString>,
     close: Handler,
     /// The quiet button that stops the card for good, with its label. A card for work under way
@@ -138,14 +144,58 @@ impl AppNotice {
         let updates = sonora.updates.clone();
         let requirements = sonora.requirements.clone();
         let settings = sonora.settings.clone();
+        let announcements = sonora.announcements.clone();
+        cx.observe(&announcements, |_, _, cx| cx.notify()).detach();
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         cx.observe(&requirements, |_, _, cx| cx.notify()).detach();
         Self {
             updates,
             requirements,
             settings,
+            announcements,
+            announcements_only: false,
             following: Follow::default(),
         }
+    }
+
+    pub fn announcements_only(cx: &mut Context<Self>) -> Self {
+        Self {
+            announcements_only: true,
+            ..Self::new(cx)
+        }
+    }
+
+    fn announcement(&self, cx: &App) -> Option<Card> {
+        let shown = self.announcements.read(cx).current(cx)?;
+        let language = i18n::language().code();
+        let mark = match shown.kind {
+            AnnouncementKind::Outage => Mark::Icon("icons/triangle-alert.svg", Tone::Warning),
+            AnnouncementKind::Info => Mark::Icon("icons/info.svg", Tone::Info),
+        };
+        let close = self.announcements.clone();
+
+        Some(Card {
+            id: "announcement",
+            mark,
+            title: SharedString::from(shown.title(language).to_owned()),
+            whole_title: true,
+            detail: shown
+                .text(language)
+                .map(|text| SharedString::from(text.to_owned())),
+            close: Box::new(move |_, _, cx| {
+                close.update(cx, |announcements, cx| announcements.close(cx));
+            }),
+            never: None,
+            link: shown.link.clone().map(|page| {
+                link(
+                    SharedString::from("announcement-link"),
+                    t!("announcement-link"),
+                    page,
+                )
+            }),
+            actions: Vec::new(),
+            progress: None,
+        })
     }
 
     fn requirement(&self, requirement: Requirement) -> Card {
@@ -182,6 +232,7 @@ impl AppNotice {
             id,
             mark: Mark::Icon(icon, Tone::Warning),
             title,
+            whole_title: false,
             detail: Some(detail),
             close: Box::new(move |_, _, cx| {
                 close.update(cx, |requirements, cx| requirements.dismiss(requirement, cx));
@@ -269,6 +320,7 @@ impl AppNotice {
             id: "update",
             mark,
             title,
+            whole_title: false,
             detail,
             close: Box::new(move |_, _, cx| {
                 close.update(cx, |updates, cx| updates.dismiss(cx));
@@ -291,14 +343,20 @@ impl AppNotice {
 impl Render for AppNotice {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let mut cards: Vec<Card> = self
-            .requirements
-            .read(cx)
-            .shown(cx)
-            .into_iter()
-            .map(|requirement| self.requirement(requirement))
-            .collect();
-        cards.extend(self.update(cx));
+        let mut cards: Vec<Card> = match self.announcements_only {
+            true => Vec::new(),
+            false => self
+                .requirements
+                .read(cx)
+                .shown(cx)
+                .into_iter()
+                .map(|requirement| self.requirement(requirement))
+                .collect(),
+        };
+        cards.extend(self.announcement(cx));
+        if !self.announcements_only {
+            cards.extend(self.update(cx));
+        }
         if cards.is_empty() {
             return div().into_any_element();
         }
@@ -315,6 +373,7 @@ impl Render for AppNotice {
             .top(theme.metrics.pad)
             .left(theme.metrics.pad)
             .w(REACH)
+            .max_w(window.viewport_size().width - theme.metrics.pad * 2)
             .flex()
             .flex_col()
             .gap_2()
@@ -339,6 +398,7 @@ fn card_element(card: Card, window: &mut Window, cx: &mut App) -> AnyElement {
         id,
         mark,
         title,
+        whole_title,
         detail,
         close,
         never,
@@ -429,8 +489,12 @@ fn card_element(card: Card, window: &mut Window, cx: &mut App) -> AnyElement {
                         .text_size(theme.text(Text::Body))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.popover_foreground)
-                        .truncate()
-                        .child(ui::ClippedText::new("title", title.clone())),
+                        .map(|this| match whole_title {
+                            true => this.child(title.clone()),
+                            false => this
+                                .truncate()
+                                .child(ui::ClippedText::new("title", title.clone())),
+                        }),
                 )
                 .when_some(detail, |this, detail| {
                     this.child(

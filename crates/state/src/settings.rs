@@ -528,6 +528,7 @@ struct Updates {
     /// The release channel chosen in settings, by its id. Empty follows the running build's own
     /// channel, and a copy a package manager installed ignores it.
     channel: String,
+    announcements: bool,
 }
 
 /// The `[appearance]` table: theme, icons and the shape of the interface.
@@ -1044,6 +1045,7 @@ impl Default for Updates {
             check: cfg!(target_os = "windows") || updates_itself(),
             install: true,
             channel: String::new(),
+            announcements: true,
         }
     }
 }
@@ -1259,6 +1261,8 @@ pub enum FilterValue {
     Range(f32, f32),
 }
 
+const CLOSED_KEPT: usize = 64;
+
 /// Everything `state.sqlite` holds under the `runtime` key: values the app changes on its own
 /// while running, so saving them never rewrites `settings.toml`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1305,6 +1309,7 @@ struct StateValues {
     filled: Vec<String>,
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
+    closed_announcements: Vec<String>,
     /// Whether the equalizer screen shows its advanced controls, off so a first look shows only
     /// the switch, the curve and the presets.
     equalizer_advanced: bool,
@@ -1350,6 +1355,7 @@ impl Default for StateValues {
             picks: Vec::new(),
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
+            closed_announcements: Vec::new(),
             equalizer_advanced: false,
             equalizer_scratch: None,
             keep_tag_dates: false,
@@ -1969,6 +1975,17 @@ impl AppSettings {
 
     pub fn auto_update(&self) -> bool {
         self.values.updates.install
+    }
+
+    pub fn announcements(&self) -> bool {
+        self.values.updates.announcements
+    }
+
+    pub fn announcement_closed(&self, id: &str) -> bool {
+        self.state
+            .closed_announcements
+            .iter()
+            .any(|closed| closed == id)
     }
 
     pub fn close_to_tray(&self) -> bool {
@@ -2935,6 +2952,22 @@ impl AppSettings {
     pub fn set_auto_update(&mut self, auto_update: bool, cx: &mut Context<Self>) {
         self.values.updates.install = auto_update;
         self.schedule_save(cx);
+    }
+
+    pub fn set_announcements(&mut self, announcements: bool, cx: &mut Context<Self>) {
+        self.values.updates.announcements = announcements;
+        self.schedule_save(cx);
+    }
+
+    pub fn close_announcement(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.announcement_closed(id) {
+            return;
+        }
+        let closed = &mut self.state.closed_announcements;
+        closed.push(id.to_owned());
+        let excess = closed.len().saturating_sub(CLOSED_KEPT);
+        closed.drain(..excess);
+        self.schedule_state_save(cx);
     }
 
     pub fn set_close_to_tray(&mut self, close_to_tray: bool, cx: &mut Context<Self>) {
@@ -4599,6 +4632,21 @@ mod tests {
         let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
         let settings = AppSettings::load_from(path, store);
         assert!(!settings.taskbar_progress());
+    }
+
+    #[gpui::test]
+    fn a_closed_announcement_stays_closed_after_a_restart(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        settings.update(cx, |settings, cx| {
+            assert!(settings.announcements());
+            settings.close_announcement("outage-1", cx);
+            settings.store.save(&settings.state).unwrap();
+        });
+
+        let settings = AppSettings::scratch(root.path());
+        assert!(settings.announcement_closed("outage-1"));
+        assert!(!settings.announcement_closed("outage-2"));
     }
 
     #[test]

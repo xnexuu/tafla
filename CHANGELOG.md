@@ -55,6 +55,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - See every theme on one page, yours first, and filter light from dark.
 - Two more icon packs, the filled Material and the thin Phosphor.
 - Choose how strongly the cover colours the background.
+- See important messages in Tafla, such as news of a Spotify outage.
 
 ### Changed
 

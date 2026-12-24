@@ -14,7 +14,7 @@ use crate::{
     SessionState, Soloist, SoloistState, join, taskbar, version,
 };
 
-const COUNTER: &str = "https://tafla.pages.dev";
+pub(crate) const COUNTER: &str = "https://tafla.pages.dev";
 const AGENT: &str = concat!("tafla/", env!("CARGO_PKG_VERSION"));
 const RECORD: &str = "usage";
 const PATIENCE: Duration = Duration::from_secs(10);

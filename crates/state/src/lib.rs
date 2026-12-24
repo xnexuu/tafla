@@ -1,5 +1,6 @@
 mod ahead;
 mod ai_filter;
+mod announcements;
 mod artist;
 mod audition;
 mod autostart;
@@ -74,6 +75,7 @@ mod window_shape;
 
 pub use ahead::{Ahead, Peek, Spot};
 pub use ai_filter::AiFilter;
+pub use announcements::{Announcement, AnnouncementKind, Announcements};
 pub use artist::{ArtistDetail, ArtistDetailEvent};
 pub use audition::Audition;
 pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
@@ -329,6 +331,7 @@ pub struct Sonora {
     pub session: Entity<Session>,
     /// Reads the page of the link the pointer rests on before it is pressed.
     pub ahead: Entity<Ahead>,
+    pub announcements: Entity<Announcements>,
     pub control: Entity<Control>,
     /// The comments on the song playing, for the right sidebar's Comments panel.
     pub comments: Entity<Comments>,
@@ -540,6 +543,12 @@ pub fn init(
     let drm = cx.new(|cx| Drm::new(session.clone(), io.clone(), cx));
     let soloist = cx.new(|cx| Soloist::new(session.clone(), settings.clone(), io.clone(), cx));
     let updates = cx.new(|cx| Updates::new(settings.clone(), io.clone(), cx));
+    let announcements = cx.new(|cx| {
+        cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        let session = session.clone();
+        let signed_in = move |kind: &str, cx: &App| session.read(cx).has_account(kind);
+        Announcements::new(settings.clone(), signed_in, io.clone(), cx)
+    });
     let requirements = cx.new(|cx| {
         Requirements::new(
             settings.clone(),
@@ -637,6 +646,7 @@ pub fn init(
 
     cx.set_global(Sonora {
         ahead,
+        announcements,
         sponsorblock,
         ai_filter,
         smart_shuffle,
