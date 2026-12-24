@@ -53,6 +53,7 @@ pub(crate) mod text;
 pub(crate) mod theme_miniature;
 pub(crate) mod track_card;
 pub(crate) mod tracks;
+pub(crate) mod transfer;
 pub(crate) mod transition;
 pub(crate) mod transport;
 pub(crate) mod trouble;

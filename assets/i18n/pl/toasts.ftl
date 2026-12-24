@@ -340,3 +340,12 @@ toast-scrobble-key-refused = { $name } odrzucił twój klucz API
 toast-scrobble-key-refused-note = Połącz ponownie w Ustawieniach albo użyj własnego klucza API.
 toast-apple-open-failed = Nie udało się otworzyć Apple Music. Sprawdź, czy aplikacja jest zainstalowana.
 toast-apple-command-failed = Apple Music nie przyjęło polecenia
+
+# copying a playlist to another service
+toast-playlist-copy-looking = Szukam utworów z { $name }
+toast-playlist-copy-copying = Kopiuję { $name }
+toast-playlist-copy-review = { $name } czeka na sprawdzenie
+toast-playlist-copy-paused = Kopiowanie { $name } zostało przerwane
+toast-playlist-copy-done = Skopiowano { $name }
+toast-playlist-copy-show = Pokaż
+toast-playlist-copy-search-failed = Nie udało się poszukać innego dopasowania

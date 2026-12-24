@@ -2,6 +2,9 @@
 //! up by its ISRC where the provider can, and searched by its name where it cannot or the code
 //! finds nothing, and only a candidate that is plainly the same recording is taken.
 
+mod review;
+mod title;
+
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -10,6 +13,7 @@ use std::time::Duration;
 use anyhow::Result;
 use music::features::IsrcLookup;
 use music::{MusicApi, SongRef, Track, bare_title};
+pub use review::{Candidate, Doubt, Marks, Verdict, merge, queries, weigh};
 
 /// How far a found song's length may stray from the shared one before it is taken for another
 /// recording, such as a radio edit or an extended mix.

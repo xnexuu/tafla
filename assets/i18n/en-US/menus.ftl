@@ -204,3 +204,80 @@ confirm-open-website = This opens { $url } in your browser.
 confirm-continue = Continue
 confirm-leave-playlist-title = Leave this playlist?
 confirm-leave-playlist = You stop taking part in “{ $name }”. You can only come back if someone invites you again.
+
+# copying a playlist to another service
+menu-copy-to-service = Copy to another service
+transfer-title = Copy to another service
+transfer-choose = Where should “{ $name }” go? Tafla looks for every song there and shows you the result before it creates anything.
+transfer-no-targets = Sign in to another service first, or add a music folder. Copying to Deezer is not possible yet.
+transfer-accounts = Open accounts
+transfer-opening = Getting ready…
+transfer-looking = Looking for the songs of “{ $name }” ({ $service })
+transfer-copying = Adding songs to “{ $name }” ({ $service })
+transfer-progress = { $done } of { $all }
+transfer-slowed = { $service } asked for a break, so Tafla waits a moment.
+transfer-all = All { $count }
+transfer-found = Found { $count }
+transfer-unsure = Unsure { $count }
+transfer-missing = Not found { $count }
+transfer-left-out = Left out { $count }
+transfer-filter = Songs to show
+transfer-name = Name of the new playlist
+transfer-review = Check the songs before “{ $name }” is copied ({ $service }). Your playlist stays as it is.
+transfer-private = The new playlist will be private.
+transfer-visibility = Tafla can't set who sees playlists on { $service }, so check that there afterwards.
+transfer-single = A song that repeats goes in only once there.
+transfer-unsure-note = { $count ->
+    [one] One song Tafla isn't sure about stays out unless you accept it.
+   *[other] { $count } songs Tafla isn't sure about stay out unless you accept them.
+}
+transfer-accept-unsure = Accept all unsure
+transfer-create = { $count ->
+    [one] Create a playlist with { $count } song
+   *[other] Create a playlist with { $count } songs
+}
+transfer-accept = Use this song
+transfer-other = Pick another match
+transfer-leave-out = Leave out
+transfer-bring-back = Bring back
+transfer-nothing = Not found
+transfer-unchecked = Couldn't be checked
+transfer-skipped = Left out
+transfer-doubt-title = different title?
+transfer-doubt-artist = different artist?
+transfer-doubt-guest = different guests?
+transfer-doubt-version = different version?
+transfer-doubt-length = different length
+transfer-doubt-explicit = clean or explicit?
+transfer-picker = Pick a match for “{ $name }”
+transfer-search-placeholder = Search by artist and title
+transfer-search = Search
+transfer-search-empty = Nothing found. Try other words.
+transfer-choices = Songs found
+transfer-choose-this = Choose
+transfer-chosen = Chosen
+transfer-back = Back to the list
+transfer-hide = Continue in the background
+transfer-stop = Stop
+transfer-continue = Continue
+transfer-end = End here
+transfer-paused-busy = { $service } doesn't take more requests for now. Wait a few minutes and continue.
+transfer-paused-offline = { $service } can't be reached. Check your connection and continue.
+transfer-paused-signed-out = { $service } needs you to sign in again. Do that in settings and continue.
+transfer-paused-refused = { $service } refused the last request, so Tafla stopped.
+transfer-paused-empty = There are no songs to copy here.
+transfer-paused-stopped = You stopped the copy.
+transfer-paused-interrupted = Tafla closed before the copy was done.
+transfer-kept = { $done } of { $all } songs are in “{ $name }”. Continuing adds only the rest, none of them twice.
+transfer-done = { $count ->
+    [one] Copied { $count } song to “{ $name }” ({ $service }).
+   *[other] Copied { $count } songs to “{ $name }” ({ $service }).
+}
+transfer-refused = { $service } didn't take: { $songs }
+transfer-refused-more = { $service } didn't take { $songs } and { $count } more
+transfer-short = { $count ->
+    [one] { $service } shows one song fewer than Tafla added. Check the playlist there.
+   *[other] { $service } shows { $count } songs fewer than Tafla added. Check the playlist there.
+}
+transfer-exposed = Tafla couldn't make the playlist private. Check who sees it on { $service }.
+transfer-open = Open playlist

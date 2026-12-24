@@ -65,6 +65,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Follow and unfollow people on Spotify from their profile or friend activity. This is
   experimental and may not work.
 - A card asks you to update when a version has a serious fault.
+- Copy a playlist or your liked songs to another service, checking every match first. Deezer can
+  be copied from, but not to yet.
 
 ### Changed
 

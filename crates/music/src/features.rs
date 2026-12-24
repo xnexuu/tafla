@@ -505,6 +505,10 @@ pub struct SongArrival(pub Arrival);
 /// playlist keeps the order its curator gave it.
 pub struct PlaylistArrival(pub Arrival);
 
+pub struct PlaylistBatch(pub usize);
+
+pub struct SingleCopies;
+
 /// The provider is a public streaming service, so a scrobbled listen can name the service and
 /// link to the track's page. A library of the listener's own, on disk or on their own server,
 /// leaves it out, since ListenBrainz asks that such a listen name no service.
@@ -609,6 +613,8 @@ impl Feature for Qualities {}
 impl Feature for DownloadGap {}
 impl Feature for SongArrival {}
 impl Feature for PlaylistArrival {}
+impl Feature for PlaylistBatch {}
+impl Feature for SingleCopies {}
 impl Feature for PublicService {}
 impl Feature for FixedCovers {}
 impl Feature for AccountPages {}
