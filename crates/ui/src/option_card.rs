@@ -58,6 +58,7 @@ pub struct OptionCard {
     label: Option<SharedString>,
     detail: Option<SharedString>,
     variants: Option<Variants>,
+    variants_name: Option<SharedString>,
     height: Option<Pixels>,
     selected: bool,
     disabled: bool,
@@ -79,6 +80,7 @@ impl OptionCard {
             label: None,
             detail: None,
             variants: None,
+            variants_name: None,
             height: None,
             selected: false,
             disabled: false,
@@ -125,6 +127,11 @@ impl OptionCard {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.variants = Some(Variants::Ask(Box::new(handler)));
+        self
+    }
+
+    pub fn variants_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.variants_name = Some(name.into());
         self
     }
 
@@ -201,6 +208,7 @@ impl RenderOnce for OptionCard {
             label,
             detail,
             variants,
+            variants_name: renamed,
             height,
             selected,
             disabled,
@@ -233,9 +241,12 @@ impl RenderOnce for OptionCard {
             .map(|part| part.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        let variants_name = label
-            .as_ref()
-            .map(|label| t!("option-variants", name = label.to_string()));
+        let stops = renamed.is_some();
+        let variants_name = renamed.or_else(|| {
+            label
+                .as_ref()
+                .map(|label| t!("option-variants", name = label.to_string()))
+        });
 
         let frame = div()
             .relative()
@@ -376,7 +387,17 @@ impl RenderOnce for OptionCard {
                                 .when_some(variants_name, |this, name| this.aria_label(name))
                                 .max_w_full()
                                 .cursor_pointer()
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .when(stops, |this| {
+                                    this.tab_index(0)
+                                        .rounded(theme.radius)
+                                        .focus_visible(|style| style.bg(theme.secondary_hover))
+                                })
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    if stops {
+                                        window.prevent_default();
+                                    }
+                                })
                                 .on_click(move |event, window, cx| handler(event, window, cx))
                                 .child(line)
                                 .into_any_element(),

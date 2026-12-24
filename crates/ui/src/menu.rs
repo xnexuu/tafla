@@ -5,8 +5,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AbsoluteLength, Anchor, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, DefiniteLength,
-    Div, ElementId, Entity, FocusHandle, Focusable as _, Global, Interactivity, Length,
-    MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
+    Div, ElementId, Entity, FocusHandle, Focusable as _, Global, Interactivity, KeyboardClickEvent,
+    Length, MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
     SharedString, Size, Stateful, StyleRefinement, Window, anchored, deferred, div, phi, point, px,
     svg,
 };
@@ -17,6 +17,7 @@ use crate::glass::{Glass as _, blurring, popover_fill};
 use crate::input::{FocusAfterFrame as _, FocusFallback, Input};
 use crate::label::Tails as _;
 use crate::linger::Linger;
+use crate::menu_walk::MenuWalk;
 use crate::metrics::snapped;
 use crate::motion::{Glow, PRESS_SCALE, Pressing as _, Rising as _, glow_fill};
 use crate::scrollbar::Scrollbar;
@@ -420,6 +421,41 @@ impl Keys {
     }
 }
 
+struct Walked {
+    walk: MenuWalk,
+    steps: Vec<(Action, bool)>,
+    action: Option<Action>,
+}
+
+impl Walked {
+    fn bind(self, panel: Stateful<Div>) -> Stateful<Div> {
+        let Self {
+            walk,
+            steps,
+            action,
+        } = self;
+        let count = steps.len();
+        let (on, back) = (walk.clone(), walk.clone());
+
+        panel
+            .on_action(move |_: &SelectNext, window, cx| on.step(count, 1, window, cx))
+            .on_action(move |_: &SelectPrevious, window, cx| back.step(count, -1, window, cx))
+            .on_action(move |_: &Submit, window, cx| {
+                let Some((press, stays)) = walk.focused(window).and_then(|at| steps.get(at)) else {
+                    return;
+                };
+                let click = ClickEvent::Keyboard(KeyboardClickEvent::default());
+                if !stays {
+                    walk.release(window, cx);
+                }
+                press(&click, window, cx);
+                if let Some(action) = action.as_ref().filter(|_| !stays) {
+                    action(&click, window, cx);
+                }
+            })
+    }
+}
+
 struct Submenu {
     menu: Box<Menu>,
     state: SubmenuState,
@@ -625,6 +661,7 @@ pub struct Menu {
     scrollbar: Option<Entity<Scrollbar>>,
     header: Option<Header>,
     search: Option<MenuSearch>,
+    walk: Option<MenuWalk>,
     hover_guard: Option<SubmenuState>,
     /// The states of the submenus this submenu sits inside, outermost first.
     outer: Vec<SubmenuState>,
@@ -650,6 +687,7 @@ impl Menu {
             scrollbar: None,
             header: None,
             search: None,
+            walk: None,
             hover_guard: None,
             outer: Vec::new(),
             trigger: None,
@@ -790,6 +828,11 @@ impl Menu {
         self
     }
 
+    pub fn walk(mut self, walk: &MenuWalk) -> Self {
+        self.walk = Some(walk.clone());
+        self
+    }
+
     /// The searches in this menu and its submenus, for a caller that closes the menu some way
     /// the menu does not see and has to hand their focus back itself.
     pub(crate) fn searches(&self) -> Rc<[MenuSearch]> {
@@ -837,6 +880,7 @@ impl RenderOnce for Menu {
             scrollbar,
             header,
             search,
+            walk,
             hover_guard,
             outer,
             trigger,
@@ -867,8 +911,12 @@ impl RenderOnce for Menu {
         let searches: Rc<[MenuSearch]> = searches.into();
         let dismiss = dismiss.map(|dismiss| -> Close {
             let searches = searches.clone();
+            let walk = walk.clone();
             Rc::new(move |_, window, cx| {
                 release(&searches, window, cx);
+                if let Some(walk) = &walk {
+                    walk.release(window, cx);
+                }
                 dismiss(&(), window, cx);
             })
         });
@@ -878,6 +926,18 @@ impl RenderOnce for Menu {
             .filter(|(_, item)| !item.disabled && item.press.is_some())
             .map(|(place, _)| place)
             .collect();
+        let stops = walk
+            .as_ref()
+            .map(|walk| walk.hold(pickable.len(), window, cx))
+            .unwrap_or_default();
+        let steps: Vec<(Action, bool)> = match walk.is_some() {
+            true => pickable
+                .iter()
+                .filter_map(|place| Some((items[*place].press.clone()?, items[*place].stays)))
+                .collect(),
+            false => Vec::new(),
+        };
+        let stop_places = pickable.clone();
         let renewed = search.as_ref().is_some_and(|search| search.renewed(cx));
         if let Some(scrollbar) = scrollbar.as_ref().filter(|_| renewed) {
             scrollbar.read(cx).scroll().scroll_to_item(0);
@@ -922,6 +982,12 @@ impl RenderOnce for Menu {
             scrollbar: scrollbar.clone(),
         });
         let row_searches = searches.clone();
+        let row_walk = walk.clone();
+        let walked = walk.clone().map(|walk| Walked {
+            walk,
+            steps,
+            action: action.clone(),
+        });
         // Separators and custom content are not choices, so a screen reader counts only the
         // items around them when it says how far down the menu it is.
         let mut choices = 0;
@@ -979,7 +1045,7 @@ impl RenderOnce for Menu {
             let press_action = action.clone().filter(|_| !stays);
             let press = press.map(|press| match stays {
                 true => press,
-                false => releasing(press, &row_searches),
+                false => releasing(press, &row_searches, &row_walk),
             });
             let submenu_state = submenu.as_ref().map(|submenu| submenu.state.clone());
             let expanded = submenu.as_ref().map(|submenu| submenu.state.is_open());
@@ -992,7 +1058,14 @@ impl RenderOnce for Menu {
             // The row keeps its hover fill for a short fade after the pointer leaves. It feeds the
             // glow itself, since a row with a submenu already listens for hover.
             let glow = Glow::keyed(&row_id, row_window, row_cx);
-            let marked = selected || highlighted || cursor == Some(place);
+            let stop = stop_places
+                .iter()
+                .position(|stop| *stop == place)
+                .and_then(|stop| stops.get(stop));
+            let reached = stop.is_some_and(|stop| {
+                stop.is_focused(row_window) && row_window.last_input_was_keyboard()
+            });
+            let marked = selected || highlighted || reached || cursor == Some(place);
             let fill = match disabled {
                 true => None,
                 false => {
@@ -1004,6 +1077,7 @@ impl RenderOnce for Menu {
 
             let row = div()
                 .id(id)
+                .when_some(stop, |this, stop| this.track_focus(stop))
                 .relative()
                 .flex()
                 .w_full()
@@ -1357,6 +1431,7 @@ impl RenderOnce for Menu {
             .text_color(theme.popover_foreground)
             .key_context(MENU_CONTEXT)
             .when_some(keys, |this, keys| keys.bind(this))
+            .when_some(walked, |this, walked| walked.bind(this))
             .when_some(width, |this, width| this.w(width))
             .when_some(floor, |this, floor| this.min_w(floor))
             .when_some(ceiling, |this, ceiling| this.max_h(ceiling))
@@ -1525,10 +1600,13 @@ pub(crate) fn release(searches: &[MenuSearch], window: &mut Window, cx: &mut App
 
 /// Wraps an item's press so the menu's searches give focus back first. A press that opens a
 /// dialog then keeps the focus the dialog takes.
-fn releasing(press: Action, searches: &Rc<[MenuSearch]>) -> Action {
-    let searches = searches.clone();
+fn releasing(press: Action, searches: &Rc<[MenuSearch]>, walk: &Option<MenuWalk>) -> Action {
+    let (searches, walk) = (searches.clone(), walk.clone());
     Rc::new(move |event, window, cx| {
         release(&searches, window, cx);
+        if let Some(walk) = &walk {
+            walk.release(window, cx);
+        }
         press(event, window, cx);
     })
 }
