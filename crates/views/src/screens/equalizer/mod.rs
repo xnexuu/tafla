@@ -385,6 +385,8 @@ impl EqualizerView {
             }
         }
     }
+            self.spectrum
+                .update(cx, |spectrum, _| spectrum.set_on_screen(false));
 
     fn watch_reach(&self, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
@@ -1034,14 +1036,6 @@ impl Render for EqualizerView {
         let unfolded = self.unfolded(cx);
         let parts = self.parts(cx);
         let theme = *cx.theme();
-        let layer = || {
-            StyleRefinement::default()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-        };
-
         let sound = self.category == Category::Sound;
         let page = match sound {
             true => &parts.simple,
@@ -1052,6 +1046,10 @@ impl Render for EqualizerView {
         let simple = div().flex().flex_col().children(console).child(page).child(
             self.meter.clone().cached(
                 StyleRefinement::default()
+        if !(sound && unfolded) {
+            self.spectrum
+                .update(cx, |spectrum, _| spectrum.set_on_screen(false));
+        }
                     .w_full()
                     .h(theme.metrics.control_small)
                     .mt_3(),
@@ -1063,15 +1061,11 @@ impl Render for EqualizerView {
             .child(Part::shown(&parts.fold, cx))
             .when(unfolded, |this| {
                 this.child(Part::shown(&parts.controls, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .w_full()
-                            .h(graph::height(room, cx))
-                            .mt_3()
-                            .child(self.spectrum.clone().cached(layer()))
-                            .child(self.graph.clone().cached(layer())),
-                    )
+                    .child(graph::live(
+                        &self.spectrum,
+                        self.graph.clone().into(),
+                        graph::height(room, cx),
+                    ))
                     .child(Part::shown(&parts.below, cx))
             });
         let body = div()
