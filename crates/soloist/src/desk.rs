@@ -1409,7 +1409,7 @@ impl Desk {
                 duration,
             });
         }
-        let entered_late = asked.is_zero() && self.transition.mixes();
+        let entered_late = playing && asked.is_zero() && self.transition.mixes();
         if self.ready && !entered_late && asked.abs_diff(heard) > KEPT_SEEK {
             self.seeking = true;
             self.seek_remote(asked);
@@ -3753,6 +3753,27 @@ mod tests {
                 });
             assert_eq!(at, Some(14));
         }
+    }
+
+    #[test]
+    fn a_song_automix_entered_is_held_at_its_start_when_the_music_stops() {
+        let (mut desk, mut received) = playing("current", &["next", "after"], 66_000);
+        desk.transition = Transition::Mix(Duration::from_secs(5));
+        report(&mut desk, "next", "playlist");
+        assert_eq!(outcome(&mut received), Outcome::Ended);
+        desk.message(r#"{"type":"position_sync","position":{"position_ms":14000}}"#);
+        desk.outbox.clear();
+        desk.order(Order::Load {
+            id: TrackId::Provider("next".to_owned()),
+            at: Duration::ZERO,
+            playing: false,
+        });
+        let sent: Vec<_> = desk
+            .outbox
+            .iter()
+            .map(|command| (command["command"].as_str(), command["position_ms"].as_u64()))
+            .collect();
+        assert_eq!(sent, [(Some("seek"), Some(0)), (Some("pause"), None)]);
     }
 
     #[test]
