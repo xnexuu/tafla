@@ -1866,7 +1866,8 @@ impl Desk {
                 || !changed_context && self.lines_up_next(&heard))
         {
             END_SLACK + self.overlap()
-        } else if want.playing && next.is_none() && selected.is_none() {
+        } else if want.playing && self.suggested.is_empty() && next.is_none() && selected.is_none()
+        {
             END_SLACK + self.transition.fade().unwrap_or_default()
         } else {
             END_SLACK
@@ -3695,6 +3696,21 @@ mod tests {
                 .any(|command| command["command"] == "pause");
             assert_eq!(paused, expected == Outcome::Ended, "{case}");
         }
+    }
+
+    #[test]
+    fn music_picked_elsewhere_while_the_last_song_fades_out_plays_on() {
+        let (mut desk, mut received) = playing("current", &[], 63_000);
+        desk.transition = Transition::Crossfade(Duration::from_secs(6));
+        queue(&mut desk, &[("like-it", "autoplay")]);
+        desk.outbox.clear();
+        report(&mut desk, "picked", "album");
+        assert_eq!(outcome(&mut received), Outcome::HandedOver);
+        assert!(
+            desk.outbox
+                .iter()
+                .all(|command| command["command"] != "pause")
+        );
     }
 
     #[test]
