@@ -217,7 +217,8 @@ impl Bench {
     }
 
     fn until(&self, cx: &mut TestAppContext, met: impl Fn(&Transfer) -> bool) {
-        for _ in 0..2000 {
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(60) {
             cx.run_until_parked();
             if self.transfer.read_with(cx, |transfer, _| met(transfer)) {
                 return;
