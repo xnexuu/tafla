@@ -503,6 +503,23 @@ mod tests {
     }
 
     #[test]
+    fn songs_in_clashing_keys_overlap_for_less_time() {
+        let song = |root: f64| Song {
+            seconds: 90.,
+            root,
+            chords: [0, 0, 5, 0],
+            ..Song::default()
+        };
+        let beats = |root: f64| {
+            mix(&ending(&song(174.6)), &opening(&drums(song(root))))
+                .unwrap()
+                .beats
+        };
+        assert_eq!(beats(174.6), LONG);
+        assert_eq!(beats(185.), SHORT);
+    }
+
+    #[test]
     fn a_long_fade_out_is_left_while_it_can_still_be_heard() {
         let one = Song {
             seconds: 90.,
