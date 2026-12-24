@@ -17,6 +17,7 @@ use gpui::{
 use i18n::t;
 
 use crate::artwork::{PREFETCH_REACH, Prefetch, artwork_epoch};
+use crate::beat::Follow;
 use crate::drag::{Edge, drop_gap, drop_marker, picked_gap_sits};
 use crate::filters::FilterChange;
 use crate::glass::{Glass as _, blurring};
@@ -1233,6 +1234,7 @@ pub struct TableState<S: TableSource> {
     prefetched: Rc<RefCell<Prefetched>>,
     /// Draws the table again for the hover light on its rows. See [`Pulse`].
     pulse: Entity<Pulse>,
+    following: Follow,
     /// The head, which replays while only the scroll moved. See [`TableHead`].
     head: Entity<TableHead<S>>,
 }
@@ -1385,6 +1387,7 @@ impl<S: TableSource> TableState<S> {
             generation: 0,
             prefetched: Rc::default(),
             pulse: cx.new(|_| Pulse),
+            following: Follow::default(),
             head: cx.new(|_| TableHead {
                 table,
                 look: HeadLook::default(),
@@ -2540,8 +2543,7 @@ impl<S: TableSource> TableState<S> {
         self.sweep_rows(turn);
         self.turn += 1;
         if fading {
-            let pulse = self.pulse.clone();
-            window.on_next_frame(move |_, cx| pulse.update(cx, |_, cx| cx.notify()));
+            self.following.next(self.pulse.entity_id(), window, cx);
         }
         rows
     }

@@ -286,13 +286,13 @@ impl Ambient {
             true => WASH_TICKS,
             false => DRIFT_TICKS,
         };
-        let timer = super::animation::next(ticks, cx);
+        let timer = ui::beat::next(ticks, cx);
         let handle = window.window_handle();
         self.pacing = Some(cx.spawn(async move |this, cx| {
             timer.await;
             handle
                 .update(cx, |_, window, cx| {
-                    super::animation::on_beat(window, cx, move |_, cx| {
+                    ui::beat::on_beat(window, cx, move |_, cx| {
                         this.update(cx, |this, cx| {
                             this.pacing = None;
                             cx.notify();

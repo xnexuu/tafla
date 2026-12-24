@@ -19,8 +19,8 @@ use ui::{ActiveTheme as _, Glass as _, Motion, Motioned as _, Text, clock};
 
 use super::play_from;
 use crate::chrome::jam;
-use crate::shared::animation;
 use crate::shared::page::Page;
+use ui::beat;
 
 /// How wide a bar is and how far it stands from the next.
 const BAR: Pixels = px(2.);
@@ -189,7 +189,7 @@ impl Waveform {
         if self.beat.is_some() {
             return;
         }
-        let tick = animation::next(BEAT, cx);
+        let tick = beat::next(BEAT, cx);
         self.beat = Some(cx.spawn(async move |this, cx| {
             tick.await;
             this.update(cx, |this, cx| {

@@ -13,6 +13,8 @@ use gpui::{
 };
 use i18n::t;
 
+use crate::beat::Follow;
+
 const CONTROL: Duration = Duration::from_millis(110);
 const QUICK: Duration = Duration::from_millis(120);
 const BASE: Duration = Duration::from_millis(200);
@@ -521,6 +523,7 @@ pub struct Glow {
     lit: f32,
     /// When the light went off and the level it fades from, while the fade still runs.
     dimming: Option<(Instant, f32)>,
+    following: Follow,
 }
 
 impl Glow {
@@ -539,18 +542,23 @@ impl Glow {
     /// How lit the element is, from 0 to 1, counting it lit while `on` as well as under the
     /// pointer. It asks for the next frame while the fade runs and goes dark at once under
     /// reduced motion.
-    pub fn level(&mut self, on: bool, window: &Window, cx: &App) -> f32 {
+    pub fn level(&mut self, on: bool, window: &Window, cx: &mut App) -> f32 {
         self.peaked(on, 1., window, cx)
     }
 
     /// The same as [`level`](Self::level), with the pointer alone bringing the element up to
     /// `hover` rather than all the way, for a row whose full light marks the current one.
-    pub fn peaked(&mut self, on: bool, hover: f32, window: &Window, cx: &App) -> f32 {
-        let (level, fading) = self.step(on, hover, cx);
-        if fading {
-            window.request_animation_frame();
+    pub fn peaked(&mut self, on: bool, hover: f32, window: &Window, cx: &mut App) -> f32 {
+        let (level, following) = self.dimming(on, hover, cx);
+        if let Some(following) = following {
+            following.next(window.current_view(), window, cx);
         }
         level
+    }
+
+    pub(crate) fn dimming(&mut self, on: bool, hover: f32, cx: &App) -> (f32, Option<Follow>) {
+        let (level, fading) = self.step(on, hover, cx);
+        (level, fading.then(|| self.following.clone()))
     }
 
     /// Whether nothing lights the element and no fade runs, so every level it gives is 0 until
@@ -1110,7 +1118,69 @@ fn sized_depth(depth: f32, length: Pixels) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use gpui::{Context, Modifiers, Render, TestAppContext, VisualTestContext, div, point};
+
     use super::*;
+
+    const REFRESH: Duration = Duration::from_nanos(1_000_000_000 / 299);
+
+    #[derive(Default)]
+    struct Page {
+        renders: usize,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            let lit = Hsla::white();
+            div().size_full().children(
+                (0..4).map(|place: usize| {
+                    div().id(place).w(px(100.)).h(px(20.)).glow(lit, window, cx)
+                }),
+            )
+        }
+    }
+
+    fn sweep(
+        span: Duration,
+        cx: &mut VisualTestContext,
+        mut at: impl FnMut(f32) -> gpui::Point<Pixels>,
+    ) {
+        let started = Instant::now();
+        let mut passed = Duration::ZERO;
+        while passed < span {
+            passed += REFRESH;
+            std::thread::sleep(passed.saturating_sub(started.elapsed()));
+            let to = at(passed.as_secs_f32() / span.as_secs_f32());
+            cx.simulate_mouse_move(to, None, Modifiers::default());
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+    }
+
+    #[gpui::test]
+    fn a_pointer_draws_what_it_lights_and_nothing_over_empty_ground(cx: &mut TestAppContext) {
+        let (page, cx) = cx.add_window_view(|_, _| Page::default());
+        let drawn = |cx: &mut VisualTestContext| page.read_with(cx, |page, _| page.renders);
+        let empty = |along: f32| point(px(200. + 150. * along), px(150.));
+        let still = Duration::from_millis(200);
+        cx.simulate_mouse_move(empty(0.), None, Modifiers::default());
+        sweep(still, cx, empty);
+
+        let before = drawn(cx);
+        sweep(still, cx, empty);
+        assert_eq!(drawn(cx), before, "moving over nothing drew");
+
+        cx.simulate_mouse_move(point(px(50.), px(10.)), None, Modifiers::default());
+        let lit = drawn(cx);
+        assert_eq!(lit, before + 1, "a highlight comes on in one frame");
+        sweep(still, cx, empty);
+        let faded = drawn(cx) - lit;
+        assert!((3..=10).contains(&faded), "{faded} frames for one fade");
+
+        let dark = drawn(cx);
+        sweep(still, cx, empty);
+        assert_eq!(drawn(cx), dark, "a faded highlight still draws");
+    }
 
     #[test]
     fn system_motion_leaves_the_preference_to_the_platform() {

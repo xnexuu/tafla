@@ -18,7 +18,7 @@ type Covered = fn(&Window) -> bool;
 
 /// Waits for a shared 120 Hz tick so slower animations can share its redraws.
 /// `frames` must be positive and selects every nth tick.
-pub(crate) fn next(frames: u32, cx: &App) -> Task<()> {
+pub fn next(frames: u32, cx: &App) -> Task<()> {
     let interval = FRAME * frames;
     let elapsed = EPOCH.get_or_init(Instant::now).elapsed().as_nanos();
     let remaining = interval.as_nanos() - elapsed % interval.as_nanos();
@@ -48,11 +48,7 @@ pub fn install_covered_check(covered: Covered, cx: &mut App) {
     cx.default_global::<Beats>().covered = Some(covered);
 }
 
-pub(crate) fn on_beat(
-    window: &Window,
-    cx: &mut App,
-    step: impl FnOnce(&mut Window, &mut App) + 'static,
-) {
+pub fn on_beat(window: &Window, cx: &mut App, step: impl FnOnce(&mut Window, &mut App) + 'static) {
     let id = window.window_handle().window_id();
     let known = cx.default_global::<Beats>().windows.get(&id).cloned();
     let beat = known.unwrap_or_else(|| {
@@ -69,7 +65,7 @@ pub(crate) fn on_beat(
     }
 }
 
-pub(crate) fn unseen(window: &Window, cx: &App) -> bool {
+pub fn unseen(window: &Window, cx: &App) -> bool {
     let id = window.window_handle().window_id();
     !window.is_visible()
         || cx
@@ -151,10 +147,10 @@ fn rest(beat: Rc<RefCell<Beat>>, window: &Window, cx: &mut App) {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Follow(Rc<Cell<bool>>);
+pub struct Follow(Rc<Cell<bool>>);
 
 impl Follow {
-    pub(crate) fn next(&self, view: EntityId, window: &Window, cx: &mut App) {
+    pub fn next(&self, view: EntityId, window: &Window, cx: &mut App) {
         if self.0.replace(true) {
             return;
         }
@@ -165,7 +161,7 @@ impl Follow {
         });
     }
 
-    pub(crate) fn soon(&self, view: EntityId, shown_in: Option<AnyWindowHandle>, cx: &mut App) {
+    pub fn soon(&self, view: EntityId, shown_in: Option<AnyWindowHandle>, cx: &mut App) {
         let asked = shown_in.is_some_and(|shown_in| {
             shown_in
                 .update(cx, |_, window, cx| self.next(view, window, cx))

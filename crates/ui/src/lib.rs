@@ -2,6 +2,7 @@ mod arrow_ring;
 mod artwork;
 mod badge;
 mod bar_chart;
+pub mod beat;
 mod button;
 mod card;
 mod checkbox;

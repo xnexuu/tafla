@@ -9,7 +9,7 @@ use state::{Change, Equalizer, FLOAT_BITS, OutputLevel, Signal};
 use ui::{ActiveTheme as _, Button, Label, LevelMeter, Perch, Text, Tipped as _};
 
 use super::rows::figure;
-use crate::shared::animation::Follow;
+use ui::beat::Follow;
 
 /// Below this an overload rounds to no tenth of a decibel at all.
 const SLIGHT_OVERLOAD: f64 = 0.05;
