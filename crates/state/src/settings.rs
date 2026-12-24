@@ -3852,17 +3852,21 @@ impl AppSettings {
     /// already under way.
     pub fn save_state_on_quit(&mut self, cx: &mut Context<Self>) {
         cx.on_app_quit(|this, _| {
-            this.save_state = None;
-            this.save_position = None;
-            if this.state_changed {
-                this.stage_state();
-            }
-            if let Err(error) = this.store.write_staged() {
-                log::error!("settings: cannot save app state on quit: {error:#}");
-            }
+            this.write_state_now();
             std::future::ready(())
         })
         .detach();
+    }
+
+    fn write_state_now(&mut self) {
+        self.save_state = None;
+        self.save_position = None;
+        if self.state_changed {
+            self.stage_state();
+        }
+        if let Err(error) = self.store.write_staged() {
+            log::error!("settings: cannot save app state on quit: {error:#}");
+        }
     }
 
     /// Tells the user that `settings.toml` could not be written, once per run of failed saves.
@@ -4687,6 +4691,37 @@ mod tests {
         let settings = AppSettings::scratch(root.path());
         assert!(settings.announcement_closed("outage-1"));
         assert!(!settings.announcement_closed("outage-2"));
+    }
+
+    #[gpui::test]
+    fn the_queue_the_song_and_its_position_come_back_after_a_restart(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let stub = |id: &str| Stub {
+            id: id.into(),
+            name: id.to_owned(),
+            seconds: 200.,
+            ..Stub::default()
+        };
+        let held = Resume {
+            past: vec![stub("before")],
+            upcoming: vec![stub("next"), stub("last")],
+            ..resume("spotify", "playing", 0.)
+        };
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        settings.update(cx, |settings, cx| {
+            settings.set_resume(Some(held.clone()), cx);
+            settings.set_resume_position(83.5, cx);
+            settings.write_state_now();
+        });
+
+        let settings = AppSettings::scratch(root.path());
+        let back = settings.resume().expect("the queue is kept");
+        assert_eq!(back.position, 83.5);
+        assert_eq!(back.current, held.current);
+        assert_eq!(back.past, held.past);
+        assert_eq!(back.upcoming, held.upcoming);
     }
 
     #[test]

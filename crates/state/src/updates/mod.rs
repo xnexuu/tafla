@@ -1,15 +1,17 @@
 mod build;
+mod guard;
 mod install;
+mod quiet;
 mod staged;
 
 use std::io::Write as _;
 use std::mem::DropGuard;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
-use gpui::{Context, Entity, SharedString, Subscription, Task};
+use gpui::{App, Context, Entity, SharedString, Subscription, Task};
 use i18n::t;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -17,8 +19,10 @@ use tokio::task::AbortHandle;
 
 use crate::{AppSettings, Io, Outcome, Toast, Toasts, join};
 use install::Install;
+use quiet::{Signs, Standing, Stopped, Wait};
 use staged::Staged;
 
+pub use guard::tended;
 pub use staged::start_staged;
 
 const RELEASES: &str = "https://api.github.com/repos/xnexuu/tafla/releases";
@@ -116,6 +120,10 @@ pub fn commit() -> Option<&'static str> {
     Some(commit.get(..SHORT_COMMIT).unwrap_or(commit))
 }
 
+pub fn returned_unseen() -> bool {
+    quiet::home().is_some_and(|home| quiet::arrived(&home, version(), SystemTime::now()))
+}
+
 /// Whether this copy of Sonora installs its own updates, which is when a channel can be chosen.
 /// A copy a package manager installed, or a portable one, does not.
 pub fn updates_itself() -> bool {
@@ -173,8 +181,16 @@ pub struct Updates {
     /// How far the running download has got, in [`PROGRESS_STEPS`], written on tokio.
     progress: Arc<AtomicU32>,
     telling: Option<Task<()>>,
+    prepared: Option<Release>,
+    spent: Option<String>,
+    wait: Wait,
+    tray: bool,
+    errand: bool,
+    eager: bool,
     _settings: Subscription,
     _poll: Task<()>,
+    _glance: Task<()>,
+    _stirred: Vec<Subscription>,
 }
 
 impl Updates {
@@ -191,6 +207,8 @@ impl Updates {
             this.task = None;
             this.staging = None;
             this.telling = None;
+            this.prepared = None;
+            this.wait.reset();
             if moved {
                 this.found = None;
                 this.checked_at = None;
@@ -219,6 +237,18 @@ impl Updates {
                 }
             }
         });
+        let glance = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(quiet::GLANCE).await;
+                if this.update(cx, |this, cx| this.glance(cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        let closed = cx.weak_entity();
+        let closed = cx.on_window_closed(move |cx, _| {
+            closed.update(cx, |this, _| this.wait.reset()).ok();
+        });
         let mut updates = Self {
             state: UpdateState::Quiet,
             settings,
@@ -235,8 +265,16 @@ impl Updates {
             staging: None,
             progress: Arc::default(),
             telling: None,
+            prepared: None,
+            spent: None,
+            wait: Wait::default(),
+            tray: false,
+            errand: false,
+            eager: false,
             _settings: watch,
             _poll: poll,
+            _glance: glance,
+            _stirred: vec![closed],
         };
         updates.look(false, cx);
         updates
@@ -360,6 +398,184 @@ impl Updates {
         }
     }
 
+    pub fn update_now(&mut self, cx: &mut Context<Self>) {
+        match &self.state {
+            UpdateState::Ready(_) => self.restart(cx),
+            UpdateState::Offered(release) if release.installable() => self.install(cx),
+            UpdateState::Fetching(_) => {}
+            _ => {
+                self.eager = true;
+                self.check(cx);
+                if self.checking.is_none() {
+                    self.eager = false;
+                }
+            }
+        }
+    }
+
+    pub fn placed(&mut self, tray: bool, errand: bool, cx: &mut Context<Self>) {
+        self.tray = tray;
+        self.errand = errand;
+        self.settle(cx);
+        let Some(sonora) = cx.try_global::<crate::Sonora>() else {
+            return;
+        };
+        let (playback, devices, listening, session, downloads) = (
+            sonora.playback.clone(),
+            sonora.devices.clone(),
+            sonora.listening.clone(),
+            sonora.session.clone(),
+            sonora.downloads.clone(),
+        );
+        self._stirred.extend([
+            cx.observe(&playback, |this, _, cx| this.stir(cx)),
+            cx.observe(&devices, |this, _, cx| this.stir(cx)),
+            cx.observe(&listening, |this, _, cx| this.stir(cx)),
+            cx.observe(&session, |this, _, cx| this.stir(cx)),
+            cx.observe(&downloads, |this, _, cx| this.stir(cx)),
+        ]);
+    }
+
+    fn settle(&self, cx: &mut Context<Self>) {
+        if !Install::current().restarts_unseen() {
+            return;
+        }
+        let Some(home) = quiet::home() else {
+            return;
+        };
+        let io = self.io.clone();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(quiet::SETTLING).await;
+            let (kept, noted) = (guard::folder(&home), home);
+            io.spawn_blocking(move || quiet::settle(&noted, version()))
+                .await
+                .ok();
+            cx.background_executor().timer(quiet::TIDYING).await;
+            io.spawn_blocking(move || install::discard(&kept))
+                .await
+                .ok();
+        })
+        .detach();
+    }
+
+    fn stir(&mut self, cx: &mut Context<Self>) {
+        if self.wait.running() && !Signs::read(cx).is_some_and(|signs| signs.calm()) {
+            self.wait.reset();
+        }
+    }
+
+    fn standing(&self, cx: &App) -> Standing {
+        Standing {
+            automatic: self.automatic,
+            unseen: Install::current().restarts_unseen(),
+            tray: self.tray && self.settings.read(cx).tray_icon(),
+            errand: self.errand,
+            same_channel: self.channel == Channel::running(),
+        }
+    }
+
+    fn calm(&self, cx: &App) -> bool {
+        self.standing(cx).allows() && Signs::read(cx).is_some_and(|signs| signs.calm())
+    }
+
+    fn glance(&mut self, cx: &mut Context<Self>) {
+        let Some(release) = self.prepared.clone() else {
+            return self.wait.reset();
+        };
+        if self.spent.as_deref() == Some(release.version.as_str()) {
+            return self.wait.reset();
+        }
+        if self.task.is_some() {
+            return;
+        }
+        let calm = self.calm(cx);
+        if !self.wait.over(calm, cx.background_executor().now()) {
+            return;
+        }
+        self.wait.reset();
+        let (Some(folder), Some(home)) = (staged::folder(), quiet::home()) else {
+            return;
+        };
+        let channel = self.channel;
+        let io = self.io.clone();
+        self.task = Some(cx.spawn(async move |this, cx| {
+            let version = release.version.clone();
+            let checked = io
+                .spawn_blocking(move || quiet::checked(&version, channel, &folder, &home))
+                .await
+                .unwrap_or_else(|error| Err(Stopped::Failed(error.into())));
+            this.update(cx, |this, cx| this.begin(release, checked, cx))
+                .ok();
+        }));
+    }
+
+    fn begin(
+        &mut self,
+        release: Release,
+        checked: std::result::Result<Staged, Stopped>,
+        cx: &mut Context<Self>,
+    ) {
+        self.task = None;
+        let begun = checked.and_then(|staged| {
+            if !self.calm(cx) {
+                return Ok(false);
+            }
+            let (Some(folder), Some(home)) = (staged::folder(), quiet::home()) else {
+                return Err(Stopped::Gone);
+            };
+            let version = staged.version.clone();
+            quiet::begin(staged, &folder, &home, SystemTime::now(), |prepared| {
+                Install::current().swap_unseen(prepared, &version, &home)
+            })
+            .map(|()| true)
+        });
+        match begun {
+            Ok(true) => {
+                log::info!("updates: restarting unseen into {}", release.version);
+                cx.quit();
+            }
+            Ok(false) => {}
+            Err(Stopped::Tried) => {
+                log::info!("updates: {} had its one restart", release.version);
+                self.spent = Some(release.version);
+            }
+            Err(Stopped::Unsummed) => {
+                log::info!(
+                    "updates: {} was staged without a checksum and waits for the next start",
+                    release.version
+                );
+                self.spent = Some(release.version);
+            }
+            Err(Stopped::Gone) => {
+                log::warn!("updates: {} is no longer staged", release.version);
+                self.prepared = None;
+            }
+            Err(Stopped::Unverified) => {
+                log::warn!(
+                    "updates: the staged {} fails its checksum and is dropped",
+                    release.version
+                );
+                self.prepared = None;
+                self.spent = Some(release.version);
+                self.state = UpdateState::Quiet;
+                forget(&self.io);
+                cx.notify();
+            }
+            Err(Stopped::Failed(error)) => {
+                log::warn!(
+                    "updates: cannot restart into {}: {error:#}",
+                    release.version
+                );
+                self.prepared = None;
+                self.spent = Some(release.version.clone());
+                if self.dismissed.as_deref() != Some(release.version.as_str()) {
+                    self.state = UpdateState::Offered(release);
+                    cx.notify();
+                }
+            }
+        }
+    }
+
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         if let UpdateState::Offered(release) | UpdateState::Ready(release) = &self.state {
             self.dismissed = Some(release.version.clone());
@@ -403,6 +619,9 @@ impl Updates {
             Heard::Failed(_) => self.check_failed = true,
             Heard::Abandoned => {}
         }
+        if !matches!(heard, Heard::Found(_)) {
+            self.eager = false;
+        }
         cx.notify();
         let Some(id) = self.checking.take() else {
             return;
@@ -435,6 +654,7 @@ impl Updates {
         let version = release.version.clone();
         // The install takes over the task, so a look the listener asked for ends here.
         self.report(Heard::Abandoned, cx);
+        self.prepared = None;
         self.state = UpdateState::Fetching(release);
         cx.notify();
 
@@ -447,7 +667,7 @@ impl Updates {
         self.task = Some(cx.spawn(async move |this, cx| {
             let install = io.spawn(async move {
                 let _staging = STAGING.lock().await;
-                let path = download(&http, &package, &sums, &version, &progress).await?;
+                let (path, _) = download(&http, &package, &sums, &version, &progress).await?;
                 tokio::task::spawn_blocking(move || Install::current().apply(path)).await?
             });
             // Dropping this task abandons the install, so the tokio side stops with it rather
@@ -490,6 +710,7 @@ impl Updates {
             Ok(()) => cx.quit(),
             Err(error) => {
                 log::warn!("updates: cannot install the new version: {error:#}");
+                self.prepared = None;
                 self.state = UpdateState::Failed;
                 cx.notify();
             }
@@ -572,10 +793,15 @@ impl Updates {
                         }
                         log::info!("updates: {} is ready for the next start", staged.version);
                         this.task = None;
+                        let eager = std::mem::take(&mut this.eager);
                         this.report(Heard::Found(release.version.clone()), cx);
+                        this.prepared = Some(release.clone());
                         if this.dismissed.as_deref() != Some(release.version.as_str()) {
                             this.state = UpdateState::Ready(release);
                             cx.notify();
+                            if eager {
+                                this.restart(cx);
+                            }
                         }
                     }
                     // The change in settings that brought this about already cleared the update.
@@ -596,12 +822,17 @@ impl Updates {
     /// Shows the card for `release` unless the listener already closed it once.
     fn offer(&mut self, release: Release, cx: &mut Context<Self>) {
         self.task = None;
+        let eager = std::mem::take(&mut self.eager);
         self.report(Heard::Found(release.version.clone()), cx);
         if self.dismissed.as_deref() == Some(release.version.as_str()) {
             return;
         }
+        let installable = release.installable();
         self.state = UpdateState::Offered(release);
         cx.notify();
+        if eager && installable {
+            self.install(cx);
+        }
     }
 }
 
@@ -734,13 +965,14 @@ async fn stage(
         .sums
         .as_deref()
         .context("the release has no checksums")?;
-    let path = download(http, package, sums, &release.version, progress).await?;
+    let (path, sha256) = download(http, package, sums, &release.version, progress).await?;
     let prepared = tokio::task::spawn_blocking(move || Install::current().prepare(path)).await??;
     Ok(Staged {
         version: release.version.clone(),
         channel,
         prepared: Some(prepared),
         tried: false,
+        sha256: Some(sha256),
     })
 }
 
@@ -750,7 +982,7 @@ async fn download(
     sums: &str,
     version: &str,
     progress: &AtomicU32,
-) -> Result<tempfile::TempPath> {
+) -> Result<(tempfile::TempPath, String)> {
     let mut attempt = 1;
     loop {
         match fetch(http, package, sums, version, progress).await {
@@ -784,7 +1016,7 @@ async fn fetch(
     sums: &str,
     version: &str,
     progress: &AtomicU32,
-) -> Result<tempfile::TempPath> {
+) -> Result<(tempfile::TempPath, String)> {
     let listed = moving(http.get(sums).header("User-Agent", AGENT).send())
         .await
         .context("cannot reach the checksums")?
@@ -836,7 +1068,7 @@ async fn fetch(
     if checksum != expected {
         anyhow::bail!("the update does not match its checksum");
     }
-    Ok(path)
+    Ok((path, checksum))
 }
 
 /// Writes every chunk `queued` brings into a new file of the update folder while hashing it, and

@@ -23,6 +23,7 @@ const REPOSITORY: &str = "/xnexuu/tafla";
 pub enum AnnouncementKind {
     Outage,
     Info,
+    Update,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +35,7 @@ pub struct Announcement {
     provider: Option<String>,
     min_version: Option<Release>,
     max_version: Option<Release>,
+    update_below: Option<Release>,
     title: BTreeMap<String, String>,
     text: BTreeMap<String, String>,
 }
@@ -48,6 +50,7 @@ struct Published {
     provider: Option<String>,
     min_version: Option<String>,
     max_version: Option<String>,
+    update_below: Option<String>,
     title: BTreeMap<String, Option<String>>,
     text: Option<BTreeMap<String, Option<String>>>,
     link: Option<String>,
@@ -84,7 +87,7 @@ impl Announcement {
         {
             return false;
         }
-        if self.min_version.is_none() && self.max_version.is_none() {
+        if self.min_version.is_none() && self.max_version.is_none() && self.update_below.is_none() {
             return true;
         }
         let Some(running) = release(version) else {
@@ -92,6 +95,7 @@ impl Announcement {
         };
         self.min_version.is_none_or(|least| running >= least)
             && self.max_version.is_none_or(|most| running <= most)
+            && self.update_below.is_none_or(|good| running < good)
     }
 }
 
@@ -133,9 +137,11 @@ fn accepted(published: Published, now: Timestamp) -> Option<Announcement> {
         .provider
         .map(|kind| plain(&kind, PROVIDER))
         .filter(|kind| !kind.is_empty());
+    let update_below = bound(published.update_below)?;
     Some(Announcement {
         id,
         kind: match published.kind.as_deref() {
+            _ if update_below.is_some() => AnnouncementKind::Update,
             Some("outage") => AnnouncementKind::Outage,
             _ => AnnouncementKind::Info,
         },
@@ -144,6 +150,7 @@ fn accepted(published: Published, now: Timestamp) -> Option<Announcement> {
         provider,
         min_version: bound(published.min_version)?,
         max_version: bound(published.max_version)?,
+        update_below,
         title,
         text: wording(published.text.unwrap_or_default(), TEXT),
     })
@@ -253,6 +260,10 @@ mod tests {
         read(&published)
     }
 
+    fn published_plain() -> Announcement {
+        read(&published()).unwrap()
+    }
+
     fn plainly() -> Announcement {
         with("extra", json!({"ignored": true})).unwrap()
     }
@@ -321,6 +332,53 @@ mod tests {
         assert!(!shown("1.10.3"));
         assert!(!shown("unknown"));
         assert_eq!(with("min_version", json!("newest")), None);
+    }
+
+    #[test]
+    fn an_answer_from_before_important_updates_reads_as_it_did() {
+        let old = plainly();
+        assert_eq!(old.kind, AnnouncementKind::Outage);
+        assert!(old.meant_for(now(), "1.12.0", |_| false));
+        let explicit = with("update_below", Value::Null).unwrap();
+        assert_eq!(explicit.kind, AnnouncementKind::Outage);
+        assert_eq!(explicit, published_plain());
+    }
+
+    #[test]
+    fn an_important_update_is_for_copies_below_the_lowest_good_version() {
+        let mut important = published();
+        important["kind"] = json!("info");
+        important["update_below"] = json!("1.10.0");
+        important["max_version"] = json!("1.9.9999");
+        let important = read(&important).unwrap();
+        assert_eq!(important.kind, AnnouncementKind::Update);
+        let shown = |version| important.meant_for(now(), version, |_| false);
+        assert!(shown("1.9.0"));
+        assert!(shown("1.9.12"));
+        assert!(shown("0.44.2-nightly.20261026"));
+        assert!(!shown("1.10.0"));
+        assert!(!shown("1.10.0-nightly.20261224"));
+        assert!(!shown("1.10.1"));
+        assert!(!shown("2.0.0"));
+        assert!(!shown("unknown"));
+    }
+
+    #[test]
+    fn the_lowest_good_version_alone_decides_and_nine_is_below_ten() {
+        let alone = with("update_below", json!("1.10.0")).unwrap();
+        assert_eq!(alone.kind, AnnouncementKind::Update);
+        assert!(alone.meant_for(now(), "1.9.0", |_| false));
+        assert!(!alone.meant_for(now(), "1.10.0", |_| false));
+        assert!(release("1.9.0") < release("1.10.0"));
+        assert!(release("1.10.0") < release("1.10.1"));
+        assert!(release("1.99.99") < release("2.0.0"));
+    }
+
+    #[test]
+    fn an_unreadable_lowest_good_version_drops_the_announcement() {
+        for written in [json!("newest"), json!("1.10"), json!(""), json!(110)] {
+            assert_eq!(with("update_below", written), None);
+        }
     }
 
     #[test]

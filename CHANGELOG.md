@@ -64,10 +64,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Make sped up and slowed + reverb versions of any song.
 - Follow and unfollow people on Spotify from their profile or friend activity. This is
   experimental and may not work.
+- A card asks you to update when a version has a serious fault.
 
 ### Changed
 
 - Tafla looks for a new version every hour instead of every six.
+- On Windows, Tafla resting in the tray updates itself and stays in the tray. If the new version
+  does not start well, the earlier one comes back.
 - Tafla works the graphics card less on Windows.
 - The full equalizer editor stays open until you hide it.
 - Plain lyrics you scroll yourself stay put until you press follow.

@@ -30,11 +30,15 @@ The counter runs on Cloudflare, which handles the connection. As with any websit
 
 Tafla asks GitHub (api.github.com) for the latest release when it starts and every hour while it runs. With automatic updates on, it downloads the new release and its checksums from github.com. GitHub receives the request like it would from a web browser, along with the Tafla version.
 
+A downloaded update goes in the next time Tafla starts. On Windows, a copy installed for one user that has sat in the tray for 15 minutes with nothing playing restarts into it by itself and returns to the tray. This sends nothing: the file is the one already downloaded from github.com, checked again against the checksum of its release.
+
 Update checks are on by default on Windows and for copies that update themselves, such as the AppImage and the macOS app. They are off for copies installed through a package manager. They can be turned off with "Check for updates" in the settings. Switching the update channel checks once even when checks are off.
 
 ## Announcements
 
 Tafla asks its own website (tafla.pages.dev) whether there is an important message, for example about a Spotify outage, shortly after it starts and every ten minutes while it runs. The request carries the Tafla version and nothing about you, your accounts or the number used for counting, whether or not you agreed to counting. The site runs on Cloudflare, which sees the IP address the request comes from.
+
+An announcement can say that the running version should be updated. Tafla then shows a card with a button, and nothing happens until the button is pressed. The button runs the same update as above, from GitHub and against its checksum. Nothing in an announcement can name a file to download.
 
 Announcements are on by default and can be turned off with "Show announcements" in the settings. Turning them off stops the requests.
 

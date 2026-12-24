@@ -46,6 +46,7 @@ pub struct Announcements {
     hastened: Option<Instant>,
     expiry: Option<Task<()>>,
     poll: Option<Task<()>>,
+    put_off: Option<String>,
 }
 
 impl Announcements {
@@ -86,6 +87,7 @@ impl Announcements {
             hastened: None,
             expiry: None,
             poll: None,
+            put_off: None,
         };
         announcements.turn(enabled, SOON, cx);
         announcements
@@ -93,7 +95,10 @@ impl Announcements {
 
     pub fn current(&self, cx: &App) -> Option<&Announcement> {
         let announcement = self.published.as_ref()?;
-        let closed = self.settings.read(cx).announcement_closed(&announcement.id);
+        let closed = match announcement.kind {
+            AnnouncementKind::Update => self.put_off.as_deref() == Some(announcement.id.as_str()),
+            _ => self.settings.read(cx).announcement_closed(&announcement.id),
+        };
         let meant = announcement.meant_for(Timestamp::now(), version(), |kind| {
             (self.signed_in)(kind, cx)
         });
@@ -101,11 +106,16 @@ impl Announcements {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.published.as_ref().map(|shown| shown.id.clone()) else {
+        let Some(shown) = self.published.as_ref() else {
             return;
         };
-        self.settings
-            .update(cx, |settings, cx| settings.close_announcement(&id, cx));
+        let id = shown.id.clone();
+        match shown.kind {
+            AnnouncementKind::Update => self.put_off = Some(id),
+            _ => self
+                .settings
+                .update(cx, |settings, cx| settings.close_announcement(&id, cx)),
+        }
         cx.notify();
     }
 

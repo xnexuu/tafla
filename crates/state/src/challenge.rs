@@ -55,6 +55,10 @@ impl Challenges {
         }));
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     fn tick(&mut self) {
         match self.open.is_some() {
             true => self.look(),
