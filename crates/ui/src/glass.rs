@@ -20,7 +20,7 @@ pub const BAR_FILL: f32 = 0.7;
 const BAR_BLUR: Pixels = px(18.);
 const BAR_SATURATION: f32 = 1.8;
 const PANEL_BLUR: Pixels = px(18.);
-const PANEL_SATURATION: f32 = 1.2;
+pub(crate) const PANEL_SATURATION: f32 = 1.2;
 const TOAST_FILL: f32 = 0.62;
 const PANEL_FLAT_FILL: f32 = 0.72;
 const FLOAT_FILL: f32 = 0.72;
@@ -121,6 +121,17 @@ pub trait Glass: Styled + Sized {
                 .backdrop_saturate(PANEL_SATURATION),
             (false, true) => element.bg(theme.popover.opacity(PANEL_FLAT_FILL)),
             (false, false) => element.bg(theme.panel_fill()),
+        }
+    }
+
+    fn field_surface(self, cx: &App) -> Self {
+        let theme = cx.theme();
+        match theme.field && !theme.plain {
+            true => self
+                .border_1()
+                .border_color(theme.panel_edge())
+                .bg(theme.panel_fill()),
+            false => self.panel_surface(cx),
         }
     }
 

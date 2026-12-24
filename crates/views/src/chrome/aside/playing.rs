@@ -414,7 +414,7 @@ impl PlayingPanel {
                 .gap_3()
                 .p(CARD_PAD)
                 .rounded(softened(RADIUS, cx))
-                .panel_surface(cx)
+                .field_surface(cx)
                 .child(
                     div()
                         .flex()

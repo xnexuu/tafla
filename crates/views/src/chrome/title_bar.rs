@@ -353,7 +353,7 @@ impl TitleBar {
                 theme.metrics.title_control / 2.,
                 cx,
             ))
-            .panel_surface(cx)
+            .field_surface(cx)
             .tooltip("friends-title")
             .tint(theme.foreground)
             .hover(move |style| style.bg(accent))
@@ -386,7 +386,7 @@ impl TitleBar {
             .h(side)
             .px(theme.metrics.pad * SEARCH_INSET)
             .rounded(crate::chrome::softened(side / 2., cx))
-            .panel_surface(cx)
+            .field_surface(cx)
             .when_some(quick, |field, key| {
                 field.aside(Kbd::new(key).spoken("title-search-key"))
             })
@@ -416,7 +416,7 @@ impl TitleBar {
             .size(side)
             .justify_center()
             .rounded(crate::chrome::softened(side / 2., cx))
-            .panel_surface(cx)
+            .field_surface(cx)
     }
 
     /// Opens the bar's menu at `position`. The bars have nothing to offer while they are being

@@ -197,5 +197,5 @@ pub use view::Mode;
 pub use vinyl::{Spun, VINYL_WIDTH, Vinyl};
 pub use visualizer::{Levels, Visualizer, VisualizerStyle};
 pub use wallpaper::{Backed, WALLPAPER_TRANSPARENCY, wallpaper};
-pub use waves::Waves;
+pub use waves::{Panes, Waves};
 pub use way_back::{Toward, WayBack};

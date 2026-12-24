@@ -451,6 +451,7 @@ impl Render for Ambient {
                 None => {
                     let viewport = window.viewport_size();
                     let scale = window.scale_factor();
+                    let panes = self.calm(cx).then(|| waves.clone().panes(FIELD_SHRINK));
                     // gpui keeps a scaled layer out of the overscan past the window's right and
                     // bottom edges, so a backdrop near them, such as fullscreen's veil under the
                     // controls, would blur in nothing there and let the desktop through. The
@@ -485,7 +486,8 @@ impl Render for Ambient {
                             .child(waves.when_some(
                                 radius.map(|radius| radius / FIELD_SHRINK),
                                 ui::Waves::corner_radius,
-                            )),
+                            ))
+                            .children(panes),
                     )
                 }
             })
