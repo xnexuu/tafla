@@ -259,6 +259,52 @@ fn a_closed_one_stays_closed_and_a_new_one_shows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_closed_important_update_returns_only_in_another_run(cx: &mut TestAppContext) {
+    let until = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+    let important = |below: &str| {
+        let body = format!(
+            r#"{{"id":"u","kind":"info","until":"{until}","update_below":"{below}","title":{{"en":"Update Tafla"}},"text":{{"en":"A fix."}}}}"#
+        );
+        answer("200 OK", &body)
+    };
+    let bench = Bench::new(important("9999.0.0"), true, cx);
+    bench.wait(SOON, cx);
+    assert_eq!(bench.shown(cx).as_deref(), Some("u"));
+    bench.announcements.update(cx, |this, cx| this.close(cx));
+    assert_eq!(bench.shown(cx), None);
+    bench.wait(EVERY, cx);
+    assert_eq!(bench.shown(cx), None);
+    assert!(
+        !bench
+            .settings
+            .read_with(cx, |settings, _| settings.announcement_closed("u"))
+    );
+
+    let io = cx.update(|cx| Io::global(cx));
+    let signed_in: SignedIn = Rc::new(|_: &str, _: &App| false);
+    let settings = bench.settings.clone();
+    let address = bench.server.address.clone();
+    let next = cx.new(|cx| Announcements::reading(&address, settings, signed_in, io, cx));
+    cx.executor().advance_clock(SOON);
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if next.read_with(cx, |this, cx| this.current(cx).is_some()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(next.read_with(cx, |this, cx| this.current(cx).is_some()));
+
+    bench.server.answer(important("0.0.1"));
+    bench.wait(EVERY, cx);
+    assert_eq!(bench.shown(cx), None);
+    bench
+        .announcements
+        .update(cx, |this, _| this.put_off = None);
+    assert_eq!(bench.shown(cx), None);
+}
+
+#[gpui::test]
 fn looking_right_away_is_limited_to_once_in_two_minutes(cx: &mut TestAppContext) {
     let bench = Bench::new(announced("a"), true, cx);
     bench.hurry(cx);

@@ -168,16 +168,25 @@ impl AppNotice {
     fn announcement(&self, cx: &App) -> Option<Card> {
         let shown = self.announcements.read(cx).current(cx)?;
         let language = i18n::language().code();
+        let important = shown.kind == AnnouncementKind::Update;
         let mark = match shown.kind {
             AnnouncementKind::Outage => Mark::Icon("icons/triangle-alert.svg", Tone::Warning),
             AnnouncementKind::Info => Mark::Icon("icons/info.svg", Tone::Info),
+            AnnouncementKind::Update => Mark::Icon("icons/circle-arrow-down.svg", Tone::Warning),
         };
         let close = self.announcements.clone();
+        let updates = self.updates.clone();
 
         Some(Card {
-            id: "announcement",
+            id: match important {
+                true => "important-update",
+                false => "announcement",
+            },
             mark,
-            title: SharedString::from(shown.title(language).to_owned()),
+            title: match important {
+                true => t!("update-important-title"),
+                false => SharedString::from(shown.title(language).to_owned()),
+            },
             whole_title: true,
             detail: shown
                 .text(language)
@@ -186,14 +195,25 @@ impl AppNotice {
                 close.update(cx, |announcements, cx| announcements.close(cx));
             }),
             never: None,
-            link: shown.link.clone().map(|page| {
+            link: shown.link.clone().filter(|_| !important).map(|page| {
                 link(
                     SharedString::from("announcement-link"),
                     t!("announcement-link"),
                     page,
                 )
             }),
-            actions: Vec::new(),
+            actions: important
+                .then(|| {
+                    Button::new("update-important-now")
+                        .primary()
+                        .small()
+                        .label(t!("update-important-now"))
+                        .on_click(move |_, _, cx| {
+                            updates.update(cx, |updates, cx| updates.update_now(cx));
+                        })
+                })
+                .into_iter()
+                .collect(),
             progress: None,
         })
     }
