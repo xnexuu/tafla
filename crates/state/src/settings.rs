@@ -651,6 +651,7 @@ struct Playback {
     gapless: bool,
     transition: String,
     crossfade_seconds: u32,
+    sleep_fade: bool,
     sponsorblock: bool,
     /// Whether songs the streaming service marks as made by AI are taken out of the queue.
     skip_ai_music: bool,
@@ -1160,6 +1161,7 @@ impl Default for Playback {
             gapless: true,
             transition: TransitionKind::default().id().to_owned(),
             crossfade_seconds: CROSSFADE_SECONDS,
+            sleep_fade: true,
             sponsorblock: false,
             skip_ai_music: false,
             stream_quality: Quality::default().id().to_owned(),
@@ -1713,6 +1715,10 @@ impl AppSettings {
 
     pub fn transition(&self) -> TransitionKind {
         TransitionKind::read(&self.values.playback.transition)
+    }
+
+    pub fn sleep_fade(&self) -> bool {
+        self.values.playback.sleep_fade
     }
 
     pub fn crossfade_seconds(&self) -> u32 {
@@ -2666,6 +2672,11 @@ impl AppSettings {
 
     pub fn set_crossfade_seconds(&mut self, seconds: u32, cx: &mut Context<Self>) {
         self.values.playback.crossfade_seconds = seconds;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_sleep_fade(&mut self, fade: bool, cx: &mut Context<Self>) {
+        self.values.playback.sleep_fade = fade;
         self.schedule_save(cx);
     }
 
