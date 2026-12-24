@@ -2571,12 +2571,6 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
-    /// Puts the bars back the way a first run has them.
-    pub fn reset_panels(&mut self, cx: &mut Context<Self>) {
-        self.values.panels = None;
-        self.schedule_save(cx);
-    }
-
     pub fn set_arrangement(&mut self, arrangement: Arrangement, cx: &mut Context<Self>) {
         if self.values.panels == arrangement.0 {
             return;

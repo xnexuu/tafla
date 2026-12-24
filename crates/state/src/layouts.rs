@@ -218,6 +218,10 @@ impl<T: Clone + PartialEq> Timeline<T> {
         Some(after)
     }
 
+    pub fn now(&self) -> &T {
+        &self.now
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.past.is_empty()
     }

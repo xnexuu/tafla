@@ -376,15 +376,6 @@ impl Panels {
         self.find(item).is_some()
     }
 
-    /// The items the customize page offers: every item in no slot, and the separator, which is
-    /// always on offer.
-    pub fn unplaced(&self) -> Vec<Item> {
-        Item::ALL
-            .into_iter()
-            .filter(|item| item.repeats() || !self.holds(*item))
-            .collect()
-    }
-
     /// Puts `item` into `slot` before the item at `gap`, the slot's length being its end. `from`
     /// is where a dragged item came from, which it leaves. An item that cannot repeat leaves
     /// whichever slot held it. Answers whether anything changed.
