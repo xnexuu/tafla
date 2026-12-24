@@ -6,8 +6,8 @@ use gpui::{AnyElement, App, Context, Div, MouseUpEvent, SharedString, Window, di
 use i18n::t;
 use music::drm::Origin;
 use music::features::{AiMarks, SkipSegments, Transcodes};
-use music::{Codec, Encoding, Offer, Quality, Transcode};
-use state::{CdmState, Shelf, Sleep, SoloistState};
+use music::{Codec, Encoding, Offer, Quality, Transcode, Transition};
+use state::{CdmState, Shelf, Sleep, SoloistState, TransitionKind};
 use ui::{ActiveTheme as _, Button, Label, MenuItem, OptionCard, Picker, Scrubber, Switch, Text};
 
 use super::Row;
@@ -36,7 +36,10 @@ impl SettingsView {
     pub(super) fn playback_groups(&self, cx: &App) -> Vec<Group> {
         let session = self.session.read(cx);
         let features = session.features_of(Shelf::Streaming);
-        let mut playing = vec![Slot::Normalisation, Slot::Gapless];
+        let mut playing = vec![Slot::Normalisation, Slot::Gapless, Slot::Transition];
+        if self.playback.read(cx).transition() != TransitionKind::Off {
+            playing.push(Slot::CrossfadeLength);
+        }
         if features.has::<dyn SkipSegments>() {
             playing.push(Slot::SponsorBlock);
         }
@@ -97,6 +100,113 @@ impl SettingsView {
                     .update(cx, |playback, cx| playback.set_gapless(!on, cx));
             })),
         )
+        .into_any_element()
+    }
+
+    pub(super) fn transition_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let playback = self.playback.read(cx);
+        let (current, waits) = (playback.transition(), playback.transition_waits());
+        let soloist = self.soloist_plays(cx);
+        let status = match (waits, current, soloist) {
+            (true, ..) => Some(t!("settings-transition-waits")),
+            (false, TransitionKind::Mix, true) => Some(t!("settings-transition-mix-soloist")),
+            (false, TransitionKind::Mix, false) => Some(t!("settings-transition-mix-own")),
+            _ => None,
+        };
+        let kinds = ui::TabBar::segmented(
+            "transition",
+            TransitionKind::ALL.map(|kind| (kind, i18n::lookup(transition_key(kind), None))),
+            current,
+            cx.listener(|this, kind: &TransitionKind, _, cx| {
+                let kind = *kind;
+                this.playback
+                    .update(cx, |playback, cx| playback.set_transition(kind, cx));
+                cx.notify();
+            }),
+        )
+        .name(t!("settings-transition"))
+        .flex_none();
+        let control = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .when(waits, |this| {
+                this.child(
+                    Button::new("transition-apply")
+                        .label(t!("settings-transition-apply"))
+                        .small()
+                        .outline()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.playback
+                                .update(cx, |playback, cx| playback.apply_transition(cx));
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(kinds);
+        let row = Row::new(t!("settings-transition"), control);
+        match status {
+            Some(status) => row.status(status),
+            None => row,
+        }
+        .into_any_element()
+    }
+
+    pub(super) fn crossfade_length_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let (least, most) = Transition::SECONDS;
+        let current = self
+            .pending_crossfade
+            .unwrap_or_else(|| self.playback.read(cx).crossfade_seconds());
+        let fraction = current.saturating_sub(least) as f32 / (most - least) as f32;
+        let control = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                Label::new(t!("unit-seconds", value = current))
+                    .spoken("settings-crossfade-length-value")
+                    .flex_none()
+                    .w(theme.metrics.cover * SLEEP_LABEL)
+                    .whitespace_nowrap()
+                    .text_right(),
+            )
+            .child(
+                div()
+                    .id("settings-crossfade-slider")
+                    .role(Role::Group)
+                    .aria_label(t!("settings-crossfade-length"))
+                    .w(theme.metrics.cover * SLEEP_WIDTH)
+                    .child(
+                        Scrubber::new(&self.crossfade, fraction)
+                            .name(t!("settings-crossfade-length"))
+                            .value(t!("unit-seconds", value = current))
+                            .colors(
+                                theme.progress_bar,
+                                theme.muted_foreground.opacity(0.3),
+                                theme.foreground,
+                            )
+                            .on_move(cx.listener(move |this, fraction: &f32, _, cx| {
+                                let span = (most - least) as f32;
+                                this.pending_crossfade =
+                                    Some(least + (fraction.clamp(0., 1.) * span).round() as u32);
+                                cx.notify();
+                            }))
+                            .on_release(cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                                let Some(seconds) = this.pending_crossfade.take() else {
+                                    return;
+                                };
+                                this.playback.update(cx, |playback, cx| {
+                                    playback.set_crossfade_seconds(seconds, cx)
+                                });
+                            })),
+                    ),
+            );
+        let row = Row::new(t!("settings-crossfade-length"), control);
+        match self.soloist_plays(cx) {
+            true => row.status(t!("settings-crossfade-account")),
+            false => row,
+        }
         .into_any_element()
     }
 
@@ -640,6 +750,14 @@ fn sleep_label(sleep: Option<Sleep>) -> SharedString {
         Some(Sleep::EndOfTrack) => t!("settings-sleep-end-of-track"),
         Some(Sleep::After(after)) => t!("settings-sleep-minutes", count = after.as_secs() / 60),
         None => t!("settings-sleep-off"),
+    }
+}
+
+fn transition_key(kind: TransitionKind) -> &'static str {
+    match kind {
+        TransitionKind::Off => "settings-transition-off",
+        TransitionKind::Crossfade => "settings-transition-crossfade",
+        TransitionKind::Mix => "settings-transition-dj-mix",
     }
 }
 
