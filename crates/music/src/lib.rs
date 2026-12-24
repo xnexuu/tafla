@@ -1276,6 +1276,17 @@ impl std::fmt::Display for Throttled {
 
 impl std::error::Error for Throttled {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsure;
+
+impl std::fmt::Display for Unsure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the change may or may not have gone through")
+    }
+}
+
+impl std::error::Error for Unsure {}
+
 /// Why a track could not be loaded, as far as the listener can be told something useful.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unplayable {
