@@ -21,6 +21,7 @@ mod friends;
 mod genre;
 mod history;
 mod home;
+mod layouts;
 mod library;
 mod links;
 mod listening;
@@ -92,6 +93,7 @@ pub use friends::{Friends, FriendsWatch};
 pub use genre::{BrowsePage, GenreDetails, Genres};
 pub use history::{History, HistoryState};
 pub use home::Home;
+pub use layouts::{Arrangement, Preset, SavedLayout, Timeline};
 pub use library::{
     Addition, CoverEdit, Leaving, Library, LibraryEvent, LibraryPart, LibraryState, Problem, Ready,
     Shelf, cover_problem,

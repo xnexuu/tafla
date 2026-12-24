@@ -16,6 +16,11 @@ pub(crate) enum Category {
     Effects,
 }
 
+#[derive(Default)]
+struct Shown(Category);
+
+impl Global for Shown {}
+
 pub(super) struct Landing(pub(super) Option<Category>);
 
 impl Global for Landing {}
@@ -28,6 +33,11 @@ impl Category {
             Self::Sound => "equalizer-sound",
             Self::Effects => "equalizer-effects",
         }
+    }
+
+    pub(crate) fn shown(cx: &App) -> Self {
+        cx.try_global::<Shown>()
+            .map_or_else(Self::default, |shown| shown.0)
     }
 
     pub(crate) fn open(self, cx: &mut App) {
@@ -49,6 +59,7 @@ impl EqualizerView {
         if category != self.category {
             self.escape(cx);
             self.category = category;
+            cx.set_global(Shown(category));
             self.stand_by(cx);
             self.redraw(cx);
             cx.notify();

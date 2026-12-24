@@ -122,6 +122,11 @@ const SECTIONS: &[Section] = &[
         open: true,
     },
     Section {
+        table: "layouts",
+        comment: "Your own arrangements of the panels, by name",
+        open: false,
+    },
+    Section {
         table: "keybinds",
         comment: "Keys chosen for shortcuts, by shortcut id. An empty list leaves one without a key",
         open: true,
@@ -501,6 +506,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::layouts::Preset;
+    use crate::panels::{Item, Panels, Slot};
 
     #[test]
     fn default_settings_write_only_the_header() {
@@ -684,6 +691,74 @@ japanese = true
         let values = read(previous).unwrap();
         let text = write(&values, previous).unwrap();
         assert!(text.contains("stay_awake = true"), "{text}");
+    }
+
+    #[test]
+    fn stored_panels_from_before_the_layouts_come_back_unchanged() {
+        let older = "\
+[panels]
+library = [\"songs\", \"albums\", \"separator\", \"radio\"]
+offered = [\"statistics\"]
+player = [\"sessions\", \"lyrics\"]
+player-end = [\"mini-player-button\", \"fullscreen\"]
+sidebar = [\"home\", \"settings\"]
+title-center = [\"search\"]
+title-end = []
+title-start = [\"back\", \"forward\"]
+";
+        let values = read(older).unwrap();
+        let stored = values.panels.clone().unwrap();
+        let panels = Panels::read(&stored);
+        assert_eq!(panels.stored(), stored);
+        assert_eq!(
+            panels.slot(Slot::Library),
+            [Item::Songs, Item::Albums, Item::Separator, Item::Radio]
+        );
+        assert_eq!(panels.slot(Slot::TitleCenter), [Item::Search]);
+        assert!(values.layouts.all().is_empty());
+        let text = write(&values, older).unwrap();
+        assert!(text.ends_with(older), "{text}");
+        assert!(!text.contains("layouts"), "{text}");
+    }
+
+    #[test]
+    fn own_layouts_round_trip_and_keep_items_of_a_newer_version() {
+        let mut values = Values::default();
+        values.layouts.save("Do pracy", &Preset::Minimal.panels());
+        values.layouts.save("Noc", &Preset::Listening.panels());
+        let text = write(&values, "").unwrap();
+        assert!(unknown(&text).is_empty(), "{text}");
+        let back = read(&text).unwrap();
+        assert_eq!(back.layouts.all(), values.layouts.all());
+        assert_eq!(
+            back.layouts.find("Noc").unwrap().arrangement().panels(),
+            Preset::Listening.panels()
+        );
+
+        let newer = "\
+[[layouts.saved]]
+name = \"Jutro\"
+slots = { player = [\"teleport\", \"queue\"], ceiling = [\"lamp\"], sidebar = 7 }
+
+[[layouts.saved]]
+title = \"no name\"
+
+[[layouts.saved]]
+name = \"Pusty\"
+slots = {}
+";
+        let mut values = read(newer).unwrap();
+        let names: Vec<&str> = values.layouts.all().iter().map(|own| own.name()).collect();
+        assert_eq!(names, ["Jutro", "Pusty"]);
+        let panels = values.layouts.all()[0].arrangement().panels();
+        assert_eq!(panels.slot(Slot::Player), [Item::Queue]);
+
+        assert!(values.layouts.rename("Jutro", "Pojutrze"));
+        let text = write(&values, newer).unwrap();
+        for kept in ["Pojutrze", "teleport", "lamp"] {
+            assert!(text.contains(kept), "{text}");
+        }
+        assert!(read("[layouts]\nsaved = \"broken\"\n").is_ok());
     }
 
     #[test]

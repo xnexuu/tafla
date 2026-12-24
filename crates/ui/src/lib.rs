@@ -31,6 +31,7 @@ mod level_meter;
 mod linger;
 mod long_press;
 mod menu;
+mod menu_walk;
 mod metrics;
 mod modal;
 pub mod motion;
@@ -125,6 +126,7 @@ pub use lazy::Lazy;
 pub use level_meter::LevelMeter;
 pub use linger::{Linger, lingers};
 pub use menu::{MENU_CONTEXT, Menu, MenuItem, MenuPress, MenuSearch, SubmenuState, menu_open};
+pub use menu_walk::MenuWalk;
 pub use metrics::{
     LEADING, MAX_SCALE, MIN_SCALE, Metrics, Rounding, RowSize, SCALE_STEP, Text, snapped,
     text_width, tucked,

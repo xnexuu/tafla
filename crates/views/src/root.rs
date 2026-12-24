@@ -4,8 +4,9 @@ use gpui::{Pixels, Window, deferred, div};
 use input::{
     CloseWindow, MinimizeWindow, NavigateBack, NavigateForward, OpenAlbums, OpenArtists,
     OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio, OpenSearch, OpenSettings,
-    OpenSongs, Refresh, ShowMembers, Throttle as _, ToggleComments, ToggleFullscreen, ToggleLyrics,
-    ToggleMembers, TogglePowerbar, ToggleQueue, ToggleSidebar, ToggleWindowFullscreen, ZoomWindow,
+    OpenSongs, Redo, Refresh, ShowMembers, Throttle as _, ToggleComments, ToggleFriends,
+    ToggleFullscreen, ToggleLyrics, ToggleMembers, ToggleNowPlaying, TogglePowerbar, ToggleQueue,
+    ToggleSidebar, ToggleWindowFullscreen, Undo, ZoomWindow,
 };
 use music::TrackId;
 use music::features::Playcounts;
@@ -799,7 +800,15 @@ impl Root {
                     artist.update(cx, |view, cx| view.escape(cx));
                 }
             }
-            Destination::Customize => customize::done(cx),
+            Destination::Customize => {
+                let held = self
+                    .screens
+                    .customize
+                    .update(cx, |view, cx| view.escape(window, cx));
+                if !held {
+                    customize::done(cx);
+                }
+            }
             Destination::Statistics => {
                 self.screens
                     .statistics
@@ -809,12 +818,17 @@ impl Root {
         }
     }
 
-    fn charted(&self, cx: &App) -> bool {
+    fn tabbed(&self, cx: &App) -> bool {
         matches!(self.view, RootView::Workspace)
             && matches!(
                 router::trail(cx).read(cx).current(),
-                Destination::Statistics
+                Destination::Statistics | Destination::Customize
             )
+    }
+
+    fn arranges(&self, cx: &App) -> bool {
+        matches!(self.view, RootView::Workspace)
+            && router::trail(cx).read(cx).current() == Destination::Customize
     }
 
     fn options(&self, cx: &Context<Self>) -> TitleBarOptions {
@@ -1912,13 +1926,13 @@ impl Render for Root {
             .on_action(|_: &ToggleWindowFullscreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)))
             .on_action(
-                cx.listener(|this, _: &NextField, window, cx| match this.charted(cx) {
+                cx.listener(|this, _: &NextField, window, cx| match this.tabbed(cx) {
                     true => window.focus_next(cx),
                     false => cx.propagate(),
                 }),
             )
             .on_action(cx.listener(
-                |this, _: &PreviousField, window, cx| match this.charted(cx) {
+                |this, _: &PreviousField, window, cx| match this.tabbed(cx) {
                     true => window.focus_prev(cx),
                     false => cx.propagate(),
                 },
@@ -1928,6 +1942,18 @@ impl Render for Root {
             )
             .on_action(
                 cx.listener(|this, _: &ToggleLyrics, _, cx| this.show_side(SideTab::Lyrics, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &Undo, _, cx| match this.arranges(cx) {
+                    true => this.screens.customize.update(cx, |view, cx| view.undo(cx)),
+                    false => cx.propagate(),
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &Redo, _, cx| match this.arranges(cx) {
+                    true => this.screens.customize.update(cx, |view, cx| view.redo(cx)),
+                    false => cx.propagate(),
+                }),
             )
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|this, _: &TogglePowerbar, window, cx| {
@@ -1941,6 +1967,14 @@ impl Render for Root {
             )
             .on_action(
                 cx.listener(|this, _: &ToggleMembers, _, cx| this.show_side(SideTab::Members, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ToggleFriends, _, cx| this.show_side(SideTab::Friends, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ToggleNowPlaying, _, cx| {
+                    this.show_side(SideTab::Playing, cx)
+                }),
             )
             .when(backed, |this| {
                 this.child(self.wallpaper.layer(

@@ -25,6 +25,7 @@ pub(crate) enum Kind {
     /// A comment the listener wrote, which goes for everyone.
     Comment,
     LeavePlaylist(SharedString),
+    PanelLayout(SharedString),
 }
 
 impl Kind {
@@ -38,6 +39,7 @@ impl Kind {
             Self::Website(_) => t!("confirm-open-website-title"),
             Self::Comment => t!("confirm-delete-comment-title"),
             Self::LeavePlaylist(_) => t!("confirm-leave-playlist-title"),
+            Self::PanelLayout(_) => t!("panels-layout-delete"),
         }
     }
 
@@ -50,6 +52,9 @@ impl Kind {
             Self::EqualizerProfile(ref name) => {
                 let name = equalizer_profile_label(name);
                 t!("confirm-delete-named", name = &name)
+            }
+            Self::PanelLayout(ref name) => {
+                t!("confirm-delete-named", name = name.as_ref())
             }
             Self::Website(ref url) => t!("confirm-open-website", url = url.as_ref()),
             Self::Comment => t!("confirm-delete-comment"),
@@ -67,7 +72,10 @@ impl Kind {
             Self::Widevine => t!("settings-widevine-uninstall"),
             Self::Soloist => t!("settings-soloist-remove"),
             Self::Downloads => t!("settings-downloads-remove"),
-            Self::DeleteTrackFiles(_) | Self::EqualizerProfile(_) | Self::Comment => {
+            Self::DeleteTrackFiles(_)
+            | Self::EqualizerProfile(_)
+            | Self::Comment
+            | Self::PanelLayout(_) => {
                 t!("common-delete")
             }
             Self::Website(_) => t!("confirm-continue"),
