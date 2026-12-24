@@ -337,3 +337,118 @@ impl RenderOnce for Picker {
         popover
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use gpui::{Context, Entity, FocusHandle, KeyBinding, Render, TestAppContext, div, px};
+
+    use super::*;
+    use crate::{MENU_CONTEXT, MenuSearch, SelectNext, Submit};
+
+    const KEY: &str = "models";
+    const MODELS: [&str; 4] = ["Arctis 1", "Arctis Nova 5", "Arctis Nova 7", "HD 650"];
+
+    struct Page {
+        home: FocusHandle,
+        popovers: Popovers,
+        search: MenuSearch,
+        picked: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    struct Shell(Entity<Page>);
+
+    impl Render for Shell {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                self.0
+                    .clone()
+                    .cached(StyleRefinement::default().size_full()),
+            )
+        }
+    }
+
+    impl Render for Page {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            if !self.popovers.shows(KEY) {
+                self.search.put_away(window, cx);
+            }
+            let query = self.search.query(cx);
+            let items = MODELS
+                .into_iter()
+                .filter(|model| model.to_lowercase().contains(&query))
+                .map(|model| {
+                    let picked = self.picked.clone();
+                    MenuItem::new(model, model)
+                        .on_click(move |_, _, _| picked.borrow_mut().push(model))
+                });
+            div()
+                .size_full()
+                .child(div().h(px(10.)).track_focus(&self.home))
+                .child(
+                    Picker::new(KEY, &self.popovers, "Choose")
+                        .menu(Menu::new("models-menu").search(self.search.clone()))
+                        .items(items),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_searchable_picker_filters_picks_and_hands_focus_back(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(crate::Theme::dark());
+            cx.bind_keys([
+                KeyBinding::new("down", SelectNext, Some(MENU_CONTEXT)),
+                KeyBinding::new("enter", Submit, Some(MENU_CONTEXT)),
+            ]);
+        });
+        let page = cx.new(|cx| Page {
+            home: cx.focus_handle(),
+            popovers: Popovers::default(),
+            search: MenuSearch::new("search", cx),
+            picked: Rc::default(),
+        });
+        let shown = page.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Shell(shown));
+        cx.update(|window, _| window.activate_window());
+        let toggle = |open: bool, cx: &mut gpui::VisualTestContext| {
+            page.update_in(cx, |page, window, cx| {
+                match open {
+                    true => {
+                        window.focus(&page.home, cx);
+                        page.popovers.open(KEY);
+                    }
+                    false => page.popovers.close(),
+                }
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        let at_home = |cx: &mut gpui::VisualTestContext| {
+            page.update_in(cx, |page, window, _| page.home.is_focused(window))
+        };
+
+        toggle(true, cx);
+        cx.simulate_input("nova");
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        page.read_with(cx, |page, _| {
+            assert_eq!(*page.picked.borrow(), ["Arctis Nova 7"]);
+            assert!(!page.popovers.any());
+        });
+        assert!(at_home(cx));
+
+        toggle(true, cx);
+        assert!(!at_home(cx));
+        toggle(false, cx);
+        assert!(at_home(cx));
+
+        toggle(true, cx);
+        cx.simulate_input("650");
+        cx.simulate_keystrokes("enter");
+        page.read_with(cx, |page, _| {
+            assert_eq!(*page.picked.borrow(), ["Arctis Nova 7", "HD 650"]);
+        });
+    }
+}
