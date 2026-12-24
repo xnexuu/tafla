@@ -3720,6 +3720,12 @@ impl Playback {
         let song = self.track.as_ref().and_then(|track| track.id.as_ref());
         if let Some(notice) = self.recovery.tell(song, plan.step, online, now) {
             Toasts::show(Outcome::Info, notice.toast(), cx);
+            let announcements = cx
+                .try_global::<Sonora>()
+                .map(|sonora| sonora.announcements.clone());
+            if let Some(announcements) = announcements {
+                announcements.update(cx, |announcements, cx| announcements.check_now(cx));
+            }
         }
         if plan.step == Step::GiveUp {
             if let Some(engine) = self.active_engine() {
