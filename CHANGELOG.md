@@ -98,6 +98,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- With crossfade or DJ mix on, music stops when the queue ends instead of playing Spotify's picks.
+- Picking a song transition during a Spotify Jam no longer silences the Jam.
+- Your Spotify account's crossfade changes only when you change it in Tafla, which says so first.
+- A song removed from the queue just before its turn no longer plays unseen.
+- Left and right no longer swap after a song ends at another speed, or after a skip.
+- Normal takes the reverb of Slowed + reverb off after a restart too.
+- Songs under two minutes that fade out are scrobbled to teal.fm again.
+- Spotify no longer hears that you stopped a song that faded into the next one.
+- Spotify's apps keep up with a song Tafla plays faster or slower.
+- In a Jam on this computer, the speed card no longer blames another device.
+- The window no longer freezes when the graphics card runs out of memory.
+- A see-through window stays see-through after the graphics driver restarts.
 - Dragging the spinning record plays the song, slower, faster or backwards, not just noise.
 - The search button no longer covers the account button in narrow windows.
 - Equalizer notices and headphone suggestions fit narrow windows.
