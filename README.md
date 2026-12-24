@@ -31,7 +31,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 
 **Look**
 - two styles: glass **Panels**, and **Capsule** with a floating player, each in dark and light
-- 34 themes, your own accent colour, a theme editor and six icon packs
+- 33 themes, your own accent colour, a theme editor and six icon packs
 - bars and panels you arrange yourself, with ready layouts and undo
 - a moving background in the colours of the cover, one of six fixed palettes, or your own picture
 - a full screen player, a mini player that stays on top, and a visualizer

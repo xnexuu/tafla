@@ -31,7 +31,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 
 **Wygląd**
 - dwa style: szklane **Panele** i **Kapsuła** z pływającym odtwarzaczem, w wersji ciemnej i jasnej
-- 34 motywy, własny kolor, kreator motywów i sześć zestawów ikon
+- 33 motywy, własny kolor, kreator motywów i sześć zestawów ikon
 - paski i panele, które układasz po swojemu, z gotowymi układami i cofaniem
 - ruszające się tło w kolorach okładki, jedna z sześciu stałych palet albo twoje zdjęcie
 - odtwarzacz na pełnym ekranie, mini odtwarzacz zawsze na wierzchu i wizualizator
