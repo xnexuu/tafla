@@ -87,6 +87,11 @@ mod tests {
                 Some(Linked::Playlist("p".into())),
             ),
             ("spotify:user:u:collection", None),
+            ("spotify:user:u", Some(Linked::User("u".into()))),
+            (
+                "https://open.spotify.com/user/u?si=x",
+                Some(Linked::User("u".into())),
+            ),
             ("spotify:track:", None),
         ] {
             assert_eq!(read(url), target, "{url}");

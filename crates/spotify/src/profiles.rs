@@ -17,11 +17,17 @@ pub(super) fn username(uri: &str) -> &str {
     uri.strip_prefix(USER_PREFIX).unwrap_or(uri)
 }
 
+pub(super) fn decoded(name: &str) -> String {
+    percent_encoding::percent_decode_str(name)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
 pub async fn profile(session: &Session, user_id: &str) -> Result<UserDetail> {
-    let id = username(user_id);
+    let id = decoded(username(user_id));
     let found = session
         .api()
-        .profile(id, PLAYLISTS)
+        .profile(&id, PLAYLISTS)
         .await
         .map_err(sign_in_error)
         .with_context(|| format!("cannot read the profile of {id}"))?;
@@ -33,7 +39,7 @@ pub async fn profile(session: &Session, user_id: &str) -> Result<UserDetail> {
 
     Ok(UserDetail {
         name: if found.name.is_empty() {
-            id.to_owned()
+            id.clone()
         } else {
             found.name
         },
@@ -41,7 +47,7 @@ pub async fn profile(session: &Session, user_id: &str) -> Result<UserDetail> {
         followers: found.followers_count,
         following: found.following_count,
         playlists,
-        id: id.to_owned(),
+        id,
     })
 }
 

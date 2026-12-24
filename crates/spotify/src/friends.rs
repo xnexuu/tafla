@@ -17,6 +17,7 @@ use spotifyapis::proto::playlist_v2::ListAttributes;
 use spotifyapis::proto::presence_view::{Buddy, BuddyTrack, Named};
 
 use crate::auth::sign_in_error;
+use crate::profiles::decoded;
 use crate::session::Session;
 use crate::{collection, links, profiles, wire};
 
@@ -241,12 +242,6 @@ impl FriendFeed for Friends {
 
 fn open<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
     kept.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn decoded(name: &str) -> String {
-    percent_encoding::percent_decode_str(name)
-        .decode_utf8_lossy()
-        .into_owned()
 }
 
 fn mark_own(friends: &mut [FriendActivity], username: &str) {
