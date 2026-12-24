@@ -10,6 +10,8 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 
 **[Download Tafla](https://github.com/xnexuu/tafla/releases/latest)**
 
+<img src="docs/screenshots/tafla.webp" alt="Tafla taking the colours of three album covers, then full screen lyrics">
+
 <img src="docs/screenshots/panels.jpg" alt="The home page in the Panels style, with the library on the left and the playing song on the right">
 
 <table>
