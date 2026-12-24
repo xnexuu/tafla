@@ -15,7 +15,7 @@ use music::connect::{
     Start, UPCOMING_QUEUE_LIMIT,
 };
 use music::takeover::Takeover;
-use music::{Outlet, PlaybackEvent, Quality, Sound, TrackId, Unplayable};
+use music::{Outlet, PlaybackEvent, Quality, Sound, TrackId, Transition, Unplayable};
 
 use super::hush::{self, ASLEEP, Hush, LAG, PROBE_LIMIT, Probe, RESUME_LIMIT, SETTLED, SUSPICIOUS};
 use super::still::{Tally, Watch, Word, console};
@@ -51,6 +51,7 @@ const HURRY: Duration = Duration::from_secs(5);
 const HURRY_SETTLE: Duration = Duration::from_secs(2);
 const BUFFERING_PATIENCE: Duration = Duration::from_secs(30);
 const ASK_GAP: Duration = Duration::from_secs(1);
+const AUTOMIX_OVERLAP: Duration = Duration::from_secs(45);
 
 const TRACK_PREFIX: &str = "spotify:track:";
 
@@ -138,6 +139,7 @@ pub(crate) struct Desk {
     events: UnboundedSender<PlaybackEvent>,
     bridge: Arc<dyn Bridge>,
     pub(crate) takeover: Option<Takeover>,
+    pub(crate) transition: Transition,
     pub(crate) outbox: Vec<Value>,
     pub(crate) write: Option<(u64, Write)>,
     within: Option<Collection>,
@@ -364,6 +366,7 @@ impl Desk {
             events,
             bridge,
             takeover: None,
+            transition: Transition::Off,
             outbox: Vec::new(),
             write: None,
             within: None,
@@ -417,6 +420,21 @@ impl Desk {
             #[cfg(test)]
             pretend: None,
         }
+    }
+
+    fn overlap(&self) -> Duration {
+        match self.transition {
+            Transition::Off => Duration::ZERO,
+            Transition::Crossfade(fade) => fade,
+            Transition::Mix(fade) => fade.max(AUTOMIX_OVERLAP),
+        }
+    }
+
+    fn lines_up_next(&self, heard: &Heard) -> bool {
+        self.queue
+            .as_ref()
+            .and_then(|queue| queue.first())
+            .is_some_and(|next| next.uri == heard.uri)
     }
 
     fn now(&self) -> Instant {
@@ -1389,7 +1407,8 @@ impl Desk {
                 duration,
             });
         }
-        if self.ready && asked.abs_diff(heard) > KEPT_SEEK {
+        let entered_late = asked.is_zero() && self.transition.mixes();
+        if self.ready && !entered_late && asked.abs_diff(heard) > KEPT_SEEK {
             self.seeking = true;
             self.seek_remote(asked);
         }
@@ -1838,7 +1857,9 @@ impl Desk {
                     .is_none_or(|bound| bound == uid)
             });
         let slack = if follows && want.playing && !changed_context {
-            SEGUE_SLACK
+            SEGUE_SLACK + self.overlap()
+        } else if want.playing && !changed_context && self.lines_up_next(&heard) {
+            END_SLACK + self.overlap()
         } else {
             END_SLACK
         };
@@ -2062,16 +2083,22 @@ impl Desk {
             return;
         }
         let seeking = std::mem::take(&mut self.seeking);
+        let overlap = self.overlap();
         let Some(want) = self.want.as_mut().filter(|want| want.started()) else {
             return;
         };
         // a repeating Soloist starts the song or its single-song context over by itself, which
         // ends it for Sonora's queue, and it plays on if the queue picks the same song again
+        let alone = self.repeat == Repeat::One || want.lineup.upcoming.is_empty();
+        let slack = match alone {
+            true => END_SLACK + overlap,
+            false => END_SLACK,
+        };
         let wrapped = !seeking
             && want.playing
             && self.repeat != Repeat::Off
             && at < END_SLACK
-            && before.is_some_and(|before| want.near_end(before, END_SLACK));
+            && before.is_some_and(|before| want.near_end(before, slack));
         if wrapped && let Stage::Started { uri } = &want.stage {
             self.drift = Some(Drift {
                 uri: uri.clone(),
@@ -2369,6 +2396,7 @@ impl Desk {
         let Some(want) = self.want.as_ref().filter(|want| want.started()) else {
             return;
         };
+        let margin = REQUEUE_MARGIN + self.transition.fade().unwrap_or_default();
         if !self.ready
             || !self.active
             || self.drift.is_some()
@@ -2378,9 +2406,7 @@ impl Desk {
             || self.probe.is_some()
             || self.hurried(self.now())
             || !matches!(self.status, Status::Playing | Status::Paused)
-            || self
-                .heard_at()
-                .is_none_or(|at| want.near_end(at, REQUEUE_MARGIN))
+            || self.heard_at().is_none_or(|at| want.near_end(at, margin))
         {
             return;
         }
@@ -3583,6 +3609,126 @@ mod tests {
             report(&mut desk, next, context);
             assert_eq!(outcome(&mut received), expected, "{next} at {position_ms}");
         }
+    }
+
+    #[test]
+    fn a_crossfade_is_the_end_of_the_song_and_not_a_skip() {
+        let secs = Duration::from_secs;
+        for (transition, next, position_ms, expected) in [
+            (Transition::Off, "next", 55_000, Outcome::Next),
+            (
+                Transition::Crossfade(secs(12)),
+                "next",
+                57_000,
+                Outcome::Ended,
+            ),
+            (
+                Transition::Crossfade(secs(12)),
+                "next",
+                30_000,
+                Outcome::Next,
+            ),
+            (
+                Transition::Crossfade(secs(12)),
+                "other",
+                57_000,
+                Outcome::HandedOver,
+            ),
+            (Transition::Mix(secs(5)), "next", 30_000, Outcome::Ended),
+            (Transition::Mix(secs(5)), "next", 10_000, Outcome::Next),
+        ] {
+            let (mut desk, mut received) = playing("current", &["next"], position_ms);
+            desk.transition = transition;
+            report(&mut desk, next, "playlist");
+            assert_eq!(
+                outcome(&mut received),
+                expected,
+                "{next} at {position_ms} with {transition:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_queue_changed_too_late_for_the_fade_is_not_another_app() {
+        let (mut desk, mut received) = playing("current", &["next"], 30_000);
+        desk.transition = Transition::Crossfade(Duration::from_secs(10));
+        queue(&mut desk, &[("next", "context")]);
+        desk.order(Order::Lineup(QueueWindow {
+            upcoming: vec![QueuedTrack::new("chosen".into(), false)],
+            ..QueueWindow::default()
+        }));
+        desk.message(r#"{"type":"position_sync","position":{"position_ms":60000}}"#);
+        while received.try_recv().is_ok() {}
+        report(&mut desk, "next", "playlist");
+        assert_eq!(outcome(&mut received), Outcome::Ended);
+    }
+
+    #[test]
+    fn a_repeated_song_that_fades_into_itself_ends_each_time() {
+        for (transition, ended) in [
+            (Transition::Off, false),
+            (Transition::Crossfade(Duration::from_secs(10)), true),
+        ] {
+            let (mut desk, mut received) = playing("current", &["next"], 59_500);
+            desk.transition = transition;
+            desk.repeat = Repeat::One;
+            desk.message(r#"{"type":"position_sync","position":{"position_ms":100}}"#);
+            let told = std::iter::from_fn(|| received.try_recv().ok())
+                .any(|event| matches!(event, PlaybackEvent::Ended { .. }));
+            assert_eq!(told, ended, "{transition:?}");
+        }
+    }
+
+    #[test]
+    fn a_song_automix_enters_past_its_start_is_not_sent_back() {
+        for (transition, seeks) in [
+            (Transition::Off, true),
+            (Transition::Mix(Duration::from_secs(5)), false),
+        ] {
+            let (mut desk, mut received) = playing("current", &["next", "after"], 66_000);
+            desk.transition = transition;
+            report(&mut desk, "next", "playlist");
+            assert_eq!(outcome(&mut received), Outcome::Ended);
+            desk.message(r#"{"type":"position_sync","position":{"position_ms":14000}}"#);
+            desk.outbox.clear();
+            load(&mut desk, "next", &["after"]);
+            let sent = desk
+                .outbox
+                .iter()
+                .any(|command| command["command"] == "seek");
+            assert_eq!(sent, seeks, "{transition:?}");
+            let at =
+                std::iter::from_fn(|| received.try_recv().ok()).find_map(|event| match event {
+                    PlaybackEvent::Playing { at, .. } => Some(at.as_secs()),
+                    _ => None,
+                });
+            assert_eq!(at, Some(14));
+        }
+    }
+
+    #[test]
+    fn overlapping_songs_are_never_called_stuck() {
+        let (mut desk, mut received) = playing("current", &["next"], 58_000);
+        desk.transition = Transition::Crossfade(Duration::from_secs(10));
+        let mut now = Instant::now();
+        desk.pretend = Some(now);
+        report(&mut desk, "next", "playlist");
+        load(&mut desk, "next", &[]);
+        for second in 0..12u64 {
+            now += Duration::from_secs(1);
+            desk.pretend = Some(now);
+            desk.sound(Sound::Heard);
+            desk.message(
+                &json!({"type": "position_sync", "position": {"position_ms": second * 1_000}})
+                    .to_string(),
+            );
+            desk.look(now);
+            assert!(desk.suspicion.is_none() && desk.finding.is_none());
+        }
+        assert!(
+            std::iter::from_fn(|| received.try_recv().ok())
+                .all(|event| !matches!(event, PlaybackEvent::Stalled { .. }))
+        );
     }
 
     /// Replays #2213, where a seek to the very end made Soloist run through the song after it
