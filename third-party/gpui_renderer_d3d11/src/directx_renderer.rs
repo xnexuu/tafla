@@ -64,6 +64,8 @@ pub struct D3D11Renderer {
     globals: DirectXGlobalElements,
     pipelines: DirectXRenderPipelines,
     direct_composition: Option<DirectComposition>,
+    /// Kept apart from `direct_composition`, which a recovery that fails part way leaves empty.
+    disable_direct_composition: bool,
     font_rendering_params: FontRenderingParams,
     invalidate_devices: Arc<AtomicBool>,
 
@@ -480,6 +482,7 @@ impl D3D11Renderer {
             globals,
             pipelines,
             direct_composition,
+            disable_direct_composition,
             font_rendering_params,
             invalidate_devices,
             width: 1,
@@ -1260,7 +1263,7 @@ impl D3D11Renderer {
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
         self.last.forget();
         self.lacks = [None; BUFFER_COUNT];
-        let disable_direct_composition = self.direct_composition.is_none();
+        let disable_direct_composition = self.disable_direct_composition;
 
         unsafe {
             #[cfg(debug_assertions)]
@@ -3696,6 +3699,14 @@ mod partial_redraw_tests;
 
 #[cfg(test)]
 fn with_test_renderer<T>(f: impl FnOnce(&mut D3D11Renderer) -> Result<T>) -> Result<T> {
+    with_composed_test_renderer(true, f)
+}
+
+#[cfg(test)]
+fn with_composed_test_renderer<T>(
+    disable_direct_composition: bool,
+    f: impl FnOnce(&mut D3D11Renderer) -> Result<T>,
+) -> Result<T> {
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::w;
     let hwnd = unsafe {
@@ -3725,7 +3736,7 @@ fn with_test_renderer<T>(f: impl FnOnce(&mut D3D11Renderer) -> Result<T>) -> Res
         let mut renderer = D3D11Renderer::new(
             hwnd,
             &devices,
-            true,
+            disable_direct_composition,
             font_rendering_params,
             true,
             Arc::new(AtomicBool::new(false)),

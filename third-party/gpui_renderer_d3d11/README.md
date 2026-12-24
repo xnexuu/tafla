@@ -14,6 +14,8 @@ that revision.
 - `src/directx_renderer.rs`, `src/directx_atlas.rs` and `src/gpui_renderer_d3d11.rs` draw that part
   alone and keep the rest. When there is no memory to keep a frame, it is drawn whole as upstream
   does.
+- `src/directx_renderer.rs` also keeps a window see-through when recovery from a lost device needs
+  more than one try.
 - `src/partial_redraw_tests.rs` (new) checks that such frames match frames drawn whole.
 - `Cargo.toml` states what upstream inherits from its workspace.
 - `src/backdrop_test_fixture.rs` is a copy of `crates/gpui/src/backdrop_test_fixture.rs`, and

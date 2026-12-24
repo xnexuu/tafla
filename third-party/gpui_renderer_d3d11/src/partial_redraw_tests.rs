@@ -576,6 +576,20 @@ fn a_frame_after_a_lost_device_is_drawn_whole() -> Result<()> {
 }
 
 #[::core::prelude::v1::test]
+fn a_window_stays_see_through_when_recovery_needs_a_second_try() -> Result<()> {
+    with_composed_test_renderer(false, |renderer| {
+        let devices = DirectXDevices::new()?;
+        let width = std::mem::replace(&mut renderer.width, 0);
+        assert!(renderer.handle_device_lost_impl(&devices).is_err());
+        assert!(renderer.direct_composition.is_none());
+        renderer.width = width;
+        renderer.handle_device_lost_impl(&devices)?;
+        assert!(renderer.direct_composition.is_some());
+        Ok(())
+    })
+}
+
+#[::core::prelude::v1::test]
 fn frames_after_a_window_resizes_or_rests_are_right() -> Result<()> {
     Pair::run(|pair| {
         let scene = |x: f32| {
