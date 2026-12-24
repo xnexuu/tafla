@@ -46,6 +46,9 @@ const EDIT_SETTLE: Duration = Duration::from_secs(1);
 /// song is asked for by its uri instead.
 const START_PATIENCE: Duration = Duration::from_secs(8);
 
+const HURRY: Duration = Duration::from_secs(5);
+const HURRY_SETTLE: Duration = Duration::from_secs(2);
+
 const TRACK_PREFIX: &str = "spotify:track:";
 
 /// What Soloist needs from the Spotify provider, which owns the account's Connect session.
@@ -206,6 +209,7 @@ pub(crate) struct Desk {
     asking: bool,
     mute: bool,
     pub(crate) suspicion: Option<Suspicion>,
+    turned_down: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -384,7 +388,15 @@ impl Desk {
             asking: false,
             mute: false,
             suspicion: None,
+            turned_down: false,
         }
+    }
+
+    fn hurried(&self, now: Instant) -> bool {
+        self.tally
+            .since_start(now)
+            .is_some_and(|since| since < HURRY_SETTLE)
+            && self.tally.starts_within(HURRY, now) > 1
     }
 
     fn attend(&self) -> bool {
@@ -831,6 +843,7 @@ impl Desk {
                     self.retry_jump();
                 } else {
                     self.by_uri();
+                    self.turned_down = true;
                 }
             }
         }
@@ -1254,6 +1267,7 @@ impl Desk {
     /// Forgets what Soloist reported about the track before the one just asked for.
     fn begin(&mut self) {
         self.tally.start(Instant::now());
+        self.turned_down = false;
         self.look_afresh();
         self.forget_queue();
         self.asked_at = Some(Instant::now());
@@ -1996,6 +2010,7 @@ impl Desk {
             || self.reading
             || self.suspect.is_some()
             || self.halted
+            || self.hurried(Instant::now())
             || !matches!(self.status, Status::Playing | Status::Paused)
             || self
                 .heard_at()
@@ -2055,7 +2070,7 @@ impl Desk {
             return;
         };
         log::warn!("soloist: cannot synchronize the queue: {error:#}");
-        if self.requeued != Some(true) {
+        if self.requeued != Some(true) || self.turned_down {
             return;
         }
         let heard = self.heard_at();
@@ -2592,6 +2607,46 @@ mod tests {
         desk.outbox.clear();
         wait(&mut desk, &mut now, 10);
         assert!(desk.outbox.is_empty());
+    }
+
+    #[test]
+    fn a_song_connect_refused_is_not_started_twice() {
+        let (events, _received) = unbounded_channel();
+        let mut desk = Desk::new(events, Arc::new(ReplayBridge), 50);
+        desk.ready = true;
+        load(&mut desk, "current", &["next", "later"]);
+        let refuse = |desk: &mut Desk, reply: fn(anyhow::Result<()>) -> Written| {
+            let (serial, _) = desk.take_write().expect("a connect request");
+            desk.written((serial, reply(Err(anyhow::anyhow!("502")))));
+        };
+        refuse(&mut desk, Written::Play);
+        desk.message(r#"{"type":"command_result"}"#);
+        report(&mut desk, "current", "");
+        desk.message(r#"{"type":"playback_changed","status":"playing"}"#);
+        desk.message(r#"{"type":"position_sync","position":{"position_ms":3000,"speed":1}}"#);
+        desk.tally = Tally::default();
+        for _ in 0..2 {
+            queue(&mut desk, &[]);
+        }
+        refuse(&mut desk, Written::Queue);
+        assert!(desk.write.is_none(), "the song was started over");
+        let plays = desk
+            .outbox
+            .iter()
+            .filter(|command| command["command"] == "play");
+        assert_eq!(plays.count(), 1);
+    }
+
+    #[test]
+    fn songs_skipped_quickly_publish_no_queue() {
+        let (mut desk, _) = playing("current", &["next", "later"], 3_000);
+        desk.write = None;
+        desk.tally.start(Instant::now());
+        queue(&mut desk, &[("later", "context"), ("next", "context")]);
+        assert!(desk.write.is_none());
+        desk.tally = Tally::default();
+        desk.tick();
+        assert!(matches!(desk.write, Some((_, Write::Queue { .. }))));
     }
 
     /// A Jam moves between songs and reorders its queue without Sonora sending Soloist a thing,
