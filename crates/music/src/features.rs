@@ -451,6 +451,10 @@ pub trait SongPages: Send + Sync {
 #[async_trait]
 pub trait FriendFeed: Send + Sync {
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>>;
+
+    async fn friends_moved(&self) {
+        std::future::pending().await
+    }
 }
 
 #[async_trait]

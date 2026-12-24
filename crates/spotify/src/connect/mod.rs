@@ -30,6 +30,7 @@ use spotifyapis::proto::connect_state::{
     PutStateRequest, SetVolumeCommand, Suppressions, VOLUME_TOPIC,
 };
 use spotifyapis::proto::connect_state::{ContextTrack, TransferState};
+use spotifyapis::proto::listening_activity::TOPIC as FRIENDS_TOPIC;
 use spotifyapis::proto::playlist_v2::{PLAYLIST_TOPIC, PlaylistModificationInfo, USER_TOPIC};
 use spotifyapis::proto::sequence_proxy::ResolvedSequence;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -442,6 +443,8 @@ impl Worker {
             for event in collection_changes(message.decode_protobuf()?) {
                 self.out.send(event).ok();
             }
+        } else if dealer::topic(uri, FRIENDS_TOPIC) {
+            self.session.friends_moved();
         } else if self.mode != Mode::Off && dealer::topic(uri, JAM_TOPIC) {
             self.jam_update(message);
         } else if dealer::topic(uri, PLAYLIST_TOPIC) {

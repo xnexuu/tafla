@@ -1,6 +1,8 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use async_trait::async_trait;
@@ -19,12 +21,28 @@ use crate::session::Session;
 use crate::{collection, links, profiles, wire};
 
 const PLAYLISTS: usize = 50;
+const FOLLOWED: Duration = Duration::from_secs(24 * 60 * 60);
+const REFUSED: Duration = Duration::from_secs(10 * 60);
+
+struct Following {
+    connection: Arc<str>,
+    who: Vec<String>,
+    until: Instant,
+}
+
+impl Following {
+    fn covers(&self, connection: &str, who: &[String], now: Instant) -> bool {
+        *self.connection == *connection && self.who == who && now < self.until
+    }
+}
 
 pub struct Friends {
     session: Session,
     songs: Mutex<HashMap<String, Track>>,
     faces: Mutex<HashMap<String, Contributor>>,
     lists: Mutex<HashMap<String, String>>,
+    following: Mutex<Option<Following>>,
+    seen: AtomicU64,
 }
 
 impl Friends {
@@ -34,11 +52,50 @@ impl Friends {
             songs: Mutex::default(),
             faces: Mutex::default(),
             lists: Mutex::default(),
+            following: Mutex::default(),
+            seen: AtomicU64::new(0),
         }
     }
 
     fn songs(&self) -> MutexGuard<'_, HashMap<String, Track>> {
         open(&self.songs)
+    }
+
+    async fn follow(&self, mut who: Vec<String>) {
+        let connection = self.session.connection_id();
+        if connection.is_empty() || who.is_empty() {
+            return;
+        }
+        for name in &mut who {
+            *name = percent_encoding::percent_decode_str(name)
+                .decode_utf8_lossy()
+                .into_owned();
+        }
+        who.sort_unstable();
+        who.dedup();
+        let now = Instant::now();
+        let covered = open(&self.following)
+            .as_ref()
+            .is_some_and(|following| following.covers(&connection, &who, now));
+        if covered {
+            return;
+        }
+        let api = self.session.api();
+        let lasts = match api.follow_listening(&connection, &who).await {
+            Ok(()) => {
+                log::debug!("spotify: following {} friends live", who.len());
+                FOLLOWED
+            }
+            Err(error) => {
+                log::warn!("spotify: cannot follow friends live: {error:#}");
+                REFUSED
+            }
+        };
+        *open(&self.following) = Some(Following {
+            connection,
+            who,
+            until: now + lasts,
+        });
     }
 
     async fn name(&self, friends: &mut [FriendActivity]) {
@@ -131,6 +188,8 @@ impl Friends {
 #[async_trait]
 impl FriendFeed for Friends {
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>> {
+        let moves = *self.session.follow_friends().borrow();
+        self.seen.store(moves, Ordering::Relaxed);
         let api = self.session.api();
         let (live, listed) = tokio::join!(api.listening_activity(), api.buddy_list());
         let live = match live {
@@ -151,9 +210,13 @@ impl FriendFeed for Friends {
             }
         };
         let counts = (live.len(), listed.len());
+        let who = live.iter().map(|friend| friend.who.id.clone()).collect();
         let mut friends = together(live, listed);
-        self.hydrate(&mut friends).await;
-        self.name(&mut friends).await;
+        let dress = async {
+            self.hydrate(&mut friends).await;
+            self.name(&mut friends).await;
+        };
+        tokio::join!(dress, self.follow(who));
         for friend in &mut friends {
             finish(friend);
         }
@@ -166,6 +229,14 @@ impl FriendFeed for Friends {
             counts.1
         );
         Ok(friends)
+    }
+
+    async fn friends_moved(&self) {
+        let seen = self.seen.load(Ordering::Relaxed);
+        let mut moves = self.session.follow_friends();
+        if moves.wait_for(|moves| *moves != seen).await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 
@@ -427,6 +498,21 @@ mod tests {
         assert_eq!(friends[0].who.name, "Ada");
         assert_eq!(friends[0].track.provider_id(), Some("t1"));
         assert_eq!(friends[2].track.name, "Hers");
+    }
+
+    #[test]
+    fn friends_are_followed_again_only_when_something_changed() {
+        let now = Instant::now();
+        let who = ["ada".to_owned()];
+        let following = Following {
+            connection: "c1".into(),
+            who: who.to_vec(),
+            until: now + FOLLOWED,
+        };
+        assert!(following.covers("c1", &who, now));
+        assert!(!following.covers("c2", &who, now));
+        assert!(!following.covers("c1", &["bo".to_owned()], now));
+        assert!(!following.covers("c1", &who, now + FOLLOWED));
     }
 
     #[test]

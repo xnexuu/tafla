@@ -131,6 +131,20 @@ pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(
         .with_context(|| format!("cannot decode Spotify response from {path}"))
 }
 
+pub(crate) async fn send_json(
+    session: &Session,
+    path: &str,
+    body: &impl serde::Serialize,
+) -> Result<()> {
+    let headers = header::HeaderMap::from_iter([(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    )]);
+    let body = serde_json::to_vec(body)?;
+    send(session, Method::POST, path, headers, body.into()).await?;
+    Ok(())
+}
+
 pub(crate) async fn post_json<T: serde::de::DeserializeOwned>(
     session: &Session,
     path: &str,

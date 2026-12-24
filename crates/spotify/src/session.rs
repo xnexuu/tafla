@@ -30,6 +30,7 @@ struct Inner {
     /// Whether the account is in a Jam, as Spotify last said. A lost Dealer connection leaves it
     /// as it was, since Soloist plays the Jam on through one.
     jam: watch::Sender<bool>,
+    friends: watch::Sender<u64>,
 }
 
 impl Session {
@@ -45,6 +46,7 @@ impl Session {
             rootlist_revision: SyncMutex::default(),
             heads_refused: SyncMutex::default(),
             jam: watch::Sender::new(false),
+            friends: watch::Sender::new(0),
         }))
     }
 
@@ -60,6 +62,16 @@ impl Session {
     /// Follows [`Self::in_jam`] as Jams begin and end.
     pub(super) fn follow_jam(&self) -> watch::Receiver<bool> {
         self.0.jam.subscribe()
+    }
+
+    pub(super) fn friends_moved(&self) {
+        self.0
+            .friends
+            .send_modify(|moves| *moves = moves.wrapping_add(1));
+    }
+
+    pub(super) fn follow_friends(&self) -> watch::Receiver<u64> {
+        self.0.friends.subscribe()
     }
 
     pub(super) fn audio_keys(&self) -> &AudioKeys {
@@ -142,6 +154,9 @@ impl Session {
             .connection_id
             .write()
             .expect("Spotify Dealer identity lock poisoned") = id.into();
+        if !id.is_empty() {
+            self.friends_moved();
+        }
     }
 
     pub(super) fn api(&self) -> &Arc<spotifyapis::Session> {

@@ -2,7 +2,8 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use gpui::{App, Context, Entity, Task};
+use futures::future::{Either, select};
+use gpui::{App, BackgroundExecutor, Context, Entity, Task};
 use music::FriendActivity;
 use music::features::FriendFeed;
 use tokio::task::JoinHandle;
@@ -10,6 +11,8 @@ use tokio::task::JoinHandle;
 use crate::{Io, Network, Reconnected, Session, SessionEvent, Shelf, join};
 
 const EVERY: Duration = Duration::from_secs(30);
+const GATHERING: Duration = Duration::from_millis(400);
+const BREATHER: Duration = Duration::from_secs(2);
 const SLOWEST: Duration = Duration::from_secs(15 * 60);
 const DOUBLINGS: u32 = 5;
 
@@ -128,10 +131,11 @@ impl Friends {
         }
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
-                let Ok(wait) = this.update(cx, |this, _| this.wait()) else {
+                let Ok((wait, feed)) = this.update(cx, |this, cx| (this.wait(), this.live(cx)))
+                else {
                     return;
                 };
-                cx.background_executor().timer(wait).await;
+                pass(wait, feed, cx.background_executor()).await;
                 let Ok(Some(asked)) = this.update(cx, |this, cx| this.ask(cx)) else {
                     return;
                 };
@@ -141,6 +145,19 @@ impl Friends {
                 }
             }
         }));
+    }
+
+    fn live(&self, cx: &App) -> Option<Arc<dyn FriendFeed>> {
+        (self.loaded && self.failures == 0)
+            .then(|| self.feed(cx))
+            .flatten()
+    }
+
+    fn feed(&self, cx: &App) -> Option<Arc<dyn FriendFeed>> {
+        self.session
+            .read(cx)
+            .features_of(Shelf::Streaming)
+            .get::<dyn FriendFeed>()
     }
 
     fn wait(&self) -> Duration {
@@ -153,11 +170,7 @@ impl Friends {
         if self.watched.strong_count() == 0 || Network::lost(cx) {
             return None;
         }
-        let feed = self
-            .session
-            .read(cx)
-            .features_of(Shelf::Streaming)
-            .get::<dyn FriendFeed>()?;
+        let feed = self.feed(cx)?;
         self.asking = true;
         Some(self.io.spawn(async move { feed.friend_activity().await }))
     }
@@ -181,14 +194,66 @@ impl Friends {
     }
 }
 
+async fn pass(wait: Duration, feed: Option<Arc<dyn FriendFeed>>, clock: &BackgroundExecutor) {
+    let Some(feed) = feed.filter(|_| wait > BREATHER) else {
+        return clock.timer(wait).await;
+    };
+    clock.timer(BREATHER).await;
+    let moved = select(clock.timer(wait - BREATHER), feed.friends_moved()).await;
+    if let Either::Right(_) = moved {
+        clock.timer(GATHERING).await;
+    }
+}
+
 fn pause(failures: u32) -> Duration {
     (EVERY * 2u32.pow(failures.min(DOUBLINGS))).min(SLOWEST)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use gpui::TestAppContext;
     use music::Track;
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Feed(Notify);
+
+    #[async_trait::async_trait]
+    impl FriendFeed for Feed {
+        async fn friend_activity(&self) -> Result<Vec<FriendActivity>> {
+            Ok(Vec::new())
+        }
+
+        async fn friends_moved(&self) {
+            self.0.notified().await
+        }
+    }
+
+    #[gpui::test]
+    async fn a_friend_who_changes_song_ends_the_wait_early(cx: &mut TestAppContext) {
+        let clock = cx.executor();
+        let feed = Arc::new(Feed::default());
+        let passing = |feed: Option<Arc<dyn FriendFeed>>| {
+            let clock = clock.clone();
+            cx.executor()
+                .spawn(async move { pass(EVERY, feed, &clock).await })
+        };
+        let told = passing(Some(feed.clone()));
+        let quiet = passing(None);
+        clock.advance_clock(BREATHER);
+        clock.run_until_parked();
+        assert!(!told.is_ready());
+        feed.0.notify_one();
+        clock.run_until_parked();
+        clock.advance_clock(GATHERING);
+        clock.run_until_parked();
+        assert!(told.is_ready() && !quiet.is_ready());
+        clock.advance_clock(EVERY);
+        clock.run_until_parked();
+        assert!(quiet.is_ready());
+    }
 
     #[test]
     fn a_song_counts_as_playing_only_for_its_length() {
