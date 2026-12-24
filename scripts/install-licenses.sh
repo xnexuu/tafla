@@ -16,6 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 install -d "$DEST/icons" "$DEST/widevine"
 install -m 644 "$ROOT/COPYING" "$DEST/LICENSE"
 install -m 644 "$ROOT/docs/THIRD-PARTY.md" "$DEST/THIRD-PARTY.md"
+install -m 644 "$ROOT/third-party/gpui_renderer_d3d11/NOTICE" "$DEST/NOTICE.gpui"
 install -m 644 "$ROOT/assets/fonts/LICENSE.txt" "$DEST/LICENSE.fonts"
 install -m 644 "$ROOT/assets/icons/LICENSE" "$DEST/icons/LICENSE"
 for licence in "$ROOT"/assets/icons/*/LICENSE; do
