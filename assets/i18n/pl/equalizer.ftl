@@ -68,6 +68,34 @@ equalizer-advanced = Zaawansowany
 equalizer-simple = Prosty
 equalizer-sound = Brzmienie
 equalizer-sound-actions = Działania na brzmieniu
+equalizer-headphones = Słuchawki
+equalizer-headphones-detail = Wyrównuje brzmienie Twoich słuchawek na podstawie pomiaru tego samego modelu. Działa pod każdym brzmieniem, więc presety i Twoje profile zostają bez zmian. Muzyka gra przy tym trochę ciszej, żeby zmieściły się podbicia.
+equalizer-headphones-none = Wybierz swój model, a Tafla wyrówna jego brzmienie.
+equalizer-headphones-no-output = Tafla nie widzi jeszcze urządzenia, na którym gra dźwięk.
+equalizer-headphones-choose = Wybierz model
+equalizer-headphones-search = Wpisz markę albo model
+equalizer-headphones-more = { $count ->
+        [one] Jeszcze jeden, pisz dalej
+        [few] Jeszcze { $count }, pisz dalej
+        [many] Jeszcze { $count }, pisz dalej
+       *[other] Jeszcze { $count }, pisz dalej
+    }
+equalizer-headphones-on = Działa pod każdym brzmieniem, tylko na tym urządzeniu: { $output }
+equalizer-headphones-off = Korekcja jest wyłączona, więc słuchawki grają tak, jak wyszły z fabryki.
+equalizer-headphones-equalizer-off = Włącz korektor, żeby usłyszeć korekcję.
+equalizer-headphones-detected = Wykryto: { $model }
+equalizer-headphones-detected-several = Wykryto słuchawki. Który to model?
+equalizer-headphones-use = Użyj
+equalizer-headphones-dismiss = Nie pokazuj dla tego urządzenia
+equalizer-headphones-loading = Pobieram korekcję dla modelu { $model }…
+equalizer-headphones-offline = Masz włączony tryb offline, więc Tafla nie pobierze korekcji dla modelu { $model }.
+equalizer-headphones-unreachable = Nie udało się pobrać korekcji dla modelu { $model }. Sprawdź internet i spróbuj ponownie.
+equalizer-headphones-unusable = Pliku dla modelu { $model } nie da się użyć, więc nic się nie zmieniło.
+equalizer-headphones-retry = Spróbuj ponownie
+equalizer-headphones-cancel = Zrezygnuj
+equalizer-headphones-privacy = Gdy wybierzesz model, Tafla pobierze jego plik z GitHuba.
+equalizer-headphones-remove = Usuń słuchawki
+equalizer-headphones-credit = Pomiar: { $source }, korekcja: AutoEq
 equalizer-dice = Losuj
 equalizer-dice-name = Los
 equalizer-profile-default = Domyślny

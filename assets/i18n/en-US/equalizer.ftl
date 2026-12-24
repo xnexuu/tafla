@@ -66,6 +66,32 @@ equalizer-advanced = Advanced
 equalizer-simple = Simple
 equalizer-sound = Sound
 equalizer-sound-actions = Sound actions
+equalizer-headphones = Headphones
+equalizer-headphones-detail = Evens out how your headphones sound, using a measurement of the same model. It works under every sound you pick, so presets and your own profiles stay as they are. The music gets a little quieter to leave room for the boosts.
+equalizer-headphones-none = Pick your model and Tafla evens out how it sounds.
+equalizer-headphones-no-output = Tafla does not see a sound device yet.
+equalizer-headphones-choose = Choose a model
+equalizer-headphones-search = Type a brand or model
+equalizer-headphones-more = { $count ->
+        [one] One more, keep typing
+       *[other] { $count } more, keep typing
+    }
+equalizer-headphones-on = On under every sound, only on this device: { $output }
+equalizer-headphones-off = The correction is off, so the headphones sound as they were made.
+equalizer-headphones-equalizer-off = Turn on the equalizer to hear the correction.
+equalizer-headphones-detected = Detected: { $model }
+equalizer-headphones-detected-several = Headphones detected. Which model are they?
+equalizer-headphones-use = Use
+equalizer-headphones-dismiss = Don't suggest for this device
+equalizer-headphones-loading = Downloading the correction for { $model }…
+equalizer-headphones-offline = Offline mode is on, so the correction for { $model } cannot be downloaded.
+equalizer-headphones-unreachable = Could not download the correction for { $model }. Check your connection and try again.
+equalizer-headphones-unusable = The file for { $model } cannot be used, so nothing changed.
+equalizer-headphones-retry = Try again
+equalizer-headphones-cancel = Never mind
+equalizer-headphones-privacy = Picking a model downloads its file from GitHub.
+equalizer-headphones-remove = Remove the headphones
+equalizer-headphones-credit = Measured by { $source }, correction by AutoEq
 equalizer-dice = Surprise me
 equalizer-dice-name = Dice
 equalizer-profile-default = Default
