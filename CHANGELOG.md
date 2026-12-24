@@ -63,6 +63,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Tafla looks for a new version every hour instead of every six.
 - Tafla works the graphics card less on Windows.
 - The full equalizer editor stays open until you hide it.
 - Plain lyrics you scroll yourself stay put until you press follow.

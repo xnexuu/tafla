@@ -26,7 +26,7 @@ The counter runs on Cloudflare, which handles the connection. As with any websit
 
 ## Update checks
 
-Tafla asks GitHub (api.github.com) for the latest release when it starts and every six hours while it runs. With automatic updates on, it downloads the new release and its checksums from github.com. GitHub receives the request like it would from a web browser, along with the Tafla version.
+Tafla asks GitHub (api.github.com) for the latest release when it starts and every hour while it runs. With automatic updates on, it downloads the new release and its checksums from github.com. GitHub receives the request like it would from a web browser, along with the Tafla version.
 
 Update checks are on by default on Windows and for copies that update themselves, such as the AppImage and the macOS app. They are off for copies installed through a package manager. They can be turned off with "Check for updates" in the settings. Switching the update channel checks once even when checks are off.
 

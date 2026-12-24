@@ -36,7 +36,7 @@ const PROGRESS_STEPS: f32 = 10_000.;
 const KEPT_CHUNKS: usize = 16;
 /// How often a running Sonora asks GitHub again, so a copy left open in the tray for days still
 /// hears about a release.
-const POLL: Duration = Duration::from_secs(6 * 60 * 60);
+const POLL: Duration = Duration::from_secs(60 * 60);
 /// How long a look waits on GitHub before it counts as failed, so a stalled connection never
 /// leaves a check loading.
 pub(crate) const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
