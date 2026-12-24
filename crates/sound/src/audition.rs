@@ -3,7 +3,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use crate::equalizer::{Curve, Edit, Equalizer, EqualizerWriter, FilterStage, MAX_CHANNELS};
+use crate::equalizer::{
+    Correction, Curve, Edit, Equalizer, EqualizerWriter, FilterStage, MAX_CHANNELS,
+};
 
 const FADE: Duration = Duration::from_millis(30);
 const SPAN: Duration = Duration::from_secs(3);
@@ -126,6 +128,12 @@ impl AuditionWriter {
     pub fn choose(&mut self, pick: Pick) {
         self.pick = pick;
         self.publish();
+    }
+
+    pub fn correct(&mut self, correction: Option<&Correction>) {
+        for candidate in &mut self.candidates {
+            candidate.set_correction(correction.cloned());
+        }
     }
 
     pub fn try_out(&mut self, first: Curve, second: Curve) {
@@ -445,6 +453,7 @@ fn quiet(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::equalizer::{Filter, Kind, Width};
 
     const RATE: usize = 48_000;
 
@@ -547,6 +556,26 @@ mod tests {
         let mut out = Vec::new();
         play(&mut stage, &dry, |sample| sample * 3., &mut out);
         assert!(out[RATE..].iter().all(|sample| sample.abs() <= 1.));
+    }
+
+    #[test]
+    fn candidates_are_heard_on_top_of_the_correction() {
+        let low = Filter::new(Kind::LowShelf, 200., 6., Width::Q(0.7), true).unwrap();
+        let correction = Correction::new(vec![low]).unwrap();
+        let mut writer = AuditionWriter::new();
+        writer.correct(Some(&correction));
+        writer.try_out(Curve::bands(&[3.; 10]), Curve::bands(&[]));
+        for candidate in &writer.candidates {
+            assert_eq!(candidate.correction(), Some(&correction));
+            assert_eq!(candidate.played().filters()[0], low);
+        }
+        writer.correct(None);
+        assert!(
+            writer
+                .candidates
+                .iter()
+                .all(|one| one.correction().is_none())
+        );
     }
 
     #[test]

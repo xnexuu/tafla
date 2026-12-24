@@ -3,6 +3,7 @@
 //! full scale, and `shared` carries a curve from its one writer to every output.
 
 pub mod apo;
+mod correction;
 mod design;
 mod limiter;
 mod shared;
@@ -12,6 +13,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, LN_2, SQRT_2};
 use std::fmt;
 use std::ops::RangeInclusive;
 
+pub use correction::{Correction, MAX_CORRECTION};
 use design::{Biquad, Coefficients, Shape, phi};
 pub(crate) use limiter::Limiter;
 pub use shared::{Edit, Equalizer, EqualizerWriter};
@@ -32,8 +34,9 @@ pub const OCTAVES_RANGE: RangeInclusive<f64> = 0.01..=6.0;
 pub const PREAMP_RANGE: RangeInclusive<f64> = -30.0..=12.0;
 /// The gains the bass and treble shelves of a `Tone` accept, in decibels.
 pub const TONE_RANGE: RangeInclusive<f64> = -12.0..=12.0;
-/// How many filters the audio thread runs at most: a full curve, then a tone's two shelves.
-pub(crate) const SLOTS: usize = MAX_FILTERS + 2;
+/// How many filters the audio thread runs at most: a full curve, a tone's two shelves and a
+/// headphone correction.
+pub(crate) const SLOTS: usize = MAX_FILTERS + 2 + MAX_CORRECTION;
 /// Where the bass and treble shelves turn, and their Q, the steepest slope a shelf takes
 /// without a bump beside its step.
 const BASS_FREQUENCY: f64 = 100.;
