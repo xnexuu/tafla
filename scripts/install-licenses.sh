@@ -22,5 +22,6 @@ for licence in "$ROOT"/assets/icons/*/LICENSE; do
   pack="$(basename "$(dirname "$licence")")"
   install -m 644 "$licence" "$DEST/icons/LICENSE.$pack"
 done
+install -m 644 "$ROOT/assets/headphones/LICENSE" "$DEST/LICENSE.headphones"
 install -m 644 "$ROOT/crates/widevine/shim/LICENSE" "$DEST/widevine/LICENSE"
 install -m 644 "$ROOT/crates/widevine/shim/cdm/LICENSE" "$DEST/widevine/LICENSE.chromium-cdm"

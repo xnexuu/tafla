@@ -8,15 +8,20 @@ license.workspace = true
 anyhow.workspace = true
 deunicode.workspace = true
 fastrand.workspace = true
+flate2.workspace = true
 futures.workspace = true
 log.workspace = true
 lyrics.workspace = true
 music.workspace = true
+percent-encoding.workspace = true
 serde.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[build-dependencies]
+embed.workspace = true
 
 [lints]
 workspace = true

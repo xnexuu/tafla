@@ -35,6 +35,7 @@ The binary embeds:
 - Libre.fm, Maloja and teal.fm marks — redrawn from each project's own logo, `assets/icons/common/LICENSE`
 - Widevine CDM host shim — MIT License by the kopuz contributors, `crates/widevine/shim/LICENSE`
 - Chromium CDM interface headers — BSD 3-Clause License by The Chromium Authors, `crates/widevine/shim/cdm/LICENSE`
+- Headphone list from AutoEq — MIT License by Jaakko Pasanen, names and file paths only; corrections are downloaded when picked and were computed from measurements by the people and sites named in `assets/headphones/LICENSE`
 
 Several dependencies are covered by the Mozilla Public License 2.0 — notably the
 Symphonia decoders, `option-ext` and `priority-queue`. Symphonia is built from
