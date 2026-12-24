@@ -1,12 +1,17 @@
+use std::rc::Rc;
+
 use gpui::prelude::*;
-use gpui::{App, Pixels, div, px};
+use gpui::{App, Pixels, SharedString, Window, div, px, svg};
 use i18n::t;
 use music::Transition;
 use state::{Playback, Sonora, TransitionKind, TransitionPick};
-use ui::{ActiveTheme as _, Menu, MenuItem, Text};
+use ui::{ActiveTheme as _, Menu, MenuItem, OptionCard, Scrubber, ScrubberState, Submit, Text};
 
-const LENGTHS: [u32; 4] = [3, 6, 9, 12];
-const NOTE_WIDTH: Pixels = px(240.);
+const WIDTH: Pixels = px(300.);
+const PICTURE: f32 = 1.2;
+const PICTURE_SHAPE: f32 = 25. / 66.;
+
+type Pick = Rc<dyn Fn(TransitionPick, &mut App)>;
 
 pub(crate) fn key(kind: TransitionKind) -> &'static str {
     match kind {
@@ -74,72 +79,202 @@ impl Shown {
     }
 
     pub(crate) fn menu(self, pick: impl Fn(TransitionPick, &mut App) + Clone + 'static) -> Menu {
-        let choice = |id: (&'static str, usize), label, picked: TransitionPick| {
-            let pick = pick.clone();
-            MenuItem::new(id, label).on_click(move |_, _, cx| pick(picked, cx))
-        };
-        let kinds = TransitionKind::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(place, kind)| {
-                choice(
-                    ("transition-kind", place),
-                    i18n::lookup(key(kind), None),
-                    TransitionPick::Kind(kind),
-                )
-                .checked(self.kind == kind)
-                .stays_open()
-            });
+        let pick: Pick = Rc::new(pick);
         let mut menu = Menu::new("transition-menu")
             .name(t!("settings-transition"))
-            .items(kinds);
+            .item(
+                MenuItem::new("transition-kinds", t!("settings-transition")).content(Kinds {
+                    chosen: self.kind,
+                    pick: pick.clone(),
+                }),
+            );
         if self.kind == TransitionKind::Crossfade {
-            menu = menu
-                .item(MenuItem::separator("transition-lengths"))
-                .item(line("transition-length", t!("settings-crossfade-length")))
-                .items(lengths(self.seconds).into_iter().map(|seconds| {
-                    choice(
-                        ("transition-seconds", seconds as usize),
-                        t!("unit-seconds", value = seconds),
-                        TransitionPick::Seconds(seconds),
-                    )
-                    .checked(self.seconds == seconds)
-                    .stays_open()
-                }));
-        }
-        if self.account {
-            menu = menu
-                .item(MenuItem::separator("transition-accounts"))
-                .item(line("transition-account", t!("settings-crossfade-account")));
+            menu = menu.item(
+                MenuItem::new("transition-length", t!("settings-crossfade-length")).content(
+                    Length {
+                        seconds: self.seconds,
+                        pick: pick.clone(),
+                    },
+                ),
+            );
         }
         if let Some(note) = note(self.wait, self.kind, self.soloist) {
-            menu = menu
-                .item(MenuItem::separator("transition-notes"))
-                .item(line("transition-note", i18n::lookup(note, None)));
+            menu = menu.item(line("transition-note", i18n::lookup(note, None)));
+        }
+        if self.account {
+            menu = menu.item(line("transition-account", t!("transition-account-short")));
         }
         if self.wait == Wait::Pause {
-            menu = menu.item(choice(
-                ("transition-apply", 0),
-                t!("settings-transition-apply"),
-                TransitionPick::Apply,
-            ));
+            menu = menu.item(
+                MenuItem::new("transition-apply", t!("settings-transition-apply"))
+                    .on_click(move |_, _, cx| pick(TransitionPick::Apply, cx)),
+            );
         }
         menu
     }
 }
 
-fn line(id: &'static str, text: gpui::SharedString) -> MenuItem {
+fn picture(kind: TransitionKind) -> &'static str {
+    match kind {
+        TransitionKind::Off => "icons/transition-off.svg",
+        TransitionKind::Crossfade => "icons/transition-fade.svg",
+        TransitionKind::Mix => "icons/transition-mix.svg",
+    }
+}
+
+fn share(seconds: u32) -> f32 {
+    let (least, most) = Transition::SECONDS;
+    seconds.saturating_sub(least) as f32 / (most - least) as f32
+}
+
+fn seconds_at(share: f32) -> u32 {
+    let (least, most) = Transition::SECONDS;
+    least + (share.clamp(0., 1.) * (most - least) as f32).round() as u32
+}
+
+#[derive(IntoElement)]
+struct Kinds {
+    chosen: TransitionKind,
+    pick: Pick,
+}
+
+impl RenderOnce for Kinds {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
+        let count = TransitionKind::ALL.len();
+        let cards = TransitionKind::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(place, kind)| {
+                let id = ("transition-kind", place);
+                let focus = window
+                    .use_keyed_state(("transition-kind-focus", place), cx, |_, cx| {
+                        cx.focus_handle().tab_stop(true)
+                    })
+                    .read(cx)
+                    .clone();
+                let reached = focus.is_focused(window) && window.last_input_was_keyboard();
+                let chosen = self.chosen == kind;
+                let (clicked, submitted) = (self.pick.clone(), self.pick.clone());
+                OptionCard::new(id)
+                    .thumb_height(theme.metrics.list_row)
+                    .thumb(
+                        div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(reached, |this| this.bg(theme.secondary_active))
+                            .child(
+                                svg()
+                                    .path(icons::path(picture(kind)))
+                                    .w(theme.metrics.list_row * PICTURE)
+                                    .h(theme.metrics.list_row * PICTURE * PICTURE_SHAPE)
+                                    .text_color(match chosen {
+                                        true => theme.popover_foreground,
+                                        false => theme.muted_foreground,
+                                    }),
+                            ),
+                    )
+                    .label(i18n::lookup(key(kind), None))
+                    .selected(chosen)
+                    .on_click(move |_, _, cx| clicked(TransitionPick::Kind(kind), cx))
+                    .track_focus(&focus)
+                    .on_action(move |_: &Submit, _, cx| submitted(TransitionPick::Kind(kind), cx))
+                    .aria_position_in_set(place + 1)
+                    .aria_size_of_set(count)
+                    .debug_selector(move || format!("transition-kind-{place}"))
+                    .flex_1()
+                    .flex_basis(px(0.))
+            })
+            .collect::<Vec<_>>();
+        div().w(WIDTH).flex().gap_3().p_1().pt_2().children(cards)
+    }
+}
+
+struct Slide {
+    scrubber: ScrubberState,
+    pending: Option<u32>,
+}
+
+#[derive(IntoElement)]
+struct Length {
+    seconds: u32,
+    pick: Pick,
+}
+
+impl RenderOnce for Length {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = *cx.theme();
+        let slide = window.use_keyed_state("transition-slide", cx, |_, _| Slide {
+            scrubber: ScrubberState::new("transition-seconds"),
+            pending: None,
+        });
+        let seconds = slide.read(cx).pending.unwrap_or(self.seconds);
+        let told = t!("unit-seconds", value = seconds);
+        let (moving, released) = (slide.clone(), slide.clone());
+        let pick = self.pick;
+        let scrubber = Scrubber::new(&slide.read(cx).scrubber, share(seconds))
+            .name(t!("settings-crossfade-length"))
+            .value(told.clone())
+            .colors(
+                theme.progress_bar,
+                theme.muted_foreground.opacity(0.3),
+                theme.foreground,
+            )
+            .on_move(move |share: &f32, _, cx| {
+                let wanted = seconds_at(*share);
+                moving.update(cx, |slide, cx| {
+                    slide.pending = Some(wanted);
+                    cx.notify();
+                });
+            })
+            .on_release(move |_, _, cx| {
+                let wanted = released.update(cx, |slide, cx| {
+                    cx.notify();
+                    slide.pending.take()
+                });
+                if let Some(wanted) = wanted {
+                    pick(TransitionPick::Seconds(wanted), cx);
+                }
+            });
+        div()
+            .w(WIDTH)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_1()
+            .pt_1()
+            .debug_selector(|| "transition-length".to_owned())
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(theme.text(Text::Label))
+                    .child(t!("settings-crossfade-length"))
+                    .child(div().text_color(theme.muted_foreground).child(told)),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "transition-slider".to_owned())
+                    .child(scrubber),
+            )
+    }
+}
+
+fn line(id: &'static str, text: SharedString) -> MenuItem {
     MenuItem::new(id, text.clone()).content(Note(id, text))
 }
 
 #[derive(IntoElement)]
-struct Note(&'static str, gpui::SharedString);
+struct Note(&'static str, SharedString);
 
 impl RenderOnce for Note {
-    fn render(self, _: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         div()
-            .w(NOTE_WIDTH)
+            .w(WIDTH)
+            .px_1()
             .text_size(theme.text(Text::Small))
             .text_color(theme.muted_foreground)
             .debug_selector(|| self.0.to_owned())
@@ -147,25 +282,12 @@ impl RenderOnce for Note {
     }
 }
 
-fn lengths(current: u32) -> Vec<u32> {
-    let (least, most) = Transition::SECONDS;
-    let mut lengths: Vec<u32> = LENGTHS
-        .into_iter()
-        .chain([current])
-        .filter(|seconds| (least..=most).contains(seconds))
-        .collect();
-    lengths.sort_unstable();
-    lengths.dedup();
-    lengths
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::rc::Rc;
 
-    use gpui::{Context, Render, TestAppContext, VisualTestContext, Window, size};
-    use ui::{MenuWalk, SelectNext, Submit};
+    use gpui::{Context, Modifiers, Render, TestAppContext, VisualTestContext, point, size};
+    use ui::MenuWalk;
 
     use super::*;
 
@@ -205,12 +327,10 @@ mod tests {
         opened(shown, cx).1.debug_bounds(note).is_some()
     }
 
-    fn picked(shown: Shown, down: usize, cx: &mut TestAppContext) -> Vec<TransitionPick> {
+    fn picked(shown: Shown, on: &'static str, cx: &mut TestAppContext) -> Vec<TransitionPick> {
         let (heard, mut cx) = opened(shown, cx);
-        for _ in 0..down {
-            cx.dispatch_action(SelectNext);
-        }
-        cx.dispatch_action(Submit);
+        let place = cx.debug_bounds(on).unwrap().center();
+        cx.simulate_click(place, Modifiers::none());
         cx.run_until_parked();
         heard.take()
     }
@@ -226,36 +346,60 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_menu_picks_a_kind_a_length_and_applying(cx: &mut TestAppContext) {
-        for (from, down, pick) in [
-            (
-                shown(TransitionKind::Off, Wait::Nothing),
-                1,
-                TransitionPick::Kind(TransitionKind::Crossfade),
-            ),
-            (
-                shown(TransitionKind::Off, Wait::Nothing),
-                2,
-                TransitionPick::Kind(TransitionKind::Mix),
-            ),
-            (
-                shown(TransitionKind::Crossfade, Wait::Nothing),
-                5,
-                TransitionPick::Seconds(9),
-            ),
-            (
-                shown(TransitionKind::Mix, Wait::Pause),
-                3,
-                TransitionPick::Apply,
-            ),
-            (
-                shown(TransitionKind::Mix, Wait::Jam),
-                3,
-                TransitionPick::Kind(TransitionKind::Off),
-            ),
-        ] {
-            assert_eq!(picked(from, down, cx), [pick]);
+    fn a_card_picks_its_kind(cx: &mut TestAppContext) {
+        for (place, kind) in TransitionKind::ALL.into_iter().enumerate() {
+            let card = [
+                "transition-kind-0",
+                "transition-kind-1",
+                "transition-kind-2",
+            ][place];
+            for from in TransitionKind::ALL {
+                assert_eq!(
+                    picked(shown(from, Wait::Nothing), card, cx),
+                    [TransitionPick::Kind(kind)]
+                );
+            }
         }
+    }
+
+    #[gpui::test]
+    fn the_keyboard_reaches_the_cards(cx: &mut TestAppContext) {
+        let (heard, mut cx) = opened(shown(TransitionKind::Off, Wait::Nothing), cx);
+        for _ in 0..2 {
+            cx.update(|window, cx| window.focus_next(cx));
+            cx.run_until_parked();
+        }
+        cx.dispatch_action(Submit);
+        assert_eq!(
+            heard.take(),
+            [TransitionPick::Kind(TransitionKind::Crossfade)]
+        );
+    }
+
+    #[gpui::test]
+    fn the_slider_shows_only_for_a_crossfade_and_picks_once(cx: &mut TestAppContext) {
+        for kind in [TransitionKind::Off, TransitionKind::Mix] {
+            assert!(!named(shown(kind, Wait::Nothing), "transition-slider", cx));
+        }
+        let (heard, mut cx) = opened(shown(TransitionKind::Crossfade, Wait::Nothing), cx);
+        let slider = cx.debug_bounds("transition-slider").unwrap();
+        let y = slider.center().y;
+        cx.simulate_mouse_down(
+            point(slider.left() + px(12.), y),
+            gpui::MouseButton::Left,
+            Modifiers::none(),
+        );
+        for x in [slider.center().x, slider.right() - px(1.)] {
+            cx.simulate_mouse_move(point(x, y), gpui::MouseButton::Left, Modifiers::none());
+        }
+        assert!(heard.borrow().is_empty(), "dragging sends nothing yet");
+        cx.simulate_mouse_up(
+            point(slider.right() - px(1.), y),
+            gpui::MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.run_until_parked();
+        assert_eq!(heard.take(), [TransitionPick::Seconds(12)]);
     }
 
     #[gpui::test]
@@ -274,8 +418,11 @@ mod tests {
     }
 
     #[test]
-    fn a_length_set_in_the_settings_stands_among_the_offered_ones() {
-        assert_eq!(lengths(6), [3, 6, 9, 12]);
-        assert_eq!(lengths(7), [3, 6, 7, 9, 12]);
+    fn every_length_has_its_place_on_the_slider() {
+        let (least, most) = Transition::SECONDS;
+        for seconds in least..=most {
+            assert_eq!(seconds_at(share(seconds)), seconds);
+        }
+        assert_eq!((seconds_at(-1.), seconds_at(2.)), (least, most));
     }
 }

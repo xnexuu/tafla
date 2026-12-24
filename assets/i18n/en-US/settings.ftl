@@ -370,6 +370,7 @@ settings-transition-apply = Apply now
 settings-crossfade-length = Crossfade length
 settings-crossfade-length-detail = How long two songs overlap. A song gives up a third of itself at most
 settings-crossfade-account = With Soloist, Spotify may keep this on your account, so its own apps can change too
+transition-account-short = This can change in Spotify's own apps too
 settings-keep-tracks = Keep played tracks
 settings-keep-tracks-detail = Saves what you play, locked to this computer, so playing it again downloads nothing. Turning this off deletes it and leaves your downloads alone. Spotify follows a change the next time Tafla starts
 settings-cache-size = Cache size

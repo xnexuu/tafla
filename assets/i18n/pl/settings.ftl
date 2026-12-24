@@ -372,6 +372,7 @@ settings-transition-apply = Zastosuj teraz
 settings-crossfade-length = Długość przenikania
 settings-crossfade-length-detail = Jak długo dwa utwory grają naraz. Utwór oddaje na to najwyżej jedną trzecią swojej długości
 settings-crossfade-account = Z Soloistem Spotify może zapisać to na twoim koncie, więc zmiana może objąć też jego aplikacje
+transition-account-short = Może zmienić się też w aplikacji Spotify
 settings-keep-tracks = Zachowuj odtworzone utwory
 settings-keep-tracks-detail = Zapisuje to, czego słuchasz, z dostępem tylko na tym komputerze, więc ponowne odtworzenie niczego nie pobiera. Wyłączenie usuwa te dane i nie rusza pobranych. Spotify uwzględni zmianę przy następnym uruchomieniu Tafli
 settings-cache-size = Rozmiar pamięci podręcznej
