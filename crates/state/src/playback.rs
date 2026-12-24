@@ -1,5 +1,6 @@
 #[cfg(windows)]
 mod apple_remote;
+mod fade;
 #[cfg(windows)]
 pub use apple_remote::{AppleCommand, AppleNow};
 
@@ -887,6 +888,8 @@ pub struct Playback {
     stored: Duration,
     sleep: Option<Sleep>,
     sleep_task: Option<Task<()>>,
+    fade: fade::Fade,
+    internal: bool,
     /// The task still reading files, which the next batch waits for.
     pending_open: Option<Task<()>>,
     /// Set while the files of an open have not yet started anything, so the first readable
@@ -1118,6 +1121,8 @@ impl Playback {
             stored: Duration::ZERO,
             sleep: None,
             sleep_task: None,
+            fade: fade::Fade::default(),
+            internal: false,
             pending_open: None,
             opening: false,
             devices: None,
@@ -1607,6 +1612,10 @@ impl Playback {
         if chosen {
             self.take_over(cx);
         }
+        if chosen && !self.internal {
+            self.drop_sleep_fade();
+        }
+        self.forget_position();
         let gathers = self.engine_for(&id).is_some_and(|engine| engine.gathers());
         let debounce = match chosen && gathers {
             true => self.gather.wait(cx.background_executor().now()),
@@ -3376,6 +3385,11 @@ impl Playback {
     /// Plays on. A restored track the engine does not hold yet, or one paused for longer than
     /// `STALE_PAUSE`, is loaded afresh at its position.
     pub fn resume(&mut self, cx: &mut Context<Self>) {
+        self.drop_sleep_fade();
+        self.play_on(cx);
+    }
+
+    fn play_on(&mut self, cx: &mut Context<Self>) {
         if self.steer_playing(true, cx) {
             return;
         }
@@ -3511,6 +3525,18 @@ impl Playback {
     }
 
     pub fn pause(&mut self, cx: &mut Context<Self>) {
+        let faded = self.sleep_fading();
+        if faded {
+            self.sleep = None;
+            self.sleep_task = None;
+        }
+        self.halt(cx);
+        if faded {
+            self.settle_fade(cx);
+        }
+    }
+
+    fn halt(&mut self, cx: &mut Context<Self>) {
         if self.steer_playing(false, cx) {
             return;
         }
@@ -3528,6 +3554,7 @@ impl Playback {
 
     pub fn toggle_play(&mut self, cx: &mut Context<Self>) {
         if let Some(remote) = self.steered(cx) {
+            self.drop_sleep_fade();
             self.steer_playing(!remote.state.playing, cx);
             return;
         }
@@ -3547,21 +3574,12 @@ impl Playback {
         if sleep == Some(Sleep::EndOfTrack) {
             self.unline();
         }
+        self.drop_fade();
         self.sleep = sleep;
         self.sleep_task = match sleep {
-            Some(Sleep::After(after)) => Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(after).await;
-                this.update(cx, |this, cx| {
-                    this.sleep = None;
-                    if this.wants_playing() {
-                        Toasts::show(Outcome::Info, "toast-sleep-ended", cx);
-                    }
-                    this.pause(cx);
-                    cx.notify();
-                })
-                .ok();
-            })),
-            _ => None,
+            Some(Sleep::After(after)) => Some(self.sleep_after(after, cx)),
+            Some(Sleep::EndOfTrack) => Some(self.sleep_at_track_end(cx)),
+            None => None,
         };
         cx.notify();
     }
@@ -3573,6 +3591,7 @@ impl Playback {
         Toasts::show(Outcome::Info, "toast-sleep-ended", cx);
         self.sleep = None;
         self.sleep_task = None;
+        self.doze_fade(cx);
         self.intent = Intent::Pause;
         self.pressed = Some(Instant::now());
         self.fetch = None;
@@ -4049,6 +4068,7 @@ impl Playback {
 
     /// Mutes or restores the shown playback device without saving the temporary level.
     pub fn set_muted(&mut self, muted: bool, cx: &mut Context<Self>) {
+        self.drop_sleep_fade();
         let target = self.steering_volume(cx).map(|(_, remote)| remote.device.id);
         let current = self.shown_volume(cx);
         let Some(level) = self.mute.change(muted, current, target) else {
@@ -4068,6 +4088,7 @@ impl Playback {
     }
 
     pub fn set_volume(&mut self, level: f32, cx: &mut Context<Self>) {
+        self.drop_sleep_fade();
         self.mute.volume_changed();
         self.apply_volume(level, true, cx);
     }
@@ -4098,6 +4119,7 @@ impl Playback {
     /// change is a request it takes its time to answer.
     pub fn slide_volume(&mut self, level: f32, cx: &App) {
         let level = level.clamp(0., 1.);
+        self.drop_sleep_fade();
         self.mute.volume_changed();
         let steering = self.steering_volume(cx);
         let steered = steering
@@ -4167,7 +4189,7 @@ impl Playback {
 
     /// Sends the gain for the current level to both engines.
     fn apply_gain(&self) {
-        let level = gain(self.level);
+        let level = self.output_gain();
         if let Some(engine) = self.engine.as_ref() {
             engine.set_gain(level);
         }
@@ -4697,7 +4719,9 @@ impl Playback {
                 true => Start::Retry,
                 false => Start::Pick,
             };
+            self.internal = true;
             self.load_from(&track, at, start, cx);
+            self.internal = false;
         }
     }
 
@@ -4733,7 +4757,9 @@ impl Playback {
         }
         self.start_engine(playback, cx);
         if resume {
-            self.resume(cx);
+            self.internal = true;
+            self.play_on(cx);
+            self.internal = false;
         }
     }
 
@@ -4742,7 +4768,7 @@ impl Playback {
         PlaybackConfig {
             tuning: self.tuning(),
             position_interval: POSITION_INTERVAL,
-            gain: gain(self.level),
+            gain: self.output_gain(),
             equalizer: self.equalizer.clone(),
             effects: self.effects.clone(),
             speed: self.speed.clone(),
@@ -4959,6 +4985,10 @@ impl Playback {
                 self.clock.reset(at, false);
             }
             BackendEvent::Playing { at, .. } => {
+                if self.settling_fade() || self.state == PlaybackState::Paused {
+                    self.drop_sleep_fade();
+                }
+                self.hear_position(at, cx);
                 let at = self.landed(at);
                 let started = self.state != PlaybackState::Playing;
                 self.intent = Intent::Play;
@@ -4993,6 +5023,7 @@ impl Playback {
                 }
             }
             BackendEvent::Seeked { at, .. } => {
+                self.hear_position(at, cx);
                 let at = self.landed(at);
                 self.position = at;
                 self.clock.reset(at, self.state == PlaybackState::Playing);
@@ -5014,6 +5045,7 @@ impl Playback {
                     failed = true;
                 }
                 self.position = at;
+                self.hear_position(at, cx);
                 if self.state == PlaybackState::Playing {
                     self.recovery.moving(cx.background_executor().now());
                 }
@@ -5055,6 +5087,7 @@ impl Playback {
             }
             BackendEvent::Ended { .. } => {
                 let ended = self.track.take();
+                self.forget_position();
                 self.recovery.ended();
                 self.ends += 1;
                 self.state = PlaybackState::Idle;
@@ -5206,6 +5239,7 @@ impl Playback {
             self.stored = Duration::ZERO;
             self.sleep = None;
             self.sleep_task = None;
+            self.drop_fade();
         }
         cx.notify();
     }
@@ -5581,12 +5615,14 @@ pub(crate) mod tests {
     use crate::recovery::SETTLE;
 
     type Calls = Arc<Mutex<Vec<String>>>;
+    type Gains = Arc<Mutex<Vec<f32>>>;
 
     struct Remote {
         calls: Calls,
         gathers: bool,
         jam: Arc<AtomicBool>,
         at_start: Option<Transition>,
+        gains: Gains,
     }
 
     impl Remote {
@@ -5657,7 +5693,9 @@ pub(crate) mod tests {
             self.note(format!("seek {}", at.as_secs()));
         }
 
-        fn set_gain(&self, _: f32) {}
+        fn set_gain(&self, gain: f32) {
+            self.gains.lock().unwrap().push(gain);
+        }
     }
 
     struct Silent;
@@ -5670,6 +5708,7 @@ pub(crate) mod tests {
     }
 
     struct Maker {
+        gains: Gains,
         calls: Calls,
         gathers: bool,
         jam: Arc<AtomicBool>,
@@ -5683,7 +5722,9 @@ pub(crate) mod tests {
                 gathers: self.gathers,
                 jam: self.jam.clone(),
                 at_start: self.gathers.then_some(config.tuning.transition),
+                gains: self.gains.clone(),
             };
+            self.gains.lock().unwrap().push(config.gain);
             (Box::new(remote), Box::new(Silent))
         }
     }
@@ -5728,6 +5769,7 @@ pub(crate) mod tests {
         pub(crate) playback: Entity<Playback>,
         calls: Calls,
         jam: Arc<AtomicBool>,
+        gains: Gains,
         pub(crate) cx: &'a mut TestAppContext,
         _root: tempfile::TempDir,
     }
@@ -5740,7 +5782,9 @@ pub(crate) mod tests {
             let root = tempfile::tempdir().unwrap();
             let calls = Calls::default();
             let jam = Arc::new(AtomicBool::default());
+            let gains = Gains::default();
             let maker = Arc::new(Maker {
+                gains: gains.clone(),
                 calls: calls.clone(),
                 gathers,
                 jam: jam.clone(),
@@ -5788,6 +5832,7 @@ pub(crate) mod tests {
                 playback,
                 calls,
                 jam,
+                gains,
                 cx,
                 _root: root,
             };
@@ -5812,12 +5857,16 @@ pub(crate) mod tests {
             });
         }
 
-        fn act(&mut self, act: impl FnOnce(&mut Playback, &mut Context<Playback>)) {
+        pub(crate) fn heard(&self) -> f32 {
+            *self.gains.lock().unwrap().last().unwrap()
+        }
+
+        pub(crate) fn act(&mut self, act: impl FnOnce(&mut Playback, &mut Context<Playback>)) {
             self.playback.update(self.cx, act);
             self.cx.run_until_parked();
         }
 
-        fn wait(&mut self, time: Duration) {
+        pub(crate) fn wait(&mut self, time: Duration) {
             self.cx.executor().advance_clock(time);
             self.cx.run_until_parked();
         }
@@ -5834,7 +5883,7 @@ pub(crate) mod tests {
             self.hear(|id| BackendEvent::Playing { id, at });
         }
 
-        fn reaches(&mut self, at: u64) {
+        pub(crate) fn reaches(&mut self, at: u64) {
             let at = Duration::from_secs(at);
             self.hear(|id| BackendEvent::Position { id, at });
         }
@@ -5849,7 +5898,7 @@ pub(crate) mod tests {
             self.hear(|id| BackendEvent::Stalled { id, at });
         }
 
-        fn calls(&self) -> Vec<String> {
+        pub(crate) fn calls(&self) -> Vec<String> {
             std::mem::take(&mut *self.calls.lock().unwrap())
         }
 
@@ -5865,7 +5914,7 @@ pub(crate) mod tests {
             })
         }
 
-        fn state(&mut self) -> (PlaybackState, u64) {
+        pub(crate) fn state(&mut self) -> (PlaybackState, u64) {
             self.cx.read_entity(&self.playback, |playback, _| {
                 (playback.state.clone(), playback.live_position().as_secs())
             })

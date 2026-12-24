@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The sleep timer fades the music out before it pauses, and keeps your volume.
 - See your own song at the top of Friend activity.
 - Roll a random equalizer sound with Surprise me.
 - Share an equalizer sound as a one-line code.
