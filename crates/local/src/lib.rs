@@ -19,7 +19,8 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 use music::features::{
-    FileDeletion, PlaylistArrival, PlaylistCovers, PlaylistFiles, PlaylistOrder, TagEditing,
+    FileDeletion, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistFiles, PlaylistOrder,
+    SingleCopies, TagEditing,
 };
 use music::{
     Arrival, Catalog, Features, InputSource, MusicProvider, PlaybackFactory, PromptSink,
@@ -28,6 +29,8 @@ use music::{
 use storage::{Cache, Database};
 
 pub use lyrics::LocalLyrics;
+
+const PLAYLIST_BATCH: usize = 500;
 
 pub struct LocalProvider {
     cache_dir: PathBuf,
@@ -108,7 +111,9 @@ impl LocalProvider {
                 .with::<dyn TagEditing>(client.clone())
                 .with::<dyn FileDeletion>(client.clone())
                 .with::<dyn PlaylistFiles>(client.clone())
-                .fact(PlaylistArrival(Arrival::OldestFirst)),
+                .fact(PlaylistArrival(Arrival::OldestFirst))
+                .fact(PlaylistBatch(PLAYLIST_BATCH))
+                .fact(SingleCopies),
             api: client,
             playback,
             shape: Shape::Catalog(Catalog::Fixed),

@@ -125,7 +125,7 @@ const EDIT_SETTLE: Duration = Duration::from_secs(1);
 const MOVE_READS: u32 = 4;
 /// How many tracks one write adds to a playlist, so a long addition goes in a few pieces
 /// rather than one request Tidal may refuse.
-const ADD_CHUNK: usize = 100;
+pub(crate) const ADD_CHUNK: usize = 100;
 
 /// How many artist lookups run at once, for portraits and for an album's recommendations.
 const LOOKUPS: usize = 4;

@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
-    AiMarks, ArtistBios, CollectionRadio, Downloads, FolderEdits, IsrcLookup, Keeps,
+    AiMarks, ArtistBios, CollectionRadio, Downloads, FolderEdits, IsrcLookup, Keeps, PlaylistBatch,
     PlaylistCovers, PlaylistFolders, PlaylistOrder, PlaylistVisibility, PublicService, Qualities,
     Radio, ServiceIds,
 };
@@ -210,6 +210,7 @@ async fn session(client: TidalClient) -> Result<ProviderSession> {
             .fact(Keeps)
             .fact(Downloads)
             .fact(Qualities(client::QUALITIES))
+            .fact(PlaylistBatch(client::ADD_CHUNK))
             .fact(PublicService {
                 domain: "tidal.com",
                 ids: ServiceIds::Page,

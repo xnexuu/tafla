@@ -31,7 +31,7 @@ use async_trait::async_trait;
 use music::features::{
     AiMarks, ArtistBios, CollectionRadio, Comments, Downloads, Keeps, NewReleases, PlaylistArrival,
     PlaylistCovers, PlaylistOrder, PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds,
-    SkipSegments, SongArrival, SongPages,
+    SingleCopies, SkipSegments, SongArrival, SongPages,
 };
 use music::{
     AccountChoices, AccountKind, Arrival, Features, Identity, InputSource, MusicProvider,
@@ -396,6 +396,7 @@ fn features(client: &Arc<YouTubeClient>) -> Features {
         .fact(Downloads)
         .fact(Qualities(playback::QUALITIES))
         .fact(SongArrival(Arrival::NewestFirst))
+        .fact(SingleCopies)
         .fact(PublicService {
             domain: "music.youtube.com",
             ids: ServiceIds::YouTube,

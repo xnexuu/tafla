@@ -15,8 +15,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
-    ArtistBios, CollectionRadio, Downloads, Keeps, PlainDownloads, Playcounts, PlaylistCovers,
-    PlaylistOrder, PlaylistVisibility, Radio, Transcodes,
+    ArtistBios, CollectionRadio, Downloads, Keeps, PlainDownloads, Playcounts, PlaylistBatch,
+    PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, Transcodes,
 };
 use music::{
     Catalog, Connection, Features, MusicApi as _, MusicProvider, PlaybackFactory, PromptSink,
@@ -38,6 +38,7 @@ const QUICK_CONNECT_POLL: Duration = Duration::from_secs(3);
 const QUICK_CONNECT_PATIENCE: Duration = Duration::from_secs(5 * 60);
 /// How long a sign-out waits for the server to revoke the token.
 const LOG_OUT_PATIENCE: Duration = Duration::from_secs(5);
+const PLAYLIST_BATCH: usize = 50;
 
 /// One account on a Jellyfin server. The first account goes by the provider's own slug, and
 /// every further one by a slug of its own, which also names the folder its sign-in is kept in.
@@ -338,7 +339,8 @@ fn session(client: JellyfinClient, profile: music::UserProfile) -> ProviderSessi
             .fact(Transcodes)
             .fact(Keeps)
             .fact(Downloads)
-            .fact(PlainDownloads),
+            .fact(PlainDownloads)
+            .fact(PlaylistBatch(PLAYLIST_BATCH)),
         api,
         playback: playback::factory(client),
         shape: Shape::Catalog(Catalog::Fixed),

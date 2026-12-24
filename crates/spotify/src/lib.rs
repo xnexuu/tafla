@@ -32,14 +32,17 @@ use crate::playback::Factory;
 use music::features::{
     AccountPages, AiMarks, ArtistBios, Canvases, CollectionRadio, DownloadGap, Downloads,
     EditorsPicks, FolderEdits, FriendFeed, IsrcLookup, Keeps, NewReleases, Pins, Playcounts,
-    PlaylistCovers, PlaylistFolders, PlaylistInvites, PlaylistLeaving, PlaylistMembers,
-    PlaylistOrder, PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds, SmartShuffle,
+    PlaylistBatch, PlaylistCovers, PlaylistFolders, PlaylistInvites, PlaylistLeaving,
+    PlaylistMembers, PlaylistOrder, PlaylistVisibility, PublicService, Qualities, Radio,
+    ServiceIds, SmartShuffle,
 };
 use music::{Features, MusicApi as _, MusicProvider, PlaybackFactory, ProviderSession, Shape};
 
 pub use auth::AuthConfig;
 pub use client::SpotifyClient;
 pub use lyrics::SpotifyLyrics;
+
+const PLAYLIST_BATCH: usize = 100;
 
 pub struct SpotifyProvider {
     account: Arc<auth::Account>,
@@ -110,6 +113,7 @@ impl SpotifyProvider {
             .fact(Keeps)
             .fact(Downloads)
             .fact(DownloadGap(playback::DOWNLOAD_GAP))
+            .fact(PlaylistBatch(PLAYLIST_BATCH))
             .fact(Qualities(playback::QUALITIES))
             .fact(PublicService {
                 domain: "spotify.com",
