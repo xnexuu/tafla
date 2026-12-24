@@ -75,7 +75,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 
 **Jakość dźwięku**
 - jakość bezstratna i hi-res tam, gdzie daje ją serwis, a na Spotify przez jego własny odtwarzacz, Soloist
-- granie bez przerw, wyrównana głośność i dźwięk prosto do sprzętu z częstotliwością danego utworu
+- granie bez przerw, płynne przejścia między piosenkami albo miks DJ-a w rytm, wyrównana głośność i dźwięk prosto do sprzętu z częstotliwością danego utworu
 
 **Na co dzień**
 - status na Discordzie, klawisze multimedialne, własne skróty i szybkie wyszukiwanie z każdego miejsca w Windows

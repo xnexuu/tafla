@@ -75,7 +75,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 
 **Sound quality**
 - lossless and hi-res where the service offers them, for Spotify through its own player, Soloist
-- gapless playback, even loudness, and output straight to the hardware at the song's own sample rate
+- gapless playback, a crossfade between songs or a DJ mix on the beat, even loudness, and output straight to the hardware at the song's own sample rate
 
 **Everyday things**
 - Discord status, media keys, your own keyboard shortcuts and quick search from anywhere in Windows
