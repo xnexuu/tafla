@@ -75,6 +75,10 @@ pub(crate) fn effects_text() -> SharedString {
         .map(face)
         .flat_map(|face| [face.name, face.detail])
         .chain([
+            "equalizer-tempo",
+            "equalizer-tempo-detail",
+            "equalizer-tempo-fast",
+            "equalizer-tempo-slowed",
             "equalizer-deck",
             "equalizer-deck-detail",
             "equalizer-knob",
@@ -120,6 +124,7 @@ impl EqualizerView {
             .flex()
             .flex_col()
             .gap_3()
+            .child(self.tempo_card(cx))
             .child(
                 div()
                     .grid()
@@ -145,7 +150,7 @@ impl EqualizerView {
                 .ghost()
                 .small()
                 .label(t!("equalizer-effects-off"))
-                .disabled(self.effects.read(cx).idle())
+                .disabled(self.effects.read(cx).untouched())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.effects
                         .update(cx, |effects, cx| effects.turn_all_off(cx))

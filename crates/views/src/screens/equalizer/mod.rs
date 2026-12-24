@@ -12,11 +12,12 @@ use music::Quality;
 use music::effects::Doses;
 use music::equalizer::{Curve, MAX_FILTERS, PREAMP_RANGE, Preamp, Preset, Tone};
 use music::output::{DeviceOption, OutputId, Port};
+use music::speed::Tempo;
 use music::takeover::{self, Standing};
 use router::Destination;
 use state::{
-    AppSettings, Audition, Effects, Equalizer, Fetch, Outputs, RuleDevice, Signal, Soloist, Sonora,
-    Sound, Worn, equalizer_profile_label,
+    AppSettings, Audition, Effects, Equalizer, Fetch, Outputs, PaceBound, RuleDevice, Signal,
+    Soloist, Sonora, Sound, Worn, equalizer_profile_label,
 };
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, Menu, MenuItem,
@@ -41,6 +42,7 @@ use matching::Hearing;
 use meter::OutputMeter;
 use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
+use tempo::TempoSliders;
 use turntable::Turntable;
 
 mod actions;
@@ -57,6 +59,7 @@ mod platter;
 mod rows;
 mod rules;
 mod sliders;
+mod tempo;
 mod toolbar;
 mod transfer;
 mod turntable;
@@ -90,6 +93,7 @@ pub(crate) struct EqualizerView {
     match_focus: ModalFocus,
     category: Category,
     strengths: Strengths,
+    tempo: TempoSliders,
     knob: Entity<DjKnob>,
     turntable: Entity<Turntable>,
     settings: Entity<AppSettings>,
@@ -160,6 +164,7 @@ struct Drawn {
     picking: Option<(&'static str, Fetch)>,
     suggested: Vec<&'static str>,
     doses: Doses,
+    timing: (Tempo, Option<PaceBound>),
     hearing: Option<Hearing>,
     scratching: Option<Hearing>,
     parked: bool,
@@ -239,7 +244,7 @@ impl EqualizerView {
         .detach();
         let playback = Sonora::global(cx).playback.clone();
         cx.observe(&playback, |this, _, cx| {
-            if this.matching || this.scratching() {
+            if this.matching || this.scratching() || this.category == Category::Effects {
                 this.redraw(cx);
             }
         })
@@ -269,6 +274,7 @@ impl EqualizerView {
             turntable,
             category: Category::default(),
             strengths: Strengths::default(),
+            tempo: TempoSliders::default(),
             settings,
             signal,
             outputs,
@@ -358,6 +364,7 @@ impl EqualizerView {
                 .map(|model| model.name())
                 .collect(),
             doses: *self.effects.read(cx).doses(),
+            timing: (self.effects.read(cx).tempo(), self.pace_bound(cx)),
             hearing: self.matching.then(|| self.hearing(cx)),
             scratching: self.scratching().then(|| self.record_hearing(cx)),
             parked: self.effects.read(cx).knob_parked(),
