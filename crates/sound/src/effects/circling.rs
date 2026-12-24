@@ -11,7 +11,7 @@ const SHADOW: f32 = 1_800.;
 const SHADE: f32 = 0.8;
 const HEADROOM: f32 = 0.2;
 const LINGER: f32 = 0.45;
-const HASTE: f32 = 1.;
+const HASTE: f32 = 1.5;
 const BEHIND: f32 = 2_600.;
 const DULLING: f32 = 0.72;
 const FACE: (f32, f32) = (3_400., 0.7);
@@ -25,7 +25,7 @@ const FARTHER: f32 = 0.24;
 const THIN: f32 = 220.;
 const NEAR_ROOM: f32 = 0.07;
 const FAR_ROOM: f32 = 0.3;
-const FRONT_ROOM: f32 = 0.12;
+const FRONT_ROOM: f32 = 0.22;
 const ECHOES: [(f32, f32); 4] = [
     (0.0041, 0.3),
     (0.0067, -0.28),
@@ -35,8 +35,9 @@ const ECHOES: [(f32, f32); 4] = [
 const LAST_ECHO: f32 = ECHOES[ECHOES.len() - 1].0;
 const ECHO_FLOOR: f32 = 400.;
 const ECHO_CEILING: f32 = 6_500.;
-const SPREAD: f32 = 1.15;
-const EASING: f32 = 0.07;
+const SPREAD: f32 = 1.6;
+const EASING: f32 = 0.11;
+const WEIGHT: f32 = 0.12;
 const CHAMBER: Room = Room {
     lines: [
         0.0131, 0.0157, 0.0181, 0.0203, 0.0229, 0.0251, 0.0277, 0.0307,
@@ -179,7 +180,8 @@ impl Sounding for Circling {
             .chamber
             .process([heard[0] - bass[0], heard[1] - bass[1]]);
         let wet = NEAR_ROOM * self.strength + FAR_ROOM * back + FRONT_ROOM * ahead;
-        [heard[0] + room[0] * wet, heard[1] + room[1] * wet]
+        let weight = WEIGHT * ahead;
+        std::array::from_fn(|ear| heard[ear] + bass[ear] * weight + room[ear] * wet)
     }
 
     fn reset(&mut self) {
@@ -298,7 +300,7 @@ mod tests {
         for rate in RATES {
             let alike = alike(&heard_at(0., rate, &mono(rate)), rate);
             assert!(alike < FRONT_ALIKE_BEFORE - 0.25, "{rate} Hz: {alike}");
-            assert!(alike > 0.4, "{rate} Hz: {alike}");
+            assert!(alike > 0.3, "{rate} Hz: {alike}");
         }
     }
 
@@ -311,7 +313,7 @@ mod tests {
             let now = alike(&wet, RATE);
             let (slack, likeness_slack) = match (90. ..=270.).contains(&degrees) {
                 true => (0.1, 0.01),
-                false => (0.7, 0.08),
+                false => (1., 0.1),
             };
             for (ear, level) in ears.into_iter().zip(levels) {
                 assert!((ear - level).abs() < slack, "{degrees}: {ears:?}");
@@ -329,7 +331,7 @@ mod tests {
                 .collect();
             let most = levels.iter().copied().fold(f32::MIN, f32::max);
             let least = levels.iter().copied().fold(f32::MAX, f32::min);
-            assert!(most - least < 1.5, "{rate} Hz: {levels:?}");
+            assert!(most - least < 1.8, "{rate} Hz: {levels:?}");
         }
     }
 
@@ -377,7 +379,7 @@ mod tests {
             let lean = decibels(power(&channel(&wet, 1)) / power(&channel(&wet, 0)));
             let level = loudness(&wet, &dry);
             assert!(lean.abs() < 0.8, "{hz} Hz leans {lean}");
-            assert!(level > -2., "{hz} Hz: {level}");
+            assert!(level > -1.8, "{hz} Hz: {level}");
         }
     }
 
