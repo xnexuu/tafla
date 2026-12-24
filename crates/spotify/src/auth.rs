@@ -233,7 +233,7 @@ pub(super) fn sign_in_error(error: anyhow::Error) -> anyhow::Error {
     if let Some(problem) = error.downcast_ref::<AudioKeyError>() {
         let problem = match problem {
             AudioKeyError::Throttled => return error.context(music::Throttled),
-            AudioKeyError::Denied => return error,
+            AudioKeyError::Denied | AudioKeyError::Withheld => return error,
             AudioKeyError::Premium => SignInProblem::Premium,
             AudioKeyError::Region => SignInProblem::Region,
             AudioKeyError::Credentials => SignInProblem::Credentials,
