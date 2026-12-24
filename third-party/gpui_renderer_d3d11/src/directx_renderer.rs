@@ -20,7 +20,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Direct3D11::{D3D11_RLDO_DETAIL, ID3D11Debug};
 use windows::{
     Win32::{
-        Foundation::{HWND, RECT},
+        Foundation::{HWND, RECT, S_OK},
         Graphics::{
             Direct3D::*,
             Direct3D11::*,
@@ -32,14 +32,21 @@ use windows::{
 };
 
 use crate::FontRenderingParams;
-use crate::directx_atlas::DirectXAtlas;
+use crate::damage::{Damage, LastScene};
+use crate::directx_atlas::{DirectXAtlas, Refilled};
 use crate::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
 use crate::directx_renderer::shader_resources::{ShaderModule, ShaderStage, shader_bytes};
 
 const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 /// How deeply filtered layers can nest before the innermost ones stop being filtered. Each depth
 /// keeps one offscreen target, made the first time a frame nests that deep.
-const LAYER_DEPTH: usize = 8;
+pub(crate) const LAYER_DEPTH: usize = 8;
+/// How many frames after one that changed only in part the renderer still keeps the whole frame,
+/// so the next part has a whole frame to go into.
+const KEEP_WHOLE: u32 = 60;
+/// How long the renderer goes on drawing only what changed before it draws the frame whole again,
+/// so that a pixel a driver got wrong does not stay while the window draws.
+const REFRESH_WHOLE: Duration = Duration::from_secs(1);
 /// How long an offscreen target may go unused before its memory is given back. A frame with a
 /// blur or layer on screen touches its targets every time, so only targets that nothing on
 /// screen draws through are released.
@@ -69,6 +76,24 @@ pub struct D3D11Renderer {
 
     /// When the frame being drawn started, which stamps every offscreen target it touches.
     frame_time: Instant,
+
+    /// Whether a frame may draw only the part that changed since the one before.
+    partial_redraw: bool,
+    /// The frame `FilterTarget::Whole` holds.
+    last: LastScene,
+    /// What changed in the atlas between that frame and the one being drawn.
+    refilled: Vec<Refilled>,
+    background: Option<WindowBackgroundAppearance>,
+    /// The part of full-size targets the frame being drawn stays in, or `None` for all of it.
+    within: Option<[u32; 4]>,
+    /// Frames left before the whole frame is no longer kept, see `KEEP_WHOLE`.
+    keep_whole: u32,
+    /// What each swap chain buffer lacks of that frame, or `None` for all of it, in the order
+    /// their turns come. The first is the one being drawn into.
+    lacks: [Option<[u32; 4]>; BUFFER_COUNT],
+    /// When the frame was last drawn whole, and how long parts may follow it.
+    refreshed: Instant,
+    refresh_after: Duration,
 }
 
 /// Direct3D objects
@@ -101,7 +126,7 @@ struct DirectXResources {
 /// A texture the renderer can both draw into and sample from.
 #[derive(Clone)]
 struct RenderTexture {
-    _texture: ID3D11Texture2D,
+    texture: ID3D11Texture2D,
     view: Option<ID3D11RenderTargetView>,
     source: Option<ID3D11ShaderResourceView>,
 }
@@ -120,6 +145,8 @@ enum FilterTarget {
     Backdrop,
     /// The frame itself, drawn offscreen so a backdrop can sample what lies under it.
     Frame,
+    /// The last frame as the window shows it, which a frame that draws only a part goes into.
+    Whole,
     /// The target a filtered layer is drawn into, by nesting depth.
     Layer(usize),
     /// One blur level, the frame's size halved as many times as its index and rounded up, so the
@@ -137,7 +164,7 @@ impl FilterTarget {
     fn shrink(self) -> u32 {
         match self {
             Self::Level(level) | Self::Spread(level) => 1 << level,
-            Self::Frame | Self::Layer(_) | Self::Scratch | Self::Backdrop => 1,
+            Self::Frame | Self::Whole | Self::Layer(_) | Self::Scratch | Self::Backdrop => 1,
         }
     }
 }
@@ -149,6 +176,7 @@ struct FilterTargets {
     width: u32,
     height: u32,
     frame: Option<Scratch>,
+    whole: Option<Scratch>,
     backdrop: Option<Scratch>,
     layers: [Option<Scratch>; LAYER_DEPTH],
     levels: [Option<Scratch>; BLUR_LEVELS + 1],
@@ -162,6 +190,7 @@ impl FilterTargets {
             width,
             height,
             frame: None,
+            whole: None,
             backdrop: None,
             layers: std::array::from_fn(|_| None),
             levels: std::array::from_fn(|_| None),
@@ -174,6 +203,7 @@ impl FilterTargets {
         match target {
             FilterTarget::Backdrop => &mut self.backdrop,
             FilterTarget::Frame => &mut self.frame,
+            FilterTarget::Whole => &mut self.whole,
             FilterTarget::Layer(depth) => &mut self.layers[depth.min(LAYER_DEPTH - 1)],
             FilterTarget::Level(level) => &mut self.levels[level],
             FilterTarget::Scratch => &mut self.scratch,
@@ -187,6 +217,7 @@ impl FilterTargets {
         let slot = match target {
             FilterTarget::Backdrop => &self.backdrop,
             FilterTarget::Frame => &self.frame,
+            FilterTarget::Whole => &self.whole,
             FilterTarget::Layer(depth) => &self.layers[depth.min(LAYER_DEPTH - 1)],
             FilterTarget::Level(level) => &self.levels[level],
             FilterTarget::Scratch => &self.scratch,
@@ -222,6 +253,7 @@ impl FilterTargets {
     /// Drops every target no frame has drawn through within `IDLE_RELEASE` of `now`.
     fn release_idle(&mut self, now: Instant) {
         let slots = std::iter::once(&mut self.frame)
+            .chain(std::iter::once(&mut self.whole))
             .chain(std::iter::once(&mut self.backdrop))
             .chain(self.layers.iter_mut())
             .chain(self.levels.iter_mut())
@@ -395,6 +427,7 @@ impl D3D11Renderer {
         directx_devices: &DirectXDevices,
         disable_direct_composition: bool,
         font_rendering_params: FontRenderingParams,
+        partial_redraw: bool,
         invalidate_devices: Arc<AtomicBool>,
     ) -> Result<Self> {
         if disable_direct_composition {
@@ -437,6 +470,15 @@ impl D3D11Renderer {
             height: 1,
             skip_draws: false,
             frame_time: Instant::now(),
+            partial_redraw,
+            last: LastScene::default(),
+            refilled: Vec::new(),
+            background: None,
+            within: None,
+            keep_whole: 0,
+            lacks: [None; BUFFER_COUNT],
+            refreshed: Instant::now(),
+            refresh_after: REFRESH_WHOLE,
         })
     }
 
@@ -445,7 +487,7 @@ impl D3D11Renderer {
         self.atlas.clone()
     }
 
-    fn pre_draw(&self, clear_color: &[f32; 4], depth_scale: f32) -> Result<()> {
+    fn pre_draw(&self, clear_color: Option<&[f32; 4]>, depth_scale: f32) -> Result<()> {
         let resources = self.resources.as_ref().expect("resources missing");
         let device_context = &self
             .devices
@@ -472,13 +514,13 @@ impl D3D11Renderer {
             }],
         )?;
         unsafe {
-            device_context.ClearRenderTargetView(
-                resources
-                    .render_target_view
-                    .as_ref()
-                    .context("missing render target view")?,
-                clear_color,
-            );
+            let render_target_view = resources
+                .render_target_view
+                .as_ref()
+                .context("missing render target view")?;
+            if let Some(clear_color) = clear_color {
+                device_context.ClearRenderTargetView(render_target_view, clear_color);
+            }
             if DEPTH_PREPASS {
                 device_context.ClearDepthStencilView(
                     resources
@@ -600,6 +642,12 @@ impl D3D11Renderer {
         mirrored: bool,
     ) -> Result<()> {
         let depth = stack.len();
+        if self
+            .scissor(layer.destination_scissor_bounds(clip), 1)?
+            .is_none()
+        {
+            return self.resume_target(stack, mirrored);
+        }
         let source = {
             let resources = self.resources.as_ref().context("resources missing")?;
             resources
@@ -1036,11 +1084,11 @@ impl D3D11Renderer {
         Ok(())
     }
 
-    /// Copies the offscreen frame onto the swap chain.
-    fn blit_frame(&mut self) -> Result<()> {
+    /// Copies an offscreen frame onto the swap chain.
+    fn blit_frame(&mut self, frame: FilterTarget) -> Result<()> {
         let source = {
             let resources = self.resources.as_ref().context("resources missing")?;
-            resources.filters.get(FilterTarget::Frame)?.source.clone()
+            resources.filters.get(frame)?.source.clone()
         };
         self.restore_frame(false)?;
 
@@ -1062,9 +1110,58 @@ impl D3D11Renderer {
         )
     }
 
+    /// Brings the swap chain's current buffer up to the frame kept in `FilterTarget::Whole`. A
+    /// flip sequential swap chain hands its buffers back as they were presented, so one lacks
+    /// only what changed since its last turn.
+    fn show_whole(&mut self) -> Result<()> {
+        let lacked = self.lacks[0];
+        if lacked.is_none_or(|part| part[2] > 0 && part[3] > 0) {
+            self.within = lacked;
+            let blitted = self.blit_frame(FilterTarget::Whole);
+            self.within = None;
+            blitted?;
+        }
+        self.lacks[0] = Some([0; 4]);
+        Ok(())
+    }
+
+    /// Copies the pixels a frame changed into the frame kept from before.
+    fn update_whole(&mut self, changed: [u32; 4]) -> Result<()> {
+        let source = self.filter_target(FilterTarget::Frame)?.texture;
+        let target = self.filter_target(FilterTarget::Whole)?.texture;
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let [left, top, width, height] = changed;
+        let part = D3D11_BOX {
+            left,
+            top,
+            front: 0,
+            right: left + width,
+            bottom: top + height,
+            back: 1,
+        };
+        unsafe {
+            devices.device_context.OMSetRenderTargets(None, None);
+            devices.device_context.CopySubresourceRegion(
+                &target,
+                0,
+                left,
+                top,
+                0,
+                &source,
+                0,
+                Some(&part),
+            );
+        }
+        for lacks in self.lacks.iter_mut().flatten() {
+            *lacks = joined(*lacks, changed);
+        }
+        Ok(())
+    }
+
     /// Clamps a region to the target it is drawn into, shrunk to the blur step it runs at. Every
     /// texel the region touches is covered, so a blur level is written out to the frame's edge
-    /// even where the region starts part way into a texel.
+    /// even where the region starts part way into a texel. A frame that draws only a part keeps
+    /// the region inside that part.
     fn scissor(&self, bounds: Bounds<ScaledPixels>, shrink: u32) -> Result<Option<[u32; 4]>> {
         let resources = self.resources.as_ref().context("resources missing")?;
         let (width, height) = level_size(&resources.viewport, shrink);
@@ -1076,6 +1173,15 @@ impl D3D11Renderer {
         let top = edge(bounds.origin.y.0, f32::floor, height);
         let right = edge(bounds.origin.x.0 + bounds.size.width.0, f32::ceil, width);
         let bottom = edge(bounds.origin.y.0 + bounds.size.height.0, f32::ceil, height);
+        let (left, top, right, bottom) = match self.within {
+            Some([x, y, wide, tall]) => (
+                left.max((x as f32 / shrink).floor() as u32),
+                top.max((y as f32 / shrink).floor() as u32),
+                right.min(((x + wide) as f32 / shrink).ceil() as u32),
+                bottom.min(((y + tall) as f32 / shrink).ceil() as u32),
+            ),
+            None => (left, top, right, bottom),
+        };
         if right <= left || bottom <= top {
             return Ok(None);
         }
@@ -1100,12 +1206,12 @@ impl D3D11Renderer {
 
     fn reset_scissor(&self) -> Result<()> {
         let resources = self.resources.as_ref().context("resources missing")?;
-        self.set_scissor([
+        self.set_scissor(self.within.unwrap_or([
             0,
             0,
             resources.viewport.Width as u32,
             resources.viewport.Height as u32,
-        ]);
+        ]));
 
         Ok(())
     }
@@ -1118,6 +1224,12 @@ impl D3D11Renderer {
                 .swap_chain
                 .Present(0, DXGI_PRESENT(0))
         };
+        // Anything but plain success, such as the status of a covered window, leaves open whether
+        // the buffers moved on, so each of them is drawn whole at its next turn.
+        match result {
+            S_OK => self.lacks.rotate_left(1),
+            _ => self.lacks = [None; BUFFER_COUNT],
+        }
         result.ok().context("Presenting swap chain failed")
     }
 
@@ -1129,6 +1241,8 @@ impl D3D11Renderer {
     }
 
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
+        self.last.forget();
+        self.lacks = [None; BUFFER_COUNT];
         let disable_direct_composition = self.direct_composition.is_none();
 
         unsafe {
@@ -1209,6 +1323,9 @@ impl D3D11Renderer {
         }
         self.render(scene, background_appearance)?;
         let presented = self.present();
+        if presented.is_err() {
+            self.last.forget();
+        }
         self.release_targets_idle_at(self.frame_time);
         presented
     }
@@ -1224,27 +1341,50 @@ impl D3D11Renderer {
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
         self.frame_time = Instant::now();
+        self.within = None;
+        let part = self.changed_part(scene, background_appearance)?;
+        if part.is_none() {
+            self.lacks = [None; BUFFER_COUNT];
+        }
+        let clear_color = match background_appearance {
+            WindowBackgroundAppearance::Opaque => [1.0f32; 4],
+            _ => [0.0f32; 4],
+        };
         let depth_scale = quad_depth_scale(scene.quads.len());
-        self.pre_draw(
-            &match background_appearance {
-                WindowBackgroundAppearance::Opaque => [1.0f32; 4],
-                _ => [0.0f32; 4],
-            },
-            depth_scale,
-        )?;
+        // A frame that draws only a part leaves the rest of the swap chain's buffer as it is.
+        self.pre_draw(part.is_none().then_some(&clear_color), depth_scale)?;
+        if part.is_some_and(|part| part.changed.is_empty()) {
+            self.filter_target(FilterTarget::Whole)?;
+            self.show_whole()?;
+            self.discard_depth_buffer();
+            self.last.hold();
+            return Ok(());
+        }
         self.upload_scene_buffers(scene)?;
+        let drawn = match part {
+            Some(part) => self.scissor(part.drawn, 1)?,
+            None => None,
+        };
+        self.within = drawn;
 
         // Backdrops read what the frame has drawn so far, which the swap chain cannot be sampled
-        // from, so a frame carrying them is drawn offscreen and blitted back at the end.
-        let mirrored = !scene.backdrops.is_empty();
+        // from, so a frame carrying them is drawn offscreen and blitted back at the end. So is
+        // one that is kept for the next to change a part of, and it starts from what the swap
+        // chain would.
+        let keeps_whole = self.keep_whole > 0;
+        let mirrored = !scene.backdrops.is_empty() || keeps_whole;
         if mirrored {
             let cleared = self.filter_target(FilterTarget::Frame)?.view;
             let devices = self.devices.as_ref().context("devices missing")?;
+            let color = match scene.backdrops.is_empty() {
+                true => clear_color,
+                false => [0.0f32; 4],
+            };
             if let Some(cleared) = cleared.as_ref() {
                 unsafe {
                     devices
                         .device_context
-                        .ClearRenderTargetView(cleared, &[0.0f32; 4])
+                        .ClearRenderTargetView(cleared, &color)
                 };
             }
             self.open_target(None)?;
@@ -1260,6 +1400,15 @@ impl D3D11Renderer {
                 ScaledPixels(resources.viewport.Width),
                 ScaledPixels(resources.viewport.Height),
             )
+        };
+
+        // What of the innermost open layer shows in the part being drawn.
+        let within = |stack: &[usize]| {
+            drawn.map(|drawn| {
+                stack.iter().fold(drawn, |within, index| {
+                    source_part(&scene.effects[*index], within)
+                })
+            })
         };
 
         let annotation = self
@@ -1323,6 +1472,7 @@ impl D3D11Renderer {
                     clip: layer.destination_clip(),
                     reach: layer.blur_reach(extent),
                 });
+                self.within = within(&stack);
                 self.close_layer(&stack, layer, clip, reach, mirrored)?;
             }
 
@@ -1331,8 +1481,9 @@ impl D3D11Renderer {
                     break;
                 }
                 let layer = scene.effects[*index];
-                self.open_layer(stack.len())?;
                 stack.push(*index);
+                self.within = within(&stack);
+                self.open_layer(stack.len() - 1)?;
                 spans.push(Span {
                     clip: layer.destination_clip(),
                     reach: layer.blur_reach(extent),
@@ -1429,15 +1580,75 @@ impl D3D11Renderer {
                 clip: layer.destination_clip(),
                 reach: layer.blur_reach(extent),
             });
+            self.within = within(&stack);
             self.close_layer(&stack, layer, clip, reach, mirrored)?;
         }
 
-        if mirrored {
-            self.blit_frame()?;
+        self.within = None;
+        if keeps_whole {
+            match part {
+                Some(part) => {
+                    if let Some(changed) = self.scissor(part.changed, 1)? {
+                        self.update_whole(changed)?;
+                    }
+                }
+                None => {
+                    let resources = self.resources.as_mut().context("resources missing")?;
+                    let filters = &mut resources.filters;
+                    std::mem::swap(&mut filters.frame, &mut filters.whole);
+                }
+            }
+            self.show_whole()?;
+            self.last.hold();
+        } else {
+            let resources = self.resources.as_mut().context("resources missing")?;
+            resources.filters.whole = None;
+            if mirrored {
+                self.blit_frame(FilterTarget::Frame)?;
+            }
+            if self.partial_redraw {
+                self.last.hold();
+            }
         }
 
         self.discard_depth_buffer();
         Ok(())
+    }
+
+    /// The part of the window `scene` changes when that is enough to draw, or `None` when the
+    /// frame has to be drawn whole.
+    fn changed_part(
+        &mut self,
+        scene: &Scene,
+        background_appearance: WindowBackgroundAppearance,
+    ) -> Result<Option<Damage>> {
+        if !self.partial_redraw {
+            return Ok(None);
+        }
+        if self.background.replace(background_appearance) != Some(background_appearance) {
+            self.last.forget();
+        }
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let window = Bounds::new(
+            Point::default(),
+            size(
+                ScaledPixels(resources.viewport.Width),
+                ScaledPixels(resources.viewport.Height),
+            ),
+        );
+        let whole_held = resources.filters.whole.is_some();
+        self.atlas.take_refilled(&mut self.refilled);
+        let damage = self.last.advance(scene, window, &self.refilled);
+        self.keep_whole = match damage {
+            Some(_) => KEEP_WHOLE,
+            None => self.keep_whole.saturating_sub(1),
+        };
+        let due = self.frame_time.duration_since(self.refreshed) >= self.refresh_after;
+        let part = damage.filter(|_| whole_held && !due);
+        if part.is_none() {
+            self.refreshed = self.frame_time;
+        }
+        Ok(part)
     }
 
     /// Frees offscreen targets that no frame has drawn through for `IDLE_RELEASE`. Every frame
@@ -1592,6 +1803,8 @@ impl D3D11Renderer {
         }
         self.width = width;
         self.height = height;
+        self.last.forget();
+        self.lacks = [None; BUFFER_COUNT];
 
         // Clear the render target before resizing
         let devices = self.devices.as_ref().context("devices missing")?;
@@ -2986,7 +3199,7 @@ fn create_render_texture(device: &ID3D11Device, width: u32, height: u32) -> Resu
     }
 
     Ok(RenderTexture {
-        _texture: texture,
+        texture,
         view,
         source,
     })
@@ -3360,6 +3573,49 @@ fn create_sampler(
     Ok(output)
 }
 
+/// The part of a layer's contents that lands in `within` of what the layer is drawn into, with
+/// the texels around it that sampling a moved layer blends in.
+fn source_part(layer: &LayerEffect, within: [u32; 4]) -> [u32; 4] {
+    if !layer.filter.transforms() {
+        return within;
+    }
+    let source = |at: u32, translate: ScaledPixels, origin: ScaledPixels| {
+        origin.0 + (at as f32 - translate.0 - origin.0) / layer.filter.scale
+    };
+    let [left, top, width, height] = within;
+    let (translate, origin) = (layer.filter.translate, layer.transform_origin);
+    let low = [
+        source(left, translate.x, origin.x),
+        source(top, translate.y, origin.y),
+    ];
+    let high = [
+        source(left + width, translate.x, origin.x),
+        source(top + height, translate.y, origin.y),
+    ];
+    let low = low.map(|at| (at.floor() - 2.).max(0.) as u32);
+    let high = high.map(|at| (at.ceil() + 2.).max(0.) as u32);
+    [
+        low[0],
+        low[1],
+        high[0].saturating_sub(low[0]),
+        high[1].saturating_sub(low[1]),
+    ]
+}
+
+/// The smallest region that holds two others.
+fn joined(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    if a[2] == 0 || a[3] == 0 {
+        return b;
+    }
+    if b[2] == 0 || b[3] == 0 {
+        return a;
+    }
+    let (left, top) = (a[0].min(b[0]), a[1].min(b[1]));
+    let right = (a[0] + a[2]).max(b[0] + b[2]);
+    let bottom = (a[1] + a[3]).max(b[1] + b[3]);
+    [left, top, right - left, bottom - top]
+}
+
 /// The size in texels of a target `shrink` times smaller than the frame, rounded up so the level
 /// covers the whole frame. Blur levels are made at exactly this size, so every pass draws over
 /// the whole texture and no row or column is left unwritten at the frame's edge.
@@ -3373,6 +3629,10 @@ fn level_size(viewport: &D3D11_VIEWPORT, shrink: u32) -> (u32, u32) {
 #[cfg(test)]
 #[path = "backdrop_test_fixture.rs"]
 mod render_fixture;
+
+#[cfg(test)]
+#[path = "partial_redraw_tests.rs"]
+mod partial_redraw_tests;
 
 #[cfg(test)]
 fn with_test_renderer<T>(f: impl FnOnce(&mut D3D11Renderer) -> Result<T>) -> Result<T> {
@@ -3407,6 +3667,7 @@ fn with_test_renderer<T>(f: impl FnOnce(&mut D3D11Renderer) -> Result<T>) -> Res
             &devices,
             true,
             font_rendering_params,
+            true,
             Arc::new(AtomicBool::new(false)),
         )?;
         f(&mut renderer)

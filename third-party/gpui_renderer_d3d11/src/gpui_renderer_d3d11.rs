@@ -1,5 +1,6 @@
 #![cfg(target_os = "windows")]
 
+mod damage;
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;
@@ -48,17 +49,24 @@ impl D3D11Session {
         !self.disable_direct_composition
     }
 
-    /// Creates the renderer for a window with the platform's font preferences.
+    /// Creates the renderer for a window with the platform's font preferences. With
+    /// `GPUI_DISABLE_PARTIAL_REDRAW` set to `1` or `true` it draws every frame whole.
     pub fn create_renderer(
         &self,
         hwnd: HWND,
         font_params: FontRenderingParams,
     ) -> Result<D3D11Renderer> {
+        let disable_partial_redraw = std::env::var("GPUI_DISABLE_PARTIAL_REDRAW")
+            .is_ok_and(|value| value == "true" || value == "1");
+        if disable_partial_redraw {
+            log::info!("Partial redraw is disabled.");
+        }
         D3D11Renderer::new(
             hwnd,
             &self.devices,
             self.disable_direct_composition,
             font_params,
+            !disable_partial_redraw,
             self.invalidate_devices.clone(),
         )
         .context("Creating DirectX renderer")

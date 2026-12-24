@@ -28,6 +28,12 @@ const MAX_ATLAS_SIZE: Size<DevicePixels> = Size {
 
 const DEDICATED_TEXTURE_THRESHOLD: i32 = 512;
 const MAX_PACKED_TILES_PER_TEXTURE: u32 = 16_384;
+/// How many refilled regions the atlas keeps track of between two frames. One more than this
+/// stands for any number of them.
+pub(crate) const MOST_REFILLED: usize = 64;
+
+/// A region of an atlas texture whose texels are not what they were.
+pub(crate) type Refilled = (AtlasTextureId, Bounds<DevicePixels>);
 
 fn is_dedicated_size(size: Size<DevicePixels>) -> bool {
     size.width.0 > DEDICATED_TEXTURE_THRESHOLD || size.height.0 > DEDICATED_TEXTURE_THRESHOLD
@@ -44,6 +50,7 @@ struct DirectXAtlasTextures {
     monochrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     polychrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     subpixel_textures: AtlasTextureList<DirectXAtlasTexture>,
+    refilled: Vec<Refilled>,
 }
 
 struct DirectXAtlasTexture {
@@ -66,6 +73,7 @@ impl DirectXAtlas {
             monochrome_textures: Default::default(),
             polychrome_textures: Default::default(),
             subpixel_textures: Default::default(),
+            refilled: Vec::new(),
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         DirectXAtlas {
@@ -85,6 +93,13 @@ impl DirectXAtlas {
         let lock = self.state.lock();
         let texture = lock.backend.texture(id)?;
         Some(texture.view.clone())
+    }
+
+    /// Moves the regions refilled since the last call into `into`. A sprite of an earlier frame
+    /// that samples one of them looks different now, though nothing about the sprite changed.
+    pub(crate) fn take_refilled(&self, into: &mut Vec<Refilled>) {
+        into.clear();
+        into.append(&mut self.state.lock().backend.refilled);
     }
 
     pub(crate) fn handle_device_lost(
@@ -145,6 +160,7 @@ impl AtlasBackend for DirectXAtlasTextures {
             .texture(tile.texture_id)
             .ok_or_else(|| anyhow::anyhow!("allocated tile refers to a missing texture"))?;
         texture.upload(&self.device_context, tile.bounds, bytes);
+        self.note_refilled(tile.texture_id, tile.bounds);
         Ok(tile)
     }
 
@@ -166,6 +182,12 @@ impl AtlasBackend for DirectXAtlasTextures {
             texture.decrement_ref_count();
             if texture.is_unreferenced() {
                 textures.free_list.push(texture.id.index as usize);
+                // Sprites that still name the texture are skipped from now on.
+                let whole = Bounds {
+                    origin: Point::default(),
+                    size: MAX_ATLAS_SIZE,
+                };
+                self.note_refilled(id, whole);
             } else {
                 *texture_slot = Some(texture);
             }
@@ -307,6 +329,12 @@ impl DirectXAtlasTextures {
         } else {
             texture_list.textures.push(Some(atlas_texture));
             texture_list.textures.last_mut().unwrap().as_mut()
+        }
+    }
+
+    fn note_refilled(&mut self, id: AtlasTextureId, bounds: Bounds<DevicePixels>) {
+        if self.refilled.len() <= MOST_REFILLED {
+            self.refilled.push((id, bounds));
         }
     }
 
