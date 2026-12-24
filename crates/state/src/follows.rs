@@ -91,7 +91,7 @@ impl Follows {
     pub fn learning(&self, id: &str) -> bool {
         self.people
             .get(id)
-            .is_some_and(|person| person.told.is_none() && person.read.is_some())
+            .is_some_and(|person| person.read.is_some() && person.told != Some(Follow::Unavailable))
     }
 
     pub fn followers(&self, id: &str, user: &UserDetail, cx: &App) -> Option<u64> {
@@ -155,14 +155,14 @@ impl Follows {
         cx.notify();
     }
 
-    pub fn toggle(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
-        let Some(following) = self.following(id, cx) else {
+    pub fn set(&mut self, id: &str, name: &str, following: bool, cx: &mut Context<Self>) {
+        if self.following(id, cx).is_none() {
             return;
-        };
+        }
         let Some(person) = self.people.get_mut(id) else {
             return;
         };
-        person.wish = Some(!following);
+        person.wish = Some(following);
         if !person.sending {
             match person.owed() {
                 Some(_) => {
@@ -488,8 +488,20 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn clicks(&mut self, id: &str) {
-            self.follows
-                .update(self.deck.cx, |follows, cx| follows.toggle(id, "Ada", cx));
+            let following = self.follows(id).unwrap_or(false);
+            self.wants(id, !following);
+        }
+
+        fn wants(&mut self, id: &str, following: bool) {
+            self.follows.update(self.deck.cx, |follows, cx| {
+                follows.set(id, "Ada", following, cx)
+            });
+        }
+
+        fn learning(&mut self, id: &str) -> bool {
+            self.deck
+                .cx
+                .read_entity(&self.follows, |follows, _| follows.learning(id))
         }
 
         fn follows(&mut self, id: &str) -> Option<bool> {
@@ -759,6 +771,25 @@ pub(crate) mod tests {
         assert!(account.followed.lock().unwrap().is_empty());
         assert_eq!(listener.follows("ada"), Some(false));
         assert!(listener.toasts().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_click_does_what_its_label_said_when_the_answer_moves_it(cx: &mut TestAppContext) {
+        let account = Account::new(&[]);
+        let mut listener = Listener::new(account.features(), cx);
+        listener.learns("ada");
+        assert_eq!(listener.follows("ada"), Some(false));
+        account.followed.lock().unwrap().insert("ada".to_owned());
+
+        listener
+            .follows
+            .update(listener.deck.cx, |follows, cx| follows.learn("ada", cx));
+        assert!(listener.learning("ada"), "a known state is checked again");
+        listener.until("the answer to come", |follows| !follows.learning("ada"));
+        listener.wants("ada", true);
+        listener.settles();
+        assert!(account.asked().is_empty());
+        assert_eq!(listener.follows("ada"), Some(true));
     }
 
     #[gpui::test]

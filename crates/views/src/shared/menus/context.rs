@@ -1506,19 +1506,19 @@ fn friend_menu(who: &Contributor, song: Menu, cx: &App) -> Menu {
 fn follow_item(who: &Contributor, cx: &App) -> Option<MenuItem> {
     let follows = Sonora::global(cx).follows.clone();
     let item = |label| MenuItem::new("follow-person", label).icon("icons/user-round.svg");
-    let item = match follows.read(cx).following(&who.id, cx) {
-        Some(true) => item(t!("menu-unfollow-person")),
-        Some(false) => item(t!("menu-follow-person")),
-        None => {
-            return follows
-                .read(cx)
-                .learning(&who.id)
-                .then(|| item(t!("menu-follow-checking")).disabled());
-        }
+    if follows.read(cx).learning(&who.id) {
+        return Some(item(t!("menu-follow-checking")).disabled());
+    }
+    let following = follows.read(cx).following(&who.id, cx)?;
+    let item = match following {
+        true => item(t!("menu-unfollow-person")),
+        false => item(t!("menu-follow-person")),
     };
     let who = who.clone();
     Some(item.on_click(move |_, _, cx| {
-        follows.update(cx, |follows, cx| follows.toggle(&who.id, &who.name, cx));
+        follows.update(cx, |follows, cx| {
+            follows.set(&who.id, &who.name, !following, cx)
+        });
     }))
 }
 

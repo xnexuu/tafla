@@ -82,7 +82,7 @@ impl UserView {
                 false => button.icon("icons/heart.svg").label(t!("user-follow")),
             }
             .on_click(move |_, _, cx| {
-                follows.update(cx, |follows, cx| follows.toggle(&id, &name, cx));
+                follows.update(cx, |follows, cx| follows.set(&id, &name, !following, cx));
             }),
         )
     }
