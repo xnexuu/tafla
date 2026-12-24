@@ -68,7 +68,9 @@ pub use sound::audition::{self, Audition};
 pub use sound::effects::{self, Effects};
 pub use sound::equalizer::{self, Equalizer};
 pub use sound::output::{self, Server as SoundServer, missing_bridge};
-pub use sound::spectrum::{Analyzer, Level, Listening, Loudness, Outlet, Spectrum, Watch};
+pub use sound::spectrum::{
+    Analyzer, Ear, Level, Listening, Loudness, Outlet, Sound, Spectrum, Watch,
+};
 pub use sound::takeover;
 
 pub const LOCAL_TRACK_PREFIX: &str = "local:";

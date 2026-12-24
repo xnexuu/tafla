@@ -46,8 +46,11 @@ pub struct Outlet {
 
 impl Loudness {
     pub fn outlet(&self) -> Option<Outlet> {
-        let process = self.0.process.load(Ordering::Relaxed);
-        (process != 0).then(|| sessions::outlet(process)).flatten()
+        sessions::outlet(self.process()?)
+    }
+
+    pub(super) fn process(&self) -> Option<u32> {
+        Some(self.0.process.load(Ordering::Relaxed)).filter(|process| *process != 0)
     }
 
     pub fn set_process(&self, process: Option<u32>) {
@@ -258,14 +261,18 @@ fn settled(level: f32) -> f32 {
 pub(crate) mod sessions;
 
 #[cfg(not(windows))]
-mod sessions {
+pub(crate) mod sessions {
     pub(super) type Result<T> = std::result::Result<T, &'static str>;
 
-    pub(super) struct Meters;
+    pub(crate) struct Meters;
 
     impl Meters {
-        pub(super) fn open() -> Result<Self> {
+        pub(crate) fn open() -> Result<Self> {
             Err("no session meters on this system")
+        }
+
+        pub(crate) fn listen(&mut self, _process: u32) -> Option<super::super::Sound> {
+            None
         }
 
         pub(super) fn read(&mut self, _process: Option<u32>) -> [f32; 2] {
