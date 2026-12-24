@@ -3714,10 +3714,12 @@ impl Playback {
         let room = self.queue.read(cx).has_next()
             && self.sleep != Some(Sleep::EndOfTrack)
             && self.repeat_in_effect() != Repeat::One;
-        let plan = self.recovery.stalled(now, room, !Network::lost(cx));
+        let online = !Network::lost(cx);
+        let plan = self.recovery.stalled(now, room, online);
         log::info!("playback: the song is stuck, next: {plan:?}");
-        if self.recovery.tell(now) {
-            Toasts::show(Outcome::Info, "toast-song-stuck", cx);
+        let song = self.track.as_ref().and_then(|track| track.id.as_ref());
+        if let Some(notice) = self.recovery.tell(song, plan.step, online, now) {
+            Toasts::show(Outcome::Info, notice.toast(), cx);
         }
         if plan.step == Step::GiveUp {
             if let Some(engine) = self.active_engine() {
@@ -3766,7 +3768,7 @@ impl Playback {
 
     fn pass_over(&mut self, cx: &mut Context<Self>) {
         let left = self.track.take();
-        self.recovery.passed_over();
+        self.recovery.passed_over(cx.background_executor().now());
         self.fails += 1;
         self.given_up = left.as_ref().and_then(|track| track.id.clone());
         self.state = PlaybackState::Idle;
@@ -5515,14 +5517,15 @@ mod tests {
             std::mem::take(&mut *self.calls.lock().unwrap())
         }
 
-        fn told(&mut self) -> usize {
+        fn told(&mut self) -> Vec<String> {
             let toasts = self.cx.update(Toasts::entity);
             self.cx.read_entity(&toasts, |toasts, _| {
                 toasts
                     .shown()
                     .iter()
-                    .filter(|toast| toast.key == "toast-song-stuck")
-                    .count()
+                    .map(|toast| toast.key.to_string())
+                    .filter(|key| key.starts_with("toast-song"))
+                    .collect()
             })
         }
 
@@ -5540,10 +5543,10 @@ mod tests {
         let mut deck = Deck::new(true, &SONGS, cx);
         assert_eq!(deck.calls(), ["start", "load a 0"]);
         deck.plays(0);
-        let mut told = 0;
+        let mut told = Vec::new();
         let mut expect = |deck: &mut Deck, at: u64, wait: u64, calls: &[&str]| {
             deck.stalls(at);
-            told += deck.told();
+            told.extend(deck.told());
             assert_eq!(deck.state(), (PlaybackState::Loading, at));
             deck.wait(Duration::from_secs(wait) - Duration::from_millis(1));
             assert!(deck.calls().is_empty(), "too early");
@@ -5561,11 +5564,72 @@ mod tests {
         deck.stalls(8);
         assert_eq!(deck.calls(), ["pause"]);
         assert_eq!(deck.state(), (PlaybackState::Paused, 8));
-        assert_eq!(told, 1);
+        assert_eq!(told, ["toast-song-stuck", "toast-songs-stuck"]);
+        assert_eq!(deck.told(), ["toast-songs-still-stuck"]);
         deck.wait(Duration::from_secs(3600));
         assert!(deck.calls().is_empty());
         deck.act(|playback, cx| playback.resume(cx));
         assert_eq!(deck.calls(), ["load c 8"]);
+    }
+
+    #[gpui::test]
+    fn an_hour_without_whole_songs_ends_in_one_pause(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        let mut loads = Vec::new();
+        let mut launches = 0;
+        let mut told: Vec<String> = Vec::new();
+        for second in 0..2 * 3_600u64 {
+            for call in deck.calls() {
+                match call.split(' ').next() {
+                    Some("load") => loads.push((second, call)),
+                    Some("start") => launches += 1,
+                    _ => {}
+                }
+            }
+            let since = loads.last().map(|(at, _)| second - at);
+            match since {
+                Some(1) => deck.plays(0),
+                Some(17) => deck.stalls(9),
+                _ => {}
+            }
+            for key in deck.told() {
+                if !told.contains(&key) {
+                    told.push(key);
+                }
+            }
+            deck.wait(Duration::from_secs(1));
+        }
+        let gaps: Vec<_> = loads.windows(2).map(|pair| pair[1].0 - pair[0].0).collect();
+        assert!(gaps.iter().all(|gap| *gap >= 17 + 5), "{gaps:?}");
+        assert_eq!(loads.len(), 11, "{loads:?}");
+        assert!(loads.last().unwrap().0 < 3_600);
+        assert_eq!(launches, 2, "the player was launched and restarted once");
+        let mut songs: Vec<_> = loads.iter().map(|(_, call)| &call[..6]).collect();
+        songs.dedup();
+        assert_eq!(songs, ["load a", "load b", "load c"]);
+        assert_eq!(
+            told,
+            [
+                "toast-song-stuck",
+                "toast-songs-stuck",
+                "toast-songs-still-stuck"
+            ]
+        );
+        assert_eq!(deck.state().0, PlaybackState::Paused);
+    }
+
+    #[gpui::test]
+    fn skipping_through_stuck_songs_is_called_an_outage(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(0);
+        deck.stalls(9);
+        assert_eq!(deck.told(), ["toast-song-stuck"]);
+        deck.wait(Duration::from_secs(1));
+        deck.act(|playback, cx| playback.next(cx));
+        deck.wait(Duration::from_secs(1));
+        deck.plays(0);
+        deck.stalls(3);
+        assert!(deck.told().contains(&"toast-songs-stuck".to_owned()));
     }
 
     #[gpui::test]

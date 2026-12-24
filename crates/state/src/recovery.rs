@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use music::TrackId;
+
 pub(crate) const SETTLE: Duration = Duration::from_millis(350);
 pub(crate) const SILENCE: Duration = Duration::from_secs(45);
 
@@ -8,6 +10,7 @@ const RESTART_AFTER: Duration = Duration::from_secs(30);
 const NEXT_AFTER: Duration = Duration::from_secs(10);
 const LATER_NEXT_AFTER: Duration = Duration::from_secs(30);
 const SONGS: u8 = 3;
+const OUTAGE: u8 = 2;
 const PAUSES: [Duration; 6] = [
     Duration::from_secs(60),
     Duration::from_secs(120),
@@ -51,14 +54,35 @@ pub(crate) struct Plan {
     pub(crate) wait: Duration,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Notice {
+    Song,
+    Outage,
+    Over,
+}
+
+impl Notice {
+    pub(crate) fn toast(self) -> &'static str {
+        match self {
+            Self::Song => "toast-song-stuck",
+            Self::Outage => "toast-songs-stuck",
+            Self::Over => "toast-songs-still-stuck",
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Recovery {
     tries: u8,
     songs: u8,
     pauses: usize,
+    passed: Option<Instant>,
     restarted: Option<Instant>,
     told: Option<Instant>,
+    warned: Option<Instant>,
     playing: Option<Instant>,
+    stuck: Option<(TrackId, Instant)>,
+    row: u8,
 }
 
 impl Recovery {
@@ -91,15 +115,42 @@ impl Recovery {
         }
     }
 
-    pub(crate) fn passed_over(&mut self) {
+    pub(crate) fn passed_over(&mut self, now: Instant) {
         self.songs = self.songs.saturating_add(1);
+        self.passed = Some(now);
         self.tries = 0;
     }
 
-    pub(crate) fn tell(&mut self, now: Instant) -> bool {
+    pub(crate) fn tell(
+        &mut self,
+        song: Option<&TrackId>,
+        step: Step,
+        online: bool,
+        now: Instant,
+    ) -> Option<Notice> {
+        if let Some(song) = song {
+            let before = self
+                .stuck
+                .replace((song.clone(), now))
+                .filter(|(_, at)| recent(at, now));
+            self.row = match before {
+                Some((before, _)) if before == *song => self.row.max(1),
+                Some(_) => self.row.saturating_add(1),
+                None => 1,
+            };
+        }
+        if step == Step::GiveUp {
+            return Some(Notice::Over);
+        }
+        if online && self.row >= OUTAGE {
+            self.told.get_or_insert(now);
+            let first = self.warned.is_none();
+            self.warned.get_or_insert(now);
+            return first.then_some(Notice::Outage);
+        }
         let first = self.told.is_none();
         self.told.get_or_insert(now);
-        first
+        first.then_some(Notice::Song)
     }
 
     pub(crate) fn playing(&mut self, now: Instant) {
@@ -116,8 +167,12 @@ impl Recovery {
             .is_some_and(|since| now.saturating_duration_since(since) >= PROVEN)
         {
             *self = Self {
-                playing: self.playing,
-                ..Self::default()
+                songs: match self.passed.is_some_and(|at| recent(&at, now)) {
+                    true => self.songs,
+                    false => 0,
+                },
+                passed: self.passed,
+                ..self.remembered(now)
             };
         }
     }
@@ -129,14 +184,25 @@ impl Recovery {
     }
 
     pub(crate) fn taken_over(&mut self, now: Instant) {
-        let recent = |at: &Instant| now.saturating_duration_since(*at) < SPELL;
-        *self = Self {
-            restarted: self.restarted.filter(recent),
-            told: self.told.filter(recent),
-            playing: self.playing,
-            ..Self::default()
-        };
+        *self = self.remembered(now);
     }
+
+    fn remembered(&mut self, now: Instant) -> Self {
+        let lately = |at: &Instant| recent(at, now);
+        Self {
+            restarted: self.restarted.filter(lately),
+            told: self.told.filter(lately),
+            warned: self.warned.filter(lately),
+            playing: self.playing,
+            stuck: self.stuck.take(),
+            row: self.row,
+            ..Self::default()
+        }
+    }
+}
+
+fn recent(at: &Instant, now: Instant) -> bool {
+    now.saturating_duration_since(*at) < SPELL
 }
 
 #[cfg(test)]
@@ -149,7 +215,7 @@ mod tests {
                 let plan = recovery.stalled(*now, true, true);
                 *now += plan.wait + Duration::from_secs(10);
                 if plan.step == Step::Next {
-                    recovery.passed_over();
+                    recovery.passed_over(*now);
                 }
                 (plan.step, plan.wait.as_secs())
             })
@@ -193,26 +259,96 @@ mod tests {
         assert_eq!(moves, 2);
     }
 
+    fn told(recovery: &mut Recovery, song: &str, now: Instant) -> Option<Notice> {
+        recovery.tell(Some(&TrackId::from(song)), Step::Again, true, now)
+    }
+
     #[test]
-    fn a_song_that_keeps_playing_resets_everything() {
-        for ends in [false, true] {
-            let mut recovery = Recovery::default();
-            let mut now = Instant::now();
-            assert!(recovery.tell(now));
-            steps(&mut recovery, &mut now, 5);
-            assert!(!recovery.tell(now));
+    fn a_song_that_keeps_playing_starts_over_but_is_no_reason_to_restart_again() {
+        let mut recovery = Recovery::default();
+        let mut now = Instant::now();
+        assert_eq!(told(&mut recovery, "a", now), Some(Notice::Song));
+        steps(&mut recovery, &mut now, 2);
+        recovery.playing(now);
+        now += PROVEN;
+        recovery.moving(now);
+        assert_eq!(told(&mut recovery, "a", now), None);
+        let plan = steps(&mut recovery, &mut now, 2);
+        assert_eq!(plan, [(Step::Again, 5), (Step::Next, 10)]);
+        recovery.playing(now);
+        now += SPELL;
+        recovery.moving(now);
+        assert_eq!(told(&mut recovery, "a", now), Some(Notice::Song));
+        let plan = steps(&mut recovery, &mut now, 2);
+        assert_eq!(plan, [(Step::Again, 5), (Step::Restart, 30)]);
+    }
+
+    #[test]
+    fn a_song_played_to_its_end_resets_everything() {
+        let mut recovery = Recovery::default();
+        let mut now = Instant::now();
+        told(&mut recovery, "a", now);
+        steps(&mut recovery, &mut now, 5);
+        recovery.playing(now);
+        recovery.ended();
+        assert_eq!(told(&mut recovery, "b", now), Some(Notice::Song));
+        let plan = steps(&mut recovery, &mut now, 2);
+        assert_eq!(plan, [(Step::Again, 5), (Step::Restart, 30)]);
+    }
+
+    #[test]
+    fn songs_that_each_stop_after_a_minute_do_not_run_through_the_queue() {
+        let mut recovery = Recovery::default();
+        let begun = Instant::now();
+        let mut now = begun;
+        let (mut starts, mut skips, mut restarts) = (0, 0, 0);
+        while now < begun + Duration::from_secs(3_600) {
             recovery.playing(now);
-            match ends {
-                true => recovery.ended(),
-                false => {
-                    now += PROVEN;
-                    recovery.moving(now);
+            now += Duration::from_secs(60);
+            recovery.moving(now);
+            let plan = recovery.stalled(now, true, true);
+            recovery.playing = None;
+            now += plan.wait;
+            starts += 1;
+            match plan.step {
+                Step::Next => {
+                    skips += 1;
+                    recovery.passed_over(now);
                 }
+                Step::Restart => restarts += 1,
+                Step::Again | Step::GiveUp => {}
             }
-            assert!(recovery.tell(now));
-            let plan = steps(&mut recovery, &mut now, 2);
-            assert_eq!(plan, [(Step::Again, 5), (Step::Restart, 30)]);
         }
+        assert!(starts <= 60, "{starts} starts");
+        assert!(skips <= 12, "{skips} skips");
+        assert!(restarts <= 6, "{restarts} restarts");
+    }
+
+    #[test]
+    fn a_second_stuck_song_is_called_an_outage_once() {
+        let mut recovery = Recovery::default();
+        let now = Instant::now();
+        assert_eq!(told(&mut recovery, "a", now), Some(Notice::Song));
+        assert_eq!(told(&mut recovery, "a", now), None);
+        recovery.taken_over(now);
+        assert_eq!(told(&mut recovery, "b", now), Some(Notice::Outage));
+        assert_eq!(told(&mut recovery, "c", now), None);
+        assert_eq!(
+            recovery.tell(None, Step::GiveUp, true, now),
+            Some(Notice::Over)
+        );
+        let later = now + SPELL;
+        recovery.taken_over(later);
+        assert_eq!(told(&mut recovery, "d", later), Some(Notice::Song));
+    }
+
+    #[test]
+    fn a_computer_without_a_network_blames_nobody() {
+        let mut recovery = Recovery::default();
+        let now = Instant::now();
+        told(&mut recovery, "a", now);
+        let song = TrackId::from("b");
+        assert_eq!(recovery.tell(Some(&song), Step::Again, false, now), None);
     }
 
     #[test]
@@ -232,17 +368,17 @@ mod tests {
     fn a_choice_starts_over_but_does_not_restart_the_player_again_at_once() {
         let mut recovery = Recovery::default();
         let mut now = Instant::now();
-        recovery.tell(now);
+        told(&mut recovery, "a", now);
         steps(&mut recovery, &mut now, 2);
         recovery.taken_over(now);
-        assert!(!recovery.tell(now));
+        assert_eq!(told(&mut recovery, "a", now), None);
         assert_eq!(
             steps(&mut recovery, &mut now, 2),
             [(Step::Again, 5), (Step::Next, 10)]
         );
         now += SPELL;
         recovery.taken_over(now);
-        assert!(recovery.tell(now));
+        assert_eq!(told(&mut recovery, "a", now), Some(Notice::Song));
         assert_eq!(
             steps(&mut recovery, &mut now, 2),
             [(Step::Again, 5), (Step::Restart, 30)]

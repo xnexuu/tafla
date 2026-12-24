@@ -23,8 +23,8 @@ use super::{METERED, binary, data, key, prefs, recheck};
 use music::connect::{Collection, QueueWindow, Repeat};
 use music::takeover::{Takeover, Tools};
 use music::{
-    Loudness, Outlet, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Quality, Spectrum,
-    TrackId,
+    Ear, Loudness, Outlet, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Quality,
+    Spectrum, TrackId,
 };
 
 /// How often the port file is looked for while the daemon starts.
@@ -173,6 +173,12 @@ async fn drive(
     let (stalls, stalled) = mpsc::unbounded_channel();
     let loudness = supervised.loudness.cloned();
     let quality = supervised.quality;
+    let (hears, mut heard) = mpsc::unbounded_channel();
+    let ear = loudness.clone().and_then(|loudness| {
+        Ear::open(loudness, supervised.takeover.cloned(), move |sound| {
+            hears.send(sound).ok();
+        })
+    });
     let (says, mut said) = mpsc::unbounded_channel();
     let supervision = supervise(supervised, &launched, stalled, says);
     tokio::pin!(supervision);
@@ -197,6 +203,12 @@ async fn drive(
                 .suspicion
                 .take()
                 .map(|suspicion| check(suspicion, loudness.clone()));
+        }
+        if let Some(ear) = &ear {
+            ear.attend(desk.listens());
+        }
+        if let Some(finding) = desk.finding.take() {
+            tokio::spawn(note(finding));
         }
         let mut reconnect = None;
         tokio::select! {
@@ -230,6 +242,7 @@ async fn drive(
                 checking = None;
                 desk.confirm(suspicion, outlet, quality, Instant::now());
             }
+            Some(sound) = heard.recv() => desk.sound(sound),
             _ = ticks.tick() => desk.tick(),
         }
         if std::mem::take(&mut desk.stalled) {
@@ -263,6 +276,15 @@ fn check(suspicion: Suspicion, loudness: Option<Loudness>) -> Checking {
             .flatten();
         (suspicion, outlet)
     })
+}
+
+async fn note(finding: String) {
+    let version = tokio::task::spawn_blocking(binary::running)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "unknown".to_owned());
+    log::info!("{finding}, soloist {version}");
 }
 
 /// Sends one Connect command while the event loop keeps reading the socket. A command whose

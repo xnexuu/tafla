@@ -162,6 +162,10 @@ pub fn installed() -> Option<Build> {
         .ok()
 }
 
+pub(super) fn running() -> Option<String> {
+    probe(&daemon_path()).ok().map(|build| build.version)
+}
+
 /// Downloads the build Spotify publishes now and installs it once it runs, whatever its version.
 /// Removal invalidates the request even if it happens before the future is polled.
 pub fn fetch() -> impl Future<Output = Result<Build>> {

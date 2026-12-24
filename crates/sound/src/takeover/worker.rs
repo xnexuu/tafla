@@ -85,6 +85,10 @@ impl Voice {
     }
 }
 
+fn audible(raised: &[f32]) -> bool {
+    raised.iter().any(|sample| sample.abs() > SILENCE)
+}
+
 fn hushed(level: f32) -> bool {
     level > 0. && level <= HUSHED * SLACK
 }
@@ -171,6 +175,7 @@ struct Engaged {
     checked: Instant,
     searched: Instant,
     sounded: Instant,
+    caught: Instant,
     tripped: Option<Instant>,
     trips: u32,
     bursts: u32,
@@ -211,6 +216,7 @@ impl Engaged {
             checked: now,
             searched: now,
             sounded: now,
+            caught: now,
             tripped: None,
             trips: 0,
             bursts: 0,
@@ -229,13 +235,16 @@ impl Engaged {
             Heard::Sound(samples) => raised.extend(samples.iter().map(|sample| sample * RAISE)),
             Heard::Silence(samples) => raised.resize(raised.len() + samples, 0.),
         })?;
+        if audible(raised) {
+            self.caught = Instant::now();
+        }
         if settling {
             raised.fill(0.);
         } else if !self.guard.passes(raised) {
             raised.fill(0.);
             self.trip(devices)?;
         }
-        if self.raised.iter().any(|sample| sample.abs() > SILENCE) {
+        if audible(&self.raised) {
             self.sounded = Instant::now();
         }
         let sounding = self.sounded.elapsed() < QUIET;
@@ -318,6 +327,7 @@ pub(super) fn run(state: &State, tools: &Tools) {
 
 fn release(state: &State, tools: &Tools) {
     state.set_delay(Duration::ZERO);
+    state.set_caught(None);
     tools.spectrum.set_follows_loudness(true);
     tools.spectrum.set_lift(1.);
 }
@@ -347,7 +357,10 @@ fn work(state: &State, tools: &Tools) -> Result<()> {
             let gain = state.gain();
             tools.spectrum.set_lift(1. / gain.max(FAINTEST));
             match playing.turn(&devices, gain) {
-                Ok(true) => engaged = Some(playing),
+                Ok(true) => {
+                    state.set_caught(Some(playing.caught));
+                    engaged = Some(playing);
+                }
                 outcome => {
                     let gone = playing.output.failed();
                     if let Err(error) = outcome {
@@ -451,6 +464,13 @@ mod tests {
             assert_eq!(usual(level), level);
         }
         assert!(!hushed(0.) && usual(0.) == 0.);
+    }
+
+    #[test]
+    fn quiet_music_that_was_lowered_is_still_heard() {
+        let quiet = 0.001 * 0.02 * HUSHED;
+        assert!(audible(&[0., quiet * RAISE]));
+        assert!(!audible(&[0.; 960]));
     }
 
     #[test]

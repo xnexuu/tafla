@@ -4,7 +4,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
-    IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
+    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -14,7 +14,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::core::Interface as _;
 
-use super::super::HUSH;
+use super::super::{HUSH, Sound};
 use super::{Outlet, sides};
 
 pub(crate) use windows::core::Result;
@@ -74,11 +74,27 @@ impl Drop for Snapshot {
 }
 
 struct Session {
+    control: IAudioSessionControl2,
     meter: IAudioMeterInformation,
     peaks: Vec<f32>,
 }
 
-pub(super) struct Meters {
+impl Session {
+    fn open(&self) -> bool {
+        unsafe { self.control.GetState() }.is_ok_and(|state| state == AudioSessionStateActive)
+    }
+
+    fn muted(&self) -> bool {
+        self.control
+            .cast::<ISimpleAudioVolume>()
+            .is_ok_and(|volume| unsafe {
+                volume.GetMute().is_ok_and(|mute| mute.as_bool())
+                    || volume.GetMasterVolume().is_ok_and(|level| level <= 0.)
+            })
+    }
+}
+
+pub(crate) struct Meters {
     sessions: Vec<Session>,
     process: Option<u32>,
     searched: Option<Instant>,
@@ -88,7 +104,7 @@ pub(super) struct Meters {
 }
 
 impl Meters {
-    pub(super) fn open() -> Result<Self> {
+    pub(crate) fn open() -> Result<Self> {
         let apartment = Apartment::enter()?;
         let devices = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }?;
         Ok(Self {
@@ -102,11 +118,7 @@ impl Meters {
     }
 
     pub(super) fn read(&mut self, process: Option<u32>) -> [f32; 2] {
-        if self.process != process {
-            self.process = process;
-            self.sessions.clear();
-            self.searched = None;
-        }
+        self.follow(process);
         let Some(process) = process else {
             return [0.; 2];
         };
@@ -115,16 +127,60 @@ impl Meters {
             (false, false) => HUSHED,
             (false, true) => RECHECK,
         };
-        if self
+        self.refresh(process, patience);
+        self.loudest()
+    }
+
+    pub(crate) fn listen(&mut self, process: u32) -> Option<Sound> {
+        self.follow(Some(process));
+        let heard = |peaks: [f32; 2]| peaks.iter().any(|side| *side > HUSH);
+        if heard(self.loudest()) {
+            return Some(Sound::Heard);
+        }
+        let patience = match self.sessions.is_empty() {
+            true => SEARCH,
+            false => HUSHED,
+        };
+        if self.refresh(process, patience) && heard(self.loudest()) {
+            return Some(Sound::Heard);
+        }
+        if self.sessions.is_empty() {
+            return None;
+        }
+        let open: Vec<_> = self
+            .sessions
+            .iter()
+            .filter(|session| session.open())
+            .collect();
+        match !open.is_empty() && open.into_iter().all(Session::muted) {
+            true => Some(Sound::Muted),
+            false => Some(Sound::Silent),
+        }
+    }
+
+    fn follow(&mut self, process: Option<u32>) {
+        if self.process != process {
+            self.process = process;
+            self.sessions.clear();
+            self.searched = None;
+        }
+    }
+
+    fn refresh(&mut self, process: u32, patience: Duration) -> bool {
+        let due = self
             .searched
-            .is_none_or(|searched| searched.elapsed() >= patience)
-        {
+            .is_none_or(|searched| searched.elapsed() >= patience);
+        if due {
             self.sessions = self.search(process).unwrap_or_else(|error| {
                 log::debug!("spectrum: cannot list the audio sessions: {error}");
                 Vec::new()
             });
             self.searched = Some(Instant::now());
         }
+        due
+    }
+
+    fn loudest(&mut self) -> [f32; 2] {
         let mut loudest = [0f32; 2];
         self.sessions.retain_mut(|session| {
             let read = unsafe { session.meter.GetChannelsPeakValues(&mut session.peaks) };
@@ -146,6 +202,7 @@ impl Meters {
                 let meter = session.cast::<IAudioMeterInformation>().ok()?;
                 let channels = unsafe { meter.GetMeteringChannelCount() }.ok()?;
                 Some(Session {
+                    control: session,
                     meter,
                     peaks: vec![0.; channels as usize],
                 })
@@ -283,6 +340,7 @@ mod tests {
     fn a_silent_program_reads_as_silence() {
         let mut meters = Meters::open().unwrap();
         assert_eq!(meters.read(Some(std::process::id())), [0.; 2]);
+        assert_eq!(meters.listen(std::process::id()), None);
     }
 
     #[test]

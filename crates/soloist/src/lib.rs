@@ -4,6 +4,7 @@ mod archive;
 mod binary;
 mod daemon;
 mod desk;
+mod hush;
 mod pair;
 mod player;
 mod prefs;

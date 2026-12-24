@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{JoinHandle, Thread};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::audio::Meter;
 use crate::audition::Audition;
@@ -18,6 +18,8 @@ mod worker;
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 static STANDING: AtomicU8 = AtomicU8::new(Standing::Idle as u8);
+
+const FADED: Duration = Duration::from_millis(500);
 
 pub const SUPPORTED: bool = cfg!(windows);
 
@@ -71,6 +73,7 @@ struct State {
     process: AtomicU32,
     gain: AtomicU32,
     delay: AtomicU32,
+    caught: Mutex<Option<Instant>>,
     over: AtomicBool,
     thread: OnceLock<Thread>,
 }
@@ -96,6 +99,7 @@ impl Takeover {
             process: AtomicU32::new(0),
             gain: AtomicU32::new(gain.to_bits()),
             delay: AtomicU32::new(0),
+            caught: Mutex::new(None),
             over: AtomicBool::new(false),
             thread: OnceLock::new(),
         });
@@ -122,6 +126,11 @@ impl Takeover {
     pub fn delay(&self) -> Duration {
         Duration::from_millis(self.0.delay.load(Ordering::Relaxed).into())
     }
+
+    pub fn hears(&self) -> Option<bool> {
+        let caught = *self.0.caught.lock().unwrap_or_else(PoisonError::into_inner);
+        caught.map(|at| at.elapsed() < FADED)
+    }
 }
 
 #[cfg(windows)]
@@ -141,6 +150,10 @@ impl State {
     fn set_delay(&self, delay: Duration) {
         self.delay
             .store(delay.as_millis() as u32, Ordering::Relaxed);
+    }
+
+    fn set_caught(&self, at: Option<Instant>) {
+        *self.caught.lock().unwrap_or_else(PoisonError::into_inner) = at;
     }
 }
 
