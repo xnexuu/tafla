@@ -44,7 +44,7 @@ jobs:
           shared-key: package-windows
           save-if: "false"
       - name: machine
-        run: nproc; df -h | grep -E '^[A-Z]:' ; ls target/release/deps | wc -l
+        run: nproc; du -sh target 2>/dev/null || true; ls target/release 2>/dev/null || true
       - name: build
         run: cargo build --release --locked --package sonora --timings ${{ matrix.args }}
       - name: result
