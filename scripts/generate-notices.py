@@ -43,6 +43,9 @@ Symphonia decoders, `option-ext` and `priority-queue`. Symphonia is built from
 32-bit stereo streams. The others are used unmodified, and their source is
 available from the upstream repositories linked below and from <https://crates.io>.
 
+GPUI's Direct3D 11 renderer (Apache-2.0) is built from `third-party/gpui_renderer_d3d11`, modified
+to redraw only the part of a window that changed.
+
 Where a dependency offers a choice of licenses, Sonora relies on the permissive
 option: Apache-2.0 for `self_cell`, MPL-2.0 for `priority-queue`.
 

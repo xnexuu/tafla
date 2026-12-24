@@ -212,6 +212,10 @@ Run `cargo fmt` and `cargo clippy` inside `vendor/gpui` too. Once the fork's cha
 drop the `[patch]`, move both `rev`s to the merge commit and let `Cargo.lock` follow. A `[patch]`
 is never committed.
 
+One agreed exception is committed: `gpui_renderer_d3d11` is patched to
+`third-party/gpui_renderer_d3d11` so that Windows redraws only what changed. Its `README.md` says
+how to carry it to a new gpui `rev`.
+
 ## Code style
 
 - Every type and every function whose behaviour is not obvious from its name carries a `///`
