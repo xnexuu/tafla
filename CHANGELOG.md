@@ -82,6 +82,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The library's pages moved from a row of icons into the menu beside its sort button.
 - Turning on Spotify playback shows one clear step at a time.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
+- The 8D effect passes in front of you instead of through the middle of your head.
 
 ### Fixed
 
