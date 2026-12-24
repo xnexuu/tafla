@@ -60,10 +60,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pick your headphones, or accept the model Tafla recognises, and hear them corrected under
   every sound. The chosen model's correction is downloaded from AutoEq.
 - Crossfade or DJ-mix songs, set in settings or the player bar.
+- A card asks you to update when a version has a serious fault.
 
 ### Changed
 
 - Tafla looks for a new version every hour instead of every six.
+- On Windows, Tafla resting in the tray updates itself and stays in the tray.
 - Tafla works the graphics card less on Windows.
 - The full equalizer editor stays open until you hide it.
 - Plain lyrics you scroll yourself stay put until you press follow.
