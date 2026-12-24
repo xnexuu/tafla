@@ -87,6 +87,8 @@ impl SettingsWindow {
         }
         if let Destination::Settings(page) = *destination {
             self.settings.update(cx, |view, cx| view.select(page, cx));
+        } else {
+            self.settings.update(cx, |view, cx| view.step_aside(cx));
         }
         cx.notify();
     }

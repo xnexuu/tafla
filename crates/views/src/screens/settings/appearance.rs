@@ -25,6 +25,7 @@ use crate::shared::row_button::RowButton as _;
 const COMMUNITY_THEMES: &str = "https://sonorahq.org/themes";
 /// How large a pack's sample glyphs draw on its card.
 const SAMPLE: Pixels = px(14.);
+const PACK_COLUMNS: u16 = 3;
 const TYPEFACE_LIMIT: usize = 200;
 const TYPEFACE_LEAD: usize = 2;
 /// How many faces are previewed before a row has been measured.
@@ -40,9 +41,13 @@ impl SettingsView {
     pub(super) fn appearance_groups(&self) -> Vec<Group> {
         vec![
             Self::style_group(),
-            Group::new("settings-theme")
-                .cards(Slot::Theme)
-                .rows([Slot::Adaptive, Slot::CommunityThemes]),
+            Group::new("settings-theme").cards(Slot::Theme).rows([
+                Slot::AllThemes,
+                Slot::Accent,
+                Slot::Adaptive,
+                Slot::CoverStrength,
+                Slot::CommunityThemes,
+            ]),
             Group::new("settings-icons").cards(Slot::Icons),
             Group::new("settings-corners").cards(Slot::Corners),
             Group::new("settings-group-interface").rows([
@@ -385,9 +390,9 @@ impl SettingsView {
         let packs = icons::packs().collect::<Vec<_>>();
         let count = packs.len();
 
-        grid(count as u16, window, cx)
+        grid(PACK_COLUMNS, window, cx)
             .children(packs.into_iter().enumerate().map(|(place, pack)| {
-                OptionCard::new(pack.id)
+                let card = OptionCard::new(pack.id)
                     .choice(pack.title(), pack.id == current.id, place, count)
                     .thumb_height(theme.metrics.list_row * 1.1)
                     .thumb(centred(samples(pack, theme.foreground)))
@@ -397,7 +402,11 @@ impl SettingsView {
                         this.settings
                             .update(cx, |settings, cx| settings.set_icons(pack.id, cx));
                         cx.notify();
-                    }))
+                    }));
+                self.reachable(&format!("icon-pack:{}", pack.id), card, window, cx)
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
             }))
             .into_any_element()
     }

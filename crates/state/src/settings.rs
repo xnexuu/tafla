@@ -2152,6 +2152,10 @@ impl AppSettings {
         self.preview.is_some() || self.theme_variant().is_some()
     }
 
+    pub fn previews_theme(&self) -> bool {
+        self.preview.is_some()
+    }
+
     pub fn accent(&self) -> Option<Hsla> {
         ui::read_hex(&self.values.appearance.accent)
     }
@@ -2563,7 +2567,9 @@ impl AppSettings {
     }
 
     pub fn theme_file(&self, id: &str) -> PathBuf {
-        themes_path(&self.path).join(format!("{id}.json"))
+        let file = format!("{id}.json");
+        file.split('/')
+            .fold(themes_path(&self.path), |path, part| path.join(part))
     }
 
     /// Creates and returns the folder that holds custom themes.

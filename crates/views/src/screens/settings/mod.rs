@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui::accesskit::Role;
@@ -19,9 +19,9 @@ use state::{
 };
 use ui::FocusAfterFrame as _;
 use ui::{
-    Activate, ActiveTheme as _, Card, Cascade, Deck, Dismiss, Dropdown, Input, Label, Lazy,
-    Popovers, Room, Scrollbar, ScrubberState, SelectNext, SelectPrevious, Spin, Submit, Unfold,
-    Vacancy, ease_out_quad, paced, snapped,
+    Activate, ActiveTheme as _, Card, Cascade, ColorPicked, ColorPicker, Deck, Dismiss, Dropdown,
+    Input, Label, Lazy, Popovers, Room, Scrollbar, ScrubberState, Seed, SelectNext, SelectPrevious,
+    Spin, Submit, Unfold, Vacancy, ease_out_quad, paced, snapped,
 };
 
 use crate::chrome::OutputPicker;
@@ -31,10 +31,12 @@ use crate::shared::popups::{Credentials, SearchPopup};
 use crate::shared::text;
 
 mod about;
+mod accent;
 mod accounts;
 mod appearance;
 mod connect;
 mod discord;
+mod gallery;
 mod general;
 mod header;
 mod keybinds;
@@ -51,6 +53,7 @@ mod sound;
 mod stations;
 mod storage;
 mod style;
+mod theme_editor;
 mod themes;
 mod window;
 
@@ -97,8 +100,16 @@ enum Slot {
     Stations,
     Style,
     Theme,
+    AllThemes,
+    Accent,
     Adaptive,
+    CoverStrength,
     CommunityThemes,
+    ThemeDraft,
+    ThemeTools,
+    ThemeGallery,
+    ThemeFolder,
+    OwnTheme,
     Icons,
     Corners,
     /// How large the whole interface draws, as a stepper of percents.
@@ -214,6 +225,7 @@ impl Slot {
             self,
             Self::BackgroundImage
                 | Self::Opacity
+                | Self::CoverStrength
                 | Self::PlayerBarIsland
                 | Self::PlayerBarIslandPage
                 | Self::PlayerBarTransparent
@@ -333,7 +345,16 @@ pub struct SettingsView {
     /// The theme family whose variant menu opened last, which owns that menu's popover.
     theme_variants: Option<String>,
     /// The user's theme family waiting for the user to confirm its deletion.
-    deleting_theme: Option<String>,
+    deleting_theme: Option<themes::Doomed>,
+    shade: gallery::Shade,
+    accent_open: bool,
+    accent_picker: Entity<ColorPicker>,
+    draft: Option<theme_editor::Draft>,
+    seed: Option<Seed>,
+    seed_picker: Entity<ColorPicker>,
+    theme_name: Entity<Input>,
+    stops: RefCell<HashMap<SharedString, FocusHandle>>,
+    followed: RefCell<Option<String>>,
     /// The fields of a sign-in to a server of the user's own.
     credentials: Credentials,
     credentials_for: Option<&'static str>,
@@ -537,6 +558,29 @@ impl SettingsView {
         // half-typed address
         cx.observe(&cover_server, |_, _, cx| cx.notify()).detach();
 
+        let ink = cx.theme().primary;
+        let accent_picker = cx.new(|cx| ColorPicker::new("accent-picker", ink, cx));
+        cx.subscribe(&accent_picker, |this, _, picked: &ColorPicked, cx| {
+            this.wear_accent(Some(picked.0), false, cx);
+        })
+        .detach();
+        let seed_picker = cx.new(|cx| ColorPicker::new("theme-picker", ink, cx));
+        cx.subscribe(&seed_picker, |this, _, picked: &ColorPicked, cx| {
+            this.paint_seed(picked.0, cx);
+        })
+        .detach();
+        let theme_name = cx.new(|cx| {
+            Input::new("theme-name-hint", cx)
+                .name("theme-name")
+                .compact()
+                .reachable()
+        });
+        cx.observe(&theme_name, |this, input, cx| {
+            let name = input.read(cx).text().to_owned();
+            this.rename_draft(name, cx);
+        })
+        .detach();
+
         let popovers = Popovers::default();
         let output_picker = cx.new(|cx| OutputPicker::new(outputs.clone(), popovers.clone(), cx));
         let previews = preview::Previews::new(cx);
@@ -579,6 +623,15 @@ impl SettingsView {
             popovers,
             theme_variants: None,
             deleting_theme: None,
+            shade: gallery::Shade::default(),
+            accent_open: false,
+            accent_picker,
+            draft: None,
+            seed: None,
+            seed_picker,
+            theme_name,
+            stops: RefCell::default(),
+            followed: RefCell::default(),
             credentials: Credentials::new(cx),
             credentials_for: None,
             editing_credentials: false,
@@ -650,10 +703,14 @@ impl SettingsView {
     /// down, and a route to the page already on show keeps the tab where it was scrolled. A
     /// drill-in going back to its tab returns to where the tab was scrolled when it opened.
     pub(crate) fn select(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        let between = |inner: SettingsPage, outer: SettingsPage| {
+            inner.parent() == Some(outer) && outer.parent().is_some()
+        };
+        let deeper = between(page, self.page) || between(self.page, page);
         if self.page != page {
-            let back = self
-                .drilled_from
-                .take()
+            let back = (!deeper)
+                .then(|| self.drilled_from.take())
+                .flatten()
                 .filter(|(from, _)| {
                     self.page.parent().is_some()
                         && (page == *from || self.page.parent() == Some(page))
@@ -706,7 +763,15 @@ impl SettingsView {
         if !std::mem::take(&mut self.keep_search) {
             self.clear_search(cx);
         }
+        match page {
+            SettingsPage::ThemeEditor => self.resume_draft(cx),
+            _ => self.suspend_draft(cx),
+        }
         cx.notify();
+    }
+
+    pub(crate) fn step_aside(&mut self, cx: &mut Context<Self>) {
+        self.suspend_draft(cx);
     }
 
     /// Tells the previews whether settings are open, so a new opening picks a new track and a
@@ -716,6 +781,7 @@ impl SettingsView {
             true => self.previews.opened(),
             false => {
                 self.previews.closed();
+                self.suspend_draft(cx);
                 self.stop_recording(cx);
             }
         }
@@ -922,6 +988,8 @@ impl SettingsView {
             SettingsPage::MusicFolders => self.music_folders_groups(),
             SettingsPage::RadioStations => self.radio_stations_groups(),
             SettingsPage::Accounts => self.accounts_page_groups(cx),
+            SettingsPage::Themes => self.themes_groups(),
+            SettingsPage::ThemeEditor => self.theme_editor_groups(),
         }
     }
 
@@ -1066,7 +1134,12 @@ impl SettingsView {
     /// of searches.
     fn slot_meta(&self, slot: Slot, cx: &App) -> Option<(SharedString, SharedString)> {
         let meta = match slot {
-            Slot::Folders | Slot::Stations | Slot::AccountsLink => return None,
+            Slot::Folders
+            | Slot::Stations
+            | Slot::AccountsLink
+            | Slot::ThemeDraft
+            | Slot::ThemeGallery
+            | Slot::OwnTheme => return None,
             Slot::Startup => (t!("settings-startup"), t!("settings-startup-detail")),
             Slot::LaunchAtLogin => (
                 t!("settings-launch-at-login"),
@@ -1112,7 +1185,18 @@ impl SettingsView {
             Slot::SubsonicLibrary => (t!("settings-subsonic-library"), SharedString::default()),
             Slot::Style => (t!("settings-style"), t!("settings-style-detail")),
             Slot::Theme => (t!("settings-theme"), t!("settings-theme-detail")),
+            Slot::AllThemes => (t!("settings-all-themes"), t!("settings-all-themes-detail")),
+            Slot::Accent => (t!("settings-accent"), t!("settings-accent-detail")),
             Slot::Adaptive => (t!("settings-adaptive"), t!("settings-adaptive-detail")),
+            Slot::CoverStrength => (
+                t!("settings-cover-strength"),
+                t!("settings-cover-strength-detail"),
+            ),
+            Slot::ThemeTools => (t!("settings-own-theme"), t!("settings-own-theme-detail")),
+            Slot::ThemeFolder => (
+                t!("settings-theme-folder"),
+                t!("settings-theme-folder-detail"),
+            ),
             Slot::CommunityThemes => (
                 t!("settings-theme-explore"),
                 t!("settings-theme-explore-detail"),
@@ -1449,6 +1533,14 @@ impl SettingsView {
             Slot::RadioLink => self.radio_link_row(cx),
             Slot::Stations => self.stations(cx),
             Slot::Style | Slot::Theme | Slot::Icons | Slot::Corners => div().into_any_element(),
+            Slot::ThemeGallery => div().into_any_element(),
+            Slot::AllThemes => self.all_themes_row(window, cx),
+            Slot::Accent => self.accent_row(window, cx),
+            Slot::CoverStrength => self.cover_strength_row(cx),
+            Slot::ThemeDraft => self.theme_draft_row(window, cx),
+            Slot::ThemeTools => self.theme_tools_row(window, cx),
+            Slot::ThemeFolder => self.theme_folder_row(window, cx),
+            Slot::OwnTheme => self.theme_editor(window, cx),
             Slot::Adaptive => self.adaptive_row(cx),
             Slot::CommunityThemes => self.community_themes_row(cx),
             Slot::Ambient => self.ambient_row(cx),
@@ -1544,6 +1636,7 @@ impl SettingsView {
             Slot::Scrobbles => self.scrobble_cards(window, cx),
             Slot::Style => self.style_cards(window, cx),
             Slot::Theme => self.theme_cards(cx),
+            Slot::ThemeGallery => self.theme_gallery(window, cx),
             Slot::Icons => self.icon_cards(window, cx),
             Slot::Corners => self.corner_cards(window, cx),
             Slot::PlayerBarLayout => self.player_bar_cards(window, cx),

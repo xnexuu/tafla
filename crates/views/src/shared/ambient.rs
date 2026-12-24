@@ -22,7 +22,7 @@ use std::time::Instant;
 use gpui::prelude::*;
 use gpui::{App, Context, EventEmitter, Hsla, Pixels, Render, Rgba, Task, Window, div, px};
 use state::{PlaybackState, Sonora};
-use ui::{ActiveTheme as _, CoverPalette, Theme};
+use ui::{ActiveTheme as _, CoverPalette, CoverStrength, Theme};
 
 use crate::shared::adaptive;
 
@@ -68,11 +68,30 @@ const WASH_TICKS: u32 = 4;
 /// counts as done.
 const SETTLED: f32 = 1. / 255.;
 
+#[derive(Clone, Copy)]
 struct Mood {
     veil: f32,
     saturation: f32,
     red: f32,
     least: f32,
+}
+
+impl Mood {
+    fn swayed(self, strength: CoverStrength) -> Self {
+        match strength {
+            CoverStrength::Subtle => Self {
+                veil: self.veil + (1. - self.veil) * 0.5,
+                ..self
+            },
+            CoverStrength::Regular => self,
+            CoverStrength::Strong => Self {
+                veil: self.veil * 0.4,
+                saturation: self.saturation * 1.35,
+                red: self.red * 1.35,
+                ..self
+            },
+        }
+    }
 }
 
 pub(crate) struct Ambient {
@@ -207,11 +226,7 @@ impl Ambient {
                 .map(|color| veiled(color, Hsla::black(), &VIVID));
         }
 
-        let owned = Sonora::global(cx)
-            .settings
-            .read(cx)
-            .theme_variant()
-            .is_some();
+        let owned = Sonora::global(cx).settings.read(cx).wears_own_colours();
         let (colors, stage) = match owned {
             true => (house(theme), page),
             false => {
@@ -223,7 +238,11 @@ impl Ambient {
             true => &CALM,
             false => &CALM_LIGHT,
         };
-        layered(colors, stage).map(|color| readable(veiled(color, page, mood), page, theme))
+        let mood = match owned {
+            true => *mood,
+            false => mood.swayed(Sonora::global(cx).settings.read(cx).cover_strength()),
+        };
+        layered(colors, stage).map(|color| readable(veiled(color, page, &mood), page, theme))
     }
 
     fn calm(&self, cx: &App) -> bool {
@@ -617,6 +636,45 @@ mod tests {
         }
         assert!(colors[1].l > colors[0].l, "highlight lifts");
         assert!(colors[3].l < colors[0].l, "shadow sinks");
+    }
+
+    #[test]
+    fn a_strong_cover_shows_more_and_text_still_reads() {
+        for theme in [tinted(0.6), {
+            let mut light = tinted(0.6);
+            let paper = Theme::light();
+            light.background = paper.background;
+            light.foreground = paper.foreground;
+            light
+        }] {
+            let page = theme.background;
+            let mood = match theme.is_dark() {
+                true => CALM,
+                false => CALM_LIGHT,
+            };
+            let painted = |strength| {
+                let color = Ambient::colors(&theme)[0];
+                readable(veiled(color, page, &mood.swayed(strength)), page, &theme)
+            };
+            let [subtle, regular, strong] = CoverStrength::ALL.map(painted);
+            let away = |color: Hsla| {
+                let (color, page) = (Rgba::from(color), Rgba::from(page));
+                (color.r - page.r).abs() + (color.g - page.g).abs() + (color.b - page.b).abs()
+            };
+            assert!(away(subtle) < away(regular));
+            assert!(away(regular) <= away(strong));
+            for color in [subtle, regular, strong] {
+                assert!(ui::contrast(theme.foreground, color) >= READABLE);
+            }
+            assert_eq!(
+                regular,
+                readable(
+                    veiled(Ambient::colors(&theme)[0], page, &mood),
+                    page,
+                    &theme
+                )
+            );
+        }
     }
 
     #[test]

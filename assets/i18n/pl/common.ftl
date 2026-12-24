@@ -290,6 +290,13 @@ count-stations =
         [many] { $count } stacji
        *[other] { $count } stacji
     }
+count-themes =
+    { $count ->
+        [one] { $count } motyw
+        [few] { $count } motywy
+        [many] { $count } motywów
+       *[other] { $count } motywu
+    }
 count-playlists =
     { $count ->
         [one] { $count } playlista

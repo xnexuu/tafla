@@ -9,7 +9,7 @@ use input::{
 };
 use music::TrackId;
 use music::features::Playcounts;
-use router::{Destination, LibraryTab, NavigationEvent, back, forward, navigate};
+use router::{Destination, LibraryTab, NavigationEvent, SettingsPage, back, forward, navigate};
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
     Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
@@ -814,6 +814,9 @@ impl Root {
             && matches!(
                 router::trail(cx).read(cx).current(),
                 Destination::Statistics
+                    | Destination::Settings(
+                        SettingsPage::Appearance | SettingsPage::Themes | SettingsPage::ThemeEditor
+                    )
             )
     }
 

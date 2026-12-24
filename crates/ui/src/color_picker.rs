@@ -384,4 +384,41 @@ mod tests {
         assert_eq!(heard.borrow().len(), 3, "a set colour is not a picked one");
         hex.read_with(cx, |hex, _| assert_eq!(hex.text(), "#ffffff"));
     }
+
+    #[gpui::test]
+    fn the_arrow_keys_move_the_focused_slider(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Theme::dark()));
+        let (picker, cx) =
+            cx.add_window_view(|_, cx| ColorPicker::new("test", hsla(0.5, 0.5, 0.5, 1.), cx));
+        let heard = Rc::new(RefCell::new(0));
+        let count = heard.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&picker, move |_, _: &ColorPicked, _| {
+                *count.borrow_mut() += 1
+            })
+            .detach();
+        });
+        let lightness = picker.read_with(cx, |picker, _| picker.stops[2].clone());
+        cx.update(|window, cx| {
+            window.focus(&lightness, cx);
+            window.refresh();
+        });
+        cx.run_until_parked();
+
+        cx.dispatch_action(SelectRight);
+        picker.read_with(cx, |picker, _| {
+            assert!((picker.color().l - 0.5 - STEP).abs() < 1e-4);
+            assert_eq!(picker.color().h, 0.5);
+        });
+        cx.dispatch_action(SelectLast);
+        cx.run_until_parked();
+        picker.read_with(cx, |picker, cx| {
+            assert_eq!(picker.color().l, 1.);
+            assert_eq!(picker.hex().read(cx).text(), "#ffffff");
+        });
+        cx.dispatch_action(SelectLast);
+        assert_eq!(*heard.borrow(), 2, "standing at the end tells nothing");
+        cx.dispatch_action(SelectFirst);
+        picker.read_with(cx, |picker, _| assert_eq!(picker.color().h, 0.5));
+    }
 }

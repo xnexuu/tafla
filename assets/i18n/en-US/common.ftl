@@ -281,6 +281,11 @@ count-stations =
         [one] { $count } station
        *[other] { $count } stations
     }
+count-themes =
+    { $count ->
+        [one] { $count } theme
+       *[other] { $count } themes
+    }
 count-playlists =
     { $count ->
         [one] { $count } playlist

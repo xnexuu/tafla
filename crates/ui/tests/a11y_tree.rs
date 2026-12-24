@@ -40,9 +40,9 @@ use gpui::{
     div, px,
 };
 use ui::{
-    BarChart, BarColumn, Button, Card, Checkbox, DraggedPin, Field, Form, Glowing as _, Hint,
-    Input, Label, OptionCard, OtpInput, Pin, PinKind, Pinnable as _, Radio, RangeScrubber,
-    RangeState, Scrubber, ScrubberState, Spot, Theme, Toast,
+    BarChart, BarColumn, Button, Card, Checkbox, ColorPicker, DraggedPin, Field, Form,
+    Glowing as _, Hint, Input, Label, OptionCard, OtpInput, Pin, PinKind, Pinnable as _, Radio,
+    RangeScrubber, RangeState, Scrubber, ScrubberState, Spot, Swatch, Theme, Toast,
 };
 
 /// Formats what the frame builder would put in the tree for `element`.
@@ -1021,5 +1021,42 @@ async fn disabled_button_reads_its_reason_as_description(cx: &mut TestAppContext
             .iter()
             .any(|line| line.contains("description=Some(\"Waiting until the Session moves on\")")),
         "a button turned off drops its reason, so why it is off goes unheard: {lines:?}"
+    );
+}
+
+#[gpui::test]
+async fn swatch_reads_as_a_named_choice(cx: &mut TestAppContext) {
+    let lines = open_probe(cx, |window, cx| {
+        let element = Swatch::new("coral", gpui::red(), "Coral")
+            .chosen(true)
+            .on_click(|_, _, _| {})
+            .render(window, cx)
+            .into_element();
+        snapshot("swatch", &element)
+    });
+    let lines = rendered(&lines, "swatch");
+    assert!(
+        lines.iter().any(|line| line.contains("role=RadioButton")
+            && line.contains("name=Some(\"Coral\")")
+            && line.contains("click=true")
+            && line.contains("toggled=Some(True)")),
+        "swatch does not read as a chosen option: {lines:?}"
+    );
+}
+
+#[gpui::test]
+async fn colour_picker_reads_as_a_named_group(cx: &mut TestAppContext) {
+    let lines = open_probe(cx, |window, cx| {
+        let picker = cx.new(|cx| ColorPicker::new("picker", gpui::red(), cx));
+        picker.update(cx, |picker, cx| {
+            snapshot("colour-picker", &picker.render(window, cx).into_element())
+        })
+    });
+    let lines = rendered(&lines, "colour-picker");
+    assert!(
+        lines.iter().any(
+            |line| line.contains("role=Group") && line.contains("name=Some(\"Colour picker\")")
+        ),
+        "colour picker is announced without a name: {lines:?}"
     );
 }
