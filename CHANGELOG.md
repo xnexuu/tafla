@@ -93,6 +93,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Friend activity follows a change of song within seconds.
 - Friend activity shows everyone you follow with what they play now, not just a few.
 - Spotify works again after a long sleep without a restart.
+- A Spotify song that gets stuck recovers by itself.
+- Skipping quickly through Spotify songs asks only for the last one.
 - Lyrics are found for songs whose titles carry featured artists or version tags.
 - Lyrics from LRCLIB no longer go missing when a file leaves a list empty.
 - Sessions connects again when its server goes silent.

@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
 use std::time::Duration;
 use std::{fmt, io};
 
@@ -14,7 +14,7 @@ use ring::{
     signature,
 };
 use shannon::Shannon;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -46,6 +46,13 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const PRODUCT_WAIT: Duration = Duration::from_secs(5);
 const KEY_CACHE: usize = 128;
+const KEY_GAP: Duration = Duration::from_millis(200);
+const KEY_WAITS: [Duration; 3] = [
+    Duration::from_secs(3),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+];
+const LINE_PATIENCE: Duration = Duration::from_secs(30);
 
 const PROTOCOL_VERSION: u64 = 124200290;
 const MAX_EXCHANGE: usize = 64 * 1024;
@@ -87,6 +94,54 @@ pub struct AudioKeys {
     session: Arc<Session>,
     device_id: String,
     connection: Mutex<Option<AccessPoint>>,
+    pace: SharedPace,
+}
+
+type SharedPace = Arc<SyncMutex<Pace>>;
+
+#[derive(Default)]
+struct Pace {
+    asked: Option<Instant>,
+    refusals: usize,
+    held: Option<Instant>,
+}
+
+impl Pace {
+    fn ready(&self, now: Instant) -> Instant {
+        let gap = self.asked.map(|asked| asked + KEY_GAP);
+        [gap, self.held]
+            .into_iter()
+            .flatten()
+            .fold(now, |ready, at| ready.max(at))
+    }
+
+    fn ask(&mut self, now: Instant) {
+        self.asked = Some(now);
+    }
+
+    fn answer(&mut self, result: &Result<[u8; 16]>, now: Instant) {
+        match result {
+            Ok(_) => {
+                self.refusals = 0;
+                self.held = None;
+            }
+            Err(error) if error.downcast_ref() == Some(&AudioKeyError::Throttled) => {
+                let wait = KEY_WAITS[self.refusals.min(KEY_WAITS.len() - 1)];
+                self.refusals += 1;
+                self.held = Some(now + wait);
+                log::info!(
+                    "spotify: the next audio key waits {}s after {} refusals",
+                    wait.as_secs(),
+                    self.refusals
+                );
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+fn paced(pace: &SharedPace) -> std::sync::MutexGuard<'_, Pace> {
+    pace.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl AudioKeys {
@@ -96,6 +151,7 @@ impl AudioKeys {
             session,
             device_id,
             connection: Mutex::default(),
+            pace: SharedPace::default(),
         }
     }
 
@@ -110,7 +166,13 @@ impl AudioKeys {
                 let addresses = session.access_points().await?;
                 let point = session
                     .authorized(refused, |token| {
-                        AccessPoint::connect(addresses, token, session.username(), &self.device_id)
+                        AccessPoint::connect(
+                            addresses,
+                            token,
+                            session.username(),
+                            &self.device_id,
+                            self.pace.clone(),
+                        )
                     })
                     .await?;
                 held.insert(point).clone()
@@ -133,7 +195,12 @@ struct Inner {
 struct Request {
     media: MediaKey,
     reply: oneshot::Sender<Result<[u8; 16]>>,
-    deadline: Instant,
+}
+
+struct Asked {
+    sequence: u32,
+    request: Request,
+    until: Instant,
 }
 
 /// Spotify's rejection of an access-point login or audio-key request.
@@ -141,6 +208,7 @@ struct Request {
 pub enum AudioKeyError {
     Denied,
     Throttled,
+    Withheld,
     Premium,
     Region,
     Credentials,
@@ -153,6 +221,7 @@ impl fmt::Display for AudioKeyError {
         f.write_str(match self {
             Self::Denied => "Spotify denied the audio key",
             Self::Throttled => "Spotify throttled the audio-key request",
+            Self::Withheld => "Spotify gave no audio key for this track",
             Self::Premium => "Spotify requires a premium account",
             Self::Region => "Spotify restricted access in this region",
             Self::Credentials => "Spotify rejected the access-point credentials",
@@ -170,6 +239,7 @@ impl AccessPoint {
         token: String,
         username: &str,
         device: &str,
+        pace: SharedPace,
     ) -> Result<Self> {
         let (socket, canonical) = open_session(addresses, &token, device).await?;
         if !canonical.eq_ignore_ascii_case(username) {
@@ -178,7 +248,7 @@ impl AccessPoint {
         let (write, read) = mpsc::channel(32);
         let (account, mut latest) = watch::channel(None);
         let task = tokio::spawn(async move {
-            if let Err(error) = serve(socket, read, account).await {
+            if let Err(error) = serve(socket, read, account, pace).await {
                 log::debug!("spotify: access point closed: {error:#}");
             }
         });
@@ -204,14 +274,12 @@ impl AccessPoint {
             return Err(AudioKeyError::Premium.into());
         }
         let (send, reply) = oneshot::channel();
-        let deadline = Instant::now() + KEY_TIMEOUT;
-        timeout_at(deadline, async {
+        timeout(LINE_PATIENCE, async {
             self.0
                 .requests
                 .send(Request {
                     media: (track, file),
                     reply: send,
-                    deadline,
                 })
                 .await
                 .map_err(|_| anyhow::anyhow!("Spotify access point closed"))?;
@@ -349,19 +417,24 @@ fn failure(code: ErrorCode) -> anyhow::Error {
     problem.into()
 }
 
-async fn serve(
-    mut socket: Socket,
+async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
+    mut socket: Socket<S>,
     mut requests: mpsc::Receiver<Request>,
     account: watch::Sender<Option<bool>>,
+    pace: SharedPace,
 ) -> Result<()> {
     let mut cache = HashMap::new();
     let mut next = 0_u32;
-    let mut pending: Option<(u32, Request)> = None;
+    let mut pending: Option<Asked> = None;
+    let mut line: VecDeque<Request> = VecDeque::new();
     let idle = tokio::time::sleep(IDLE_TIMEOUT);
     tokio::pin!(idle);
 
     loop {
-        let expiry = pending.as_ref().map(|(_, request)| request.deadline);
+        let expiry = pending.as_ref().map(|asked| asked.until);
+        line.retain(|request| !request.reply.is_closed());
+        let turn =
+            (pending.is_none() && !line.is_empty()).then(|| paced(&pace).ready(Instant::now()));
         tokio::select! {
             frame = socket.next() => {
                 let (command, body) = frame.context("Spotify closed the access point")??;
@@ -378,10 +451,10 @@ async fn serve(
                     }
                     KEY | KEY_FAILED => {
                         let Some(sequence) = body.get(..4).and_then(|bytes| bytes.try_into().ok()).map(u32::from_be_bytes) else { continue };
-                        if pending.as_ref().is_none_or(|(expected, _)| *expected != sequence) {
+                        if pending.as_ref().is_none_or(|asked| asked.sequence != sequence) {
                             continue;
                         }
-                        let (_, request) = pending.take().expect("matching pending audio key");
+                        let Asked { request, .. } = pending.take().expect("matching pending audio key");
                         let result = match command {
                             KEY => body.get(4..20).and_then(|key| <[u8; 16]>::try_from(key).ok())
                                 .context("Spotify returned an invalid audio key"),
@@ -390,10 +463,12 @@ async fn serve(
                                 log::debug!("spotify: the access point refused an audio key with code {code:?}");
                                 match code {
                                     Some(1) => Err(AudioKeyError::Denied.into()),
-                                    _ => Err(AudioKeyError::Throttled.into()),
+                                    Some(2) => Err(AudioKeyError::Throttled.into()),
+                                    _ => Err(AudioKeyError::Withheld.into()),
                                 }
                             }
                         };
+                        paced(&pace).answer(&result, Instant::now());
                         if let Ok(key) = &result {
                             if cache.len() >= KEY_CACHE {
                                 cache.clear();
@@ -405,9 +480,9 @@ async fn serve(
                     _ => {}
                 }
             }
-            request = requests.recv(), if pending.is_none() => {
+            request = requests.recv() => {
                 let Some(request) = request else { return Ok(()) };
-                if request.reply.is_closed() || Instant::now() >= request.deadline {
+                if request.reply.is_closed() {
                     continue;
                 }
                 if *account.borrow() == Some(false) {
@@ -418,15 +493,32 @@ async fn serve(
                     let _ = request.reply.send(Ok(*key));
                     continue;
                 }
+                line.push_back(request);
+            }
+            () = async {
+                if let Some(turn) = turn {
+                    tokio::time::sleep_until(turn).await;
+                }
+            }, if turn.is_some() => {
+                let Some(request) = line.pop_front() else { continue };
+                if request.reply.is_closed() {
+                    continue;
+                }
                 let (track, file) = request.media;
+                let until = Instant::now() + KEY_TIMEOUT;
                 let mut body = Vec::with_capacity(42);
                 body.extend_from_slice(&file);
                 body.extend_from_slice(&track);
                 body.extend_from_slice(&next.to_be_bytes());
                 body.extend_from_slice(&[0; 2]);
                 log::debug!("spotify: asking the access point for an audio key");
-                write_packet(&mut socket, (REQUEST_KEY, body), Some(request.deadline)).await?;
-                pending = Some((next, request));
+                paced(&pace).ask(Instant::now());
+                write_packet(&mut socket, (REQUEST_KEY, body), Some(until)).await?;
+                pending = Some(Asked {
+                    sequence: next,
+                    request,
+                    until,
+                });
                 next = next.wrapping_add(1);
             }
             () = async {
@@ -434,7 +526,7 @@ async fn serve(
                     tokio::time::sleep_until(expiry).await;
                 }
             }, if expiry.is_some() => {
-                if let Some((_, request)) = pending.take() {
+                if let Some(Asked { request, .. }) = pending.take() {
                     let _ = request.reply.send(Err(anyhow::anyhow!("Spotify audio-key request timed out")));
                 }
             }
@@ -444,8 +536,8 @@ async fn serve(
 }
 
 /// A stalled write invalidates the connection so a later key request can reconnect.
-async fn write_packet(
-    socket: &mut Socket,
+async fn write_packet<S: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut Socket<S>,
     packet: (u8, Vec<u8>),
     deadline: Option<Instant>,
 ) -> Result<()> {
@@ -495,7 +587,7 @@ struct Codec {
     body: Option<(u8, usize)>,
 }
 
-type Socket = Framed<TcpStream, Codec>;
+type Socket<S = TcpStream> = Framed<S, Codec>;
 
 /// Authenticates the access point before creating the encrypted packet transport.
 async fn handshake(mut tcp: TcpStream) -> Result<Socket> {
@@ -669,5 +761,100 @@ fn platform() -> Platform {
         (_, "x86_64") => Platform::LinuxX86_64,
         (_, "arm" | "aarch64") => Platform::LinuxArm,
         _ => Platform::LinuxX86,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn waits(pace: &Pace, now: Instant) -> u128 {
+        (pace.ready(now) - now).as_millis()
+    }
+
+    #[test]
+    fn keys_are_asked_for_with_a_gap_and_growing_waits_after_the_limit() {
+        let mut pace = Pace::default();
+        let now = Instant::now();
+        let refused = |error: AudioKeyError| Err(anyhow::Error::from(error));
+        assert_eq!(waits(&pace, now), 0);
+        pace.ask(now);
+        assert_eq!(waits(&pace, now), 200);
+        for wait in [3_000, 5_000, 10_000, 10_000] {
+            pace.answer(&refused(AudioKeyError::Throttled), now);
+            assert_eq!(waits(&pace, now), wait);
+        }
+        pace.answer(&Ok([0; 16]), now);
+        assert_eq!(waits(&pace, now), 200);
+        for error in [AudioKeyError::Denied, AudioKeyError::Withheld] {
+            pace.answer(&refused(error), now);
+            assert_eq!(waits(&pace, now), 200);
+        }
+        pace.answer(&refused(AudioKeyError::Throttled), now);
+        assert_eq!(waits(&pace, now), 3_000);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_key_at_a_time_reaches_the_access_point() {
+        let (near, far) = tokio::io::duplex(1 << 16);
+        let codec = |tx: u8, rx: u8| Codec {
+            tx: Shannon::new(&[tx; 32]),
+            rx: Shannon::new(&[rx; 32]),
+            sent: 0,
+            received: 0,
+            body: None,
+        };
+        let (requests, asked) = mpsc::channel(32);
+        let (account, _) = watch::channel(Some(true));
+        let served = tokio::spawn(serve(
+            Framed::new(near, codec(1, 2)),
+            asked,
+            account,
+            SharedPace::default(),
+        ));
+        let mut remote = Framed::new(far, codec(2, 1));
+        let begun = Instant::now();
+        let mut replies = Vec::new();
+        for file in 0..4 {
+            let (reply, answer) = oneshot::channel();
+            let media = ([0; 16], [file; 20]);
+            requests.send(Request { media, reply }).await.unwrap();
+            replies.push(answer);
+        }
+        drop(replies.remove(1));
+        let mut seen = Vec::new();
+        for (command, code) in [(KEY_FAILED, Some(2u16)), (KEY_FAILED, Some(1)), (KEY, None)] {
+            let (kind, body) = remote.next().await.unwrap().unwrap();
+            assert_eq!(kind, REQUEST_KEY);
+            seen.push((body[0], begun.elapsed().as_millis()));
+            let mut answer = body[36..40].to_vec();
+            match code {
+                Some(code) => answer.extend_from_slice(&code.to_be_bytes()),
+                None => answer.extend_from_slice(&[7; 16]),
+            }
+            remote.send((command, answer)).await.unwrap();
+        }
+        let mut told = Vec::new();
+        for reply in replies {
+            told.push(
+                reply
+                    .await
+                    .unwrap()
+                    .map_err(|error| *error.downcast_ref::<AudioKeyError>().unwrap()),
+            );
+        }
+        assert_eq!(
+            told,
+            [
+                Err(AudioKeyError::Throttled),
+                Err(AudioKeyError::Denied),
+                Ok([7; 16])
+            ]
+        );
+        let files: Vec<u8> = seen.iter().map(|(file, _)| *file).collect();
+        assert_eq!(files, [0, 2, 3], "a skipped song still asked");
+        assert!((3_000..3_100).contains(&seen[1].1), "{seen:?}");
+        assert!((3_200..3_300).contains(&seen[2].1), "{seen:?}");
+        served.abort();
     }
 }

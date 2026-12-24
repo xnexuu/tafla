@@ -7621,6 +7621,7 @@ dependencies = [
  "objc2-io-kit",
  "reqwest 0.13.5",
  "rusqlite",
+ "rustls",
  "scrobble",
  "serde",
  "serde_json",

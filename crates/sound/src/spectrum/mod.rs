@@ -14,7 +14,7 @@ use feed::{Feed, Heard, Listener};
 
 pub(crate) use analyzer::Probe;
 pub use analyzer::{Analyzer, Level, Watch};
-pub use loudness::Loudness;
+pub use loudness::{Loudness, Outlet};
 
 mod analyzer;
 mod feed;

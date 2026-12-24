@@ -15,7 +15,9 @@ use music::connect::{
     Start, UPCOMING_QUEUE_LIMIT,
 };
 use music::takeover::Takeover;
-use music::{PlaybackEvent, TrackId, Unplayable};
+use music::{Outlet, PlaybackEvent, Quality, TrackId, Unplayable};
+
+use super::still::{Tally, Watch, Word, console};
 
 /// How close to its end a song counts as played out rather than left by someone.
 const END_SLACK: Duration = Duration::from_secs(2);
@@ -43,6 +45,9 @@ const EDIT_SETTLE: Duration = Duration::from_secs(1);
 /// How long a Connect start Spotify took may go without Soloist playing anything before the
 /// song is asked for by its uri instead.
 const START_PATIENCE: Duration = Duration::from_secs(8);
+
+const HURRY: Duration = Duration::from_secs(5);
+const HURRY_SETTLE: Duration = Duration::from_secs(2);
 
 const TRACK_PREFIX: &str = "spotify:track:";
 
@@ -197,6 +202,20 @@ pub(crate) struct Desk {
     /// Set when Soloist stopped as soon as Spotify started a song through Connect, which an
     /// earlier build may not do. The caller takes it.
     pub(crate) stalled: bool,
+    watch: Watch,
+    tally: Tally,
+    declared: bool,
+    halted: bool,
+    asking: bool,
+    mute: bool,
+    pub(crate) suspicion: Option<Suspicion>,
+    turned_down: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Suspicion {
+    epoch: u64,
+    position: Duration,
 }
 
 /// A command waiting for Soloist's answer.
@@ -362,7 +381,174 @@ impl Desk {
             suspect: None,
             stops: Vec::new(),
             stalled: false,
+            watch: Watch::new(),
+            tally: Tally::default(),
+            declared: false,
+            halted: false,
+            asking: false,
+            mute: false,
+            suspicion: None,
+            turned_down: false,
         }
+    }
+
+    fn hurried(&self, now: Instant) -> bool {
+        self.tally
+            .since_start(now)
+            .is_some_and(|since| since < HURRY_SETTLE)
+            && self.tally.starts_within(HURRY, now) > 1
+    }
+
+    fn attend(&self) -> bool {
+        self.ready
+            && self.active
+            && !self.jam
+            && self.drift.is_none()
+            && self.status == Status::Playing
+            && self
+                .want
+                .as_ref()
+                .is_some_and(|want| want.started() && want.playing)
+    }
+
+    fn look_again(&mut self) {
+        self.watch.rest();
+        self.declared = false;
+        self.suspicion = None;
+    }
+
+    fn look_afresh(&mut self) {
+        self.look_again();
+        self.watch.restart();
+        self.halted = false;
+    }
+
+    fn hear(&mut self, word: Word, now: Instant) -> bool {
+        if !self.attend() {
+            return false;
+        }
+        let moved = self.watch.hear(word, now);
+        if moved {
+            self.declared = false;
+            self.suspicion = None;
+        }
+        moved && std::mem::take(&mut self.halted)
+    }
+
+    pub(crate) fn console(&mut self, line: &str, now: Instant) {
+        let Some((id, at)) = console(line) else {
+            return;
+        };
+        let ours = self
+            .heard
+            .as_ref()
+            .is_some_and(|heard| heard.uri.strip_prefix(TRACK_PREFIX) == Some(id));
+        if ours && self.hear(Word::Console(at), now) {
+            self.resumed(at, now);
+        }
+    }
+
+    fn resumed(&mut self, at: Duration, now: Instant) {
+        self.anchor = Some(Anchor {
+            position: at,
+            at: now,
+            speed: 1.0,
+        });
+        let Some(want) = self.want.as_mut().filter(|want| want.started()) else {
+            return;
+        };
+        want.at = at;
+        let id = Some(want.id.clone());
+        log::info!("soloist: the song moves again");
+        self.emit(PlaybackEvent::Playing { id, at });
+    }
+
+    pub(crate) fn look(&mut self, now: Instant) {
+        if !self.attend() {
+            self.halted &= self.want.as_ref().is_some_and(Want::started);
+            return self.look_again();
+        }
+        self.watch.beat(now);
+        if !self.mute && self.watch.probe(now, self.halted) {
+            self.asking = true;
+            self.outbox
+                .push(json!({"type": "command", "command": "get_state"}));
+        }
+        if self.declared {
+            return;
+        }
+        let Some(position) = self.watch.stuck() else {
+            return;
+        };
+        if self
+            .want
+            .as_ref()
+            .is_some_and(|want| want.near_end(position, END_SLACK))
+        {
+            return;
+        }
+        self.declared = true;
+        self.suspicion = Some(Suspicion {
+            epoch: self.watch.epoch(),
+            position,
+        });
+    }
+
+    pub(crate) fn confirm(
+        &mut self,
+        suspicion: Suspicion,
+        output: Option<Outlet>,
+        quality: Quality,
+        now: Instant,
+    ) {
+        if suspicion.epoch != self.watch.epoch() || !self.attend() {
+            return;
+        }
+        if output.is_some_and(|output| output.sounding) {
+            log::debug!("soloist: the position stands still but sound comes out, so it plays");
+            return self.look_again();
+        }
+        let position = suspicion.position;
+        log::warn!("{}", self.report(position, output, quality, now));
+        self.halted = true;
+        self.anchor = Some(Anchor {
+            position,
+            at: now,
+            speed: 0.0,
+        });
+        let Some(want) = &mut self.want else {
+            return;
+        };
+        want.at = position;
+        let id = Some(want.id.clone());
+        self.emit(PlaybackEvent::Stalled { id, at: position });
+    }
+
+    fn report(
+        &self,
+        position: Duration,
+        output: Option<Outlet>,
+        quality: Quality,
+        now: Instant,
+    ) -> String {
+        let ago = |since: Option<Duration>| match since {
+            Some(since) => format!("{:.1}s ago", since.as_secs_f32()),
+            None => "never".to_owned(),
+        };
+        let output = match output {
+            Some(Outlet { open: true, .. }) => "open",
+            Some(Outlet { open: false, .. }) => "closed",
+            None => "unknown",
+        };
+        format!(
+            "soloist: the song is stuck at {:.1}s, started {}, last seek {}, output {output}, \
+             quality {quality:?}, {} starts and {} seeks in the last minute",
+            position.as_secs_f32(),
+            ago(self.tally.since_start(now)),
+            ago(self.tally.since_seek(now)),
+            self.tally.starts(now),
+            self.tally.seeks(now),
+        )
     }
 
     pub(crate) fn order(&mut self, order: Order) {
@@ -471,6 +657,9 @@ impl Desk {
         self.options = None;
         self.drift = None;
         self.stops.clear();
+        self.look_afresh();
+        self.asking = false;
+        self.mute = false;
         if let Some(want) = &mut self.want {
             want.stage = Stage::Held;
         }
@@ -507,6 +696,7 @@ impl Desk {
         match kind {
             "auth_state" => self.signed_in(message["logged_in"].as_bool() == Some(true)),
             "playback_state" => {
+                self.asking = false;
                 self.context_of(&message["context"]);
                 // a snapshot can still show what played before the track just asked for, so it
                 // tells whether a started track moved on, and starts an asked one only when it
@@ -543,6 +733,11 @@ impl Desk {
             }
             "error" => {
                 let error = message["message"].as_str().unwrap_or_default();
+                if self.sent.is_empty() && std::mem::take(&mut self.asking) {
+                    log::debug!("soloist: does not answer where it is: {error}");
+                    self.mute = true;
+                    return;
+                }
                 log::warn!("soloist: refused a command: {error}");
                 if self.sent.pop_front() == Some(Sent::Start) {
                     self.refused();
@@ -648,6 +843,7 @@ impl Desk {
                     self.retry_jump();
                 } else {
                     self.by_uri();
+                    self.turned_down = true;
                 }
             }
         }
@@ -694,7 +890,8 @@ impl Desk {
                 self.command(Sent::Other, json!({"command": "pause"}));
             }
         }
-        if self.status != Status::Playing {
+        self.look(Instant::now());
+        if self.status != Status::Playing || self.halted {
             return;
         }
         let Some(position) = self.heard_at() else {
@@ -848,6 +1045,7 @@ impl Desk {
 
     /// Takes the song Soloist already plays as `want`, without starting it again.
     fn keep(&mut self, mut want: Want, duration: Option<Duration>) {
+        self.look_afresh();
         self.forget_queue();
         let asked = want.at;
         let heard = self.heard_at().unwrap_or(asked);
@@ -960,6 +1158,7 @@ impl Desk {
             Stage::Asked { .. } => {}
             Stage::Started { .. } => {
                 if self.ready {
+                    self.tally.seek(Instant::now());
                     self.seeking = true;
                     self.seek_remote(position);
                 }
@@ -1067,6 +1266,9 @@ impl Desk {
 
     /// Forgets what Soloist reported about the track before the one just asked for.
     fn begin(&mut self) {
+        self.tally.start(Instant::now());
+        self.turned_down = false;
+        self.look_afresh();
         self.forget_queue();
         self.asked_at = Some(Instant::now());
         self.fresh = false;
@@ -1429,6 +1631,10 @@ impl Desk {
         if before == status {
             return;
         }
+        self.look_again();
+        if status != Status::Buffering && before != Status::Buffering {
+            self.halted = false;
+        }
         if status == Status::Idle {
             self.stopped();
         }
@@ -1448,6 +1654,7 @@ impl Desk {
         let at = heard.unwrap_or(want.at);
         let id = Some(want.id.clone());
         match status {
+            Status::Playing if self.halted => {}
             Status::Playing => {
                 want.playing = true;
                 self.emit(PlaybackEvent::Playing { id, at });
@@ -1467,6 +1674,28 @@ impl Desk {
         let Some(at) = self.anchor_at(position) else {
             return;
         };
+        let raw = Duration::from_millis(position["position_ms"].as_u64().unwrap_or_default());
+        let word = Word::Socket {
+            position: raw,
+            stamp: position["timestamp_ms"].as_u64(),
+        };
+        let now = Instant::now();
+        if self.hear(word, now) {
+            self.seeking = false;
+            return self.resumed(at, now);
+        }
+        if self.halted {
+            self.seeking = false;
+            self.anchor = Some(Anchor {
+                position: raw,
+                at: now,
+                speed: 0.0,
+            });
+            if let Some(want) = &mut self.want {
+                want.at = raw;
+            }
+            return;
+        }
         let seeking = std::mem::take(&mut self.seeking);
         let Some(want) = self.want.as_mut().filter(|want| want.started()) else {
             return;
@@ -1780,6 +2009,8 @@ impl Desk {
             || self.drift.is_some()
             || self.reading
             || self.suspect.is_some()
+            || self.halted
+            || self.hurried(Instant::now())
             || !matches!(self.status, Status::Playing | Status::Paused)
             || self
                 .heard_at()
@@ -1839,7 +2070,7 @@ impl Desk {
             return;
         };
         log::warn!("soloist: cannot synchronize the queue: {error:#}");
-        if self.requeued != Some(true) {
+        if self.requeued != Some(true) || self.turned_down {
             return;
         }
         let heard = self.heard_at();
@@ -1889,6 +2120,7 @@ impl Desk {
     }
 
     fn seek_remote(&mut self, at: Duration) {
+        self.look_again();
         self.command(
             Sent::Other,
             json!({"command": "seek", "position_ms": at.as_millis() as u64}),
@@ -2211,6 +2443,210 @@ mod tests {
             .map(Outcome::of)
             .last()
             .expect("no event moved the queue")
+    }
+
+    fn events(received: &mut tokio::sync::mpsc::UnboundedReceiver<PlaybackEvent>) -> Vec<String> {
+        std::iter::from_fn(|| received.try_recv().ok())
+            .filter_map(|event| match event {
+                PlaybackEvent::Stalled { at, .. } => Some(format!("stalled {}", at.as_secs())),
+                PlaybackEvent::Playing { at, .. } => Some(format!("playing {}", at.as_secs())),
+                PlaybackEvent::Paused { .. } => Some("paused".to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn wait(desk: &mut Desk, now: &mut Instant, secs: u64) {
+        for _ in 0..secs * 2 {
+            *now += Duration::from_millis(500);
+            desk.look(*now);
+        }
+    }
+
+    fn say(desk: &mut Desk, at: u64, now: Instant) {
+        desk.console(
+            &format!("playing spotify:track:current [0:{at:02} / 1:09]"),
+            now,
+        );
+    }
+
+    fn settle(desk: &mut Desk, outlet: Option<Outlet>, now: Instant) {
+        if let Some(suspicion) = desk.suspicion.take() {
+            desk.confirm(suspicion, outlet, Quality::High, now);
+        }
+    }
+
+    fn standing(
+        status: &str,
+    ) -> (
+        Desk,
+        tokio::sync::mpsc::UnboundedReceiver<PlaybackEvent>,
+        Instant,
+    ) {
+        let (mut desk, received) = playing("current", &["next"], 0);
+        let mut now = Instant::now();
+        say(&mut desk, 0, now);
+        wait(&mut desk, &mut now, 10);
+        say(&mut desk, 10, now);
+        desk.message(&json!({"type": "playback_changed", "status": status}).to_string());
+        wait(&mut desk, &mut now, 10);
+        say(&mut desk, 10, now);
+        wait(&mut desk, &mut now, 10);
+        say(&mut desk, 10, now);
+        (desk, received, now)
+    }
+
+    #[test]
+    fn a_song_that_stands_still_is_reported_once_and_again_after_a_seek() {
+        let (mut desk, mut received, mut now) = standing("playing");
+        wait(&mut desk, &mut now, 1);
+        settle(&mut desk, None, now);
+        assert_eq!(events(&mut received), ["stalled 10"]);
+        desk.outbox.clear();
+        for _ in 0..4 {
+            wait(&mut desk, &mut now, 10);
+            say(&mut desk, 10, now);
+            settle(&mut desk, None, now);
+        }
+        assert!(events(&mut received).is_empty());
+        assert!(
+            desk.outbox
+                .iter()
+                .all(|command| command["command"] == "get_state"),
+            "the watch asked for more than the state: {:?}",
+            desk.outbox
+        );
+
+        desk.order(Order::Seek(Duration::from_secs(40)));
+        say(&mut desk, 40, now);
+        wait(&mut desk, &mut now, 10);
+        say(&mut desk, 40, now);
+        wait(&mut desk, &mut now, 1);
+        settle(&mut desk, None, now);
+        assert_eq!(events(&mut received), ["stalled 40"]);
+    }
+
+    #[test]
+    fn a_stuck_song_that_moves_again_plays_again() {
+        let (mut desk, mut received, mut now) = standing("playing");
+        wait(&mut desk, &mut now, 1);
+        settle(&mut desk, None, now);
+        events(&mut received);
+        desk.message(r#"{"type":"playback_changed","status":"buffering"}"#);
+        desk.message(r#"{"type":"playback_changed","status":"playing"}"#);
+        assert!(events(&mut received).is_empty());
+        say(&mut desk, 10, now);
+        wait(&mut desk, &mut now, 5);
+        say(&mut desk, 15, now);
+        assert_eq!(events(&mut received), ["playing 15"]);
+    }
+
+    #[test]
+    fn only_a_song_that_should_sound_is_called_stuck() {
+        for status in ["paused", "buffering", "idle"] {
+            let (mut desk, _, mut now) = standing(status);
+            wait(&mut desk, &mut now, 1);
+            assert_eq!(desk.suspicion, None, "{status}");
+        }
+        let elsewhere: [fn(&mut Desk); 2] = [
+            |desk| desk.message(r#"{"type":"device_changed","is_active":false}"#),
+            |desk| desk.set_jam(true),
+        ];
+        for leave in elsewhere {
+            let (mut desk, _, mut now) = standing("playing");
+            leave(&mut desk);
+            wait(&mut desk, &mut now, 1);
+            assert_eq!(desk.suspicion, None);
+        }
+        let (mut desk, mut received, mut now) = standing("playing");
+        wait(&mut desk, &mut now, 1);
+        let outlet = Outlet {
+            open: true,
+            sounding: true,
+        };
+        settle(&mut desk, Some(outlet), now);
+        assert!(events(&mut received).is_empty(), "the song was heard");
+    }
+
+    #[test]
+    fn a_choice_made_during_the_check_wins() {
+        let (mut desk, mut received, mut now) = standing("playing");
+        wait(&mut desk, &mut now, 1);
+        let suspicion = desk.suspicion.take().expect("a stuck song");
+        desk.order(Order::Seek(Duration::from_secs(20)));
+        desk.confirm(suspicion, None, Quality::High, now);
+        assert!(events(&mut received).is_empty());
+    }
+
+    #[test]
+    fn a_stuck_song_is_logged_without_naming_it() {
+        let (mut desk, _, mut now) = standing("playing");
+        desk.order(Order::Seek(Duration::from_secs(12)));
+        now += Duration::from_secs(3);
+        let line = desk.report(
+            Duration::from_secs(12),
+            Some(Outlet {
+                open: false,
+                sounding: false,
+            }),
+            Quality::High,
+            now,
+        );
+        assert!(line.contains("stuck at 12.0s"), "{line}");
+        assert!(line.contains("output closed, quality High"), "{line}");
+        assert!(line.contains("1 starts and 1 seeks"), "{line}");
+        assert!(!line.contains("current"), "{line}");
+    }
+
+    #[test]
+    fn an_older_soloist_without_the_question_is_asked_once() {
+        let (mut desk, _, mut now) = standing("playing");
+        desk.sent.clear();
+        assert!(desk.asking);
+        desk.message(r#"{"type":"error","message":"unknown command"}"#);
+        desk.outbox.clear();
+        wait(&mut desk, &mut now, 10);
+        assert!(desk.outbox.is_empty());
+    }
+
+    #[test]
+    fn a_song_connect_refused_is_not_started_twice() {
+        let (events, _received) = unbounded_channel();
+        let mut desk = Desk::new(events, Arc::new(ReplayBridge), 50);
+        desk.ready = true;
+        load(&mut desk, "current", &["next", "later"]);
+        let refuse = |desk: &mut Desk, reply: fn(anyhow::Result<()>) -> Written| {
+            let (serial, _) = desk.take_write().expect("a connect request");
+            desk.written((serial, reply(Err(anyhow::anyhow!("502")))));
+        };
+        refuse(&mut desk, Written::Play);
+        desk.message(r#"{"type":"command_result"}"#);
+        report(&mut desk, "current", "");
+        desk.message(r#"{"type":"playback_changed","status":"playing"}"#);
+        desk.message(r#"{"type":"position_sync","position":{"position_ms":3000,"speed":1}}"#);
+        desk.tally = Tally::default();
+        for _ in 0..2 {
+            queue(&mut desk, &[]);
+        }
+        refuse(&mut desk, Written::Queue);
+        assert!(desk.write.is_none(), "the song was started over");
+        let plays = desk
+            .outbox
+            .iter()
+            .filter(|command| command["command"] == "play");
+        assert_eq!(plays.count(), 1);
+    }
+
+    #[test]
+    fn songs_skipped_quickly_publish_no_queue() {
+        let (mut desk, _) = playing("current", &["next", "later"], 3_000);
+        desk.write = None;
+        desk.tally.start(Instant::now());
+        queue(&mut desk, &[("later", "context"), ("next", "context")]);
+        assert!(desk.write.is_none());
+        desk.tally = Tally::default();
+        desk.tick();
+        assert!(matches!(desk.write, Some((_, Write::Queue { .. }))));
     }
 
     /// A Jam moves between songs and reorders its queue without Sonora sending Soloist a thing,

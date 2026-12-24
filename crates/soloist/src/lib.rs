@@ -7,6 +7,7 @@ mod desk;
 mod pair;
 mod player;
 mod prefs;
+mod still;
 mod zeroconf;
 
 use std::path::{Path, PathBuf};

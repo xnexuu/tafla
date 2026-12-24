@@ -68,7 +68,7 @@ pub use sound::audition::{self, Audition};
 pub use sound::effects::{self, Effects};
 pub use sound::equalizer::{self, Equalizer};
 pub use sound::output::{self, Server as SoundServer, missing_bridge};
-pub use sound::spectrum::{Analyzer, Level, Listening, Loudness, Spectrum, Watch};
+pub use sound::spectrum::{Analyzer, Level, Listening, Loudness, Outlet, Spectrum, Watch};
 pub use sound::takeover;
 
 pub const LOCAL_TRACK_PREFIX: &str = "local:";
@@ -896,6 +896,10 @@ pub enum PlaybackEvent {
         id: Option<TrackId>,
         at: Duration,
     },
+    Stalled {
+        id: Option<TrackId>,
+        at: Duration,
+    },
     /// A progress report from the decoder. It runs ahead of what is audible by whatever the
     /// output has queued, and none arrive while the engine is busy with a seek.
     Position {
@@ -974,6 +978,7 @@ impl PlaybackEvent {
             Self::Loading { id, .. }
             | Self::Playing { id, .. }
             | Self::Paused { id, .. }
+            | Self::Stalled { id, .. }
             | Self::Position { id, .. }
             | Self::Seeked { id, .. }
             | Self::Length { id, .. }
@@ -1047,6 +1052,10 @@ pub trait Player: Send + Sync {
     /// Whether the player sounds through a program of its own that takes the chosen output
     /// device only as it starts. The caller rebuilds such a player when that device comes or goes.
     fn takes_device_at_start(&self) -> bool {
+        false
+    }
+
+    fn gathers(&self) -> bool {
         false
     }
 

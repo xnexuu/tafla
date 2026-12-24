@@ -43,6 +43,7 @@ mod potoken;
 mod profile;
 mod queue;
 mod radio_stations;
+mod recovery;
 mod releases;
 mod remote;
 mod reposts;

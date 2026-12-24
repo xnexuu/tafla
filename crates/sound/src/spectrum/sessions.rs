@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-    MMDeviceEnumerator, eRender,
+    AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
+    IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -15,13 +15,40 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::core::Interface as _;
 
 use super::super::HUSH;
-use super::sides;
+use super::{Outlet, sides};
 
 pub(crate) use windows::core::Result;
 
 const SEARCH: Duration = Duration::from_millis(500);
 const HUSHED: Duration = Duration::from_secs(2);
 const RECHECK: Duration = Duration::from_secs(5);
+
+const LISTENS: usize = 5;
+const LISTEN_GAP: Duration = Duration::from_millis(40);
+
+pub(super) fn outlet(process: u32) -> Option<Outlet> {
+    let _apartment = Apartment::enter().ok()?;
+    let devices: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
+    let sessions = sessions_of(&devices, process).ok()?;
+    let open = sessions
+        .iter()
+        .any(|session| unsafe { session.GetState() }.is_ok_and(|at| at == AudioSessionStateActive));
+    let meters: Vec<IAudioMeterInformation> = sessions
+        .iter()
+        .filter_map(|session| session.cast().ok())
+        .collect();
+    let sounding = open
+        && (0..LISTENS).any(|turn| {
+            if turn > 0 {
+                std::thread::sleep(LISTEN_GAP);
+            }
+            meters
+                .iter()
+                .any(|meter| unsafe { meter.GetPeakValue() }.is_ok_and(|peak| peak > HUSH))
+        });
+    Some(Outlet { open, sounding })
+}
 
 pub(crate) struct Apartment;
 

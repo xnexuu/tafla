@@ -71,6 +71,7 @@ enum Intent {
 
 use crate::on_air::OnAir;
 use crate::queue::{Queue, QueuePlacement};
+use crate::recovery::{Gather, Recovery, SILENCE, Step};
 use crate::usage::Trouble;
 use serde::{Deserialize, Serialize};
 
@@ -860,6 +861,12 @@ pub struct Playback {
     /// Where the music of the track with this id starts after a section SponsorBlock skips from
     /// its opening. The previous button counts its restart window from there.
     lead_in: Option<(String, Duration)>,
+    gather: Gather,
+    unsent: Option<Duration>,
+    settling: Option<Task<()>>,
+    recovery: Recovery,
+    mend: Option<Task<()>>,
+    mending: bool,
 }
 
 impl EventEmitter<PlaybackEvent> for Playback {}
@@ -872,6 +879,28 @@ impl Playback {
         equalizer: &Entity<Equalizer>,
         effects: &Entity<Effects>,
         audition: &Entity<Audition>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let vault = Arc::new(Vault::standard(crate::vault::bytes(
+            settings.read(cx).cache_gb(),
+        )));
+        let unlock = crate::vault::unlock(vault.clone(), cx);
+        Self::over(
+            session,
+            queue,
+            settings,
+            (equalizer, effects, audition),
+            (vault, unlock),
+            cx,
+        )
+    }
+
+    fn over(
+        session: Entity<Session>,
+        queue: Entity<Queue>,
+        settings: Entity<AppSettings>,
+        (equalizer, effects, audition): (&Entity<Equalizer>, &Entity<Effects>, &Entity<Audition>),
+        (vault, unlock): (Arc<Vault>, Task<()>),
         cx: &mut Context<Self>,
     ) -> Self {
         // An engine can run a program of its own, as Soloist does. Letting go of the engine
@@ -949,9 +978,7 @@ impl Playback {
         let quality = settings.read(cx).quality();
         let keep_tracks = settings.read(cx).keep_tracks();
         let cache_gb = settings.read(cx).cache_gb();
-        let vault = Arc::new(Vault::standard(crate::vault::bytes(cache_gb)));
         vault.set_caching(keep_tracks);
-        let unlock = crate::vault::unlock(vault.clone(), cx);
         let effects = effects.read(cx).reader();
         let audition = audition.read(cx).reader();
         let (equalizer, meter) = (equalizer.read(cx).reader(), equalizer.read(cx).meter());
@@ -1036,6 +1063,12 @@ impl Playback {
             fails: 0,
             given_up: None,
             lead_in: None,
+            gather: Gather::default(),
+            unsent: None,
+            settling: None,
+            recovery: Recovery::default(),
+            mend: None,
+            mending: false,
         };
         // Start the local engine at startup so files can play before the first scan.
         if let Some(factory) = playback.session.read(cx).local_playback() {
@@ -1488,6 +1521,15 @@ impl Playback {
         if start == Start::Pick {
             self.throttles = 0;
         }
+        let chosen = matches!(start, Start::Pick | Start::Skip | Start::Burst);
+        if chosen {
+            self.take_over(cx);
+        }
+        let gathers = self.engine_for(&id).is_some_and(|engine| engine.gathers());
+        let debounce = match chosen && gathers {
+            true => self.gather.wait(cx.background_executor().now()),
+            false => start.debounce(),
+        };
 
         // a station tuned in again starts bare, rather than as the song it last named
         self.track = Some(self.on_air.reset(track));
@@ -1499,6 +1541,9 @@ impl Playback {
         self.seek_in_flight = None;
         self.seek_next = None;
         self.seek_target = None;
+        self.settling = None;
+        self.unsent = Some(at);
+        self.recovery.paused();
         self.intent = Intent::Play;
         self.resume_ready = false;
         cx.notify();
@@ -1507,11 +1552,12 @@ impl Playback {
             .blocked_until
             .and_then(|until| until.checked_duration_since(Instant::now()))
             .unwrap_or_default()
-            .max(start.debounce());
+            .max(debounce);
 
         self.load = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             this.update(cx, |this, cx| {
+                let at = this.unsent.take().unwrap_or(at);
                 if this.intent == Intent::Pause {
                     return this.hold(at, cx);
                 }
@@ -3230,6 +3276,7 @@ impl Playback {
         }
         #[cfg(windows)]
         self.quiet_apple(cx);
+        self.take_over(cx);
         self.intent = Intent::Play;
         self.pressed = Some(Instant::now());
         if let Some(at) = self.resume_at {
@@ -3359,6 +3406,7 @@ impl Playback {
         if !self.listen_mode().holds_place() {
             return self.stop_live(cx);
         }
+        self.take_over(cx);
         self.intent = Intent::Pause;
         self.pressed = Some(Instant::now());
         if let Some(engine) = self.active_engine() {
@@ -3440,6 +3488,7 @@ impl Playback {
     /// Keeps the current track paused at `at` without asking the engine for it, so play loads
     /// it from there.
     fn hold(&mut self, at: Duration, cx: &mut Context<Self>) {
+        self.mend = None;
         self.intent = Intent::Pause;
         self.state = PlaybackState::Paused;
         self.position = at;
@@ -3520,6 +3569,10 @@ impl Playback {
     /// audio from it, and a second seek meanwhile waits for the first to land. A restored track
     /// not yet held by the engine only moves its resume point.
     pub fn seek(&mut self, position: Duration, cx: &mut Context<Self>) {
+        self.seek_to(position, false, cx);
+    }
+
+    fn seek_to(&mut self, position: Duration, gathered: bool, cx: &mut Context<Self>) {
         if !self.local {
             self.seeks += 1;
         }
@@ -3556,6 +3609,16 @@ impl Playback {
         self.position = position;
         self.clock.reset(position, false);
         self.seek_target = Some(position);
+        if self.unsent.is_some() {
+            self.unsent = Some(position);
+            return cx.notify();
+        }
+        if !gathered {
+            self.take_over(cx);
+            if self.gathers_seek(position, cx) {
+                return cx.notify();
+            }
+        }
         let playing = self.state == PlaybackState::Playing;
         let parked = playing && self.seek_in_flight.is_some();
         log::debug!(
@@ -3578,6 +3641,30 @@ impl Playback {
         cx.notify();
     }
 
+    fn gathers_seek(&mut self, position: Duration, cx: &mut Context<Self>) -> bool {
+        self.settling = None;
+        if !self.active_engine().is_some_and(|engine| engine.gathers()) {
+            return false;
+        }
+        self.seek_next = None;
+        let wait = self.gather.wait(cx.background_executor().now());
+        if wait.is_zero() {
+            return false;
+        }
+        self.seek_next = Some(position);
+        self.settling = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| {
+                this.settling = None;
+                if this.seek_in_flight.is_none() {
+                    this.follow_up_seek(cx);
+                }
+            })
+            .ok();
+        }));
+        true
+    }
+
     fn send_seek(&self, position: Duration) {
         if let Some(engine) = self.active_engine() {
             engine.seek(position);
@@ -3597,9 +3684,96 @@ impl Playback {
     /// when it was asked for, so it goes out as this app's own doing, or a Sonora Session would
     /// share a seek the session itself made as the listener's.
     fn follow_up_seek(&mut self, cx: &mut Context<Self>) {
-        if let Some(next) = self.seek_next.take() {
-            self.locally(cx, |this, cx| this.seek(next, cx));
+        if self.settling.is_some() {
+            if let Some(next) = self.seek_next {
+                self.position = next;
+                self.clock.reset(next, false);
+                self.seek_target = Some(next);
+            }
+            return;
         }
+        if let Some(next) = self.seek_next.take() {
+            self.locally(cx, |this, cx| this.seek_to(next, true, cx));
+        }
+    }
+
+    fn take_over(&mut self, cx: &mut Context<Self>) {
+        self.mend = None;
+        self.recovery.taken_over(cx.background_executor().now());
+    }
+
+    fn stalled(&mut self, at: Duration, cx: &mut Context<Self>) {
+        self.state = PlaybackState::Loading;
+        self.position = at;
+        self.clock.reset(at, false);
+        self.plan_recovery(at, cx);
+    }
+
+    fn plan_recovery(&mut self, at: Duration, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let room = self.queue.read(cx).has_next()
+            && self.sleep != Some(Sleep::EndOfTrack)
+            && self.repeat_in_effect() != Repeat::One;
+        let plan = self.recovery.stalled(now, room, !Network::lost(cx));
+        log::info!("playback: the song is stuck, next: {plan:?}");
+        if self.recovery.tell(now) {
+            Toasts::show(Outcome::Info, "toast-song-stuck", cx);
+        }
+        if plan.step == Step::GiveUp {
+            if let Some(engine) = self.active_engine() {
+                engine.pause();
+            }
+            return self.hold(at, cx);
+        }
+        self.mend = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(plan.wait).await;
+            this.update(cx, |this, cx| this.recover(plan.step, at, cx))
+                .ok();
+        }));
+    }
+
+    fn waits_to_play(&self) -> bool {
+        self.state == PlaybackState::Loading && self.intent == Intent::Play
+    }
+
+    fn recover(&mut self, step: Step, at: Duration, cx: &mut Context<Self>) {
+        let Some(track) = self.track.clone().filter(|_| self.waits_to_play()) else {
+            return;
+        };
+        if Network::lost(cx) {
+            return self.plan_recovery(at, cx);
+        }
+        match step {
+            Step::Again => self.load_from(&track, at, Start::Retry, cx),
+            Step::Restart => {
+                self.mending = true;
+                self.restart_engine(cx);
+                self.mending = false;
+            }
+            Step::Next => self.pass_over(cx),
+            Step::GiveUp => return self.hold(at, cx),
+        }
+        self.mend = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SILENCE).await;
+            this.update(cx, |this, cx| {
+                if this.waits_to_play() && this.track.is_some() {
+                    this.plan_recovery(this.position, cx);
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn pass_over(&mut self, cx: &mut Context<Self>) {
+        let left = self.track.take();
+        self.recovery.passed_over();
+        self.fails += 1;
+        self.given_up = left.as_ref().and_then(|track| track.id.clone());
+        self.state = PlaybackState::Idle;
+        self.position = Duration::ZERO;
+        self.clock.reset(Duration::ZERO, false);
+        cx.emit(PlaybackEvent::EndedPlayback);
+        self.advance(left, cx);
     }
 
     /// Seeks to a share of the track, as the progress bar asks.
@@ -4231,6 +4405,7 @@ impl Playback {
         // the engine holds a paused track where it stood as it starts, as it does a restored one
         if current.is_some() {
             self.load = None;
+            self.unsent = None;
             self.preloaded = None;
             self.resume_at = (playing == Some(false)).then_some(at);
         }
@@ -4253,7 +4428,11 @@ impl Playback {
         if let Some(track) = current
             && playing == Some(true)
         {
-            self.load_from(&track, at, Start::Pick, cx);
+            let start = match self.mending {
+                true => Start::Retry,
+                false => Start::Pick,
+            };
+            self.load_from(&track, at, start, cx);
         }
     }
 
@@ -4272,6 +4451,7 @@ impl Playback {
     /// Moves playback onto a fresh engine, as after a reconnect, and resumes where it was if it
     /// was playing, loading to play, or waiting to.
     fn rebind(&mut self, playback: Arc<dyn PlaybackFactory>, cx: &mut Context<Self>) {
+        self.mend = None;
         let resume = match self.state {
             PlaybackState::Playing => true,
             PlaybackState::Loading => self.intent == Intent::Play,
@@ -4379,6 +4559,7 @@ impl Playback {
             let playing = self.intent == Intent::Play
                 && matches!(self.state, PlaybackState::Playing | PlaybackState::Loading);
             self.load = None;
+            self.unsent = None;
             self.seek_in_flight = None;
             self.seek_next = None;
             self.seek_target = None;
@@ -4456,6 +4637,13 @@ impl Playback {
         {
             return;
         }
+        let acted = self.intent == Intent::Pause
+            || self.unsent.is_some()
+            || self.settling.is_some()
+            || self.resume_ready;
+        if matches!(event, BackendEvent::Stalled { .. }) && acted {
+            return;
+        }
         match event {
             // A Loading with the current id is the engine restarting the load at a seek
             // target, so a seek queued behind it must survive.
@@ -4472,6 +4660,8 @@ impl Playback {
             _ => {
                 self.seek_in_flight = None;
                 self.seek_next = None;
+                self.settling = None;
+                self.mend = None;
             }
         }
         match event {
@@ -4510,6 +4700,8 @@ impl Playback {
                 self.paused_at = None;
                 self.failures = 0;
                 self.throttles = 0;
+                self.mend = None;
+                self.recovery.playing(cx.background_executor().now());
                 self.position = at;
                 self.clock.reset(at, true);
                 if started {
@@ -4522,6 +4714,8 @@ impl Playback {
                 self.pressed = None;
                 self.state = PlaybackState::Paused;
                 self.paused_at = Some(SystemTime::now());
+                self.mend = None;
+                self.recovery.paused();
                 self.position = at;
                 self.clock.reset(at, false);
                 self.remember(true, cx);
@@ -4536,6 +4730,8 @@ impl Playback {
                 cx.emit(PlaybackEvent::Seeked);
                 self.follow_up_seek(cx);
             }
+            BackendEvent::Stalled { at, .. } => self.stalled(at, cx),
+            BackendEvent::Position { .. } if self.settling.is_some() => return,
             BackendEvent::Position { at, .. } => {
                 let mut failed = false;
                 if self.seek_in_flight.is_some() {
@@ -4548,6 +4744,9 @@ impl Playback {
                     failed = true;
                 }
                 self.position = at;
+                if self.state == PlaybackState::Playing {
+                    self.recovery.moving(cx.background_executor().now());
+                }
                 match (self.state == PlaybackState::Playing, failed) {
                     (true, true) => self.clock.reset(at, true),
                     (true, false) => self.clock.correct(at),
@@ -4586,6 +4785,7 @@ impl Playback {
             }
             BackendEvent::Ended { .. } => {
                 let ended = self.track.take();
+                self.recovery.ended();
                 self.ends += 1;
                 self.state = PlaybackState::Idle;
                 self.position = Duration::ZERO;
@@ -4705,7 +4905,10 @@ impl Playback {
         self.on_air.forget_covers();
 
         if !self.local_active() {
+            self.mend = None;
+            self.settling = None;
             self.load = None;
+            self.unsent = None;
             self.fetch = None;
             self.sought = None;
             self.warm = None;
@@ -4953,6 +5156,7 @@ impl Playback {
             .is_some_and(soloist::ready_for)
         {
             true => "toast-soloist-refused",
+            false if soloist::supported() => "toast-keys-soloist",
             false => "toast-keys-refused",
         };
         let toast = Toast::new(Outcome::Failed, "toast-keys-error").note(note);
@@ -5097,11 +5301,391 @@ async fn read_songs(songs: Vec<(Arc<dyn MusicApi>, String)>) -> Result<Vec<Track
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::sync::Mutex;
 
-    use super::{
-        DEFAULT_UNMUTE_VOLUME, LiveClock, MuteMemory, VOLUME_STEP, gain, seek_target, volume_after,
-    };
+    use gpui::TestAppContext;
+    use music::{InputSource, MusicProvider, PromptSink, ProviderSession, SignIn};
+
+    use super::*;
+    use crate::recovery::SETTLE;
+
+    type Calls = Arc<Mutex<Vec<String>>>;
+
+    struct Remote {
+        calls: Calls,
+        gathers: bool,
+    }
+
+    impl Remote {
+        fn note(&self, call: String) {
+            self.calls.lock().unwrap().push(call);
+        }
+    }
+
+    impl Player for Remote {
+        fn load(&self, id: &TrackId, at: Duration, _: bool) -> Result<()> {
+            self.note(format!("load {id} {}", at.as_secs()));
+            Ok(())
+        }
+
+        fn load_paused_at(&self, id: &TrackId, at: Duration) -> Result<()> {
+            self.note(format!("hold {id} {}", at.as_secs()));
+            Ok(())
+        }
+
+        fn preload(&self, _: &TrackId, _: bool) -> Result<()> {
+            Ok(())
+        }
+
+        fn gathers(&self) -> bool {
+            self.gathers
+        }
+
+        fn play(&self) {
+            self.note("play".to_owned());
+        }
+
+        fn pause(&self) {
+            self.note("pause".to_owned());
+        }
+
+        fn seek(&self, at: Duration) {
+            self.note(format!("seek {}", at.as_secs()));
+        }
+
+        fn set_gain(&self, _: f32) {}
+    }
+
+    struct Silent;
+
+    #[async_trait::async_trait]
+    impl PlaybackEvents for Silent {
+        async fn next(&mut self) -> Option<BackendEvent> {
+            std::future::pending().await
+        }
+    }
+
+    struct Maker {
+        calls: Calls,
+        gathers: bool,
+    }
+
+    impl PlaybackFactory for Maker {
+        fn start(&self, _: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+            self.calls.lock().unwrap().push("start".to_owned());
+            let remote = Remote {
+                calls: self.calls.clone(),
+                gathers: self.gathers,
+            };
+            (Box::new(remote), Box::new(Silent))
+        }
+    }
+
+    struct Files;
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Files {
+        fn name(&self) -> &'static str {
+            "Files"
+        }
+
+        fn slug(&self) -> &'static str {
+            "files"
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            Vec::new()
+        }
+
+        fn stored(&self) -> bool {
+            false
+        }
+
+        async fn restore(&self) -> Result<Option<ProviderSession>> {
+            Ok(None)
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> Result<ProviderSession> {
+            anyhow::bail!("nothing to sign in to")
+        }
+
+        fn sign_out(&self) {}
+    }
+
+    struct Deck<'a> {
+        playback: Entity<Playback>,
+        calls: Calls,
+        cx: &'a mut TestAppContext,
+        _root: tempfile::TempDir,
+    }
+
+    impl<'a> Deck<'a> {
+        fn new(gathers: bool, songs: &[&str], cx: &'a mut TestAppContext) -> Self {
+            rustls::crypto::ring::default_provider()
+                .install_default()
+                .ok();
+            let root = tempfile::tempdir().unwrap();
+            let calls = Calls::default();
+            let maker = Arc::new(Maker {
+                calls: calls.clone(),
+                gathers,
+            });
+            let io = Io::new().unwrap();
+            cx.update(|cx| cx.set_global(io.clone()));
+            let settings = cx.new(|_| AppSettings::scratch(root.path()));
+            let session =
+                cx.new(|cx| Session::new(Vec::new(), Arc::new(Files), settings.clone(), io, cx));
+            session.update(cx, |session, _| session.play_through(maker.clone()));
+            let queue = cx.new(|cx| Queue::new(session.clone(), settings.clone(), cx));
+            let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
+            let effects = cx.new(|cx| Effects::new(settings.clone(), cx));
+            let audition = cx.new(|_| Audition::default());
+            let vault = Arc::new(Vault::new(
+                root.path().join("kept"),
+                root.path().join("pinned"),
+                1 << 20,
+            ));
+            let playback = cx.new(|cx| {
+                Playback::over(
+                    session,
+                    queue,
+                    settings,
+                    (&equalizer, &effects, &audition),
+                    (vault, Task::ready(())),
+                    cx,
+                )
+            });
+            let tracks = songs
+                .iter()
+                .map(|id| Track {
+                    id: Some(TrackId::Provider((*id).to_owned())),
+                    name: (*id).to_owned(),
+                    duration: Duration::from_secs(180),
+                    playable: true,
+                    ..Track::default()
+                })
+                .collect();
+            playback.update(cx, |playback, cx| {
+                playback.start_engine(maker, cx);
+                playback.start(tracks, 0, None, cx);
+            });
+            let mut deck = Self {
+                playback,
+                calls,
+                cx,
+                _root: root,
+            };
+            deck.wait(Duration::ZERO);
+            deck
+        }
+
+        fn act(&mut self, act: impl FnOnce(&mut Playback, &mut Context<Playback>)) {
+            self.playback.update(self.cx, act);
+            self.cx.run_until_parked();
+        }
+
+        fn wait(&mut self, time: Duration) {
+            self.cx.executor().advance_clock(time);
+            self.cx.run_until_parked();
+        }
+
+        fn hear(&mut self, event: impl FnOnce(Option<TrackId>) -> BackendEvent) {
+            self.act(|playback, cx| {
+                let id = playback.track().and_then(|track| track.id.clone());
+                playback.on_backend_event(event(id), false, cx);
+            });
+        }
+
+        fn plays(&mut self, at: u64) {
+            let at = Duration::from_secs(at);
+            self.hear(|id| BackendEvent::Playing { id, at });
+        }
+
+        fn stalls(&mut self, at: u64) {
+            let at = Duration::from_secs(at);
+            self.hear(|id| BackendEvent::Stalled { id, at });
+        }
+
+        fn calls(&self) -> Vec<String> {
+            std::mem::take(&mut *self.calls.lock().unwrap())
+        }
+
+        fn told(&mut self) -> usize {
+            let toasts = self.cx.update(Toasts::entity);
+            self.cx.read_entity(&toasts, |toasts, _| {
+                toasts
+                    .shown()
+                    .iter()
+                    .filter(|toast| toast.key == "toast-song-stuck")
+                    .count()
+            })
+        }
+
+        fn state(&mut self) -> (PlaybackState, u64) {
+            self.cx.read_entity(&self.playback, |playback, _| {
+                (playback.state.clone(), playback.live_position().as_secs())
+            })
+        }
+    }
+
+    const SONGS: [&str; 12] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+
+    #[gpui::test]
+    fn a_stuck_song_is_recovered_step_by_step(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        assert_eq!(deck.calls(), ["start", "load a 0"]);
+        deck.plays(0);
+        let mut told = 0;
+        let mut expect = |deck: &mut Deck, at: u64, wait: u64, calls: &[&str]| {
+            deck.stalls(at);
+            told += deck.told();
+            assert_eq!(deck.state(), (PlaybackState::Loading, at));
+            deck.wait(Duration::from_secs(wait) - Duration::from_millis(1));
+            assert!(deck.calls().is_empty(), "too early");
+            deck.wait(Duration::from_millis(1));
+            assert_eq!(deck.calls(), calls);
+            deck.plays(at);
+        };
+        expect(&mut deck, 9, 5, &["load a 9"]);
+        expect(&mut deck, 9, 30, &["start", "load a 9"]);
+        expect(&mut deck, 9, 10, &["load b 0"]);
+        expect(&mut deck, 10, 30, &["load c 0"]);
+        for wait in [60, 120, 240, 480, 600, 600] {
+            expect(&mut deck, 8, wait, &["load c 8"]);
+        }
+        deck.stalls(8);
+        assert_eq!(deck.calls(), ["pause"]);
+        assert_eq!(deck.state(), (PlaybackState::Paused, 8));
+        assert_eq!(told, 1);
+        deck.wait(Duration::from_secs(3600));
+        assert!(deck.calls().is_empty());
+        deck.act(|playback, cx| playback.resume(cx));
+        assert_eq!(deck.calls(), ["load c 8"]);
+    }
+
+    #[gpui::test]
+    fn a_recovery_that_brings_nothing_moves_on_to_the_next_step(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(0);
+        deck.stalls(9);
+        deck.wait(Duration::from_secs(5));
+        deck.calls();
+        deck.wait(SILENCE);
+        assert!(deck.calls().is_empty());
+        deck.wait(Duration::from_secs(30));
+        assert_eq!(deck.calls(), ["start", "load a 9"]);
+    }
+
+    #[gpui::test]
+    fn a_choice_wins_over_a_recovery(cx: &mut TestAppContext) {
+        type Choice = (
+            fn(&mut Playback, &mut Context<Playback>),
+            &'static [&'static str],
+        );
+        let choices: [Choice; 4] = [
+            (|playback, cx| playback.next(cx), &["load b 0"]),
+            (
+                |playback, cx| playback.seek(Duration::from_secs(30), cx),
+                &["seek 30"],
+            ),
+            (|playback, cx| playback.pause(cx), &["pause"]),
+            (|_, _| {}, &["load a 9"]),
+        ];
+        for (choose, calls) in choices {
+            let mut deck = Deck::new(true, &SONGS, cx);
+            deck.plays(0);
+            deck.wait(Duration::from_secs(1));
+            deck.stalls(9);
+            deck.calls();
+            deck.wait(Duration::from_secs(4));
+            deck.act(choose);
+            deck.wait(Duration::from_secs(30));
+            assert_eq!(deck.calls(), calls);
+        }
+    }
+
+    #[gpui::test]
+    fn a_song_that_moves_by_itself_ends_the_recovery(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(0);
+        deck.stalls(9);
+        deck.calls();
+        deck.wait(Duration::from_secs(3));
+        deck.plays(11);
+        deck.wait(Duration::from_secs(120));
+        assert!(deck.calls().is_empty());
+        assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn quick_skips_send_the_first_and_the_last(cx: &mut TestAppContext) {
+        for (gathers, sent) in [(true, 2), (false, 10)] {
+            let mut deck = Deck::new(gathers, &SONGS, cx);
+            deck.plays(0);
+            deck.wait(Duration::from_secs(5));
+            deck.calls();
+            for song in &SONGS[1..=10] {
+                deck.act(|playback, cx| playback.next(cx));
+                let shown = deck.cx.read_entity(&deck.playback, |playback, _| {
+                    playback.track().map(|track| track.name.clone())
+                });
+                assert_eq!(shown.as_deref(), Some(*song), "the interface waited");
+                deck.wait(Duration::from_millis(300));
+            }
+            deck.wait(SETTLE);
+            let calls = deck.calls();
+            assert_eq!(calls.len(), sent);
+            assert_eq!(calls.first().map(String::as_str), Some("load b 0"));
+            assert_eq!(calls.last().map(String::as_str), Some("load k 0"));
+        }
+    }
+
+    #[gpui::test]
+    fn quick_seeks_send_the_first_and_the_last(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(0);
+        deck.wait(Duration::from_secs(5));
+        deck.calls();
+        for turn in 1..=10u64 {
+            deck.act(|playback, cx| playback.seek(Duration::from_secs(turn * 10), cx));
+            if turn == 1 {
+                assert_eq!(deck.calls(), ["seek 10"]);
+            }
+            let at = Duration::from_secs(turn);
+            deck.hear(|id| BackendEvent::Position { id, at });
+            if turn == 3 {
+                let at = Duration::from_secs(10);
+                deck.hear(|id| BackendEvent::Seeked { id, at });
+            }
+            assert_eq!(deck.state().1, turn * 10, "the bar jumped back");
+            deck.wait(Duration::from_millis(100));
+        }
+        assert!(deck.calls().is_empty());
+        deck.wait(SETTLE);
+        assert_eq!(deck.calls(), ["seek 100"]);
+        let at = Duration::from_secs(100);
+        deck.hear(|id| BackendEvent::Seeked { id, at });
+        deck.wait(Duration::from_secs(1));
+        assert!(deck.calls().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_seek_right_after_a_skip_travels_with_it(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(0);
+        deck.wait(Duration::from_secs(5));
+        deck.calls();
+        deck.act(|playback, cx| playback.next(cx));
+        deck.act(|playback, cx| playback.next(cx));
+        deck.act(|playback, cx| playback.seek(Duration::from_secs(50), cx));
+        deck.wait(SETTLE);
+        assert_eq!(deck.calls(), ["load b 0", "load c 50"]);
+    }
 
     #[test]
     fn never_amplifies_past_unity() {
