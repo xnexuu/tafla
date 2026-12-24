@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use super::parts::{Frame, Glide, MAX_RATE, Pole, blend, calm, eased, settling};
+use super::parts::{Filter, Frame, Glide, MAX_RATE, Pole, blend, calm, eased, settling};
 use super::shared::{Effects, Grip, Touch};
 use crate::equalizer::MAX_CHANNELS;
 
@@ -36,6 +36,8 @@ const LEAVING: f64 = 0.01;
 const QUIETING: f32 = 0.012;
 const WIDENING: f32 = 0.001;
 const KNEE: f64 = 0.1;
+const UNHEARD: f32 = 40.;
+const EVEN: f32 = 0.707;
 const LONGEST_QUIET: f64 = 0.05;
 const STILL: f64 = 1e-6;
 
@@ -60,6 +62,7 @@ pub(crate) struct DeckStage {
     shading: u32,
     pace: f64,
     clearing: f64,
+    floor: Filter,
     share: Glide,
     wet: Frame,
     fresh: bool,
@@ -97,6 +100,7 @@ impl DeckStage {
             shading: 0,
             pace: 1.,
             clearing: 1.,
+            floor: Filter::default(),
             share: Glide::at(0.),
             wet: [0.; 2],
             fresh: false,
@@ -113,6 +117,7 @@ impl DeckStage {
         self.braking = (-1. / (BRAKING * self.rate)).exp();
         self.quieting = settling(QUIETING, rate as f32);
         self.widening = settling(WIDENING, rate as f32);
+        self.floor.tune(UNHEARD, EVEN, rate as f32);
         self.clearing = 1. - (-f64::from(SHADING) / (CLEARING * self.rate)).exp();
         self.reset();
     }
@@ -133,6 +138,7 @@ impl DeckStage {
         self.gain = 0.;
         self.stretch = 1.;
         self.shade.iter_mut().for_each(Pole::reset);
+        self.floor.reset();
         self.shading = 0;
         self.pace = 1.;
         self.share = Glide::at(f32::from(u8::from(held)));
@@ -211,6 +217,7 @@ impl DeckStage {
             self.gain = 1.;
             self.stretch = 1.;
             self.shade.iter_mut().for_each(Pole::reset);
+            self.floor.reset();
             self.shading = 0;
             self.pace = 1.;
             self.share = Glide::at(0.);
@@ -309,7 +316,10 @@ impl DeckStage {
                 let heard = self.ring.read(self.lag, self.stretch, &self.kernel);
                 self.darken(travelled);
                 let [near, far] = &mut self.shade;
-                far.low(near.low(heard)).map(|sample| sample * self.gain)
+                self.floor
+                    .split(far.low(near.low(heard)))
+                    .high
+                    .map(|sample| sample * self.gain)
             }
         };
     }
@@ -878,7 +888,7 @@ mod tests {
                 let held = &wet[(start + 1) * width..];
                 for frame in held.chunks(width) {
                     for sample in &frame[..width.min(2)] {
-                        assert!(!sample.is_finite() || sample.abs() < 1.6 || *sample == f32::MAX);
+                        assert!(!sample.is_finite() || sample.abs() < 2.2 || *sample == f32::MAX);
                     }
                 }
             }
