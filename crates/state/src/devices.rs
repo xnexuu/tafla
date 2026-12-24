@@ -1891,6 +1891,7 @@ impl Devices {
             shuffle: Some(queue.shuffle_mode()),
             repeat: Some(playback.repeat()),
             stamp: Some(SystemTime::now()),
+            pace: Some(playback.pace()),
         })
     }
 

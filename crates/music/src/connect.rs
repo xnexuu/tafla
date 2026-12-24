@@ -132,9 +132,14 @@ pub struct Snapshot {
     pub repeat: Option<Repeat>,
     /// The wall-clock time at which `position` was measured, absent for play commands.
     pub stamp: Option<SystemTime>,
+    pub pace: Option<f32>,
 }
 
 impl Snapshot {
+    pub fn speed(&self) -> f32 {
+        self.pace.unwrap_or(1.)
+    }
+
     /// Whether two snapshots refer to the same current occurrence and queue.
     pub fn same_queue(&self, other: &Self) -> bool {
         self.track == other.track
@@ -159,6 +164,7 @@ impl Snapshot {
             () if self.duration != before.duration => "duration",
             () if self.shuffle != before.shuffle => "shuffle",
             () if self.repeat != before.repeat => "repeat",
+            () if self.speed() != before.speed() => "speed",
             () if self.position.abs_diff(before.live_position()) > Duration::from_secs(2) => {
                 "position"
             }
@@ -174,6 +180,7 @@ impl Snapshot {
         let mut state = self.clone();
         state.position = self.live_position();
         state.stamp = None;
+        state.pace = None;
         if let Some(track) = &mut state.track {
             track.uid.clear();
             if track.queued {
@@ -190,7 +197,8 @@ impl Snapshot {
             true => self
                 .stamp
                 .and_then(|stamp| stamp.elapsed().ok())
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .mul_f32(self.speed()),
             false => Duration::ZERO,
         };
         match self.duration.is_zero() {
@@ -449,5 +457,40 @@ impl Connect {
 
     pub fn jams(&self) -> bool {
         self.jams
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_at_another_speed_is_reported_once() {
+        let started = SystemTime::now() - Duration::from_secs(60);
+        for pace in [None, Some(1.), Some(0.5), Some(1.5)] {
+            let sent = Snapshot {
+                playing: true,
+                stamp: Some(started),
+                pace,
+                ..Snapshot::default()
+            };
+            let now = Snapshot {
+                position: Duration::from_secs(60).mul_f32(pace.unwrap_or(1.)),
+                stamp: Some(SystemTime::now()),
+                ..sent.clone()
+            };
+            assert_eq!(now.change(&sent), None, "{pace:?}");
+            let sped = Snapshot {
+                pace: Some(1.25),
+                ..now
+            };
+            assert_eq!(sped.change(&sent), Some("speed"), "{pace:?}");
+        }
+        let still = Snapshot::default();
+        let usual = Snapshot {
+            pace: Some(1.),
+            ..Snapshot::default()
+        };
+        assert_eq!(usual.change(&still), None);
     }
 }

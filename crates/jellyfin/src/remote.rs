@@ -300,6 +300,7 @@ impl Session {
                 .map(|mode| (mode == "Shuffle").into()),
             repeat: self.play_state.repeat_mode.as_deref().map(repeat),
             stamp: Some(self.seen.unwrap_or_else(SystemTime::now)),
+            pace: None,
         })
     }
 }

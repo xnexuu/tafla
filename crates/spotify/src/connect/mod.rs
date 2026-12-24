@@ -864,7 +864,7 @@ impl Worker {
         state.is_playing = true;
         state.is_paused = !now.playing;
         state.is_buffering = !now.playing;
-        state.playback_speed = if now.playing { 1. } else { 0. };
+        state.playback_speed = if now.playing { now.speed().into() } else { 0. };
         state
     }
 
@@ -1037,6 +1037,7 @@ impl Worker {
                             .map(|index| index.track as usize),
                         previous: listed(&state.prev_tracks, state.prev_tracks.len()),
                         upcoming: listed(&state.next_tracks, UPCOMING),
+                        pace: None,
                     }),
                 }
             });
