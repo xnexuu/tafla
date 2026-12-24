@@ -465,6 +465,7 @@ fn refusals_are_told_apart() {
         ),
         ("operation timed out", Problem::Offline),
         ("not a soundcloud track", Problem::Refused),
+        ("cannot add the track 1429503", Problem::Refused),
     ];
     for (text, problem) in table {
         assert_eq!(Problem::of(&anyhow!(text)), problem, "{text}");

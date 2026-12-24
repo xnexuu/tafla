@@ -7,6 +7,8 @@ use tokio::time::Instant;
 
 use super::problem::{Halt, Problem};
 
+const LIST_PATIENCE: u32 = 6;
+
 type Notice = Box<dyn Fn(Duration) + Send + Sync>;
 
 #[derive(Clone, Copy, Debug)]
@@ -143,7 +145,15 @@ impl Pace {
     }
 
     pub(super) async fn once<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T, Halt> {
-        match tokio::time::timeout(self.rhythm.patience, work).await {
+        self.within(self.rhythm.patience, work).await
+    }
+
+    async fn within<T>(
+        &self,
+        patience: Duration,
+        work: impl Future<Output = Result<T>>,
+    ) -> Result<T, Halt> {
+        match tokio::time::timeout(patience, work).await {
             Ok(Ok(answer)) => {
                 self.eased();
                 Ok(answer)
@@ -157,9 +167,23 @@ impl Pace {
     where
         F: Future<Output = Result<T>>,
     {
+        self.asked(self.rhythm.patience, work).await
+    }
+
+    pub(super) async fn read_list<T, F>(&self, work: impl Fn() -> F) -> Result<T, Halt>
+    where
+        F: Future<Output = Result<T>>,
+    {
+        self.asked(self.rhythm.patience * LIST_PATIENCE, work).await
+    }
+
+    async fn asked<T, F>(&self, patience: Duration, work: impl Fn() -> F) -> Result<T, Halt>
+    where
+        F: Future<Output = Result<T>>,
+    {
         loop {
             self.turn().await;
-            match self.once(work()).await {
+            match self.within(patience, work()).await {
                 Ok(answer) => return Ok(answer),
                 Err(halt) if self.refused(halt.problem) => {
                     log::debug!("transfer: asking again after a pause: {halt}");

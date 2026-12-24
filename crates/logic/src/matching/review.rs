@@ -313,7 +313,7 @@ fn cuts_differ(
     marks: Marks,
 ) -> bool {
     let told = |spoken: Option<bool>, flagged: bool, trusted: bool| {
-        spoken.or((flagged || trusted).then_some(flagged))
+        spoken.or_else(|| (flagged || trusted).then_some(flagged))
     };
     let mine = told(title.explicit, explicit, marks.source);
     let other = told(theirs.explicit, their_explicit, marks.target);

@@ -88,7 +88,11 @@ impl Writer<'_> {
             }
             if let Some(before) = &self.ledger.before {
                 self.place.pace.settle().await;
-                let listed = self.place.pace.read(|| self.place.api.playlists()).await?;
+                let listed = self
+                    .place
+                    .pace
+                    .read_list(|| self.place.api.playlists())
+                    .await?;
                 let made = listed.into_iter().find(|playlist| {
                     playlist.name == self.plan.name
                         && !before.iter().any(|known| known == playlist.id.as_str())
@@ -99,7 +103,11 @@ impl Writer<'_> {
                     continue;
                 }
             } else {
-                let listed = self.place.pace.read(|| self.place.api.playlists()).await?;
+                let listed = self
+                    .place
+                    .pace
+                    .read_list(|| self.place.api.playlists())
+                    .await?;
                 self.ledger.before = Some(
                     listed
                         .iter()
@@ -254,7 +262,7 @@ impl Writer<'_> {
         let tracks = self
             .place
             .pace
-            .read(|| self.place.api.playlist_tracks(playlist))
+            .read_list(|| self.place.api.playlist_tracks(playlist))
             .await?;
         Ok(tracks
             .into_iter()

@@ -3,14 +3,9 @@ use std::fmt;
 use anyhow::Error;
 use music::{SignInFailure, SignInProblem, Throttled, trouble};
 
-const SLOW_DOWN: &[&str] = &[
-    "429",
-    "503",
-    "stayed busy",
-    "slowing down",
-    "slow down",
-    "quota",
-];
+const SLOW_DOWN: &[&str] = &["stayed busy", "slowing down", "slow down", "quota"];
+
+const BUSY_CODES: &[&str] = &["429", "503"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -40,7 +35,11 @@ impl Problem {
         if trouble::offline(&reason) || trouble::timed_out(&reason) {
             return Self::Offline;
         }
-        match trouble::busy(&reason) || SLOW_DOWN.iter().any(|sign| reason.contains(sign)) {
+        let coded = reason
+            .split(|letter: char| !letter.is_ascii_alphanumeric())
+            .any(|word| BUSY_CODES.contains(&word));
+        let told = SLOW_DOWN.iter().any(|sign| reason.contains(sign));
+        match trouble::busy(&reason) || coded || told {
             true => Self::Busy,
             false => Self::Refused,
         }
