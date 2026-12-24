@@ -86,6 +86,7 @@ equalizer-headphones-equalizer-off = Włącz korektor, żeby usłyszeć korekcj�
 equalizer-headphones-detected = Wykryto: { $model }
 equalizer-headphones-detected-several = Wykryto słuchawki. Który to model?
 equalizer-headphones-use = Użyj
+equalizer-headphones-search-all = Szukaj wśród wszystkich
 equalizer-headphones-dismiss = Nie pokazuj dla tego urządzenia
 equalizer-headphones-loading = Pobieram korekcję dla modelu { $model }…
 equalizer-headphones-offline = Masz włączony tryb offline, więc Tafla nie pobierze korekcji dla modelu { $model }.

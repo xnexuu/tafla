@@ -170,6 +170,17 @@ impl EqualizerView {
                     }))
             })
             .collect();
+        let search = (!single).then(|| {
+            Button::new("equalizer-headphones-search-all")
+                .ghost()
+                .small()
+                .label(t!("equalizer-headphones-search-all"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.shelf.search.reset();
+                    this.popovers.open(MODEL);
+                    cx.notify();
+                }))
+        });
         let dismiss = Button::new("equalizer-headphones-dismiss")
             .ghost()
             .small()
@@ -187,6 +198,7 @@ impl EqualizerView {
                 .gap_2()
                 .child(note("equalizer-headphones-detected", text, cx).flex_1())
                 .children(choices)
+                .children(search)
                 .child(dismiss),
         )
     }

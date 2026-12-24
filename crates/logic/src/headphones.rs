@@ -20,7 +20,8 @@ const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~');
 const AUDIBLE: std::ops::RangeInclusive<f64> = 20.0..=20_000.0;
 const MOST_BYTES: u64 = 4 << 20;
-const GUESSES: usize = 4;
+const GUESSES: usize = 6;
+const NAMED_ALONE: [&str; 1] = ["airpods"];
 const BRAND_WORDS: usize = 2;
 const DASHES: [char; 3] = ['-', '\u{2013}', '\u{2014}'];
 const PROFILES: [&str; 4] = [
@@ -96,7 +97,8 @@ impl Headphones {
         let words = name.split_whitespace().count();
         let numbered = name.chars().any(|letter| letter.is_ascii_digit());
         let whole = fold(name);
-        if words < 2 && !(numbered && whole.len() > 3) {
+        let alone = NAMED_ALONE.contains(&whole.as_str()) || numbered && whole.len() > 3;
+        if words < 2 && !alone {
             return Vec::new();
         }
         let mut fits: Vec<(Fit, &Model)> = self
@@ -106,6 +108,14 @@ impl Headphones {
             .filter_map(|model| Some((Fit::of(&model.name, &whole)?, model)))
             .collect();
         fits.sort_by_key(|(fit, model)| (*fit, model.key.len()));
+        let revisions: Vec<&str> = fits
+            .iter()
+            .filter(|(fit, _)| *fit == Fit::Revision)
+            .map(|(_, model)| model.key.as_str())
+            .collect();
+        fits.retain(|(fit, model)| {
+            *fit != Fit::RevisionVariant || !revisions.iter().any(|key| model.key.starts_with(key))
+        });
         let longer = fits.first().is_some_and(|(fit, _)| *fit == Fit::Longer);
         fits.into_iter()
             .filter(|(fit, _)| longer || *fit != Fit::Longer)
@@ -201,12 +211,26 @@ fn device(output: &str) -> &str {
 enum Fit {
     Exact,
     Variant,
+    Revision,
+    RevisionVariant,
     Longer,
 }
 
 impl Fit {
     fn of(name: &str, whole: &str) -> Option<Self> {
         let words: Vec<&str> = name.split_whitespace().collect();
+        let written = Self::within(&words, whole);
+        let earlier = without_revision(&words)
+            .and_then(|words| Self::within(&words, whole))
+            .and_then(|fit| match fit {
+                Self::Exact => Some(Self::Revision),
+                Self::Variant => Some(Self::RevisionVariant),
+                _ => None,
+            });
+        written.into_iter().chain(earlier).min()
+    }
+
+    fn within(words: &[&str], whole: &str) -> Option<Self> {
         (0..words.len().min(BRAND_WORDS + 1))
             .filter_map(|brand| Self::after(&words[brand..], whole))
             .min()
@@ -255,6 +279,40 @@ impl Match {
                 .then_some(Self::Scattered)
         }
     }
+}
+
+fn without_revision<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let (at, length) = (1..words.len()).find_map(|at| {
+        let word = words[at];
+        if word.starts_with('(') {
+            return None;
+        }
+        let word = fold(word);
+        let next = words.get(at + 1).map(|next| fold(next));
+        let next = next.as_deref().unwrap_or_default();
+        let versioned = ["v", "mk"]
+            .iter()
+            .any(|mark| word.strip_prefix(mark).is_some_and(is_number));
+        let paired = matches!(word.as_str(), "gen" | "mk") && is_number(next);
+        let ordinal = word.starts_with(|c: char| c.is_ascii_digit())
+            && ["st", "nd", "rd", "th"]
+                .iter()
+                .any(|end| word.ends_with(end))
+            && matches!(next, "gen" | "generation");
+        match () {
+            () if paired || ordinal => Some((at, 2)),
+            () if versioned || is_number(&word) => Some((at, 1)),
+            () => None,
+        }
+    })?;
+    Some([&words[..at], &words[at + length..]].concat())
+}
+
+fn is_number(word: &str) -> bool {
+    matches!(
+        word,
+        "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "ii" | "iii" | "iv"
+    )
 }
 
 fn fold(text: &str) -> String {
@@ -438,7 +496,6 @@ Filter 3: ON HSC Fc 8000 Hz Gain 1.0 dB Q 0.70
             ),
             ("Słuchawki (Arctis Nova 5)", "SteelSeries Arctis Nova 5"),
             ("Headphones (3- WH-1000XM5)", "Sony WH-1000XM5"),
-            ("Słuchawki (AirPods Pro)", "Apple AirPods Pro"),
             (
                 "Headset (HyperX Cloud II Wireless)",
                 "HyperX Cloud II Wireless",
@@ -479,6 +536,89 @@ Filter 3: ON HSC Fc 8000 Hz Gain 1.0 dB Q 0.70
                 "SteelSeries Arctis 7 Wireless 2017"
             ]
         );
+    }
+
+    #[test]
+    fn a_name_without_a_generation_offers_every_one_it_could_be() {
+        let headphones = Headphones::bundled();
+        for (output, expected) in [
+            (
+                "Słuchawki (AirPods Pro)",
+                &["Apple AirPods Pro", "Apple Airpods Pro 2"][..],
+            ),
+            (
+                "Headphones (AirPods)",
+                &[
+                    "Apple AirPods (1st generation)",
+                    "Apple AirPods (2nd generation)",
+                    "Apple AirPods (3rd generation)",
+                    "Apple AirPods 2",
+                    "Apple AirPods 3",
+                    "Apple AirPods 4",
+                ],
+            ),
+            (
+                "Headphones (QuietComfort Earbuds)",
+                &["Bose QuietComfort Earbuds", "Bose QuietComfort Earbuds II"],
+            ),
+        ] {
+            let mut found = names(&headphones.guess(output));
+            found.sort();
+            assert_eq!(found, expected, "{output}");
+        }
+        let marked = listed(&[
+            "Acme Air (2nd generation)",
+            "Acme Air Gen 2",
+            "Acme Air 3rd Generation",
+            "Acme Air Mk2",
+            "Acme Air MK II",
+            "Acme Air V2",
+            "Acme Air III (ANC on)",
+            "Acme Air Max",
+            "Acme Air 2X",
+        ]);
+        let found = names(&marked.guess("Headphones (Acme Air)"));
+        assert_eq!(found.len(), GUESSES);
+        assert!(
+            found
+                .iter()
+                .all(|name| !name.ends_with("Max") && !name.ends_with("2X"))
+        );
+        let few = listed(&[
+            "Acme Air",
+            "Acme Air 2 LE",
+            "Acme Air Gen 2",
+            "Acme Air Max",
+        ]);
+        assert_eq!(
+            names(&few.guess("Headphones (Acme Air)")),
+            ["Acme Air", "Acme Air Gen 2"]
+        );
+    }
+
+    #[test]
+    fn a_name_with_its_number_is_not_widened_to_a_sibling() {
+        let headphones = listed(&[
+            "SteelSeries Arctis Nova 5",
+            "SteelSeries Arctis Nova 5X",
+            "SteelSeries Arctis Nova 7",
+            "Sony WH-1000XM5",
+            "Sony WH-1000XM6",
+            "Sony WH-1000XM5S",
+            "HyperX Cloud II Wireless",
+            "HyperX Cloud III Wireless",
+            "HyperX Cloud Wireless",
+        ]);
+        for (output, expected) in [
+            ("Headset (Arctis Nova 5)", "SteelSeries Arctis Nova 5"),
+            ("Headphones (3- WH-1000XM5)", "Sony WH-1000XM5"),
+            (
+                "Headset (HyperX Cloud II Wireless)",
+                "HyperX Cloud II Wireless",
+            ),
+        ] {
+            assert_eq!(names(&headphones.guess(output)), [expected], "{output}");
+        }
     }
 
     #[test]

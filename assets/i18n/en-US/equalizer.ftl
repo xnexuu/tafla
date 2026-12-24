@@ -82,6 +82,7 @@ equalizer-headphones-equalizer-off = Turn on the equalizer to hear the correctio
 equalizer-headphones-detected = Detected: { $model }
 equalizer-headphones-detected-several = Headphones detected. Which model are they?
 equalizer-headphones-use = Use
+equalizer-headphones-search-all = Search all models
 equalizer-headphones-dismiss = Don't suggest for this device
 equalizer-headphones-loading = Downloading the correction for { $model }…
 equalizer-headphones-offline = Offline mode is on, so the correction for { $model } cannot be downloaded.
