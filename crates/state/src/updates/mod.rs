@@ -184,6 +184,7 @@ pub struct Updates {
     wait: Wait,
     tray: bool,
     errand: bool,
+    eager: bool,
     _settings: Subscription,
     _poll: Task<()>,
     _glance: Task<()>,
@@ -267,6 +268,7 @@ impl Updates {
             wait: Wait::default(),
             tray: false,
             errand: false,
+            eager: false,
             _settings: watch,
             _poll: poll,
             _glance: glance,
@@ -391,6 +393,21 @@ impl Updates {
         cx.notify();
         if self.task.is_none() {
             self.look(true, cx);
+        }
+    }
+
+    pub fn update_now(&mut self, cx: &mut Context<Self>) {
+        match &self.state {
+            UpdateState::Ready(_) => self.restart(cx),
+            UpdateState::Offered(release) if release.installable() => self.install(cx),
+            UpdateState::Fetching(_) => {}
+            _ => {
+                self.eager = true;
+                self.check(cx);
+                if self.checking.is_none() {
+                    self.eager = false;
+                }
+            }
         }
     }
 
@@ -576,6 +593,9 @@ impl Updates {
             Heard::Failed(_) => self.check_failed = true,
             Heard::Abandoned => {}
         }
+        if !matches!(heard, Heard::Found(_)) {
+            self.eager = false;
+        }
         cx.notify();
         let Some(id) = self.checking.take() else {
             return;
@@ -747,11 +767,15 @@ impl Updates {
                         }
                         log::info!("updates: {} is ready for the next start", staged.version);
                         this.task = None;
+                        let eager = std::mem::take(&mut this.eager);
                         this.report(Heard::Found(release.version.clone()), cx);
                         this.prepared = Some(release.clone());
                         if this.dismissed.as_deref() != Some(release.version.as_str()) {
                             this.state = UpdateState::Ready(release);
                             cx.notify();
+                            if eager {
+                                this.restart(cx);
+                            }
                         }
                     }
                     // The change in settings that brought this about already cleared the update.
@@ -772,12 +796,17 @@ impl Updates {
     /// Shows the card for `release` unless the listener already closed it once.
     fn offer(&mut self, release: Release, cx: &mut Context<Self>) {
         self.task = None;
+        let eager = std::mem::take(&mut self.eager);
         self.report(Heard::Found(release.version.clone()), cx);
         if self.dismissed.as_deref() == Some(release.version.as_str()) {
             return;
         }
+        let installable = release.installable();
         self.state = UpdateState::Offered(release);
         cx.notify();
+        if eager && installable {
+            self.install(cx);
+        }
     }
 }
 
