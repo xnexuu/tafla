@@ -18,6 +18,7 @@ mod drm;
 mod effects;
 mod equalizer;
 mod folder;
+mod follows;
 mod friends;
 mod genre;
 mod history;
@@ -93,6 +94,7 @@ pub use drm::{CdmState, Drm};
 pub use effects::{Effects, TempoPick};
 pub use equalizer::{DeviceRule, Equalizer, Fetch, RuleDevice, Sound, Worn};
 pub use folder::FolderShuffle;
+pub use follows::Follows;
 pub use friends::{Friends, FriendsWatch};
 pub use genre::{BrowsePage, GenreDetails, Genres};
 pub use history::{History, HistoryState};
@@ -351,6 +353,7 @@ pub struct Sonora {
     pub links: Entity<Links>,
     pub listening: Entity<Listening>,
     pub friends: Entity<Friends>,
+    pub follows: Entity<Follows>,
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
     pub network: Entity<Network>,
@@ -638,6 +641,8 @@ pub fn init(
     let control = cx.new(|cx| Control::new(session.clone(), playback.clone(), library.clone(), cx));
     let friends =
         cx.new(|cx| Friends::new(session.clone(), playback.clone(), &network, io.clone(), cx));
+    let follows = cx.new(|cx| Follows::new(session.clone(), io.clone(), cx));
+    friends.update(cx, |friends, cx| friends.heed(&follows, cx));
     cx.observe(&devices, {
         let friends = friends.clone();
         move |_, cx| friends.update(cx, |friends, cx| friends.hear(cx))
@@ -676,6 +681,7 @@ pub fn init(
         links,
         listening,
         friends,
+        follows,
         history,
         track_canvas,
         lyrics,

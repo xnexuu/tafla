@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::{Context, Entity, Task};
 use music::{ItemId, Playlist, UserDetail};
 use tokio::task::AbortHandle;
 
-use crate::{Io, Session, SessionEvent, join, mosaic};
+use crate::{Follows, Io, Session, SessionEvent, join, mosaic};
 
 pub struct Profile {
     id: Option<String>,
@@ -13,6 +14,7 @@ pub struct Profile {
     loading: bool,
     error: Option<String>,
     session: Entity<Session>,
+    follows: Entity<Follows>,
     io: Io,
     task: Option<Task<()>>,
     request: Option<AbortHandle>,
@@ -20,7 +22,12 @@ pub struct Profile {
 }
 
 impl Profile {
-    pub fn new(session: Entity<Session>, io: Io, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<Session>,
+        follows: Entity<Follows>,
+        io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::SignedIn => {
                 if let Some(id) = this.id.clone() {
@@ -42,6 +49,7 @@ impl Profile {
             loading: false,
             error: None,
             session,
+            follows,
             io,
             task: None,
             request: None,
@@ -89,6 +97,7 @@ impl Profile {
         cx.notify();
 
         let id = id.to_owned();
+        let asked = Instant::now();
         let request = self.io.spawn({
             let id = id.clone();
             async move { client.user(&id).await }
@@ -106,6 +115,9 @@ impl Profile {
                 this.request = None;
                 match crate::settled(loaded, cx) {
                     Ok(user) => {
+                        this.follows.update(cx, |follows, cx| {
+                            follows.tell(&id, user.follow, asked, cx);
+                        });
                         this.user = Some(Arc::new(user));
                         this.build_mosaics(cx);
                     }
