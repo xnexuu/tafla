@@ -8,9 +8,10 @@ use music::features::FriendFeed;
 use music::{Contributor, FriendActivity, FriendContext, MediaKind, Track, TrackId};
 use tokio::task::JoinHandle;
 
+use crate::follows::FollowSettled;
 use crate::{
-    Io, Network, Origin, Playback, PlaybackState, Reconnected, Session, SessionEvent, SessionState,
-    Shelf, Whence, join,
+    Follows, Io, Network, Origin, Playback, PlaybackState, Reconnected, Session, SessionEvent,
+    SessionState, Shelf, Whence, join,
 };
 
 const EVERY: Duration = Duration::from_secs(30);
@@ -84,6 +85,11 @@ impl Friends {
             asking: false,
             poll: None,
         }
+    }
+
+    pub(crate) fn heed(&self, follows: &Entity<Follows>, cx: &mut Context<Self>) {
+        cx.subscribe(follows, |this, _, _: &FollowSettled, cx| this.retry(cx))
+            .detach();
     }
 
     pub fn available(&self, cx: &App) -> bool {
@@ -372,6 +378,7 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
+    use crate::follows::tests::{Account, Listener};
     use crate::playback::tests::Deck;
 
     #[derive(Default)]
@@ -615,5 +622,37 @@ mod tests {
         );
         assert_eq!(latest(Some(&heard), None), Some(heard.clone()));
         assert_eq!(latest(None, None), None);
+    }
+
+    #[gpui::test]
+    fn the_panel_takes_in_who_was_just_followed_and_drops_who_was_not(cx: &mut TestAppContext) {
+        let account = Account::new(&["bo"]);
+        let mut listener = Listener::new(account.features(), cx);
+        let friends = watching(&mut listener.deck);
+        let follows = listener.follows.clone();
+        let watch = friends.update(listener.deck.cx, |friends, cx| {
+            friends.heed(&follows, cx);
+            friends.watch(cx)
+        });
+        let shows = |listener: &mut Listener, who: &[&str]| {
+            let friends = friends.clone();
+            listener.waits("the panel", move |cx| {
+                cx.read_entity(&friends, |friends, _| {
+                    let shown = friends.list().iter().map(|friend| friend.who.id.as_str());
+                    shown.eq(who.iter().copied())
+                })
+            });
+        };
+        shows(&mut listener, &["bo"]);
+
+        listener.learns("ada");
+        listener.clicks("ada");
+        listener.settles();
+        shows(&mut listener, &["ada", "bo"]);
+
+        listener.clicks("ada");
+        listener.settles();
+        shows(&mut listener, &["bo"]);
+        drop(watch);
     }
 }

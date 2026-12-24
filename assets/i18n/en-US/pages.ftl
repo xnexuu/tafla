@@ -175,6 +175,9 @@ user-followers = { $count ->
 user-following = { $count ->
    *[other] { $value } following
 }
+user-follow = Follow
+user-followed = Following
+user-unfollow = Unfollow
 user-playlists = Public playlists
 user-playlists-empty = No public playlists yet
 

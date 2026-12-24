@@ -17,11 +17,11 @@ use async_trait::async_trait;
 use jiff::civil::Date;
 
 use crate::{
-    Arrival, ArtistCatalogue, Canvas, Comment, Departure, Filed, FriendActivity, GenreDetail,
-    ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages, Participants,
-    PinOutcome, PinTarget, PinTargetKind, RadioSeed, RadioStation, RuleVocabulary, SkipSegment,
-    SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId,
-    TrackTags,
+    Arrival, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow, FriendActivity,
+    GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages,
+    Participants, PinOutcome, PinTarget, PinTargetKind, RadioSeed, RadioStation, RuleVocabulary,
+    SkipSegment, SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track,
+    TrackId, TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -458,6 +458,15 @@ pub trait FriendFeed: Send + Sync {
 }
 
 #[async_trait]
+pub trait UserFollows: Send + Sync {
+    async fn follow_of(&self, user_id: &str) -> Result<Follow>;
+
+    async fn set_following(&self, user_id: &str, following: bool) -> Result<()>;
+
+    fn profile_url(&self, user_id: &str) -> String;
+}
+
+#[async_trait]
 pub trait Canvases: Send + Sync {
     async fn canvas(&self, track_id: &str) -> Result<Option<Canvas>>;
 }
@@ -589,6 +598,7 @@ impl Feature for dyn Reposts {}
 impl Feature for dyn Waveforms {}
 impl Feature for dyn SongPages {}
 impl Feature for dyn FriendFeed {}
+impl Feature for dyn UserFollows {}
 impl Feature for dyn Canvases {}
 impl Feature for Playcounts {}
 impl Feature for Transcodes {}

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
-use reqwest::{Method, header};
+use reqwest::Method;
 
 use super::component;
 use crate::{Session, http};
@@ -42,9 +42,15 @@ impl Session {
 
     pub async fn cancel_playlist_membership(&self, id: &str) -> Result<()> {
         let path = member_path(id, self.username());
-        http::send(self, Method::DELETE, &path, json(), Bytes::new())
-            .await
-            .map(drop)
+        http::send(
+            self,
+            Method::DELETE,
+            &path,
+            http::json_headers(),
+            Bytes::new(),
+        )
+        .await
+        .map(drop)
     }
 
     pub async fn playlist_invite(&self, id: &str) -> Result<String> {
@@ -53,14 +59,16 @@ impl Session {
             "permission": { "permissionLevel": "CONTRIBUTOR" },
             "ttlMs": INVITE_LASTS_MS,
         });
-        let answer = http::send(self, Method::POST, &path, json(), body.to_string().into()).await?;
+        let answer = http::send(
+            self,
+            Method::POST,
+            &path,
+            http::json_headers(),
+            body.to_string().into(),
+        )
+        .await?;
         token(&answer)
     }
-}
-
-fn json() -> header::HeaderMap {
-    let json = header::HeaderValue::from_static("application/json");
-    header::HeaderMap::from_iter([(header::ACCEPT, json.clone()), (header::CONTENT_TYPE, json)])
 }
 
 fn token(answer: &[u8]) -> Result<String> {

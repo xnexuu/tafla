@@ -354,7 +354,8 @@ impl Root {
         let song_detail = cx.new(|cx| SongDetail::new(session.clone(), io.clone(), cx));
         let song = cx.new(|cx| SongView::new(song_detail.clone(), playback.clone(), cx));
 
-        let user_profile = cx.new(|cx| Profile::new(session.clone(), io.clone(), cx));
+        let follows = Sonora::global(cx).follows.clone();
+        let user_profile = cx.new(|cx| Profile::new(session.clone(), follows, io.clone(), cx));
         let user = cx.new(|cx| UserView::new(user_profile.clone(), playback.clone(), cx));
 
         let start = navigation.read(cx).current();

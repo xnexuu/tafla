@@ -62,6 +62,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   every sound. The chosen model's correction is downloaded from AutoEq.
 - Crossfade or DJ-mix songs, set in settings or the player bar.
 - Make sped up and slowed + reverb versions of any song.
+- Follow and unfollow people on Spotify from their profile or friend activity. This is
+  experimental and may not work.
 
 ### Changed
 
@@ -138,6 +140,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Touchpad scrolling on Linux is faster, glides further and stops under resting fingers.
 - Screen readers and accessibility tools on Wayland see window bounds.
 - Blurred visualizer bars no longer flicker dark along the bottom of the player.
+- Spotify profiles whose names hold accents or spaces open from a link.
 
 ## [0.55.1] - 2026-12-20
 

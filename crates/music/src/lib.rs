@@ -49,11 +49,11 @@ pub use models::SearchPart;
 pub use models::{
     Album, AlbumCatalogue, AlbumDetail, Arrival, Artist, ArtistCatalogue, ArtistProfile, ArtistRef,
     Canvas, CanvasKind, Comment, Contributor, CoverOrigin, CoverSize, Credit, CreditSection,
-    Departure, Engagement, Fan, Fans, Featured, Filed, Found, FriendActivity, FriendContext, Genre,
-    GenreDetail, GenreItem, GenreSection, HomeFeed, ImportedPlaylist, Lyrics, LyricsAttribution,
-    LyricsHit, LyricsLane, LyricsLine, LyricsQuery, LyricsSubmitter, LyricsWord, MemberRole, Meta,
-    Mixed, OutlineEntry, Participants, PinOutcome, PinTarget, PinTargetKind, Playlist,
-    PlaylistDetail, PlaylistFolder, PlaylistMember, Plays, RadioStation, ReleaseType,
+    Departure, Engagement, Fan, Fans, Featured, Filed, Follow, Found, FriendActivity,
+    FriendContext, Genre, GenreDetail, GenreItem, GenreSection, HomeFeed, ImportedPlaylist, Lyrics,
+    LyricsAttribution, LyricsHit, LyricsLane, LyricsLine, LyricsQuery, LyricsSubmitter, LyricsWord,
+    MemberRole, Meta, Mixed, OutlineEntry, Participants, PinOutcome, PinTarget, PinTargetKind,
+    Playlist, PlaylistDetail, PlaylistFolder, PlaylistMember, Plays, RadioStation, ReleaseType,
     RomanizedText, SavedArtist, ScanDepth, ScanReport, SectionLink, SkipSegment, Station,
     StationDraft, Track, TrackKey, TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail,
     UserProfile, Voice, WritingSystem, bare_title, share_text,
@@ -1279,6 +1279,17 @@ impl std::fmt::Display for Throttled {
 }
 
 impl std::error::Error for Throttled {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsure;
+
+impl std::fmt::Display for Unsure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the change may or may not have gone through")
+    }
+}
+
+impl std::error::Error for Unsure {}
 
 /// Why a track could not be loaded, as far as the listener can be told something useful.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

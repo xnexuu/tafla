@@ -10,6 +10,7 @@ mod connect;
 mod credits;
 mod feeds;
 mod folders;
+mod follows;
 mod friends;
 mod links;
 mod lyrics;
@@ -34,6 +35,7 @@ use music::features::{
     EditorsPicks, FolderEdits, FriendFeed, IsrcLookup, Keeps, NewReleases, Pins, Playcounts,
     PlaylistCovers, PlaylistFolders, PlaylistInvites, PlaylistLeaving, PlaylistMembers,
     PlaylistOrder, PlaylistVisibility, PublicService, Qualities, Radio, ServiceIds, SmartShuffle,
+    UserFollows,
 };
 use music::{Features, MusicApi as _, MusicProvider, PlaybackFactory, ProviderSession, Shape};
 
@@ -82,6 +84,7 @@ impl SpotifyProvider {
         let marks = Arc::new(ai::Marks::new(session.clone()));
         let recommendations = Arc::new(smart::Recommendations::new(session.clone()));
         let friends = Arc::new(friends::Friends::new(session.clone()));
+        let follows = Arc::new(follows::Follows::new(session.clone()));
         let canvases = Arc::new(canvas::Canvases::new(session.clone()));
         let members = Arc::new(members::Members::new(session.clone()));
         let playback = Arc::new(Factory::new(session));
@@ -104,6 +107,7 @@ impl SpotifyProvider {
             .with::<dyn IsrcLookup>(client.clone())
             .with::<dyn AiMarks>(marks)
             .with::<dyn FriendFeed>(friends)
+            .with::<dyn UserFollows>(follows)
             .with::<dyn Canvases>(canvases)
             .fact(AccountPages::Profiles)
             .fact(Playcounts)

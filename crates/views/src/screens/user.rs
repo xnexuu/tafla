@@ -41,6 +41,8 @@ impl UserView {
         })
         .detach();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
+        let follows = Sonora::global(cx).follows.clone();
+        cx.observe(&follows, |_, _, cx| cx.notify()).detach();
 
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
@@ -59,16 +61,46 @@ impl UserView {
         shown.is_some() && shown == session.own_page()
     }
 
+    fn follow_button(&self, cx: &Context<Self>) -> Option<Button> {
+        let profile = self.profile.read(cx);
+        let id = profile.id()?.to_owned();
+        let name = profile.user()?.name.clone();
+        let follows = Sonora::global(cx).follows.clone();
+        let following = follows.read(cx).following(&id, cx)?;
+
+        let button = Button::new("user-follow")
+            .outline()
+            .toggled(following)
+            .reserve([t!("user-follow"), t!("user-followed")]);
+        Some(
+            match following {
+                true => button
+                    .icon("icons/heart-filled.svg")
+                    .label(t!("user-followed"))
+                    .tooltip("user-unfollow")
+                    .tint(cx.theme().primary),
+                false => button.icon("icons/heart.svg").label(t!("user-follow")),
+            }
+            .on_click(move |_, _, cx| {
+                follows.update(cx, |follows, cx| follows.set(&id, &name, !following, cx));
+            }),
+        )
+    }
+
     fn header(&self, cx: &Context<Self>) -> impl IntoElement {
         let profile = self.profile.read(cx);
         let user = profile.user();
+        let followers = profile.id().zip(user).and_then(|(id, user)| {
+            let follows = Sonora::global(cx).follows.read(cx);
+            follows.followers(id, user, cx)
+        });
         let title = user
             .map(|user| SharedString::from(user.name.clone()))
             .or_else(|| profile.id().map(|id| SharedString::from(id.to_owned())))
             .unwrap_or_default();
 
         let mut strip = HeroMetaStrip::new();
-        if let Some(followers) = user.and_then(|user| user.followers) {
+        if let Some(followers) = followers {
             let value = format::count(followers);
             strip = strip.text(t!("user-followers", count = followers, value = &value));
         }
@@ -84,6 +116,7 @@ impl UserView {
             .fallback(FALLBACK)
             .eyebrow(t!("user-eyebrow"))
             .meta(strip)
+            .when_some(self.follow_button(cx), PageHero::action)
             .when(self.own(cx), |hero| {
                 hero.action(
                     Button::new("user-statistics")

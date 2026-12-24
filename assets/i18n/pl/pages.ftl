@@ -201,6 +201,9 @@ user-following = { $count ->
     [many] { $value } obserwowanych
    *[other] { $value } obserwowanych
 }
+user-follow = Obserwuj
+user-followed = Obserwujesz
+user-unfollow = Przestań obserwować
 user-playlists = Publiczne playlisty
 user-playlists-empty = Brak publicznych playlist
 

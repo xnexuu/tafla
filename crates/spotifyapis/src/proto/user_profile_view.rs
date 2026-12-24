@@ -20,16 +20,16 @@ pub struct Profile {
     pub followers_count: Option<u64>,
     #[prost(uint64, optional, tag = "5")]
     pub following_count: Option<u64>,
-    // #[prost(bool, tag = "6")]
-    // pub is_following: bool,
+    #[prost(bool, tag = "6")]
+    pub is_following: bool,
     // #[prost(message, repeated, tag = "7")]
     // pub recently_played_artists: Vec<RecentlyPlayedArtist>,
     #[prost(message, repeated, tag = "8")]
     pub public_playlists: Vec<PublicPlaylist>,
     // #[prost(uint64, optional, tag = "9")]
     // pub total_public_playlists_count: Option<u64>,
-    // #[prost(bool, tag = "10")]
-    // pub is_current_user: bool,
+    #[prost(bool, tag = "10")]
+    pub is_current_user: bool,
     // #[prost(bool, tag = "11")]
     // pub is_verified: bool,
     // #[prost(bool, tag = "12")]
@@ -44,8 +44,8 @@ pub struct Profile {
     // pub color: i32,
     // #[prost(bool, tag = "17")]
     // pub is_dismissed: bool,
-    // #[prost(bool, tag = "21")]
-    // pub follow_disabled: bool,
+    #[prost(bool, tag = "21")]
+    pub follow_disabled: bool,
     // #[prost(bool, tag = "23")]
     // pub allow_follows: bool,
     // #[prost(bool, tag = "24")]
@@ -100,5 +100,24 @@ impl Session {
             component(username)
         );
         http::get(self, &path, http::proto_headers(http::PROTOBUF)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message as _;
+
+    #[test]
+    fn a_profile_says_whether_the_listener_follows_it() {
+        let body: &[u8] = &[
+            0x12, 0x03, b'A', b'd', b'a', 0x20, 0x07, 0x30, 0x01, 0x50, 0x01, 0xa8, 0x01, 0x01,
+        ];
+        let read = Profile::decode(body).unwrap();
+        assert_eq!((read.name.as_str(), read.followers_count), ("Ada", Some(7)));
+        assert!(read.is_following && read.is_current_user && read.follow_disabled);
+
+        let quiet = Profile::decode(&body[..7]).unwrap();
+        assert!(!quiet.is_following && !quiet.is_current_user && !quiet.follow_disabled);
     }
 }

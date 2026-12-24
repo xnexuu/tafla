@@ -213,6 +213,11 @@ pub(crate) fn proto_headers(mime: &'static str) -> header::HeaderMap {
     header::HeaderMap::from_iter([(header::ACCEPT, header::HeaderValue::from_static(mime))])
 }
 
+pub(crate) fn json_headers() -> header::HeaderMap {
+    let json = header::HeaderValue::from_static("application/json");
+    header::HeaderMap::from_iter([(header::ACCEPT, json.clone()), (header::CONTENT_TYPE, json)])
+}
+
 /// Sends a bearer-authenticated request to the regional Spotify API.
 pub(crate) async fn send(
     session: &Session,
@@ -234,6 +239,43 @@ pub(crate) async fn send(
             )
         })
         .await
+}
+
+pub(crate) async fn change(
+    session: &Session,
+    method: Method,
+    path: &str,
+    headers: header::HeaderMap,
+    body: Bytes,
+) -> Result<Option<Bytes>> {
+    let base = &session.api_urls().await?[0];
+    let url = base.join(path)?;
+    anyhow::ensure!(url.origin() == base.origin(), "invalid Spotify API path");
+    let attempt = |token: String| {
+        let (method, url, headers, body) =
+            (method.clone(), url.clone(), headers.clone(), body.clone());
+        async move {
+            let response = request(|client| {
+                client
+                    .request(method, url)
+                    .bearer_auth(token)
+                    .headers(headers)
+                    .header(header::ACCEPT_ENCODING, "gzip")
+                    .body(body)
+            })
+            .await?;
+            changed(response).await
+        }
+    };
+    session.authorized(unauthorized, attempt).await
+}
+
+async fn changed(response: Response) -> Result<Option<Bytes>> {
+    let answer = response_body(accepted(response)?).await;
+    if let Err(error) = &answer {
+        log::debug!("spotify: a change was accepted, but its answer was lost: {error:#}");
+    }
+    Ok(answer.ok())
 }
 
 async fn read(
@@ -368,12 +410,20 @@ async fn request_at(
 }
 
 async fn response_bytes(response: Response) -> Result<Bytes> {
-    let mut response = response.error_for_status()?;
+    response_body(accepted(response)?).await
+}
+
+fn accepted(response: Response) -> Result<Response> {
+    let response = response.error_for_status()?;
     anyhow::ensure!(
         response.status().is_success(),
         "Spotify returned {}",
         response.status()
     );
+    Ok(response)
+}
+
+async fn response_body(mut response: Response) -> Result<Bytes> {
     let gzip = response
         .headers()
         .get(header::CONTENT_ENCODING)
@@ -450,5 +500,43 @@ pub fn media_client() -> Result<&'static Client> {
 fn initialize_tls() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+
+    async fn answered(answer: &'static str) -> Result<Option<Bytes>> {
+        initialize_tls();
+        let host = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", host.local_addr()?);
+        let serve = async {
+            let (mut wire, _) = host.accept().await?;
+            let _ = wire.read(&mut [0; 1024]).await?;
+            wire.write_all(answer.as_bytes()).await?;
+            wire.shutdown().await
+        };
+        let client = Client::builder().no_proxy().build()?;
+        let (served, response) = tokio::join!(serve, client.post(url).send());
+        served?;
+        changed(response?).await
+    }
+
+    #[tokio::test]
+    async fn a_change_stands_once_its_status_says_so() {
+        let whole = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        let cut = "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}";
+        let garbled = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 2\r\n\r\n{}";
+        assert_eq!(answered(whole).await.unwrap().as_deref(), Some(&b"{}"[..]));
+        for lost in [cut, garbled] {
+            assert_eq!(answered(lost).await.unwrap(), None);
+        }
+
+        let refused = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+        let error = answered(refused).await.unwrap_err();
+        assert_eq!(status(&error), Some(StatusCode::FORBIDDEN));
     }
 }
