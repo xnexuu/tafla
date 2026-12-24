@@ -94,6 +94,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The search button no longer covers the account button in narrow windows.
+- Equalizer notices and headphone suggestions fit narrow windows.
 - An update shows how much of it has downloaded, and starts over when the connection stalls.
 - The members button goes back to the playing song on a second click.
 - Friend activity follows a change of song within seconds.

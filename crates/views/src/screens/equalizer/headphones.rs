@@ -13,6 +13,7 @@ use crate::shared::equalizer::{SOUND_MENU_HEIGHT, sketch};
 const MODEL: &str = "equalizer-headphones-model";
 const LISTED: usize = 40;
 const MENU_WIDTH: f32 = 2.6;
+const SUGGESTION_WIDTH: f32 = 1.5;
 
 pub(super) struct Shelf {
     search: MenuSearch,
@@ -191,12 +192,7 @@ impl EqualizerView {
                     .update(cx, |equalizer, cx| equalizer.dismiss_suggestion(cx))
             }));
         Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(note("equalizer-headphones-detected", text, cx).flex_1())
+            suggestion_row(note("equalizer-headphones-detected", text, cx), cx)
                 .children(choices)
                 .children(search)
                 .child(dismiss),
@@ -328,6 +324,16 @@ impl EqualizerView {
     }
 }
 
+fn suggestion_row(text: gpui::Stateful<Div>, cx: &App) -> Div {
+    let least = cx.theme().metrics.cover * SUGGESTION_WIDTH;
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(text.flex_1().min_w(least))
+}
+
 fn note(id: &'static str, text: SharedString, cx: &App) -> gpui::Stateful<Div> {
     div()
         .id(id)
@@ -336,4 +342,51 @@ fn note(id: &'static str, text: SharedString, cx: &App) -> gpui::Stateful<Div> {
         .min_w_0()
         .text_color(cx.theme().muted_foreground)
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Context, TestAppContext, Window, px, size};
+
+    use super::*;
+
+    struct Card;
+
+    impl Render for Card {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let text = note(
+                "detected",
+                "Which of these headphones are you wearing?".into(),
+                cx,
+            )
+            .debug_selector(|| "text".into());
+            let choices = ["first", "second", "third"].map(|id| {
+                Button::new(id)
+                    .small()
+                    .label("Sony WH-1000XM4 wireless")
+                    .debug_selector(move || id.into())
+            });
+            div()
+                .size_full()
+                .child(suggestion_row(text, cx).children(choices))
+        }
+    }
+
+    #[gpui::test]
+    fn several_suggestions_wrap_instead_of_crushing_their_question(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ui::Theme::dark()));
+        let (_, cx) = cx.add_window_view(|_, _| Card);
+
+        for width in [320., 420., 500.] {
+            cx.simulate_resize(size(px(width), px(600.)));
+            cx.run_until_parked();
+            let text = cx.debug_bounds("text").unwrap();
+
+            assert!(text.size.width >= px(210.), "crushed at {width}");
+            for id in ["first", "second", "third"] {
+                let choice = cx.debug_bounds(id).unwrap();
+                assert!(choice.right() <= px(width), "{id} cut at {width}");
+            }
+        }
+    }
 }

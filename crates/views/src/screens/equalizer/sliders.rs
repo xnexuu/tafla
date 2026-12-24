@@ -257,28 +257,16 @@ impl EqualizerView {
     }
 
     fn unfit(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        div()
-            .p(theme.metrics.pad * 1.5)
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap_3()
-            .child(
-                Notice::new(t!("equalizer-unfit-title"), t!("equalizer-unfit-detail"))
-                    .icon("icons/funnel.svg")
-                    .spoken("equalizer-unfit"),
-            )
-            .child(
-                Button::new("equalizer-convert")
-                    .label(t!("equalizer-convert"))
-                    .on_click(cx.listener(|this, _, _, cx| this.convert(cx))),
-            )
-            .into_any_element()
+        unfit_card(
+            Notice::new(t!("equalizer-unfit-title"), t!("equalizer-unfit-detail"))
+                .icon("icons/funnel.svg")
+                .spoken("equalizer-unfit"),
+            Button::new("equalizer-convert")
+                .label(t!("equalizer-convert"))
+                .on_click(cx.listener(|this, _, _, cx| this.convert(cx))),
+            cx,
+        )
+        .into_any_element()
     }
 
     pub(super) fn leftover_tone(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -406,6 +394,23 @@ impl EqualizerView {
     }
 }
 
+fn unfit_card(notice: Notice, convert: Button, cx: &App) -> Div {
+    let theme = cx.theme();
+    div()
+        .min_w_0()
+        .max_w_full()
+        .p(theme.metrics.pad * 1.5)
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(notice)
+        .child(convert.self_start())
+}
+
 fn column(
     id: impl Into<gpui::ElementId>,
     level: SharedString,
@@ -498,5 +503,42 @@ fn spoken(frequency: f64) -> SharedString {
     match frequency < 1_000. {
         true => t!("unit-hz", value = figure(frequency, 1)),
         false => t!("unit-khz", value = figure(frequency / 1_000., 1)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Context, TestAppContext, Window, size};
+
+    use super::*;
+
+    struct Overlay;
+
+    impl Render for Overlay {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let notice = Notice::new(
+                "This sound has filters of its own",
+                "They do not fit the ten bands, so they are edited below. ".repeat(3),
+            );
+            div().flex().justify_center().size_full().child(
+                unfit_card(notice, Button::new("convert").label("Convert"), cx)
+                    .debug_selector(|| "unfit".into()),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn the_unfit_notice_stays_inside_a_narrow_page(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ui::Theme::dark()));
+        let (_, cx) = cx.add_window_view(|_, _| Overlay);
+
+        for width in [320., 420., 500., 900.] {
+            cx.simulate_resize(size(px(width), px(600.)));
+            cx.run_until_parked();
+            let card = cx.debug_bounds("unfit").unwrap();
+
+            assert!(card.left() >= px(0.), "cut on the left at {width}");
+            assert!(card.right() <= px(width), "cut on the right at {width}");
+        }
     }
 }
