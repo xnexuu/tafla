@@ -5780,7 +5780,7 @@ pub(crate) mod tests {
             self.cx.run_until_parked();
         }
 
-        fn hear(&mut self, event: impl FnOnce(Option<TrackId>) -> BackendEvent) {
+        pub(crate) fn hear(&mut self, event: impl FnOnce(Option<TrackId>) -> BackendEvent) {
             self.act(|playback, cx| {
                 let id = playback.track().and_then(|track| track.id.clone());
                 playback.on_backend_event(event(id), false, cx);

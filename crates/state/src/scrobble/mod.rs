@@ -234,6 +234,18 @@ impl Listened {
     }
 }
 
+#[derive(Default)]
+struct Ends(u64);
+
+impl Ends {
+    fn cause(&mut self, now: u64) -> Cause {
+        match std::mem::replace(&mut self.0, now) == now {
+            true => Cause::Listener,
+            false => Cause::Finished,
+        }
+    }
+}
+
 pub struct Scrobbling {
     playback: Entity<Playback>,
     session: Entity<Session>,
@@ -256,6 +268,7 @@ pub struct Scrobbling {
     /// play begins with.
     began: Cause,
     left: Cause,
+    ends: Ends,
     /// The collection the current play was queued from and whether shuffle was on, read when it
     /// began, since the queue may already point elsewhere by the time it ends.
     context: Option<Collection>,
@@ -328,6 +341,7 @@ impl Scrobbling {
             })
             .collect();
 
+        let playback_ends = playback.read(cx).ends();
         let mut scrobbling = Self {
             playback,
             session,
@@ -343,6 +357,7 @@ impl Scrobbling {
             length: Duration::ZERO,
             began: Cause::Listener,
             left: Cause::Listener,
+            ends: Ends(playback_ends),
             context: None,
             shuffle: false,
             told: Instant::now(),
@@ -617,8 +632,9 @@ impl Scrobbling {
     /// already reset its position by the time the end arrives, and takes the status back from
     /// the services. The next track, if one follows, shows its own a moment later.
     fn end(&mut self, cx: &mut Context<Self>) {
+        let left = self.ends.cause(self.playback.read(cx).ends());
         if self.current.is_some() {
-            self.stream(Cause::Listener, cx);
+            self.stream(left, cx);
         }
         self.report(Report::Stopped, cx);
         self.play = None;
@@ -952,7 +968,39 @@ fn tell(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::TestAppContext;
+    use music::{PlaybackEvent as Heard, Unplayable};
+
     use super::*;
+    use crate::playback::tests::Deck;
+
+    #[gpui::test]
+    fn a_song_that_fades_out_was_not_stopped_by_the_listener(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["a", "b", "c"], cx);
+        let left = Rc::new(RefCell::new(Vec::new()));
+        let kept = left.clone();
+        let mut ends = Ends::default();
+        deck.cx.update(|cx| {
+            cx.subscribe(&deck.playback, move |playback, event, cx| {
+                if matches!(event, PlaybackEvent::EndedPlayback) {
+                    let cause = ends.cause(playback.read(cx).ends());
+                    kept.borrow_mut().push(cause);
+                }
+            })
+            .detach();
+        });
+        deck.plays(168);
+        deck.hear(|id| Heard::Ended { id });
+        deck.plays(3);
+        deck.hear(|id| Heard::Unavailable {
+            id,
+            cause: Unplayable::Failed,
+        });
+        assert_eq!(*left.borrow(), [Cause::Finished, Cause::Listener]);
+    }
 
     #[test]
     fn a_listen_is_measured_in_the_song_and_not_on_the_clock() {
