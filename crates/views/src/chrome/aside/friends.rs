@@ -12,7 +12,7 @@ use router::{Destination, navigate};
 use state::{Friends, FriendsWatch, Network, Playback, Shelf, Sonora};
 use ui::{
     ActiveTheme as _, Button, ClippedText, Glowing as _, InlineLink, InlineLinks, STACKED_LEADING,
-    Scrollbar, Scroller, Skeleton, Tails as _, Text, Vacancy,
+    Scrollbar, Scroller, Separator, Skeleton, Tails as _, Text, Vacancy,
 };
 
 use super::PanelHeader;
@@ -96,7 +96,7 @@ impl FriendsPanel {
     fn row(
         &self,
         friend: &FriendActivity,
-        (place, count): (usize, usize),
+        place: Option<(usize, usize)>,
         now: i64,
         cx: &App,
     ) -> AnyElement {
@@ -106,20 +106,30 @@ impl FriendsPanel {
             track,
             context,
             at,
+            own,
             ..
         } = friend;
+        let own = *own;
         let playing = Friends::playing(friend, now);
         let when = match playing {
             true => t!("friends-now"),
             false => age(Some(*at)),
         };
         let song = SharedString::from(track.name.clone());
-        let spoken = t!(
-            "friends-row",
-            name = who.name.as_str(),
-            title = song.as_ref(),
-            artists = track.artists.as_ref()
-        );
+        let spoken = match own {
+            true => t!(
+                "friends-own-row",
+                name = who.name.as_str(),
+                title = song.as_ref(),
+                artists = track.artists.as_ref()
+            ),
+            false => t!(
+                "friends-row",
+                name = who.name.as_str(),
+                title = song.as_ref(),
+                artists = track.artists.as_ref()
+            ),
+        };
         let about = match context {
             Some(context) => SharedString::from(format!("{}, {when}", context.name)),
             None => when.clone(),
@@ -139,7 +149,10 @@ impl FriendsPanel {
         )
         .on_click(move |_, cx| navigate(profile.clone(), cx))
         .truncate()
-        .flex_1()
+        .map(|this| match own {
+            true => this.min_w_0(),
+            false => this.flex_1(),
+        })
         .font_weight(FontWeight::SEMIBOLD);
         let headline = div()
             .flex()
@@ -147,6 +160,16 @@ impl FriendsPanel {
             .gap_2()
             .min_w_0()
             .child(name)
+            .when(own, |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .text_size(small)
+                        .text_color(theme.muted_foreground)
+                        .child(t!("friends-you")),
+                )
+                .child(div().flex_1())
+            })
             .child(
                 div()
                     .flex_none()
@@ -158,6 +181,7 @@ impl FriendsPanel {
                     .child(when),
             );
         let playable = track.playable;
+        let clickable = playable && !(own && self.friends.read(cx).sounding_here(track));
         let title = div()
             .flex()
             .min_w_0()
@@ -191,7 +215,7 @@ impl FriendsPanel {
             .id(id("row"))
             .aria_label(spoken)
             .aria_description(about)
-            .role(match playable {
+            .role(match clickable {
                 true => Role::Button,
                 false => Role::Group,
             })
@@ -202,7 +226,7 @@ impl FriendsPanel {
             .min_w_0()
             .p(theme.metrics.pad)
             .rounded(row_radius(cx))
-            .when(playable, |this| {
+            .when(clickable, |this| {
                 this.cursor_pointer().on_click(move |_, _, cx| {
                     playback.update(cx, |playback, cx| playback.play(&played, cx));
                 })
@@ -238,13 +262,30 @@ impl FriendsPanel {
 
         div()
             .id(SharedString::from(format!("friend-{}", who.id)))
-            .role(Role::ListItem)
-            .aria_position_in_set(place + 1)
-            .aria_size_of_set(count)
+            .map(|this| match place {
+                Some((place, count)) => this
+                    .role(Role::ListItem)
+                    .aria_position_in_set(place + 1)
+                    .aria_size_of_set(count),
+                None => this.role(Role::Group).aria_label(t!("friends-you")),
+            })
             .flex_none()
             .w_full()
             .min_w_0()
             .child(row)
+            .into_any_element()
+    }
+
+    fn top(&self, own: &FriendActivity, now: i64, cx: &App) -> AnyElement {
+        let theme = *cx.theme();
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .min_w_0()
+            .child(self.row(own, None, now, cx))
+            .child(Separator::horizontal().mx(theme.metrics.pad))
             .into_any_element()
     }
 }
@@ -257,17 +298,33 @@ impl Render for FriendsPanel {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |now| now.as_secs());
         let now = i64::try_from(now).unwrap_or(i64::MAX);
+        let own = self.friends.read(cx).own(cx);
+        let top = own.map(|own| self.top(&own, now, cx));
         let body = match friends.is_empty() {
-            true => self.standing(cx),
+            true => {
+                let standing = self.standing(cx);
+                match top {
+                    Some(top) => div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .child(top)
+                        .child(standing)
+                        .into_any_element(),
+                    None => standing,
+                }
+            }
             false => {
                 let rows: Vec<_> = friends
                     .iter()
                     .enumerate()
-                    .map(|(place, friend)| self.row(friend, (place, count), now, cx))
+                    .map(|(place, friend)| self.row(friend, Some((place, count)), now, cx))
                     .collect();
                 Scroller::new("friends-scroll", &self.scrollbar)
                     .fade_ends(FADE)
                     .bottom_inset(Chrome::sidebar_bottom(cx))
+                    .children(top)
                     .child(
                         div()
                             .id("friends-list")
