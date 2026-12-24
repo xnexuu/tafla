@@ -1,0 +1,56 @@
+name: speed
+on:
+  push:
+    branches: [build-speed]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  VERSION: 1.14.1
+  SONORA_VERSION: 1.14.1
+  SONORA_CHANNEL: stable
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plain
+            args: ""
+          - name: lld
+            args: >-
+              --config 'target.x86_64-pc-windows-msvc.linker="rust-lld"'
+          - name: units
+            args: >-
+              --config profile.release.package.apple.codegen-units=16 --config profile.release.package.artwork.codegen-units=16 --config profile.release.package.cli.codegen-units=16 --config profile.release.package.deezer.codegen-units=16 --config profile.release.package.embed.codegen-units=16 --config profile.release.package.i18n.codegen-units=16 --config profile.release.package.icons.codegen-units=16 --config profile.release.package.input.codegen-units=16 --config profile.release.package.jellyfin.codegen-units=16 --config profile.release.package.local.codegen-units=16 --config profile.release.package.logic.codegen-units=16 --config profile.release.package.lyric-sources.codegen-units=16 --config profile.release.package.lyrics.codegen-units=16 --config profile.release.package.music.codegen-units=16 --config profile.release.package.plex.codegen-units=16 --config profile.release.package.probe.codegen-units=16 --config profile.release.package.router.codegen-units=16 --config profile.release.package.scrobble.codegen-units=16 --config profile.release.package.soloist.codegen-units=16 --config profile.release.package.soundcloud.codegen-units=16 --config profile.release.package.spotify.codegen-units=16 --config profile.release.package.spotifyapis.codegen-units=16 --config profile.release.package.storage.codegen-units=16 --config profile.release.package.subsonic.codegen-units=16 --config profile.release.package.tidal.codegen-units=16 --config profile.release.package.webview.codegen-units=16 --config profile.release.package.widevine.codegen-units=16 --config profile.release.package.youtube.codegen-units=16
+          - name: lld and units
+            args: >-
+              --config 'target.x86_64-pc-windows-msvc.linker="rust-lld"' --config profile.release.package.apple.codegen-units=16 --config profile.release.package.artwork.codegen-units=16 --config profile.release.package.cli.codegen-units=16 --config profile.release.package.deezer.codegen-units=16 --config profile.release.package.embed.codegen-units=16 --config profile.release.package.i18n.codegen-units=16 --config profile.release.package.icons.codegen-units=16 --config profile.release.package.input.codegen-units=16 --config profile.release.package.jellyfin.codegen-units=16 --config profile.release.package.local.codegen-units=16 --config profile.release.package.logic.codegen-units=16 --config profile.release.package.lyric-sources.codegen-units=16 --config profile.release.package.lyrics.codegen-units=16 --config profile.release.package.music.codegen-units=16 --config profile.release.package.plex.codegen-units=16 --config profile.release.package.probe.codegen-units=16 --config profile.release.package.router.codegen-units=16 --config profile.release.package.scrobble.codegen-units=16 --config profile.release.package.soloist.codegen-units=16 --config profile.release.package.soundcloud.codegen-units=16 --config profile.release.package.spotify.codegen-units=16 --config profile.release.package.spotifyapis.codegen-units=16 --config profile.release.package.storage.codegen-units=16 --config profile.release.package.subsonic.codegen-units=16 --config profile.release.package.tidal.codegen-units=16 --config profile.release.package.webview.codegen-units=16 --config profile.release.package.widevine.codegen-units=16 --config profile.release.package.youtube.codegen-units=16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: package-windows
+          save-if: "false"
+      - name: machine
+        run: nproc; df -h | grep -E '^[A-Z]:' ; ls target/release/deps | wc -l
+      - name: build
+        run: cargo build --release --locked --package sonora --timings ${{ matrix.args }}
+      - name: result
+        run: ls -l target/release/tafla.exe; cp "$(ls -t target/cargo-timings/*.html | head -1)" timings.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: timings ${{ matrix.name }}
+          path: timings.html
+          retention-days: 2
