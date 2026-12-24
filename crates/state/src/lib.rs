@@ -633,7 +633,13 @@ pub fn init(
     let links = cx.new(|cx| Links::new(session.clone(), devices.clone(), settings.clone(), cx));
     let ahead = cx.new(|cx| Ahead::new(session.clone(), library.clone(), cx));
     let control = cx.new(|cx| Control::new(session.clone(), playback.clone(), library.clone(), cx));
-    let friends = cx.new(|cx| Friends::new(session.clone(), &network, io.clone(), cx));
+    let friends =
+        cx.new(|cx| Friends::new(session.clone(), playback.clone(), &network, io.clone(), cx));
+    cx.observe(&devices, {
+        let friends = friends.clone();
+        move |_, cx| friends.update(cx, |friends, cx| friends.hear(cx))
+    })
+    .detach();
     let track_canvas = cx.new(|cx| TrackCanvas::new(session.clone(), io.clone(), cx));
     discord::attach(
         playback.clone(),

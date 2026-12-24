@@ -5308,7 +5308,7 @@ async fn read_songs(songs: Vec<(Arc<dyn MusicApi>, String)>) -> Result<Vec<Track
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Mutex;
 
     use gpui::TestAppContext;
@@ -5425,15 +5425,15 @@ mod tests {
         fn sign_out(&self) {}
     }
 
-    struct Deck<'a> {
-        playback: Entity<Playback>,
+    pub(crate) struct Deck<'a> {
+        pub(crate) playback: Entity<Playback>,
         calls: Calls,
-        cx: &'a mut TestAppContext,
+        pub(crate) cx: &'a mut TestAppContext,
         _root: tempfile::TempDir,
     }
 
     impl<'a> Deck<'a> {
-        fn new(gathers: bool, songs: &[&str], cx: &'a mut TestAppContext) -> Self {
+        pub(crate) fn new(gathers: bool, songs: &[&str], cx: &'a mut TestAppContext) -> Self {
             rustls::crypto::ring::default_provider()
                 .install_default()
                 .ok();
@@ -5492,6 +5492,23 @@ mod tests {
             deck
         }
 
+        pub(crate) fn owners(&mut self) -> (Entity<Session>, Entity<AppSettings>) {
+            self.cx.read_entity(&self.playback, |playback, _| {
+                (playback.session.clone(), playback.settings.clone())
+            })
+        }
+
+        pub(crate) fn shows(&mut self, id: TrackId, state: PlaybackState) {
+            self.act(|playback, cx| {
+                playback.track = Some(Track {
+                    id: Some(id),
+                    ..Track::default()
+                });
+                playback.state = state;
+                cx.notify();
+            });
+        }
+
         fn act(&mut self, act: impl FnOnce(&mut Playback, &mut Context<Playback>)) {
             self.playback.update(self.cx, act);
             self.cx.run_until_parked();
@@ -5509,7 +5526,7 @@ mod tests {
             });
         }
 
-        fn plays(&mut self, at: u64) {
+        pub(crate) fn plays(&mut self, at: u64) {
             let at = Duration::from_secs(at);
             self.hear(|id| BackendEvent::Playing { id, at });
         }

@@ -299,6 +299,13 @@ impl Session {
         self.playback = Some(playback);
     }
 
+    #[cfg(test)]
+    pub(crate) fn sign_in_as(&mut self, profile: Option<UserProfile>, features: Features) {
+        self.authenticated = profile.is_some();
+        self.features = features;
+        self.state = profile.map_or(SessionState::SignedOut, SessionState::SignedIn);
+    }
+
     pub fn state(&self) -> &SessionState {
         &self.state
     }
