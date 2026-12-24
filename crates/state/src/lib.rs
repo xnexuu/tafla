@@ -67,6 +67,7 @@ mod tags;
 mod tally;
 mod taskbar;
 mod toast;
+mod transition;
 mod updates;
 mod usage;
 mod vault;
@@ -161,6 +162,7 @@ pub use statistics::{
 pub use tags::{TagState, Tags};
 pub use tally::Tally;
 pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};
+pub use transition::TransitionKind;
 pub use updates::{
     Channel, Release, UpdateState, Updates, commit, start_staged, updates_itself, version,
 };

@@ -1599,6 +1599,10 @@ pub(crate) fn follow_track_rate(track: u32) {
     reopen_at_wanted();
 }
 
+pub(crate) fn follows_track_rate() -> bool {
+    active_direct().is_some() && DeviceSelection::lock().match_rate
+}
+
 /// Opens devices at `rate` from now on where they offer it, or at the rate they run at when
 /// `None`. A stream open at another rate is retired, so every output on it reopens at the new one.
 pub fn choose_rate(rate: Option<u32>) {

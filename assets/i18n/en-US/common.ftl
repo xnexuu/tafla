@@ -48,6 +48,7 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } s
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px

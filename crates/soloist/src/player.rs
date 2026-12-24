@@ -24,7 +24,7 @@ use music::connect::{Collection, QueueWindow, Repeat};
 use music::takeover::{Takeover, Tools};
 use music::{
     Ear, Loudness, Outlet, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Quality,
-    Spectrum, TrackId,
+    Spectrum, TrackId, Transition,
 };
 
 /// How often the port file is looked for while the daemon starts.
@@ -47,9 +47,8 @@ pub fn start(
     let (orders, ordered) = mpsc::unbounded_channel();
     let (events, heard) = mpsc::unbounded_channel();
     let username = username.to_owned();
-    let normalisation = config.tuning.normalisation;
-    let gapless = config.tuning.gapless;
-    let quality = config.tuning.ask.quality;
+    let tuning = config.tuning;
+    let quality = tuning.ask.quality;
     let interval = config.position_interval;
     let volume = level(config.gain);
     let (spectrum, loudness) = METERED.then(|| Spectrum::of_loudness(config.gain)).unzip();
@@ -92,11 +91,12 @@ pub fn start(
                     return;
                 };
                 let data = data();
-                if let Err(error) = prefs::write(&data, normalisation, gapless, quality) {
+                if let Err(error) = prefs::write(&data, &tuning) {
                     log::warn!("soloist: cannot write the audio settings: {error:#}");
                 }
                 let mut desk = Desk::new(events.clone(), bridge.clone(), volume);
                 desk.takeover = taken.clone();
+                desk.transition = tuning.transition;
                 let volume = volume.to_string();
                 let flags = [
                     "--cache-size",
@@ -142,6 +142,7 @@ pub fn start(
         spectrum,
         loudness,
         takeover,
+        transition: config.tuning.transition,
         _stop: stop,
     };
     (Box::new(player), Box::new(Events(heard)))
@@ -477,6 +478,7 @@ struct Remote {
     spectrum: Option<Spectrum>,
     loudness: Option<Loudness>,
     takeover: Option<Takeover>,
+    transition: Transition,
     _stop: oneshot::Sender<()>,
 }
 
@@ -517,6 +519,10 @@ impl Player for Remote {
 
     /// Soloist opens the default output as it starts and stays on it under WASAPI. Elsewhere it
     /// plays through a sound server that moves its stream to the new default.
+    fn transition_at_start(&self) -> Option<Transition> {
+        Some(self.transition)
+    }
+
     fn keeps_device(&self) -> bool {
         cfg!(windows)
     }

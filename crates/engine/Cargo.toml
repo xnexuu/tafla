@@ -15,6 +15,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 rodio.workspace = true
+sound = { workspace = true, features = ["bench"] }
 
 [lints]
 workspace = true

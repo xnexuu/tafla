@@ -20,7 +20,7 @@ use music::vault::Vault;
 use music::{
     Analyzer, Ask, Contributor, Features, ItemId, Meter, MusicApi, PlaybackConfig,
     PlaybackEvent as BackendEvent, PlaybackEvents, PlaybackFactory, Player, Quality, RadioSeed,
-    Spectrum, Track, TrackId, TrackSignal, Transcode, Tuning, Unplayable,
+    Spectrum, Track, TrackId, TrackSignal, Transcode, Transition, Tuning, Unplayable,
 };
 use ui::{Pin, PinKind};
 
@@ -72,6 +72,7 @@ enum Intent {
 use crate::on_air::OnAir;
 use crate::queue::{Queue, QueuePlacement};
 use crate::recovery::{Gather, Recovery, SILENCE, Step};
+use crate::transition::{TransitionKind, follows_on_the_album};
 use crate::usage::Trouble;
 use serde::{Deserialize, Serialize};
 
@@ -98,6 +99,7 @@ const STALE_POSITIONS: u8 = 2;
 /// the target keeps a lyric clicked at its first word on that line, not the one before.
 const SEEK_SNAP: Duration = Duration::from_millis(100);
 const PRELOAD_BEFORE_END: Duration = Duration::from_secs(10);
+const READ_AHEAD: Duration = Duration::from_secs(5);
 const SKIP_DEBOUNCE: Duration = Duration::from_millis(250);
 const RESTART_WINDOW: Duration = Duration::from_secs(3);
 const TURNED_BACK: Duration = Duration::from_secs(2);
@@ -739,6 +741,9 @@ pub struct Playback {
     sliding: Option<Slide>,
     normalisation: bool,
     gapless: bool,
+    transition: TransitionKind,
+    crossfade_seconds: u32,
+    in_company: bool,
     transcode: Transcode,
     quality: Quality,
     /// Whether tracks that played are cached in `vault`, so playing one again downloads nothing.
@@ -974,6 +979,8 @@ impl Playback {
         let level = settings.read(cx).volume();
         let normalisation = settings.read(cx).normalisation();
         let gapless = settings.read(cx).gapless();
+        let transition = settings.read(cx).transition();
+        let crossfade_seconds = settings.read(cx).crossfade_seconds();
         let transcode = settings.read(cx).transcode();
         let quality = settings.read(cx).quality();
         let keep_tracks = settings.read(cx).keep_tracks();
@@ -1003,6 +1010,9 @@ impl Playback {
             sliding: None,
             normalisation,
             gapless,
+            transition,
+            crossfade_seconds,
+            in_company: false,
             transcode,
             quality,
             keep_tracks,
@@ -1469,13 +1479,26 @@ impl Playback {
             id: id.clone(),
             segue,
         });
+        let blends = self.blends_into(track);
         let Some(engine) = self.engine_for(id) else {
             return;
         };
+        if segue && self.transition != TransitionKind::Off {
+            engine.blend_next(blends);
+        }
         if let Err(error) = engine.preload(id, segue) {
             self.preloaded = None;
             log::warn!("playback: cannot preload {}: {error:#}", track.name);
         }
+    }
+
+    fn blends_into(&self, next: &Track) -> bool {
+        let sequenced = self.gapless
+            && self
+                .track
+                .as_ref()
+                .is_some_and(|track| follows_on_the_album(track, next));
+        !self.in_company && !sequenced
     }
 
     fn load_after(&mut self, track: &Track, start: Start, cx: &mut Context<Self>) {
@@ -2613,11 +2636,19 @@ impl Playback {
         };
         if duration.is_zero()
             || self.state != PlaybackState::Playing
-            || duration.saturating_sub(position) > PRELOAD_BEFORE_END
+            || duration.saturating_sub(position) > self.preload_lead()
         {
             return;
         }
         self.preload_upcoming(true, cx);
+    }
+
+    fn preload_lead(&self) -> Duration {
+        let reach = self.tuning().transition.reach();
+        match reach.is_zero() {
+            true => PRELOAD_BEFORE_END,
+            false => PRELOAD_BEFORE_END + reach + READ_AHEAD,
+        }
     }
 
     /// Asks the engine to fetch the next track, borrowing it from the queue.
@@ -4223,7 +4254,83 @@ impl Playback {
         self.gapless = on;
         self.settings
             .update(cx, |settings, cx| settings.set_gapless(on, cx));
+        self.line_up_again();
         self.retune(false, cx);
+    }
+
+    pub fn transition(&self) -> TransitionKind {
+        self.transition
+    }
+
+    pub fn crossfade_seconds(&self) -> u32 {
+        self.crossfade_seconds
+    }
+
+    pub fn set_transition(&mut self, kind: TransitionKind, cx: &mut Context<Self>) {
+        if self.transition == kind {
+            return;
+        }
+        self.transition = kind;
+        self.settings
+            .update(cx, |settings, cx| settings.set_transition(kind, cx));
+        self.retune_transition(cx);
+    }
+
+    pub fn set_crossfade_seconds(&mut self, seconds: u32, cx: &mut Context<Self>) {
+        let (least, most) = Transition::SECONDS;
+        let seconds = seconds.clamp(least, most);
+        if self.crossfade_seconds == seconds {
+            return;
+        }
+        self.crossfade_seconds = seconds;
+        self.settings.update(cx, |settings, cx| {
+            settings.set_crossfade_seconds(seconds, cx)
+        });
+        self.retune_transition(cx);
+    }
+
+    pub fn transition_waits(&self) -> bool {
+        self.engine
+            .as_ref()
+            .and_then(|engine| engine.transition_at_start())
+            .is_some_and(|started| started != self.tuning().transition)
+    }
+
+    pub fn apply_transition(&mut self, cx: &mut Context<Self>) {
+        if self.transition_waits() {
+            self.restart_engine(cx);
+        }
+    }
+
+    pub(crate) fn keep_together(&mut self, in_company: bool) {
+        if std::mem::replace(&mut self.in_company, in_company) != in_company {
+            self.line_up_again();
+        }
+    }
+
+    fn line_up_again(&mut self) {
+        let lined_up = self.preloaded.as_ref().is_some_and(|held| held.segue);
+        if lined_up && self.transition != TransitionKind::Off {
+            self.unline();
+        }
+    }
+
+    fn retune_transition(&mut self, cx: &mut Context<Self>) {
+        let tuning = self.tuning();
+        for engine in [&self.engine, &self.local_engine].into_iter().flatten() {
+            if engine.transition_at_start().is_none() {
+                engine.retune(tuning);
+            }
+        }
+        if self.preloaded.as_ref().is_some_and(|held| held.segue) {
+            self.unline();
+        }
+        let sounding = !self.local_active()
+            && matches!(self.state, PlaybackState::Playing | PlaybackState::Loading);
+        if !sounding {
+            self.apply_transition(cx);
+        }
+        cx.notify();
     }
 
     /// Changes how a converting server is asked to send tracks. The current track reloads in the
@@ -4297,6 +4404,7 @@ impl Playback {
         Tuning {
             normalisation: self.normalisation,
             gapless: self.gapless,
+            transition: self.transition.over(self.crossfade_seconds),
             ask: Ask {
                 quality: self.quality,
                 transcode: self.transcode,
@@ -4729,6 +4837,9 @@ impl Playback {
                 self.remember(true, cx);
                 cx.emit(PlaybackEvent::Paused);
                 self.follow_up_seek(cx);
+                if !local {
+                    self.apply_transition(cx);
+                }
             }
             BackendEvent::Seeked { at, .. } => {
                 let at = self.landed(at);
@@ -5322,6 +5433,7 @@ pub(crate) mod tests {
     struct Remote {
         calls: Calls,
         gathers: bool,
+        at_start: Option<Transition>,
     }
 
     impl Remote {
@@ -5341,8 +5453,27 @@ pub(crate) mod tests {
             Ok(())
         }
 
-        fn preload(&self, _: &TrackId, _: bool) -> Result<()> {
+        fn preload(&self, id: &TrackId, segue: bool) -> Result<()> {
+            if segue {
+                self.note(format!("line up {id}"));
+            }
             Ok(())
+        }
+
+        fn blend_next(&self, allowed: bool) {
+            self.note(format!("blend {allowed}"));
+        }
+
+        fn unline(&self) {
+            self.note("unline".to_owned());
+        }
+
+        fn retune(&self, _: Tuning) -> bool {
+            self.at_start.is_none()
+        }
+
+        fn transition_at_start(&self) -> Option<Transition> {
+            self.at_start
         }
 
         fn gathers(&self) -> bool {
@@ -5379,11 +5510,12 @@ pub(crate) mod tests {
     }
 
     impl PlaybackFactory for Maker {
-        fn start(&self, _: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+        fn start(&self, config: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
             self.calls.lock().unwrap().push("start".to_owned());
             let remote = Remote {
                 calls: self.calls.clone(),
                 gathers: self.gathers,
+                at_start: self.gathers.then_some(config.tuning.transition),
             };
             (Box::new(remote), Box::new(Silent))
         }
@@ -5529,6 +5661,16 @@ pub(crate) mod tests {
         pub(crate) fn plays(&mut self, at: u64) {
             let at = Duration::from_secs(at);
             self.hear(|id| BackendEvent::Playing { id, at });
+        }
+
+        fn reaches(&mut self, at: u64) {
+            let at = Duration::from_secs(at);
+            self.hear(|id| BackendEvent::Position { id, at });
+        }
+
+        fn waits(&mut self) -> bool {
+            self.cx
+                .read_entity(&self.playback, |playback, _| playback.transition_waits())
         }
 
         fn stalls(&mut self, at: u64) {
@@ -5707,6 +5849,112 @@ pub(crate) mod tests {
         deck.wait(Duration::from_secs(120));
         assert!(deck.calls().is_empty());
         assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn the_next_song_is_lined_up_early_enough_for_the_fade(cx: &mut TestAppContext) {
+        for (kind, soonest, blends) in [
+            (TransitionKind::Off, 170, None),
+            (TransitionKind::Crossfade, 155, Some("blend true")),
+            (TransitionKind::Mix, 120, Some("blend true")),
+        ] {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            deck.act(|playback, cx| playback.set_transition(kind, cx));
+            deck.plays(1);
+            deck.calls();
+            deck.reaches(soonest - 1);
+            assert!(deck.calls().is_empty(), "{kind:?}");
+            deck.reaches(soonest);
+            let meant: Vec<String> = blends
+                .into_iter()
+                .chain(["line up b"])
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(deck.calls(), meant, "{kind:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn an_album_in_order_blends_only_without_gapless(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        deck.act(|playback, cx| {
+            playback.set_transition(TransitionKind::Crossfade, cx);
+            let songs = SONGS[..3]
+                .iter()
+                .enumerate()
+                .map(|(at, id)| Track {
+                    id: Some(TrackId::Provider((*id).to_owned())),
+                    duration: Duration::from_secs(180),
+                    playable: true,
+                    album_id: Some(ItemId::provider("album")),
+                    track_number: at as u32 + 1,
+                    ..Track::default()
+                })
+                .collect();
+            playback.start(songs, 0, None, cx);
+        });
+        deck.wait(Duration::from_secs(1));
+        deck.plays(1);
+        deck.calls();
+        deck.reaches(175);
+        assert_eq!(deck.calls(), ["blend false", "line up b"]);
+        deck.act(|playback, cx| playback.set_gapless(false, cx));
+        assert_eq!(deck.calls(), ["unline"]);
+        deck.reaches(176);
+        assert_eq!(deck.calls(), ["blend true", "line up b"]);
+        deck.act(|playback, _| playback.keep_together(true));
+        deck.calls();
+        deck.reaches(177);
+        assert_eq!(deck.calls(), ["blend false", "line up b"]);
+    }
+
+    #[gpui::test]
+    fn nothing_is_lined_up_after_a_repeated_or_a_last_song(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["a"], cx);
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Crossfade, cx));
+        deck.plays(1);
+        deck.calls();
+        deck.reaches(175);
+        assert!(deck.calls().is_empty());
+
+        let mut deck = Deck::new(false, &SONGS, cx);
+        deck.act(|playback, cx| {
+            playback.set_transition(TransitionKind::Crossfade, cx);
+            playback.set_repeat(Repeat::One, cx);
+        });
+        deck.plays(1);
+        deck.calls();
+        deck.reaches(175);
+        assert!(deck.calls().is_empty());
+
+        deck.act(|playback, cx| {
+            playback.set_repeat(Repeat::Off, cx);
+            playback.set_sleep(Some(Sleep::EndOfTrack), cx);
+        });
+        deck.calls();
+        deck.reaches(176);
+        assert!(deck.calls().is_empty());
+    }
+
+    #[gpui::test]
+    fn soloist_takes_a_new_transition_at_the_next_pause(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(10);
+        deck.calls();
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Crossfade, cx));
+        assert!(deck.calls().is_empty(), "the song is cut");
+        assert!(deck.waits());
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Off, cx));
+        assert!(!deck.waits());
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Mix, cx));
+        deck.hear(|id| BackendEvent::Paused {
+            id,
+            at: Duration::from_secs(20),
+        });
+        assert_eq!(deck.calls(), ["start", "hold a 20"]);
+        assert!(!deck.waits());
+        deck.act(|playback, cx| playback.set_crossfade_seconds(9, cx));
+        assert_eq!(deck.calls(), ["start", "hold a 20"]);
     }
 
     #[gpui::test]
