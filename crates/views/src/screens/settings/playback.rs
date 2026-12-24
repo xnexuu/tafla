@@ -47,7 +47,7 @@ impl SettingsView {
         if features.has::<dyn AiMarks>() {
             playing.push(Slot::SkipAiMusic);
         }
-        playing.extend([Slot::Sleep, Slot::StayAwake]);
+        playing.extend([Slot::Sleep, Slot::SleepFade, Slot::StayAwake]);
         let mut groups = vec![Group::new("settings-group-playing").rows(playing)];
         // one level is nothing to choose between, so it is stated in a row rather than offered
         match session.qualities().len() {
@@ -452,6 +452,19 @@ impl SettingsView {
         );
 
         Row::picker(t!("settings-stream-bitrate"), picker).into_any_element()
+    }
+
+    pub(super) fn sleep_fade_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.settings.read(cx).sleep_fade();
+
+        Row::switch(
+            t!("settings-sleep-fade"),
+            Switch::new("sleep-fade", on).on_click(cx.listener(move |this, _, _, cx| {
+                this.settings
+                    .update(cx, |settings, cx| settings.set_sleep_fade(!on, cx));
+            })),
+        )
+        .into_any_element()
     }
 
     pub(super) fn stay_awake_row(&self, cx: &mut Context<Self>) -> AnyElement {
