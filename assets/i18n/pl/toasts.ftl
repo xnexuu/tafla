@@ -88,6 +88,7 @@ toast-repost-removed = Cofnięto udostępnienie
 toast-repost-failed = Nie udało się zmienić udostępnienia
 toast-follow-failed = Nie udało się zaobserwować { $name }
 toast-unfollow-failed = Nie udało się przestać obserwować { $name }
+toast-follow-unsure = Nie udało się potwierdzić, czy obserwujesz { $name }
 toast-follow-elsewhere = Otwórz w Spotify
 toast-comment-delete-failed = Nie udało się usunąć komentarza
 toast-similar-failed = Nie znaleziono utworów podobnych do { $name }

@@ -80,6 +80,7 @@ toast-repost-removed = Repost removed
 toast-repost-failed = Could not change the repost
 toast-follow-failed = Could not follow { $name }
 toast-unfollow-failed = Could not unfollow { $name }
+toast-follow-unsure = Could not confirm whether you follow { $name }
 toast-follow-elsewhere = Open in Spotify
 toast-comment-delete-failed = Could not delete the comment
 toast-similar-failed = Could not find tracks similar to { $name }

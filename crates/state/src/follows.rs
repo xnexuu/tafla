@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use music::features::UserFollows;
-use music::{Follow, UserDetail};
+use music::{Follow, Unsure, UserDetail};
 use tokio::task::JoinHandle;
 
 use crate::{Io, Outcome, Session, SessionEvent, Shelf, Toast, Toasts, join};
@@ -13,6 +13,12 @@ use crate::{Io, Outcome, Session, SessionEvent, Shelf, Toast, Toasts, join};
 const GATHERING: Duration = Duration::from_millis(400);
 
 pub struct FollowSettled;
+
+enum Landed {
+    Settled,
+    Owed,
+    Unsure(JoinHandle<Result<Follow>>),
+}
 
 pub struct Follows {
     session: Entity<Session>,
@@ -23,6 +29,7 @@ pub struct Follows {
 #[derive(Default)]
 struct Person {
     told: Option<Follow>,
+    unsure: bool,
     wish: Option<bool>,
     sending: bool,
     settled: Option<Instant>,
@@ -38,7 +45,20 @@ impl Person {
 
     fn owed(&self) -> Option<bool> {
         let told = self.told?.known()?;
-        self.wish.filter(|wish| *wish != told)
+        self.wish.filter(|wish| self.unsure || *wish != told)
+    }
+
+    fn found(&mut self, follow: Follow) -> bool {
+        self.unsure = false;
+        self.settled = Some(Instant::now());
+        self.told.replace(follow) != Some(follow)
+    }
+}
+
+fn failure(wish: bool) -> &'static str {
+    match wish {
+        true => "toast-follow-failed",
+        false => "toast-unfollow-failed",
     }
 }
 
@@ -126,6 +146,7 @@ impl Follows {
             return;
         }
         person.told = Some(follow);
+        person.unsure = false;
         if person.owed().is_none() {
             person.wish = None;
         }
@@ -163,7 +184,16 @@ impl Follows {
                 };
                 let done = join(sent).await;
                 let landed = this.update(cx, |this, cx| this.land(&id, &name, wish, done, cx));
-                if !landed.is_ok_and(|owed| owed) {
+                let owed = match landed {
+                    Ok(Landed::Unsure(read)) => {
+                        let found = join(read).await;
+                        this.update(cx, |this, cx| this.check(&id, &name, wish, found, cx))
+                            .unwrap_or(false)
+                    }
+                    Ok(Landed::Owed) => true,
+                    Ok(Landed::Settled) | Err(_) => false,
+                };
+                if !owed {
                     return;
                 }
             }
@@ -189,44 +219,92 @@ impl Follows {
         wish: bool,
         done: Result<()>,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Landed {
+        let lost = done
+            .as_ref()
+            .is_err_and(|error| error.downcast_ref::<Unsure>().is_some());
         let done = crate::settled(done, cx);
+        let feature = self.feature_for(id, cx);
+        let Some(person) = self.people.get_mut(id) else {
+            return Landed::Settled;
+        };
+        match done {
+            Ok(()) => {
+                if person.found(Follow::of(wish)) {
+                    cx.emit(FollowSettled);
+                }
+            }
+            Err(reason) => {
+                log::warn!("follows: cannot change whether a person is followed: {reason}");
+                if lost {
+                    person.unsure = true;
+                    person.settled = Some(Instant::now());
+                }
+                if person.wish == Some(wish) {
+                    if let Some(feature) = feature.filter(|_| person.unsure) {
+                        let id = id.to_owned();
+                        let read = self.io.spawn(async move { feature.follow_of(&id).await });
+                        return Landed::Unsure(read);
+                    }
+                    person.wish = None;
+                    self.report(id, name, failure(wish), cx);
+                }
+            }
+        }
+        match self.rest(id, cx) {
+            true => Landed::Owed,
+            false => Landed::Settled,
+        }
+    }
+
+    fn check(
+        &mut self,
+        id: &str,
+        name: &str,
+        wish: bool,
+        found: Result<Follow>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let found = crate::settled(found, cx);
+        let Some(person) = self.people.get_mut(id) else {
+            return false;
+        };
+        let problem = match found {
+            Ok(follow) => {
+                if person.found(follow) {
+                    cx.emit(FollowSettled);
+                }
+                (follow != Follow::of(wish)).then(|| failure(wish))
+            }
+            Err(reason) => {
+                log::warn!("follows: cannot read whether a change went through: {reason}");
+                Some("toast-follow-unsure")
+            }
+        };
+        if person.wish == Some(wish) {
+            person.wish = None;
+            if let Some(problem) = problem {
+                self.report(id, name, problem, cx);
+            }
+        }
+        self.rest(id, cx)
+    }
+
+    fn rest(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(person) = self.people.get_mut(id) else {
             return false;
         };
         person.sending = false;
-        let mut refused = false;
-        match done {
-            Ok(()) => {
-                person.told = Some(Follow::of(wish));
-                person.settled = Some(Instant::now());
-                cx.emit(FollowSettled);
-            }
-            Err(reason) => {
-                log::warn!("follows: cannot change whether a person is followed: {reason}");
-                refused = person.wish == Some(wish);
-                if refused {
-                    person.wish = None;
-                }
-            }
-        }
         let owed = person.owed().is_some();
         if !owed {
             person.wish = None;
-        }
-        if refused {
-            self.report(id, name, wish, cx);
         }
         cx.notify();
         owed
     }
 
-    fn report(&self, id: &str, name: &str, wish: bool, cx: &mut Context<Self>) {
-        let key = match wish {
-            true => "toast-follow-failed",
-            false => "toast-unfollow-failed",
-        };
-        let mut toast = Toast::new(Outcome::Failed, key).name(name.to_owned());
+    fn report(&self, id: &str, name: &str, problem: &'static str, cx: &mut Context<Self>) {
+        let mut toast = Toast::new(Outcome::Failed, problem).name(name.to_owned());
         if let Some(feature) = self.feature_for(id, cx) {
             toast = toast.visit("toast-follow-elsewhere", feature.profile_url(id));
         }
@@ -248,6 +326,7 @@ impl Follows {
 pub(crate) mod tests {
     use std::collections::{BTreeSet, VecDeque};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use gpui::{AppContext as _, TestAppContext};
     use music::features::FriendFeed;
@@ -260,10 +339,18 @@ pub(crate) mod tests {
     const PATIENCE: Duration = Duration::from_secs(10);
     const ME: &str = "me";
 
+    #[derive(Clone, Copy)]
+    enum Answer {
+        Done,
+        Refused,
+        Lost { applied: bool },
+    }
+
     pub(crate) struct Account {
         followed: Mutex<BTreeSet<String>>,
         closed: bool,
-        refusals: Mutex<VecDeque<bool>>,
+        answers: Mutex<VecDeque<Answer>>,
+        unreadable: AtomicBool,
         asked: Mutex<Vec<(String, bool)>>,
         gate: Semaphore,
     }
@@ -273,7 +360,8 @@ pub(crate) mod tests {
             Arc::new(Self {
                 followed: Mutex::new(followed.iter().map(|&id| id.to_owned()).collect()),
                 closed: false,
-                refusals: Mutex::default(),
+                answers: Mutex::default(),
+                unreadable: AtomicBool::new(false),
                 asked: Mutex::default(),
                 gate: Semaphore::new(Semaphore::MAX_PERMITS),
             })
@@ -293,9 +381,12 @@ pub(crate) mod tests {
             })
         }
 
-        fn refuses(self: Arc<Self>, answers: &[bool]) -> Arc<Self> {
-            self.refusals.lock().unwrap().extend(answers);
-            self
+        fn answers(&self, answers: &[Answer]) {
+            self.answers.lock().unwrap().extend(answers);
+        }
+
+        fn unreadable(&self, unreadable: bool) {
+            self.unreadable.store(unreadable, Ordering::Relaxed);
         }
 
         pub(crate) fn features(self: &Arc<Self>) -> Features {
@@ -312,6 +403,7 @@ pub(crate) mod tests {
     #[async_trait::async_trait]
     impl UserFollows for Account {
         async fn follow_of(&self, user_id: &str) -> Result<Follow> {
+            anyhow::ensure!(!self.unreadable.load(Ordering::Relaxed), "timed out");
             if self.closed {
                 return Ok(Follow::Unavailable);
             }
@@ -324,14 +416,20 @@ pub(crate) mod tests {
                 .unwrap()
                 .push((user_id.to_owned(), following));
             self.gate.acquire().await?.forget();
-            let refused = self.refusals.lock().unwrap().pop_front().unwrap_or(false);
-            anyhow::ensure!(!refused, "403 Forbidden");
-            let mut followed = self.followed.lock().unwrap();
-            match following {
-                true => followed.insert(user_id.to_owned()),
-                false => followed.remove(user_id),
-            };
-            Ok(())
+            let answer = self.answers.lock().unwrap().pop_front();
+            let answer = answer.unwrap_or(Answer::Done);
+            if matches!(answer, Answer::Done | Answer::Lost { applied: true }) {
+                let mut followed = self.followed.lock().unwrap();
+                match following {
+                    true => followed.insert(user_id.to_owned()),
+                    false => followed.remove(user_id),
+                };
+            }
+            match answer {
+                Answer::Done => Ok(()),
+                Answer::Refused => Err(anyhow::anyhow!("403 Forbidden")),
+                Answer::Lost { .. } => Err(anyhow::anyhow!("timed out").context(Unsure)),
+            }
         }
 
         fn profile_url(&self, user_id: &str) -> String {
@@ -485,7 +583,8 @@ pub(crate) mod tests {
 
     #[gpui::test]
     fn a_refusal_puts_the_button_back_and_says_so(cx: &mut TestAppContext) {
-        let account = Account::new(&["bo"]).refuses(&[true, true]);
+        let account = Account::new(&["bo"]);
+        account.answers(&[Answer::Refused, Answer::Refused]);
         let mut listener = Listener::new(account.features(), cx);
         for id in ["ada", "bo"] {
             listener.learns(id);
@@ -578,7 +677,7 @@ pub(crate) mod tests {
         );
         assert_eq!(listener.follows("ada"), Some(true));
 
-        account.refusals.lock().unwrap().push_back(true);
+        account.answers(&[Answer::Refused]);
         listener.clicks("ada");
         sends(&mut listener, 4);
         listener.clicks("ada");
@@ -589,6 +688,75 @@ pub(crate) mod tests {
             listener.toasts().is_empty(),
             "nothing the listener wants failed"
         );
+    }
+
+    #[gpui::test]
+    fn a_lost_answer_is_looked_up_before_anything_is_said(cx: &mut TestAppContext) {
+        let account = Account::new(&["bo"]);
+        account.answers(&[
+            Answer::Lost { applied: true },
+            Answer::Lost { applied: true },
+            Answer::Lost { applied: false },
+        ]);
+        let mut listener = Listener::new(account.features(), cx);
+        for (id, following) in [("ada", true), ("bo", false)] {
+            listener.learns(id);
+            listener.clicks(id);
+            listener.settles();
+            assert_eq!(listener.follows(id), Some(following));
+        }
+        assert!(listener.toasts().is_empty());
+
+        listener.clicks("bo");
+        listener.settles();
+        assert_eq!(listener.follows("bo"), Some(false));
+        let shown = listener.toasts();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, "toast-follow-failed");
+        assert_eq!(account.asked().len(), 3, "a lost change is not sent again");
+    }
+
+    #[gpui::test]
+    fn a_change_nobody_can_look_up_is_called_unsure(cx: &mut TestAppContext) {
+        let account = Account::new(&[]);
+        account.answers(&[Answer::Lost { applied: true }]);
+        let mut listener = Listener::new(account.features(), cx);
+        listener.learns("ada");
+        account.unreadable(true);
+        listener.clicks("ada");
+        listener.settles();
+        assert_eq!(listener.follows("ada"), Some(false));
+        let shown = listener.toasts();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, "toast-follow-unsure");
+
+        for _ in 0..2 {
+            listener.clicks("ada");
+        }
+        listener.settles();
+        assert_eq!(account.asked(), [change("ada", true), change("ada", false)]);
+        assert!(!account.followed.lock().unwrap().contains("ada"));
+    }
+
+    #[gpui::test]
+    fn the_last_click_is_sent_even_when_the_first_answer_was_lost(cx: &mut TestAppContext) {
+        let account = Account::slow();
+        account.answers(&[Answer::Lost { applied: true }]);
+        let mut listener = Listener::new(account.features(), cx);
+        listener.learns("ada");
+        listener.clicks("ada");
+        listener.passes(GATHERING);
+        listener.waits("the request", |_| account.asked().len() == 1);
+        listener.clicks("ada");
+        account.gate.add_permits(2);
+        listener.until("the first of two changes", |follows| {
+            follows.people.values().all(|person| !person.sending)
+        });
+        listener.settles();
+        assert_eq!(account.asked(), [change("ada", true), change("ada", false)]);
+        assert!(account.followed.lock().unwrap().is_empty());
+        assert_eq!(listener.follows("ada"), Some(false));
+        assert!(listener.toasts().is_empty());
     }
 
     #[gpui::test]
