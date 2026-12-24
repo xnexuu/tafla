@@ -17,7 +17,7 @@ use music::{
 use router::{Destination, navigate};
 use state::{
     Addition, Collection, Detail, History, Library, Origin, Playback, Progress, QueuePlacement,
-    Shelf, Sonora,
+    Shelf, Sonora, TransferSource,
 };
 use ui::{
     ActiveTheme as _, ArrowRing, Button, Hint, Menu, MenuItem, MenuPress, MenuSearch, Perch, Pin,
@@ -36,6 +36,7 @@ use crate::shared::shelved::Shelved;
 use crate::shared::smart_playlist::{SmartEdit, SmartPlaylistEditor};
 use crate::shared::tag_editor::TagEditor;
 use crate::shared::text::holds;
+use crate::shared::transfer::TransferWindow;
 
 /// The narrowest the menu of one song, album, artist or playlist gets, which is wide enough for
 /// English. A locale with longer labels widens the menu to fit them.
@@ -1364,6 +1365,7 @@ fn playlist_menu(
     let id = playlist.id.clone();
     let public = playlist.public;
     let imported = playlist.id.is_local();
+    let copied = copy_to_service_item(TransferSource::playlist(&playlist), Shelf::of(&id), cx);
     let tiles = playlist_tiles(&playlist, cx);
     let filing = Sonora::global(cx)
         .library
@@ -1468,7 +1470,7 @@ fn playlist_menu(
                 .into_iter()
                 .chain(collection_queue_items(from, playback, cx))
                 .collect(),
-            filing.into_iter().collect(),
+            filing.into_iter().chain(copied).collect(),
             actions,
             match imported {
                 true => Vec::new(),
@@ -1526,6 +1528,12 @@ fn station_menu(station: &Station, playback: Entity<Playback>, cx: &App) -> Menu
 pub(crate) fn liked_menu(playback: Entity<Playback>, cx: &App) -> Menu {
     let pin = Pin::liked();
     let from = Origin::saved().named(pin.label());
+    let shelf = Sonora::global(cx).session.read(cx).primary_shelf();
+    let liked = TransferSource::Liked {
+        shelf,
+        name: pin.label(),
+    };
+    let copied = copy_to_service_item(liked, shelf, cx);
 
     sections(
         item_shell("liked-context-menu", vec![pin_tile(pin, cx)]),
@@ -1537,8 +1545,17 @@ pub(crate) fn liked_menu(playback: Entity<Playback>, cx: &App) -> Menu {
                 playback.clone(),
             )],
             collection_queue_items(from, playback, cx),
+            copied.into_iter().collect(),
         ],
     )
+}
+
+fn copy_to_service_item(source: TransferSource, shelf: Shelf, cx: &App) -> Option<MenuItem> {
+    TransferWindow::offered(shelf, cx).then(|| {
+        MenuItem::new("copy-to-service", t!("menu-copy-to-service"))
+            .icon("icons/arrow-right-left.svg")
+            .on_click(move |_, _, cx| TransferWindow::open(source.clone(), cx))
+    })
 }
 
 pub(crate) fn item_menu(

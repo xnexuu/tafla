@@ -47,6 +47,7 @@ use crate::shared::soloist::SoloistSetup;
 use crate::shared::station_editor::StationEditor;
 use crate::shared::tag_editor::TagEditor;
 use crate::shared::tracks::{LIBRARY_COLUMNS, album_columns};
+use crate::shared::transfer::TransferWindow;
 use crate::shared::widevine::WidevinePrompt;
 use crate::shells::Shell;
 use crate::shells::workspace::Workspace;
@@ -104,6 +105,7 @@ struct Dialogs {
     playlist_editor: Entity<PlaylistEditor>,
     smart_playlist_editor: Entity<SmartPlaylistEditor>,
     station_editor: Entity<StationEditor>,
+    transfer: Entity<TransferWindow>,
     participants: Entity<ParticipantsWindow>,
     tag_editor: Entity<TagEditor>,
     confirm: Entity<Confirm>,
@@ -121,6 +123,7 @@ impl Dialogs {
             playlist_editor: PlaylistEditor::entity(cx),
             smart_playlist_editor: SmartPlaylistEditor::entity(cx),
             station_editor: StationEditor::entity(cx),
+            transfer: TransferWindow::entity(cx),
             participants: ParticipantsWindow::entity(cx),
             tag_editor: TagEditor::entity(cx),
             confirm: Confirm::entity(cx),
@@ -139,6 +142,7 @@ impl Dialogs {
             overlays.mount(&self.playlist_editor, window, cx),
             overlays.mount(&self.smart_playlist_editor, window, cx),
             overlays.mount(&self.station_editor, window, cx),
+            overlays.mount(&self.transfer, window, cx),
             overlays.mount(&self.participants, window, cx),
             overlays.mount(&self.tag_editor, window, cx),
             overlays.mount(&self.confirm, window, cx),

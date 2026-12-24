@@ -215,3 +215,86 @@ confirm-open-website = { $url } otworzy się w przeglądarce.
 confirm-continue = Kontynuuj
 confirm-leave-playlist-title = Opuścić tę playlistę?
 confirm-leave-playlist = Przestaniesz współtworzyć „{ $name }”. Wrócisz tylko wtedy, gdy ktoś zaprosi cię ponownie.
+
+# copying a playlist to another service
+menu-copy-to-service = Kopiuj do innego serwisu
+transfer-title = Kopiuj do innego serwisu
+transfer-choose = Dokąd skopiować „{ $name }”? Tafla poszuka tam każdego utworu i pokaże ci wynik, zanim cokolwiek utworzy.
+transfer-no-targets = Najpierw zaloguj się do drugiego serwisu albo dodaj folder z muzyką.
+transfer-accounts = Otwórz konta
+transfer-opening = Przygotowuję…
+transfer-looking = Szukam utworów z „{ $name }” ({ $service })
+transfer-copying = Dodaję utwory do „{ $name }” ({ $service })
+transfer-progress = { $done } z { $all }
+transfer-slowed = { $service } prosi o przerwę, więc Tafla chwilę czeka.
+transfer-all = Wszystkie { $count }
+transfer-found = Znalezione { $count }
+transfer-unsure = Niepewne { $count }
+transfer-missing = Brak { $count }
+transfer-left-out = Pominięte { $count }
+transfer-filter = Pokazywane utwory
+transfer-name = Nazwa nowej playlisty
+transfer-review = Sprawdź utwory, zanim skopiujesz „{ $name }” ({ $service }). Twoja playlista zostaje bez zmian.
+transfer-private = Nowa playlista będzie prywatna.
+transfer-visibility = Tafla nie może ustawić, kto widzi playlisty w { $service }, więc sprawdź to tam po skopiowaniu.
+transfer-single = Powtórzony utwór trafi tam tylko raz.
+transfer-unsure-note = { $count ->
+    [one] Jeden utwór, którego Tafla nie jest pewna, zostanie pominięty, jeśli go nie zaakceptujesz.
+    [few] { $count } utwory, których Tafla nie jest pewna, zostaną pominięte, jeśli ich nie zaakceptujesz.
+    [many] { $count } utworów, których Tafla nie jest pewna, zostanie pominiętych, jeśli ich nie zaakceptujesz.
+   *[other] { $count } utworu, których Tafla nie jest pewna, zostanie pominięte, jeśli ich nie zaakceptujesz.
+}
+transfer-accept-unsure = Zaakceptuj wszystkie niepewne
+transfer-create = { $count ->
+    [one] Utwórz playlistę z { $count } utworem
+   *[other] Utwórz playlistę z { $count } utworami
+}
+transfer-accept = Użyj tego utworu
+transfer-other = Wybierz inne dopasowanie
+transfer-leave-out = Pomiń
+transfer-bring-back = Przywróć
+transfer-nothing = Nie znaleziono
+transfer-unchecked = Nie udało się sprawdzić
+transfer-skipped = Pominięty
+transfer-doubt-title = inny tytuł?
+transfer-doubt-artist = inny wykonawca?
+transfer-doubt-guest = inni goście?
+transfer-doubt-version = inna wersja?
+transfer-doubt-length = inna długość
+transfer-doubt-explicit = ocenzurowany czy nie?
+transfer-picker = Wybierz dopasowanie dla „{ $name }”
+transfer-search-placeholder = Szukaj po wykonawcy i tytule
+transfer-search = Szukaj
+transfer-search-empty = Nic nie znaleziono. Spróbuj innych słów.
+transfer-choices = Znalezione utwory
+transfer-choose-this = Wybierz
+transfer-chosen = Wybrany
+transfer-back = Wróć do listy
+transfer-hide = Kontynuuj w tle
+transfer-stop = Zatrzymaj
+transfer-continue = Kontynuuj
+transfer-end = Zakończ tutaj
+transfer-paused-busy = { $service } na razie nie przyjmuje więcej zapytań. Odczekaj kilka minut i kontynuuj.
+transfer-paused-offline = Nie można połączyć się z { $service }. Sprawdź połączenie i kontynuuj.
+transfer-paused-signed-out = { $service } wymaga ponownego zalogowania. Zrób to w ustawieniach i kontynuuj.
+transfer-paused-refused = { $service } odrzuca zapytania, więc Tafla przerwała kopiowanie.
+transfer-paused-empty = Nie ma tu utworów do skopiowania.
+transfer-paused-stopped = Kopiowanie zostało zatrzymane.
+transfer-paused-interrupted = Tafla została zamknięta przed końcem kopiowania.
+transfer-kept = W „{ $name }” jest już { $done } z { $all } utworów. Po wznowieniu Tafla doda tylko resztę, żadnego dwa razy.
+transfer-done = { $count ->
+    [one] Skopiowano { $count } utwór do „{ $name }” ({ $service }).
+    [few] Skopiowano { $count } utwory do „{ $name }” ({ $service }).
+    [many] Skopiowano { $count } utworów do „{ $name }” ({ $service }).
+   *[other] Skopiowano { $count } utworu do „{ $name }” ({ $service }).
+}
+transfer-refused = { $service } nie przyjmuje: { $songs }
+transfer-refused-more = { $service } nie przyjmuje: { $songs } i jeszcze { $count }
+transfer-short = { $count ->
+    [one] { $service } pokazuje o jeden utwór mniej, niż dodała Tafla. Sprawdź tam playlistę.
+    [few] { $service } pokazuje o { $count } utwory mniej, niż dodała Tafla. Sprawdź tam playlistę.
+    [many] { $service } pokazuje o { $count } utworów mniej, niż dodała Tafla. Sprawdź tam playlistę.
+   *[other] { $service } pokazuje o { $count } utworu mniej, niż dodała Tafla. Sprawdź tam playlistę.
+}
+transfer-exposed = Nie udało się ustawić playlisty jako prywatnej. Sprawdź w { $service }, kto ją widzi.
+transfer-open = Otwórz playlistę
