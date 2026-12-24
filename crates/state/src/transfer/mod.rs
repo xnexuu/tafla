@@ -23,6 +23,7 @@ use crate::{Io, Library, Network, Outcome, Session, SessionEvent, Shelf, Target,
 use store::{Job, Store};
 
 const REDRAW: usize = 64;
+const NOT_OFFERED: [&str; 1] = ["deezer"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransferSource {
@@ -503,7 +504,7 @@ impl Transfer {
         let from = self.from;
         let accounts = session
             .connected()
-            .filter(|info| Some(info.slug) != from)
+            .filter(|info| Some(info.slug) != from && !NOT_OFFERED.contains(&info.slug))
             .map(|info| TransferTarget {
                 slug: info.slug.into(),
                 name: info.name.into(),

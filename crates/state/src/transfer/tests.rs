@@ -136,11 +136,12 @@ impl Bench {
         let from = service("from", &mine, true);
         let to = service("to", &theirs, true);
         let away = service("away", &theirs, false);
+        let deezer = service("deezer", &theirs, true);
         let files = service("files", &theirs, false);
         let settings = cx.new(|_| AppSettings::scratch(root.path()));
         let session = cx.new(|cx| {
             Session::new(
-                vec![from.clone(), to, away],
+                vec![from.clone(), to, away, deezer],
                 files,
                 settings,
                 io.clone(),
