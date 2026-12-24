@@ -4342,8 +4342,12 @@ impl Playback {
             .is_some_and(|started| started != self.tuning().transition)
     }
 
+    pub fn in_jam(&self) -> bool {
+        self.engine.as_ref().is_some_and(|engine| engine.in_jam())
+    }
+
     pub fn apply_transition(&mut self, cx: &mut Context<Self>) {
-        if self.transition_waits() {
+        if self.transition_waits() && !self.in_jam() {
             self.restart_engine(cx);
         }
     }
@@ -5530,6 +5534,7 @@ async fn read_songs(songs: Vec<(Arc<dyn MusicApi>, String)>) -> Result<Vec<Track
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use gpui::TestAppContext;
     use music::{InputSource, MusicProvider, PromptSink, ProviderSession, SignIn};
@@ -5542,6 +5547,7 @@ pub(crate) mod tests {
     struct Remote {
         calls: Calls,
         gathers: bool,
+        jam: Arc<AtomicBool>,
         at_start: Option<Transition>,
     }
 
@@ -5585,6 +5591,10 @@ pub(crate) mod tests {
             self.at_start
         }
 
+        fn in_jam(&self) -> bool {
+            self.jam.load(Ordering::Relaxed)
+        }
+
         fn gathers(&self) -> bool {
             self.gathers
         }
@@ -5620,6 +5630,7 @@ pub(crate) mod tests {
     struct Maker {
         calls: Calls,
         gathers: bool,
+        jam: Arc<AtomicBool>,
     }
 
     impl PlaybackFactory for Maker {
@@ -5628,6 +5639,7 @@ pub(crate) mod tests {
             let remote = Remote {
                 calls: self.calls.clone(),
                 gathers: self.gathers,
+                jam: self.jam.clone(),
                 at_start: self.gathers.then_some(config.tuning.transition),
             };
             (Box::new(remote), Box::new(Silent))
@@ -5673,6 +5685,7 @@ pub(crate) mod tests {
     pub(crate) struct Deck<'a> {
         pub(crate) playback: Entity<Playback>,
         calls: Calls,
+        jam: Arc<AtomicBool>,
         pub(crate) cx: &'a mut TestAppContext,
         _root: tempfile::TempDir,
     }
@@ -5684,9 +5697,11 @@ pub(crate) mod tests {
                 .ok();
             let root = tempfile::tempdir().unwrap();
             let calls = Calls::default();
+            let jam = Arc::new(AtomicBool::default());
             let maker = Arc::new(Maker {
                 calls: calls.clone(),
                 gathers,
+                jam: jam.clone(),
             });
             let io = Io::new().unwrap();
             cx.update(|cx| cx.set_global(io.clone()));
@@ -5730,6 +5745,7 @@ pub(crate) mod tests {
             let mut deck = Self {
                 playback,
                 calls,
+                jam,
                 cx,
                 _root: root,
             };
@@ -6068,6 +6084,32 @@ pub(crate) mod tests {
         assert!(!deck.waits());
         deck.act(|playback, cx| playback.set_crossfade_seconds(9, cx));
         assert_eq!(deck.calls(), ["start", "hold a 20"]);
+    }
+
+    #[gpui::test]
+    fn a_transition_waits_until_the_jam_is_over(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.plays(10);
+        deck.calls();
+        let paused = |id| BackendEvent::Paused {
+            id,
+            at: Duration::from_secs(20),
+        };
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Crossfade, cx));
+        deck.jam.store(true, Ordering::Relaxed);
+        deck.hear(paused);
+        deck.act(|playback, cx| playback.set_crossfade_seconds(9, cx));
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Mix, cx));
+        deck.act(|playback, cx| playback.pick_transition(TransitionPick::Apply, cx));
+        assert!(deck.calls().is_empty(), "the jam is cut");
+        assert!(deck.waits());
+
+        deck.jam.store(false, Ordering::Relaxed);
+        deck.plays(20);
+        assert!(deck.calls().is_empty());
+        deck.hear(paused);
+        assert_eq!(deck.calls(), ["start", "hold a 20"]);
+        assert!(!deck.waits());
     }
 
     #[gpui::test]

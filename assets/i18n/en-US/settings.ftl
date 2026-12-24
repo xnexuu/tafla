@@ -365,6 +365,7 @@ settings-transition-dj-mix = DJ mix
 settings-transition-mix-own = Joins songs of a similar tempo on the beat and crossfades the rest. Works on your files and every service Tafla plays itself
 settings-transition-mix-soloist = Soloist mixes only playlists you mixed in the Spotify app and crossfades the rest. Tafla mixes your own files
 settings-transition-waits = Soloist takes this up at your next pause
+settings-transition-waits-jam = Soloist takes this up at your first pause after the Jam
 settings-transition-apply = Apply now
 settings-crossfade-length = Crossfade length
 settings-crossfade-length-detail = How long two songs overlap. A song gives up a third of itself at most

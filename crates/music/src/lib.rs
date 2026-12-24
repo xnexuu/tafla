@@ -1055,6 +1055,10 @@ pub trait Player: Send + Sync {
         None
     }
 
+    fn in_jam(&self) -> bool {
+        false
+    }
+
     fn changes_speed(&self) -> bool {
         false
     }

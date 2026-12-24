@@ -14,7 +14,7 @@ use super::Row;
 use super::rows::{Announced as _, grid};
 use super::{Group, SettingsView, Slot};
 use crate::shared::confirm::{Confirm, Kind};
-use crate::shared::transition;
+use crate::shared::transition::{self, Wait};
 
 /// How many quality cards a row is laid out for, however few levels a service has.
 const QUALITY_COLUMNS: usize = 4;
@@ -106,9 +106,9 @@ impl SettingsView {
 
     pub(super) fn transition_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let playback = self.playback.read(cx);
-        let (current, waits) = (playback.transition(), playback.transition_waits());
+        let (current, wait) = (playback.transition(), Wait::of(playback));
         let soloist = self.soloist_plays(cx);
-        let status = transition::note(waits, current, soloist).map(|key| i18n::lookup(key, None));
+        let status = transition::note(wait, current, soloist).map(|key| i18n::lookup(key, None));
         let kinds = ui::TabBar::segmented(
             "transition",
             TransitionKind::ALL.map(|kind| (kind, i18n::lookup(transition::key(kind), None))),
@@ -126,7 +126,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap_3()
-            .when(waits, |this| {
+            .when(wait == Wait::Pause, |this| {
                 this.child(
                     Button::new("transition-apply")
                         .label(t!("settings-transition-apply"))

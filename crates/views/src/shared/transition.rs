@@ -2,7 +2,7 @@ use gpui::prelude::*;
 use gpui::{App, Pixels, div, px};
 use i18n::t;
 use music::Transition;
-use state::{Sonora, TransitionKind, TransitionPick};
+use state::{Playback, Sonora, TransitionKind, TransitionPick};
 use ui::{ActiveTheme as _, Menu, MenuItem, Text};
 
 const LENGTHS: [u32; 4] = [3, 6, 9, 12];
@@ -24,11 +24,29 @@ pub(crate) fn tip(kind: TransitionKind) -> &'static str {
     }
 }
 
-pub(crate) fn note(waits: bool, kind: TransitionKind, soloist: bool) -> Option<&'static str> {
-    match (waits, kind, soloist) {
-        (true, ..) => Some("settings-transition-waits"),
-        (false, TransitionKind::Mix, true) => Some("settings-transition-mix-soloist"),
-        (false, TransitionKind::Mix, false) => Some("settings-transition-mix-own"),
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wait {
+    Nothing,
+    Pause,
+    Jam,
+}
+
+impl Wait {
+    pub(crate) fn of(playback: &Playback) -> Self {
+        match (playback.transition_waits(), playback.in_jam()) {
+            (false, _) => Self::Nothing,
+            (true, false) => Self::Pause,
+            (true, true) => Self::Jam,
+        }
+    }
+}
+
+pub(crate) fn note(wait: Wait, kind: TransitionKind, soloist: bool) -> Option<&'static str> {
+    match (wait, kind, soloist) {
+        (Wait::Pause, ..) => Some("settings-transition-waits"),
+        (Wait::Jam, ..) => Some("settings-transition-waits-jam"),
+        (Wait::Nothing, TransitionKind::Mix, true) => Some("settings-transition-mix-soloist"),
+        (Wait::Nothing, TransitionKind::Mix, false) => Some("settings-transition-mix-own"),
         _ => None,
     }
 }
@@ -37,7 +55,7 @@ pub(crate) fn note(waits: bool, kind: TransitionKind, soloist: bool) -> Option<&
 pub(crate) struct Shown {
     kind: TransitionKind,
     seconds: u32,
-    waits: bool,
+    wait: Wait,
     soloist: bool,
 }
 
@@ -48,7 +66,7 @@ impl Shown {
         Self {
             kind: playback.transition(),
             seconds: playback.crossfade_seconds(),
-            waits: playback.transition_waits(),
+            wait: Wait::of(playback),
             soloist: sonora.soloist.read(cx).plays(cx),
         }
     }
@@ -90,12 +108,12 @@ impl Shown {
                 menu = menu.item(line("transition-account", t!("settings-crossfade-account")));
             }
         }
-        if let Some(note) = note(self.waits, self.kind, self.soloist) {
+        if let Some(note) = note(self.wait, self.kind, self.soloist) {
             menu = menu
                 .item(MenuItem::separator("transition-notes"))
                 .item(line("transition-note", i18n::lookup(note, None)));
         }
-        if self.waits {
+        if self.wait == Wait::Pause {
             menu = menu.item(choice(
                 ("transition-apply", 0),
                 t!("settings-transition-apply"),
@@ -183,11 +201,11 @@ mod tests {
         heard.take()
     }
 
-    fn shown(kind: TransitionKind, waits: bool) -> Shown {
+    fn shown(kind: TransitionKind, wait: Wait) -> Shown {
         Shown {
             kind,
             seconds: 6,
-            waits,
+            wait,
             soloist: false,
         }
     }
@@ -196,21 +214,30 @@ mod tests {
     fn the_menu_picks_a_kind_a_length_and_applying(cx: &mut TestAppContext) {
         for (from, down, pick) in [
             (
-                shown(TransitionKind::Off, false),
+                shown(TransitionKind::Off, Wait::Nothing),
                 1,
                 TransitionPick::Kind(TransitionKind::Crossfade),
             ),
             (
-                shown(TransitionKind::Off, false),
+                shown(TransitionKind::Off, Wait::Nothing),
                 2,
                 TransitionPick::Kind(TransitionKind::Mix),
             ),
             (
-                shown(TransitionKind::Crossfade, false),
+                shown(TransitionKind::Crossfade, Wait::Nothing),
                 5,
                 TransitionPick::Seconds(9),
             ),
-            (shown(TransitionKind::Mix, true), 3, TransitionPick::Apply),
+            (
+                shown(TransitionKind::Mix, Wait::Pause),
+                3,
+                TransitionPick::Apply,
+            ),
+            (
+                shown(TransitionKind::Mix, Wait::Jam),
+                3,
+                TransitionPick::Kind(TransitionKind::Off),
+            ),
         ] {
             assert_eq!(picked(from, down, cx), [pick]);
         }

@@ -68,6 +68,7 @@ pub fn start(
         })
         .unzip();
     let taken = takeover.clone();
+    let jam = bridge.jam();
     let thread = std::thread::Builder::new()
         .name("soloist".into())
         .spawn(move || {
@@ -143,6 +144,7 @@ pub fn start(
         loudness,
         takeover,
         transition: config.tuning.transition,
+        jam,
         _stop: stop,
     };
     (Box::new(player), Box::new(Events(heard)))
@@ -479,6 +481,7 @@ struct Remote {
     loudness: Option<Loudness>,
     takeover: Option<Takeover>,
     transition: Transition,
+    jam: watch::Receiver<bool>,
     _stop: oneshot::Sender<()>,
 }
 
@@ -521,6 +524,10 @@ impl Player for Remote {
     /// plays through a sound server that moves its stream to the new default.
     fn transition_at_start(&self) -> Option<Transition> {
         Some(self.transition)
+    }
+
+    fn in_jam(&self) -> bool {
+        *self.jam.borrow()
     }
 
     fn keeps_device(&self) -> bool {
