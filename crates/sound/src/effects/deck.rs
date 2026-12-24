@@ -11,13 +11,21 @@ const HALF: usize = 4;
 const FINENESS: usize = 512;
 const FASTEST: f64 = 3.;
 const OPEN: f64 = 18_000.;
-const DARKER: f64 = 2.2;
+const DARKER: f64 = 2.5;
 const SHADING: u32 = 16;
 const CLEARING: f64 = 0.015;
 const WIDER: f64 = 1.25;
 const WIDEST: f64 = 1. + WIDER * (FASTEST - 1.);
 const REACH: usize = HALF * WIDEST.ceil() as usize + 2;
+const LIFT: f64 = 0.6;
+const LIFTED_FROM: f64 = 0.06;
+const HASTIEST: f64 = 6.5;
 const FOLLOWING: f64 = 0.02;
+const FOLLOWING_SLOWLY: f64 = 0.06;
+const UNHURRIED: f64 = 1.6;
+const RESTING: f64 = 0.035;
+const LONGEST_REST: f64 = 0.09;
+const STOPPING: f64 = 0.01;
 const SHORTEST_STEP: f64 = 0.002;
 const LONGEST_STEP: f64 = 0.05;
 const BRAKING: f64 = 0.045;
@@ -27,7 +35,7 @@ const JOINING: f64 = 0.02;
 const LEAVING: f64 = 0.01;
 const QUIETING: f32 = 0.012;
 const WIDENING: f32 = 0.001;
-const KNEE: f64 = 0.2;
+const KNEE: f64 = 0.1;
 const LONGEST_QUIET: f64 = 0.05;
 const STILL: f64 = 1e-6;
 
@@ -255,7 +263,7 @@ impl DeckStage {
                 if self.coast.abs() < STILL {
                     self.coast = 0.;
                 }
-                (self.coast + self.hand.advance()).clamp(-FASTEST, FASTEST)
+                (self.coast + lifted(self.hand.advance())).clamp(-FASTEST, FASTEST)
             }
             Motion::Spinning { from, done } => {
                 *done += 1. / (SPIN_UP * self.rate);
@@ -282,9 +290,13 @@ impl DeckStage {
         let wide = (1. + WIDER * (travelled - 1.)) as f32;
         self.lag = lag;
 
+        let moving = match self.motion {
+            Motion::Held => self.coast.abs() + self.hand.speed.abs(),
+            _ => driven.abs(),
+        };
         let sounding = match wanted > furthest {
             true => 0.,
-            false => eased((driven.abs() / KNEE) as f32),
+            false => eased((moving / KNEE) as f32),
         };
         self.gain += (sounding - self.gain) * self.quieting;
         if sounding == 0. && self.gain < STILL as f32 {
@@ -317,15 +329,23 @@ impl DeckStage {
     }
 }
 
+fn lifted(speed: f64) -> f64 {
+    let size = speed.hypot(LIFTED_FROM) / LIFTED_FROM.hypot(1.);
+    speed * size.powf(LIFT - 1.)
+}
+
 struct Hand {
     path: f64,
     goal: f64,
     step: f64,
     left: u32,
     since: u32,
-    place: f64,
+    rough: f64,
     speed: f64,
-    pull: f64,
+    quick: f64,
+    slow: f64,
+    stopping: f64,
+    resting: f64,
 }
 
 impl Hand {
@@ -336,9 +356,12 @@ impl Hand {
             step: 0.,
             left: 0,
             since: 0,
-            place,
+            rough: 0.,
             speed: 0.,
-            pull: 1. / (FOLLOWING * rate),
+            quick: 1. / (FOLLOWING * rate),
+            slow: 1. / (FOLLOWING_SLOWLY * rate),
+            stopping: 1. / (STOPPING * rate),
+            resting: RESTING * rate,
         }
     }
 
@@ -346,6 +369,7 @@ impl Hand {
         let steps = f64::from(self.since)
             .clamp(SHORTEST_STEP * rate, LONGEST_STEP * rate)
             .max(1.) as u32;
+        self.resting = (f64::from(self.since) * 1.5).clamp(RESTING * rate, LONGEST_REST * rate);
         self.since = 0;
         self.goal = goal;
         self.left = steps;
@@ -354,24 +378,28 @@ impl Hand {
 
     fn advance(&mut self) -> f64 {
         self.since = self.since.saturating_add(1);
+        let mut passed = 0.;
         if self.left > 0 {
             self.left -= 1;
+            passed = self.step;
             self.path = match self.left {
                 0 => self.goal,
                 _ => self.path + self.step,
             };
         }
-        let far = self.path - self.place;
-        if self.left == 0 && far.abs() < 1e-3 && self.speed.abs() < STILL {
-            self.place = self.path;
+        let pull = match f64::from(self.since) > self.resting {
+            true => self.stopping,
+            false => {
+                let haste = passed.abs().max(self.rough.abs()) / UNHURRIED;
+                self.slow + (self.quick - self.slow) * haste.min(1.)
+            }
+        };
+        self.rough += (passed.clamp(-HASTIEST, HASTIEST) - self.rough) * pull;
+        self.speed += (self.rough - self.speed) * pull;
+        if self.left == 0 && self.rough.abs().max(self.speed.abs()) < STILL {
+            self.rough = 0.;
             self.speed = 0.;
-            return 0.;
         }
-        self.speed += self.pull * (self.pull * far - 2. * self.speed);
-        self.speed = self.speed.clamp(-FASTEST, FASTEST);
-        self.place += self.speed;
-        let most = 2. * FASTEST / self.pull;
-        self.place = self.place.clamp(self.path - most, self.path + most);
         self.speed
     }
 }
@@ -733,6 +761,89 @@ mod tests {
             .collect();
         let quietest = levels.iter().copied().fold(f32::MAX, f32::min);
         assert!(quietest > loudest(&levels) * 0.6, "{levels:?}");
+    }
+
+    fn uneven_drag(rate: u32, speed: f32, end: f32) -> impl FnMut(usize, &mut EffectsWriter) {
+        let block = rate as usize / 100;
+        let mut shakes = noise(4_096, 5).into_iter().cycle();
+        let (mut moved, mut next) = (0f32, 0f32);
+        let grabbed = rate as usize * 3;
+        move |at, writer| {
+            if at == grabbed {
+                writer.grab_deck();
+            }
+            if at < grabbed || !at.is_multiple_of(block) {
+                return;
+            }
+            let now = (at - grabbed) as f32 / rate as f32;
+            while next <= now {
+                moved = next.min(end) * speed;
+                next += match shakes.next().unwrap() {
+                    shake if shake > 0.92 => 0.026,
+                    shake => 0.008 * (1. + 0.3 * shake),
+                };
+            }
+            writer.move_deck((moved / 0.0045).round() * 0.0045);
+        }
+    }
+
+    fn heard_hertz(samples: &[f32], rate: u32) -> f32 {
+        let left = channel(samples, 0);
+        let rises = left.windows(2).filter(|pair| pair[0] < 0. && pair[1] >= 0.);
+        rises.count() as f32 * rate as f32 / left.len() as f32
+    }
+
+    #[test]
+    fn a_slow_drag_stays_near_the_pitch_of_the_song() {
+        for rate in RATES {
+            let pitch = |speed: f32| {
+                let mut wet = sine(rate, 600., 0.5, 4.3);
+                render_scratched(&mut wet, rate, 2, uneven_drag(rate, speed, 9.));
+                heard_hertz(&wet[seconds(rate, 3.5) * 2..], rate) / 600.
+            };
+            let paces = [-0.36, -0.9, -2.3].map(pitch);
+            assert!(paces[0] > 0.5 && paces[2] < 2., "{rate} Hz: {paces:?}");
+            assert!(
+                paces[0] < paces[1] * 0.8 && paces[1] < paces[2] * 0.8,
+                "{paces:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn uneven_mouse_steps_do_not_shake_the_speed() {
+        let rate = 48_000;
+        for speed in [-0.36, -0.9] {
+            let mut writer = EffectsWriter::new(SILENT);
+            let mut stage = DeckStage::new(writer.reader(), rate);
+            stage.set_format(rate, 2);
+            let mut hand = uneven_drag(rate, speed, 9.);
+            let mut paces = Vec::new();
+            for at in 0..seconds(rate, 6.) {
+                hand(at, &mut writer);
+                stage.begin();
+                stage.process(0, 0.1);
+                stage.process(1, 0.1);
+                if at > seconds(rate, 3.5) {
+                    paces.push(stage.speed);
+                }
+            }
+            let usual = paces.iter().sum::<f64>() / paces.len() as f64;
+            let stray = paces.iter().map(|pace| (pace / usual - 1.).powi(2));
+            let shaken = (stray.sum::<f64>() / paces.len() as f64).sqrt();
+            assert!(shaken < 0.06, "{speed}: {shaken}");
+        }
+    }
+
+    #[test]
+    fn a_creeping_hand_is_heard_until_it_stops() {
+        let rate = 48_000;
+        let mut wet = sine(rate, 1_000., 0.5, 6.);
+        render_scratched(&mut wet, rate, 2, uneven_drag(rate, -0.12, 2.));
+        let creeping = loudest(&wet[seconds(rate, 4.) * 2..seconds(rate, 4.9) * 2]);
+        assert!(creeping > 0.45, "{creeping}");
+        let stopped = loudest(&wet[seconds(rate, 5.2) * 2..]);
+        assert!(stopped < 1e-3, "{stopped}");
     }
 
     #[test]
