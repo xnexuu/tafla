@@ -11,3 +11,4 @@ pub mod queue;
 pub mod smart;
 pub mod station;
 pub mod taste;
+pub mod transfer;
