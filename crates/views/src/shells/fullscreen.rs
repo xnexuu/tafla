@@ -2004,16 +2004,14 @@ impl Render for FullscreenView {
         let bottom = |bounds: Bounds<Pixels>| bounds.origin.y + bounds.size.height;
         // The peaks stop an inset short of the artist line, so the glow never reaches the text.
         // Lyrics standing alone have no such line, and there the peaks stay in the controls' band.
-        let visualizer_max = match alone {
-            true => viewport.height * UNDER_LYRICS,
-            false if split => viewport.height * UNDER_COVER,
-            false => {
-                bottom(self.root_bounds.get())
-                    - bottom(self.meta_bounds.get())
-                    - theme.metrics.inset
-            }
-        }
-        .max(px(VISUALIZER_MIN));
+        let covered = narrow && self.panel.is_some();
+        let visualizer_max = visualizer_peak(
+            viewport.height,
+            covered.then_some(foot),
+            alone,
+            split,
+            bottom(self.root_bounds.get()) - bottom(self.meta_bounds.get()) - theme.metrics.inset,
+        );
         let root_bounds = self.root_bounds.clone();
         // The visualizer and its veil sit flush with the window's bottom corners.
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -2092,7 +2090,10 @@ impl Render for FullscreenView {
             false => 1. - hide,
         };
         if visualizer_presence > 0. && veiled > 0. && !split && shared::effects() {
-            let band = viewport.height * VEIL;
+            let band = match covered {
+                true => visualizer_max,
+                false => viewport.height * VEIL,
+            };
             spectrum.push(
                 div()
                     .absolute()
@@ -2428,6 +2429,24 @@ impl Render for FullscreenView {
     }
 }
 
+fn visualizer_peak(
+    window: Pixels,
+    under_panel: Option<Pixels>,
+    alone: bool,
+    split: bool,
+    under_meta: Pixels,
+) -> Pixels {
+    if let Some(foot) = under_panel {
+        return foot;
+    }
+    let peak = match alone {
+        true => window * UNDER_LYRICS,
+        false if split => window * UNDER_COVER,
+        false => under_meta,
+    };
+    peak.max(px(VISUALIZER_MIN))
+}
+
 /// Wraps a control that a panel moves to another part of the layout, so it slides there from
 /// where the one it replaces just stood rather than jumping. It keeps its size as it goes and
 /// draws above the layers it crosses while the player is `on_show`. It flies only while
@@ -2525,4 +2544,30 @@ fn clock_width(text: SharedString, size: Pixels, window: &Window) -> Pixels {
         .text_system()
         .shape_line(text, size, &[run], None)
         .width
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_spectrum_stays_below_a_panel_over_the_cover() {
+        for window in [600., 1_000., 2_000.].map(px) {
+            for alone in [false, true] {
+                let peak = visualizer_peak(window, Some(px(84.)), alone, false, window);
+                assert_eq!(peak, px(84.));
+            }
+        }
+    }
+
+    #[test]
+    fn the_spectrum_keeps_its_height_beside_the_cover() {
+        let window = px(1_000.);
+        let peak = |alone, split, under| visualizer_peak(window, None, alone, split, px(under));
+
+        assert_eq!(peak(true, false, 500.), window * UNDER_LYRICS);
+        assert_eq!(peak(false, true, 500.), window * UNDER_COVER);
+        assert_eq!(peak(false, false, 500.), px(500.));
+        assert_eq!(peak(false, false, 20.), px(VISUALIZER_MIN));
+    }
 }
