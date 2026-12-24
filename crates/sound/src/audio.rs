@@ -621,6 +621,41 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_drag_is_not_turned_down_for_bass_nobody_hears() {
+        let melody_after = |bass: f32| {
+            let music: Vec<f32> = (0..288_000)
+                .map(|at| {
+                    let time = (at / 2) as f32 / 48_000.;
+                    let hertz = |hz: f32| (std::f32::consts::TAU * (hz * time).fract()).sin();
+                    bass * hertz(45.) + 0.1 * hertz(1_200.)
+                })
+                .collect();
+            let mut writer = EffectsWriter::new(SILENT);
+            let mut chain = chained(writer.reader(), Default::default(), &music, Spectrum::new());
+            let heard: Vec<f32> = (0..music.len())
+                .map(|at| {
+                    match at {
+                        96_000 => writer.grab_deck(),
+                        _ if at > 96_000 && at % 960 == 0 => {
+                            writer.move_deck((96_000. - at as f32) / 96_000. * 0.3);
+                        }
+                        _ => {}
+                    }
+                    chain.next().unwrap()
+                })
+                .collect();
+            let left: Vec<f32> = heard[144_000..].iter().step_by(2).copied().collect();
+            let steps = left.windows(5).map(|near| {
+                let [a, b, c, d, e] = near else { return 0. };
+                (a - 4. * b + 6. * c - 4. * d + e).powi(2)
+            });
+            steps.sum::<f32>()
+        };
+        let lost = 10. * (melody_after(3.) / melody_after(0.)).log10();
+        assert!(lost > -4., "the melody lost {lost} dB");
+    }
+
+    #[test]
     fn a_scratch_leaves_compare_as_loud_as_it_was() {
         let music = steady(0.2, 288_000);
         let mut writer = EffectsWriter::new(SILENT);

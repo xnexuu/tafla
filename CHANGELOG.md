@@ -93,6 +93,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Dragging the spinning record plays the song, slower, faster or backwards, not just noise.
 - The search button no longer covers the account button in narrow windows.
 - Equalizer notices and headphone suggestions fit narrow windows.
 - The full screen visualizer no longer runs through lyrics in narrow windows.
