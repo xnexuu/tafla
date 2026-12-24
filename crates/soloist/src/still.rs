@@ -68,6 +68,10 @@ impl Watch {
         self.epoch
     }
 
+    pub(crate) fn moved(&self) -> bool {
+        self.moved
+    }
+
     pub(crate) fn restart(&mut self) {
         self.rest();
         self.moved = false;

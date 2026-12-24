@@ -15,8 +15,9 @@ use music::connect::{
     Start, UPCOMING_QUEUE_LIMIT,
 };
 use music::takeover::Takeover;
-use music::{Outlet, PlaybackEvent, Quality, TrackId, Unplayable};
+use music::{Outlet, PlaybackEvent, Quality, Sound, TrackId, Unplayable};
 
+use super::hush::{self, ASLEEP, Hush, LAG, PROBE_LIMIT, Probe, RESUME_LIMIT, SETTLED, SUSPICIOUS};
 use super::still::{Tally, Watch, Word, console};
 
 /// How close to its end a song counts as played out rather than left by someone.
@@ -48,6 +49,8 @@ const START_PATIENCE: Duration = Duration::from_secs(8);
 
 const HURRY: Duration = Duration::from_secs(5);
 const HURRY_SETTLE: Duration = Duration::from_secs(2);
+const BUFFERING_PATIENCE: Duration = Duration::from_secs(30);
+const ASK_GAP: Duration = Duration::from_secs(1);
 
 const TRACK_PREFIX: &str = "spotify:track:";
 
@@ -210,6 +213,18 @@ pub(crate) struct Desk {
     mute: bool,
     pub(crate) suspicion: Option<Suspicion>,
     turned_down: bool,
+    beat: Option<Instant>,
+    hush: Hush,
+    probe: Option<Probe>,
+    unsure: bool,
+    faint: bool,
+    waiting: Option<Instant>,
+    waited: bool,
+    goal: Duration,
+    questioned: Option<Instant>,
+    pub(crate) finding: Option<String>,
+    #[cfg(test)]
+    pretend: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -389,7 +404,31 @@ impl Desk {
             mute: false,
             suspicion: None,
             turned_down: false,
+            beat: None,
+            hush: Hush::default(),
+            probe: None,
+            unsure: false,
+            faint: false,
+            waiting: None,
+            waited: false,
+            goal: Duration::ZERO,
+            questioned: None,
+            finding: None,
+            #[cfg(test)]
+            pretend: None,
         }
+    }
+
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(pretend) = self.pretend {
+            return pretend;
+        }
+        Instant::now()
+    }
+
+    fn since(&self, at: Instant) -> Duration {
+        self.now().saturating_duration_since(at)
     }
 
     fn hurried(&self, now: Instant) -> bool {
@@ -421,6 +460,273 @@ impl Desk {
         self.look_again();
         self.watch.restart();
         self.halted = false;
+        self.probe = None;
+        self.unsure = false;
+        self.goal = Duration::ZERO;
+        self.hush.restart();
+        self.wait_afresh();
+    }
+
+    fn wait_afresh(&mut self) {
+        self.waiting = None;
+        self.waited = false;
+    }
+
+    fn frozen(&self) -> bool {
+        self.halted && self.status == Status::Paused
+    }
+
+    pub(crate) fn listens(&self) -> bool {
+        self.attend()
+            && self.probe.is_none()
+            && !self.halted
+            && !self.faint
+            && !self.mute
+            && self.volume > 0
+    }
+
+    pub(crate) fn sound(&mut self, sound: Sound) {
+        if self.listens() {
+            self.hush.hear(sound, self.now());
+        }
+    }
+
+    fn ask_state(&mut self) {
+        self.asking = true;
+        self.questioned = Some(self.now());
+        self.outbox
+            .push(json!({"type": "command", "command": "get_state"}));
+    }
+
+    fn notice_sleep(&mut self, now: Instant) {
+        let slept = self
+            .beat
+            .replace(now)
+            .is_some_and(|last| now.saturating_duration_since(last) > ASLEEP);
+        if slept {
+            self.hush.rest();
+            self.unsure = true;
+            self.waiting = None;
+        }
+    }
+
+    fn doubt(&mut self, now: Instant) -> bool {
+        if !self.listens() {
+            self.hush.rest();
+            return false;
+        }
+        let Some((since, silence)) = self.hush.suspicious() else {
+            return false;
+        };
+        if self.anchor.is_none_or(|anchor| anchor.at < since) {
+            let waits = self
+                .questioned
+                .is_some_and(|at| now.saturating_duration_since(at) < ASK_GAP);
+            if !waits {
+                self.ask_state();
+            }
+            return false;
+        }
+        let Some(clock) = self.heard_at() else {
+            return false;
+        };
+        let ending = self.want.as_ref().is_some_and(|want| {
+            want.near_end(clock, SUSPICIOUS)
+                && want.duration.is_some_and(|duration| clock < duration + LAG)
+        });
+        if ending {
+            return false;
+        }
+        log::debug!("soloist: nothing is heard, checking where the song really is");
+        self.hush.rest();
+        self.probe = Some(Probe::new(clock, silence, now));
+        self.command(Sent::Other, json!({"command": "pause"}));
+        true
+    }
+
+    fn follow_probe(&mut self, now: Instant) {
+        let Some(probe) = self.probe else {
+            return;
+        };
+        match probe.stage {
+            hush::Stage::Pausing | hush::Stage::Reading if probe.since(now) >= PROBE_LIMIT => {
+                log::debug!("soloist: did not say where the song really is");
+                if !self.unsure {
+                    self.hush.clear();
+                }
+                self.resume(None, now);
+            }
+            hush::Stage::Reading if probe.since(now) >= SETTLED => self.ask_state(),
+            hush::Stage::Resuming { .. } if probe.since(now) >= RESUME_LIMIT => {
+                self.probe = None;
+                if self.status == Status::Paused {
+                    self.tell_paused();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn resume(&mut self, at: Option<Duration>, now: Instant) {
+        let Some(probe) = &mut self.probe else {
+            return;
+        };
+        let late = matches!(
+            probe.stage,
+            hush::Stage::Pausing | hush::Stage::Resuming { late: true, .. }
+        );
+        probe.turn(hush::Stage::Resuming { late, hold: false }, now);
+        if let Some(at) = at {
+            self.anchor = Some(Anchor {
+                position: at,
+                at: now,
+                speed: 1.0,
+            });
+            self.seek_remote(at);
+        }
+        self.command(Sent::Other, json!({"command": "play"}));
+    }
+
+    fn tell_paused(&mut self) {
+        self.halted = false;
+        let heard = self.heard_at();
+        let Some(want) = self.want.as_mut().filter(|want| want.started()) else {
+            return;
+        };
+        want.playing = false;
+        let (id, at) = (Some(want.id.clone()), heard.unwrap_or(want.at));
+        self.emit(PlaybackEvent::Paused { id, at });
+    }
+
+    fn weigh(&mut self, message: &Value) {
+        let now = self.now();
+        let Some(probe) = self
+            .probe
+            .filter(|probe| probe.stage == hush::Stage::Reading)
+        else {
+            return;
+        };
+        let truth = message["position"]["position_ms"]
+            .as_u64()
+            .filter(|_| Status::of(&message["status"]) == Some(Status::Paused))
+            .map(Duration::from_millis);
+        let Some(truth) = truth else {
+            return;
+        };
+        let lags = probe.clock.saturating_sub(truth) > LAG;
+        if lags && !self.unsure {
+            self.probe = None;
+            return self.found(probe.clock, truth, Some(probe.silence), now);
+        }
+        if !lags && probe.since(now) < SETTLED {
+            return;
+        }
+        let leapt = std::mem::take(&mut self.unsure) && lags;
+        if !leapt {
+            self.hush.clear();
+        }
+        self.resume(Some(truth), now);
+    }
+
+    fn probed(&mut self, status: Status, clock: Option<Duration>) -> bool {
+        let now = self.now();
+        let anchored = |speed| {
+            clock.map(|position| Anchor {
+                position,
+                at: now,
+                speed,
+            })
+        };
+        let Some(probe) = &mut self.probe else {
+            return false;
+        };
+        match (probe.stage, status) {
+            (_, Status::Buffering) => true,
+            (hush::Stage::Pausing, Status::Paused) => {
+                probe.clock = clock.unwrap_or(probe.clock);
+                probe.turn(hush::Stage::Reading, now);
+                self.anchor = anchored(0.0);
+                self.ask_state();
+                true
+            }
+            (hush::Stage::Resuming { late: true, hold }, Status::Paused) => {
+                probe.turn(hush::Stage::Resuming { late: false, hold }, now);
+                self.anchor = anchored(0.0);
+                true
+            }
+            (hush::Stage::Resuming { hold: true, .. }, Status::Playing) => true,
+            (hush::Stage::Resuming { late: true, .. }, Status::Playing) => true,
+            (_, Status::Playing) => {
+                self.probe = None;
+                self.anchor = anchored(1.0);
+                true
+            }
+            (_, Status::Paused | Status::Idle) => {
+                self.probe = None;
+                false
+            }
+        }
+    }
+
+    fn look_at_buffering(&mut self, now: Instant) {
+        let waits = self.ready
+            && self.active
+            && !self.jam
+            && self.drift.is_none()
+            && self.status == Status::Buffering
+            && self
+                .want
+                .as_ref()
+                .is_some_and(|want| want.playing && want.stage != Stage::Held);
+        if !waits {
+            self.waiting = None;
+        }
+        if !waits || self.waited || self.halted {
+            return;
+        }
+        let since = *self.waiting.get_or_insert(now);
+        if now.saturating_duration_since(since) < BUFFERING_PATIENCE {
+            return;
+        }
+        self.waited = true;
+        let Some(want) = &self.want else {
+            return;
+        };
+        let heard = self
+            .heard_at()
+            .filter(|_| want.started())
+            .unwrap_or_default();
+        let at = match (want.started(), self.watch.moved()) {
+            (true, true) => heard,
+            (true, false) => heard.max(self.goal),
+            (false, _) => want.at,
+        };
+        self.found(heard, at, None, now);
+    }
+
+    fn found(
+        &mut self,
+        reported: Duration,
+        truth: Duration,
+        silence: Option<Duration>,
+        now: Instant,
+    ) {
+        let Some(want) = &mut self.want else {
+            return;
+        };
+        want.at = truth;
+        if want.started() && want.near_end(truth, END_SLACK) {
+            return self.ended();
+        }
+        let id = Some(want.id.clone());
+        self.halted = true;
+        self.anchor = Some(Anchor {
+            position: truth,
+            at: now,
+            speed: 0.0,
+        });
+        self.finding = Some(self.report(reported, truth, silence, now));
+        self.emit(PlaybackEvent::Stalled { id, at: truth });
     }
 
     fn hear(&mut self, word: Word, now: Instant) -> bool {
@@ -464,15 +770,21 @@ impl Desk {
     }
 
     pub(crate) fn look(&mut self, now: Instant) {
+        self.notice_sleep(now);
+        if self.probe.is_some() {
+            return self.follow_probe(now);
+        }
+        self.look_at_buffering(now);
+        if self.doubt(now) {
+            return;
+        }
         if !self.attend() {
             self.halted &= self.want.as_ref().is_some_and(Want::started);
             return self.look_again();
         }
         self.watch.beat(now);
         if !self.mute && self.watch.probe(now, self.halted) {
-            self.asking = true;
-            self.outbox
-                .push(json!({"type": "command", "command": "get_state"}));
+            self.ask_state();
         }
         if self.declared {
             return;
@@ -508,42 +820,37 @@ impl Desk {
             log::debug!("soloist: the position stands still but sound comes out, so it plays");
             return self.look_again();
         }
-        let position = suspicion.position;
-        log::warn!("{}", self.report(position, output, quality, now));
-        self.halted = true;
-        self.anchor = Some(Anchor {
-            position,
-            at: now,
-            speed: 0.0,
-        });
-        let Some(want) = &mut self.want else {
-            return;
-        };
-        want.at = position;
-        let id = Some(want.id.clone());
-        self.emit(PlaybackEvent::Stalled { id, at: position });
+        log::debug!(
+            "soloist: the position stands still, output {}, quality {quality:?}",
+            match output {
+                Some(Outlet { open: true, .. }) => "open",
+                Some(Outlet { open: false, .. }) => "closed",
+                None => "unknown",
+            }
+        );
+        self.found(suspicion.position, suspicion.position, None, now);
     }
 
     fn report(
         &self,
-        position: Duration,
-        output: Option<Outlet>,
-        quality: Quality,
+        reported: Duration,
+        truth: Duration,
+        silence: Option<Duration>,
         now: Instant,
     ) -> String {
         let ago = |since: Option<Duration>| match since {
             Some(since) => format!("{:.1}s ago", since.as_secs_f32()),
             None => "never".to_owned(),
         };
-        let output = match output {
-            Some(Outlet { open: true, .. }) => "open",
-            Some(Outlet { open: false, .. }) => "closed",
-            None => "unknown",
+        let silence = match silence {
+            Some(silence) => format!("silent for {:.1}s", silence.as_secs_f32()),
+            None => format!("silence not measured, {:?}", self.status),
         };
         format!(
-            "soloist: the song is stuck at {:.1}s, started {}, last seek {}, output {output}, \
-             quality {quality:?}, {} starts and {} seeks in the last minute",
-            position.as_secs_f32(),
+            "soloist: the song is stuck, reported {:.1}s, really {:.1}s, {silence}, started {}, \
+             last seek {}, {} starts and {} seeks in the last minute",
+            reported.as_secs_f32(),
+            truth.as_secs_f32(),
             ago(self.tally.since_start(now)),
             ago(self.tally.since_seek(now)),
             self.tally.starts(now),
@@ -558,6 +865,7 @@ impl Desk {
             Order::Play => self.play(),
             Order::Pause => self.pause(),
             Order::Stop => {
+                self.probe = None;
                 self.pause();
                 self.forget_queue();
                 self.want = None;
@@ -605,6 +913,9 @@ impl Desk {
         self.overheard = false;
         self.seeking = false;
         if joined {
+            if self.probe.take().is_some() && self.ready {
+                self.command(Sent::Other, json!({"command": "play"}));
+            }
             self.drift = None;
             let at = self.heard_at();
             // a track that waits for Soloist to sign in again would start over the Jam's song
@@ -631,7 +942,7 @@ impl Desk {
             uri: heard.uri,
             selected: None,
             duration: heard.duration,
-            until: Instant::now() + HANDOVER_GRACE,
+            until: self.now() + HANDOVER_GRACE,
         });
         // the app's queue takes over how the Jam repeated, and shuffles on its own
         if let Some(options) = self.options {
@@ -672,6 +983,7 @@ impl Desk {
             log::debug!("soloist: cannot read a message: {text}");
             return;
         };
+        self.notice_sleep(self.now());
         let was = self.active;
         if let Some(active) = message["is_active"].as_bool() {
             self.active = active;
@@ -711,6 +1023,7 @@ impl Desk {
                     self.track(item, message["uid"].as_str(), false);
                 }
                 self.status(&message["status"]);
+                self.weigh(&message);
                 self.position(&message["position"]);
                 self.options(&message["options"]);
             }
@@ -721,7 +1034,10 @@ impl Desk {
             "options_changed" => self.options(&message["options"]),
             "queue_changed" => self.queued(&message["previous"], &message["upcoming"]),
             "volume_changed" => {
-                let reset = self.asked_at.is_some_and(|at| at.elapsed() < VOLUME_RESET);
+                self.faint = message["volume"].as_u64() == Some(0);
+                let reset = self
+                    .asked_at
+                    .is_some_and(|at| self.since(at) < VOLUME_RESET);
                 if reset && message["volume"].as_u64() != Some(u64::from(self.volume)) {
                     self.show_volume();
                 }
@@ -799,6 +1115,7 @@ impl Desk {
         self.overheard = false;
         self.drift = None;
         self.seeking = false;
+        self.probe = None;
         let heard = self.heard_at();
         self.anchor = None;
         self.status = Status::Idle;
@@ -858,7 +1175,7 @@ impl Desk {
         }
         let waited = self
             .asked_at
-            .is_some_and(|at| at.elapsed() >= START_PATIENCE);
+            .is_some_and(|at| self.since(at) >= START_PATIENCE);
         if waited && self.want.as_ref().is_some_and(Want::jumping) {
             self.retry_jump();
         } else if waited
@@ -876,21 +1193,21 @@ impl Desk {
             self.by_uri();
         }
         match &self.suspect {
-            Some((_, since)) if since.elapsed() >= EDIT_SETTLE => self.read(),
+            Some((_, since)) if self.since(*since) >= EDIT_SETTLE => self.read(),
             Some(_) => {}
             None => self.requeue(),
         }
         if self
             .drift
             .as_ref()
-            .is_some_and(|drift| drift.until <= Instant::now())
+            .is_some_and(|drift| drift.until <= self.now())
         {
             self.drift = None;
             if self.ready {
                 self.command(Sent::Other, json!({"command": "pause"}));
             }
         }
-        self.look(Instant::now());
+        self.look(self.now());
         if self.status != Status::Playing || self.halted {
             return;
         }
@@ -922,7 +1239,7 @@ impl Desk {
     pub(crate) fn take_write(&mut self) -> Option<(u64, Write)> {
         let write = self.write.take()?;
         if matches!(write.1, Write::Jump { .. }) {
-            self.asked_at = Some(Instant::now());
+            self.asked_at = Some(self.now());
         }
         Some(write)
     }
@@ -951,6 +1268,7 @@ impl Desk {
             });
         };
         self.seeking = false;
+        let probing = self.probe.take().is_some();
         let mut want = Want {
             id: id.clone(),
             uri,
@@ -972,7 +1290,7 @@ impl Desk {
         }) {
             return self.keep(want, drift.duration);
         }
-        if let Some((route, jump)) = self.jump_target(&want) {
+        if !probing && let Some((route, jump)) = self.jump_target(&want) {
             log::debug!("soloist: jumping within the current queue to {}", want.uri);
             self.begin();
             // the timer starts once the player sends the jump
@@ -1094,6 +1412,16 @@ impl Desk {
     }
 
     fn play(&mut self) {
+        let now = self.now();
+        if let Some(probe) = self.probe {
+            if let Some(want) = &mut self.want {
+                want.playing = true;
+            }
+            return match probe.stage {
+                hush::Stage::Resuming { hold: false, .. } => {}
+                _ => self.resume(None, now),
+            };
+        }
         let heard = self.heard_at();
         let Some(want) = &mut self.want else {
             return;
@@ -1117,6 +1445,23 @@ impl Desk {
     }
 
     fn pause(&mut self) {
+        let now = self.now();
+        if self.frozen() {
+            return self.tell_paused();
+        }
+        match self.probe.map(|probe| probe.stage) {
+            Some(hush::Stage::Pausing) => self.probe = None,
+            Some(hush::Stage::Reading) => {
+                self.probe = None;
+                return self.tell_paused();
+            }
+            Some(hush::Stage::Resuming { late, .. }) => {
+                if let Some(probe) = &mut self.probe {
+                    probe.turn(hush::Stage::Resuming { late, hold: true }, now);
+                }
+            }
+            None => {}
+        }
         let Some(want) = &mut self.want else {
             return;
         };
@@ -1145,6 +1490,7 @@ impl Desk {
     }
 
     fn seek(&mut self, position: Duration) {
+        let now = self.now();
         let Some(want) = &mut self.want else {
             return;
         };
@@ -1158,9 +1504,18 @@ impl Desk {
             Stage::Asked { .. } => {}
             Stage::Started { .. } => {
                 if self.ready {
-                    self.tally.seek(Instant::now());
+                    let plays = want.playing;
+                    self.goal = position;
+                    self.tally.seek(now);
                     self.seeking = true;
+                    self.unsure = false;
+                    self.hush.restart();
                     self.seek_remote(position);
+                    if self.probe.is_some() && plays {
+                        self.resume(None, now);
+                    } else if self.frozen() && plays {
+                        self.command(Sent::Other, json!({"command": "play"}));
+                    }
                 }
             }
         }
@@ -1266,11 +1621,11 @@ impl Desk {
 
     /// Forgets what Soloist reported about the track before the one just asked for.
     fn begin(&mut self) {
-        self.tally.start(Instant::now());
+        self.tally.start(self.now());
         self.turned_down = false;
         self.look_afresh();
         self.forget_queue();
-        self.asked_at = Some(Instant::now());
+        self.asked_at = Some(self.now());
         self.fresh = false;
         self.overheard = false;
     }
@@ -1423,6 +1778,7 @@ impl Desk {
             .zip(heard.context.as_ref())
             .is_some_and(|(before, now)| before != now);
         if moved {
+            self.probe = None;
             self.anchor = None;
             self.suspect = None;
         } else if heard.uid.is_none() {
@@ -1501,7 +1857,7 @@ impl Desk {
             uri: heard.uri,
             selected,
             duration: heard.duration,
-            until: Instant::now() + SEGUE_GRACE,
+            until: self.now() + SEGUE_GRACE,
         });
         if let Some(command) = command {
             self.forget_queue();
@@ -1574,6 +1930,7 @@ impl Desk {
                 duration,
             });
         }
+        self.goal = at;
         if at >= START_SEEK {
             self.seek_remote(at);
         }
@@ -1614,7 +1971,7 @@ impl Desk {
             uri: heard.uri,
             selected: None,
             duration: heard.duration,
-            until: Instant::now() + HANDOVER_GRACE,
+            until: self.now() + HANDOVER_GRACE,
         });
         self.emit(PlaybackEvent::Commanded(Command::Start(Start {
             state: Arc::new(state),
@@ -1627,11 +1984,16 @@ impl Desk {
         let Some(status) = Status::of(status) else {
             return;
         };
+        let clock = self.heard_at();
         let before = std::mem::replace(&mut self.status, status);
         if before == status {
             return;
         }
         self.look_again();
+        self.wait_afresh();
+        if self.probe.is_some() && self.probed(status, clock) {
+            return;
+        }
         if status != Status::Buffering && before != Status::Buffering {
             self.halted = false;
         }
@@ -1670,6 +2032,9 @@ impl Desk {
     }
 
     fn position(&mut self, position: &Value) {
+        if self.probe.is_some() && !self.seeking {
+            return;
+        }
         let before = self.heard_at();
         let Some(at) = self.anchor_at(position) else {
             return;
@@ -1679,7 +2044,7 @@ impl Desk {
             position: raw,
             stamp: position["timestamp_ms"].as_u64(),
         };
-        let now = Instant::now();
+        let now = self.now();
         if self.hear(word, now) {
             self.seeking = false;
             return self.resumed(at, now);
@@ -1712,7 +2077,7 @@ impl Desk {
                 uri: uri.clone(),
                 selected: None,
                 duration: want.duration,
-                until: Instant::now() + SEGUE_GRACE,
+                until: self.now() + SEGUE_GRACE,
             });
             return self.ended();
         }
@@ -1745,7 +2110,7 @@ impl Desk {
         }
         self.anchor = Some(Anchor {
             position: at,
-            at: Instant::now(),
+            at: self.now(),
             speed,
         });
         Some(at)
@@ -1865,10 +2230,10 @@ impl Desk {
         self.queue = Some(next);
         self.queue_under = under;
         match suspect {
-            Some((_, since)) if since.elapsed() >= EDIT_SETTLE => self.adopt(),
+            Some((_, since)) if self.since(since) >= EDIT_SETTLE => self.adopt(),
             // a later tick reads it again
             Some(suspect) => self.suspect = Some(suspect),
-            None if edited => self.suspect = Some((order, Instant::now())),
+            None if edited => self.suspect = Some((order, self.now())),
             None => self.requeue(),
         }
     }
@@ -2010,7 +2375,8 @@ impl Desk {
             || self.reading
             || self.suspect.is_some()
             || self.halted
-            || self.hurried(Instant::now())
+            || self.probe.is_some()
+            || self.hurried(self.now())
             || !matches!(self.status, Status::Playing | Status::Paused)
             || self
                 .heard_at()
@@ -2116,11 +2482,12 @@ impl Desk {
             Status::Playing => anchor.speed.max(0.0),
             _ => 0.0,
         };
-        Some(anchor.position + anchor.at.elapsed().mul_f64(speed))
+        Some(anchor.position + self.since(anchor.at).mul_f64(speed))
     }
 
     fn seek_remote(&mut self, at: Duration) {
         self.look_again();
+        self.wait_afresh();
         self.command(
             Sent::Other,
             json!({"command": "seek", "position_ms": at.as_millis() as u64}),
@@ -2128,6 +2495,7 @@ impl Desk {
     }
 
     fn show_volume(&mut self) {
+        self.faint &= self.volume == 0;
         self.command(
             Sent::Other,
             json!({"command": "set_volume", "volume": self.volume}),
@@ -2583,17 +2951,9 @@ mod tests {
         let (mut desk, _, mut now) = standing("playing");
         desk.order(Order::Seek(Duration::from_secs(12)));
         now += Duration::from_secs(3);
-        let line = desk.report(
-            Duration::from_secs(12),
-            Some(Outlet {
-                open: false,
-                sounding: false,
-            }),
-            Quality::High,
-            now,
-        );
-        assert!(line.contains("stuck at 12.0s"), "{line}");
-        assert!(line.contains("output closed, quality High"), "{line}");
+        let line = desk.report(Duration::from_secs(21), Duration::from_secs(12), None, now);
+        assert!(line.contains("reported 21.0s, really 12.0s"), "{line}");
+        assert!(line.contains("silence not measured, Playing"), "{line}");
         assert!(line.contains("1 starts and 1 seeks"), "{line}");
         assert!(!line.contains("current"), "{line}");
     }
@@ -2647,6 +3007,535 @@ mod tests {
         desk.tally = Tally::default();
         desk.tick();
         assert!(matches!(desk.write, Some((_, Write::Queue { .. }))));
+    }
+
+    const STEP: Duration = Duration::from_millis(250);
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Mode {
+        Playing,
+        Pausing(Instant),
+        Paused,
+        Buffering,
+    }
+
+    struct FakePlayer {
+        mode: Mode,
+        clock: Duration,
+        truth: Duration,
+        sound_until: Duration,
+        quiet: std::ops::Range<u64>,
+        muted: bool,
+        answers: bool,
+    }
+
+    impl FakePlayer {
+        fn healthy() -> Self {
+            Self {
+                mode: Mode::Playing,
+                clock: Duration::ZERO,
+                truth: Duration::ZERO,
+                sound_until: Duration::MAX,
+                quiet: 0..0,
+                muted: false,
+                answers: true,
+            }
+        }
+
+        fn stuck_after(millis: u64) -> Self {
+            Self {
+                sound_until: Duration::from_millis(millis),
+                ..Self::healthy()
+            }
+        }
+
+        fn silent_in(quiet: std::ops::Range<u64>) -> Self {
+            Self {
+                quiet,
+                ..Self::healthy()
+            }
+        }
+
+        fn status(&self) -> &'static str {
+            match self.mode {
+                Mode::Playing | Mode::Pausing(_) => "playing",
+                Mode::Paused => "paused",
+                Mode::Buffering => "buffering",
+            }
+        }
+
+        fn sound(&self) -> Sound {
+            match self.mode {
+                _ if self.muted => Sound::Muted,
+                Mode::Playing
+                    if self.truth < self.sound_until
+                        && !self.quiet.contains(&self.truth.as_secs()) =>
+                {
+                    Sound::Heard
+                }
+                _ => Sound::Silent,
+            }
+        }
+    }
+
+    struct Rig {
+        desk: Desk,
+        received: tokio::sync::mpsc::UnboundedReceiver<PlaybackEvent>,
+        player: FakePlayer,
+        begun: Instant,
+        now: Instant,
+        ear: bool,
+        told: Vec<String>,
+        told_at: Option<Duration>,
+        shown: Duration,
+        back: Duration,
+        pauses: usize,
+    }
+
+    impl Rig {
+        fn new(player: FakePlayer) -> Self {
+            let (mut desk, received) = playing("current", &["next"], 0);
+            let now = Instant::now();
+            desk.pretend = Some(now);
+            if let Some(want) = &mut desk.want {
+                want.duration = Some(Duration::from_secs(172));
+            }
+            desk.outbox.clear();
+            desk.sent.clear();
+            let mut rig = Self {
+                desk,
+                received,
+                player,
+                begun: now,
+                now,
+                ear: true,
+                told: Vec::new(),
+                told_at: None,
+                shown: Duration::ZERO,
+                back: Duration::ZERO,
+                pauses: 0,
+            };
+            rig.report("playback_state");
+            rig
+        }
+
+        fn report(&mut self, kind: &str) {
+            let position = match self.player.mode {
+                Mode::Paused | Mode::Buffering => self.player.truth,
+                _ => self.player.clock,
+            };
+            let speed = u8::from(matches!(self.player.mode, Mode::Playing | Mode::Pausing(_)));
+            let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap()
+                + self.now.duration_since(self.begun)
+                + Duration::from_secs(1);
+            self.desk.message(
+                &json!({
+                    "type": kind,
+                    "status": self.player.status(),
+                    "position": {
+                        "position_ms": position.as_millis() as u64,
+                        "speed": speed,
+                        "timestamp_ms": stamp.as_millis() as u64,
+                    },
+                })
+                .to_string(),
+            );
+            self.collect();
+        }
+
+        fn turn(&mut self, mode: Mode) {
+            self.player.mode = mode;
+            if mode == Mode::Paused {
+                self.player.clock = self.player.truth;
+            }
+            self.report("playback_changed");
+        }
+
+        fn answer(&mut self) {
+            for command in std::mem::take(&mut self.desk.outbox) {
+                let name = command["command"].as_str().unwrap();
+                if !matches!(name, "get_state" | "get_queue") {
+                    self.desk.message(r#"{"type":"command_result"}"#);
+                }
+                match name {
+                    "get_state" if self.player.answers => self.report("playback_state"),
+                    "pause" => {
+                        self.pauses += 1;
+                        if self.player.mode == Mode::Playing {
+                            self.player.mode = Mode::Pausing(self.now + STEP);
+                        }
+                    }
+                    "play" if self.player.mode != Mode::Playing => self.turn(Mode::Playing),
+                    "seek" => {
+                        let at = Duration::from_millis(command["position_ms"].as_u64().unwrap());
+                        self.player.clock = at;
+                        self.player.truth = at;
+                        self.report("position_sync");
+                    }
+                    _ => {}
+                }
+            }
+            self.collect();
+        }
+
+        fn collect(&mut self) {
+            while let Ok(event) = self.received.try_recv() {
+                let (name, at) = match event {
+                    PlaybackEvent::Stalled { at, .. } => ("stalled", at),
+                    PlaybackEvent::Playing { at, .. } => ("playing", at),
+                    PlaybackEvent::Paused { at, .. } => ("paused", at),
+                    PlaybackEvent::Seeked { at, .. } => ("seeked", at),
+                    PlaybackEvent::Ended { .. } => ("ended", Duration::ZERO),
+                    PlaybackEvent::Loading { at, .. } => ("loading", at),
+                    PlaybackEvent::Position { at, .. } => {
+                        self.back = self.back.max(self.shown.saturating_sub(at));
+                        self.shown = at;
+                        continue;
+                    }
+                    _ => continue,
+                };
+                self.told.push(format!("{name} {}", at.as_secs()));
+                self.told_at = Some(self.now.duration_since(self.begun));
+                self.shown = at;
+            }
+        }
+
+        fn step(&mut self) {
+            self.now += STEP;
+            self.desk.pretend = Some(self.now);
+            match self.player.mode {
+                Mode::Pausing(until) if until <= self.now => self.turn(Mode::Paused),
+                Mode::Playing | Mode::Pausing(_) => {
+                    self.player.clock += STEP;
+                    if self.player.truth < self.player.sound_until {
+                        self.player.truth += STEP;
+                        self.player.truth = self.player.truth.min(self.player.sound_until);
+                    }
+                }
+                _ => {}
+            }
+            if self.ear && self.desk.listens() {
+                self.desk.sound(self.player.sound());
+            }
+            if self
+                .now
+                .duration_since(self.begun)
+                .as_millis()
+                .is_multiple_of(500)
+            {
+                self.desk.tick();
+            }
+            self.collect();
+            self.answer();
+        }
+
+        fn run(&mut self, secs: u64) {
+            for _ in 0..secs * 4 {
+                self.step();
+            }
+        }
+
+        fn until_probed(&mut self) {
+            for _ in 0..200 {
+                if self.desk.probe.is_some() {
+                    return;
+                }
+                self.step();
+            }
+            panic!("nothing was checked");
+        }
+
+        fn sleep(&mut self, secs: u64) {
+            self.now += Duration::from_secs(secs);
+            self.desk.pretend = Some(self.now);
+        }
+
+        fn order(&mut self, order: Order) {
+            self.desk.order(order);
+            self.collect();
+        }
+
+        fn told(&mut self) -> Vec<String> {
+            std::mem::take(&mut self.told)
+        }
+    }
+
+    #[test]
+    fn a_song_that_runs_on_in_silence_is_found_at_its_true_place() {
+        for (stops, place) in [(9_798, 9), (3_715, 3)] {
+            let mut rig = Rig::new(FakePlayer::stuck_after(stops));
+            rig.run(25);
+            assert_eq!(rig.told(), [format!("stalled {place}")]);
+            let took = rig.told_at.unwrap() - Duration::from_millis(stops);
+            assert!(took < Duration::from_secs(8), "found after {took:?}");
+            let finding = rig.desk.finding.take().expect("nothing was logged");
+            assert!(
+                finding.contains(&format!("really {:.1}s", stops as f32 / 1_000.)),
+                "{finding}"
+            );
+            assert!(finding.contains("silent for 6."), "{finding}");
+            assert!(!finding.contains("current"), "{finding}");
+            rig.run(600);
+            assert!(rig.told().is_empty(), "it was told twice");
+        }
+    }
+
+    #[test]
+    fn without_an_ear_a_silent_song_goes_on() {
+        let mut rig = Rig::new(FakePlayer::stuck_after(9_798));
+        rig.ear = false;
+        rig.run(100);
+        assert!(rig.told().is_empty());
+        assert_eq!(rig.pauses, 0);
+    }
+
+    #[test]
+    fn a_silent_passage_is_checked_once_and_nobody_notices() {
+        let mut rig = Rig::new(FakePlayer::silent_in(20..60));
+        rig.run(100);
+        assert_eq!(rig.pauses, 1);
+        assert_eq!(rig.told(), Vec::<String>::new());
+        assert_eq!(rig.back, Duration::ZERO, "the bar moved back");
+        assert!(rig.shown > Duration::from_secs(97), "{:?}", rig.shown);
+        assert!(rig.desk.want.as_ref().is_some_and(|want| want.playing));
+        rig.player.sound_until = rig.player.truth;
+        rig.run(12);
+        assert_eq!(rig.told().len(), 1, "a later stop was missed");
+    }
+
+    #[test]
+    fn a_song_that_fades_out_is_left_alone() {
+        let mut rig = Rig::new(FakePlayer::silent_in(164..200));
+        rig.run(170);
+        assert_eq!(rig.pauses, 0);
+        assert!(rig.told().is_empty());
+    }
+
+    #[test]
+    fn a_song_nobody_can_hear_is_not_checked() {
+        let faints: [fn(&mut Rig); 3] = [
+            |rig| rig.player.muted = true,
+            |rig| rig.order(Order::Volume(0)),
+            |rig| {
+                rig.desk
+                    .message(r#"{"type":"volume_changed","volume":0,"is_active":true}"#)
+            },
+        ];
+        for faint in faints {
+            let mut rig = Rig::new(FakePlayer::healthy());
+            rig.desk.asked_at = None;
+            faint(&mut rig);
+            if !rig.player.muted {
+                rig.player.quiet = 0..1_000;
+            }
+            rig.run(60);
+            assert_eq!(rig.pauses, 0);
+            assert!(rig.told().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_meter_that_never_hears_stops_the_checks() {
+        let mut rig = Rig::new(FakePlayer::silent_in(0..1_000));
+        for at in [10, 30, 50, 70] {
+            rig.order(Order::Seek(Duration::from_secs(at)));
+            rig.run(15);
+        }
+        assert_eq!(rig.pauses, 2);
+        assert_eq!(
+            rig.told(),
+            ["seeked 10", "seeked 30", "seeked 50", "seeked 70"]
+        );
+    }
+
+    #[test]
+    fn a_choice_during_the_silence_check_wins() {
+        type Case = (fn(&mut Rig), &'static [&'static str], &'static str);
+        let cases: [Case; 3] = [
+            (|rig| rig.order(Order::Pause), &["paused"], "paused"),
+            (
+                |rig| rig.order(Order::Seek(Duration::from_secs(90))),
+                &["seeked"],
+                "playing",
+            ),
+            (|rig| rig.order(Order::Play), &[], "playing"),
+        ];
+        for (act, told, left) in cases {
+            for delay in 0..5 {
+                let mut rig = Rig::new(FakePlayer::silent_in(20..60));
+                rig.until_probed();
+                for _ in 0..delay {
+                    rig.step();
+                }
+                act(&mut rig);
+                rig.run(5);
+                let names: Vec<_> = rig
+                    .told()
+                    .iter()
+                    .map(|event| event.split(' ').next().unwrap().to_owned())
+                    .collect();
+                assert_eq!(names, told, "after {delay} steps");
+                assert_eq!(rig.player.status(), left, "after {delay} steps");
+            }
+        }
+    }
+
+    #[test]
+    fn a_skip_during_the_silence_check_wins() {
+        for delay in 0..5 {
+            let mut rig = Rig::new(FakePlayer::stuck_after(9_798));
+            rig.until_probed();
+            for _ in 0..delay {
+                rig.step();
+            }
+            rig.told();
+            load(&mut rig.desk, "next", &[]);
+            assert!(rig.desk.probe.is_none());
+            rig.player = FakePlayer {
+                mode: Mode::Paused,
+                ..FakePlayer::healthy()
+            };
+            rig.run(3);
+            report(&mut rig.desk, "next", "playlist");
+            rig.turn(Mode::Playing);
+            rig.run(20);
+            assert_eq!(rig.told(), ["loading 0", "playing 0"]);
+            assert_eq!(rig.player.status(), "playing");
+        }
+    }
+
+    #[test]
+    fn a_stuck_song_still_obeys() {
+        let mut rig = Rig::new(FakePlayer::stuck_after(9_798));
+        rig.run(20);
+        assert_eq!(rig.told(), ["stalled 9"]);
+        rig.order(Order::Pause);
+        assert_eq!(rig.told(), ["paused 9"]);
+        rig.player.sound_until = Duration::MAX;
+        rig.order(Order::Play);
+        rig.run(10);
+        assert_eq!(rig.told(), ["playing 9"]);
+
+        let mut rig = Rig::new(FakePlayer::stuck_after(9_798));
+        rig.run(20);
+        rig.told();
+        rig.player.sound_until = Duration::MAX;
+        rig.order(Order::Seek(Duration::from_secs(40)));
+        rig.run(10);
+        assert_eq!(rig.told(), ["playing 40"]);
+        assert_eq!(rig.player.status(), "playing");
+    }
+
+    #[test]
+    fn a_check_without_an_answer_lets_the_song_go_on() {
+        let mut rig = Rig::new(FakePlayer::silent_in(20..60));
+        rig.run(27);
+        rig.player.answers = false;
+        rig.until_probed();
+        rig.run(30);
+        assert_eq!(rig.player.status(), "playing");
+        assert_eq!(rig.pauses, 1);
+        assert!(rig.told().is_empty());
+    }
+
+    #[test]
+    fn a_computer_that_slept_does_not_make_a_song_stuck() {
+        for (before, leaps) in [(10, false), (10, true), (23, true), (27, true)] {
+            let mut rig = Rig::new(FakePlayer::silent_in(20..60));
+            rig.run(before);
+            rig.sleep(8 * 3600);
+            if leaps && rig.player.mode == Mode::Playing {
+                rig.player.clock += Duration::from_secs(8 * 3600);
+            }
+            rig.report("position_sync");
+            rig.run(80);
+            assert!(
+                rig.told().iter().all(|event| !event.starts_with("stalled")),
+                "slept after {before} s"
+            );
+            assert_eq!(rig.player.status(), "playing");
+        }
+        for step in 0..4 {
+            let mut rig = Rig::new(FakePlayer::silent_in(20..60));
+            rig.until_probed();
+            for _ in 0..step {
+                rig.step();
+            }
+            rig.sleep(8 * 3600);
+            rig.run(60);
+            assert!(rig.told().is_empty(), "slept {step} steps into the check");
+            assert_eq!(rig.player.status(), "playing");
+        }
+    }
+
+    #[test]
+    fn a_song_that_stops_after_the_computer_slept_is_still_found() {
+        let mut rig = Rig::new(FakePlayer::stuck_after(20_000));
+        rig.run(10);
+        rig.sleep(3600);
+        rig.player.clock += Duration::from_secs(3600);
+        rig.report("position_sync");
+        rig.run(30);
+        assert_eq!(rig.pauses, 2);
+        assert_eq!(rig.told(), ["stalled 20"]);
+    }
+
+    #[test]
+    fn buffering_without_an_end_is_stuck() {
+        for ear in [true, false] {
+            let mut rig = Rig::new(FakePlayer::healthy());
+            rig.ear = ear;
+            rig.turn(Mode::Buffering);
+            rig.run(29);
+            assert!(rig.told().is_empty(), "a slow start is not stuck");
+            rig.run(2);
+            assert_eq!(rig.told(), ["stalled 0"]);
+            rig.run(600);
+            assert!(rig.told().is_empty(), "it was told twice");
+            rig.turn(Mode::Playing);
+            rig.run(6);
+            assert_eq!(rig.told().len(), 1, "it did not play again");
+        }
+    }
+
+    #[test]
+    fn a_resumed_song_that_only_buffers_keeps_its_place() {
+        let (events, received) = unbounded_channel();
+        let mut desk = Desk::new(events, Arc::new(ReplayBridge), 50);
+        desk.ready = true;
+        desk.order(Order::Load {
+            id: TrackId::Provider("current".to_owned()),
+            at: Duration::from_secs(40),
+            playing: true,
+        });
+        report(&mut desk, "current", "playlist");
+        let mut rig = Rig::new(FakePlayer::healthy());
+        desk.pretend = Some(rig.now);
+        rig.desk = desk;
+        rig.received = received;
+        rig.collect();
+        rig.told();
+        rig.player.truth = Duration::ZERO;
+        rig.turn(Mode::Buffering);
+        rig.desk.outbox.clear();
+        rig.run(31);
+        assert_eq!(rig.told(), ["stalled 40"]);
+    }
+
+    #[test]
+    fn buffering_is_not_stuck_when_paused_asleep_or_short() {
+        let mut rig = Rig::new(FakePlayer::healthy());
+        rig.turn(Mode::Buffering);
+        rig.run(20);
+        rig.sleep(3600);
+        rig.run(20);
+        rig.turn(Mode::Playing);
+        rig.run(2);
+        rig.turn(Mode::Buffering);
+        rig.run(20);
+        rig.order(Order::Pause);
+        rig.run(60);
+        assert!(!rig.told().iter().any(|event| event.starts_with("stalled")));
     }
 
     /// A Jam moves between songs and reorders its queue without Sonora sending Soloist a thing,
