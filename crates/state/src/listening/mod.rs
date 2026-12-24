@@ -583,7 +583,7 @@ impl Listening {
                     you,
                 });
                 self.playback
-                    .update(cx, |playback, _| playback.keep_together(true));
+                    .update(cx, |playback, cx| playback.keep_together(true, cx));
                 self.echoed = self.sent;
                 self.baseline = None;
                 self.shared = state.clone();
@@ -727,7 +727,7 @@ impl Listening {
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.room = None;
         self.playback
-            .update(cx, |playback, _| playback.keep_together(false));
+            .update(cx, |playback, cx| playback.keep_together(false, cx));
         self.link = None;
         self.hearing = None;
         self.asking = false;

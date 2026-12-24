@@ -4,6 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use music::effects::{Doses, Effect, TURNS};
 use music::equalizer::{Curve, Filter, Kind, MAX_FILTERS, Preamp, Width};
+use music::speed::{PITCHES, SPEEDS, Tempo};
 use sha2::{Digest as _, Sha256};
 
 const FAMILY: &str = "TAFLA";
@@ -22,6 +23,9 @@ const WIDTH_OCTAVES: u8 = 1;
 const WIDTH_BAND: u8 = 2;
 const WHOLE: f32 = 100.;
 const TURN: u8 = 128;
+const SPEED: u8 = 129;
+const PITCH: u8 = 130;
+const TENTHS: f32 = 10.;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundCode {
@@ -29,6 +33,7 @@ pub struct SoundCode {
     pub curve: Curve,
     pub effects: Vec<(Effect, f32)>,
     pub turn: Option<f32>,
+    pub tempo: Option<Tempo>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +44,7 @@ pub enum BadCode {
 }
 
 impl SoundCode {
-    pub fn new(name: &str, curve: Curve, doses: &Doses, turn: f32) -> Self {
+    pub fn new(name: &str, curve: Curve, doses: &Doses, turn: f32, tempo: Tempo) -> Self {
         let effects = Effect::ALL
             .into_iter()
             .filter_map(|effect| {
@@ -52,6 +57,7 @@ impl SoundCode {
             curve,
             effects,
             turn: doses[Effect::Circling as usize].on().then(|| turn.round()),
+            tempo: tempo.changes().then_some(tempo),
         }
     }
 
@@ -70,7 +76,15 @@ impl SoundCode {
         for filter in self.curve.filters() {
             write_filter(&mut body, filter);
         }
-        body.push((self.effects.len() + usize::from(self.turn.is_some())) as u8);
+        let tempo = self.tempo.map(|tempo| {
+            let speed = (tempo.speed() * WHOLE).round() as u8;
+            let pitch = (!tempo.is_tied())
+                .then(|| ((tempo.own_pitch() - PITCHES.start()) * TENTHS).round() as u8);
+            [Some([SPEED, speed]), pitch.map(|pitch| [PITCH, pitch])]
+        });
+        let tempo = tempo.into_iter().flatten().flatten();
+        let extras = usize::from(self.turn.is_some()) + tempo.clone().count();
+        body.push((self.effects.len() + extras) as u8);
         for (effect, strength) in &self.effects {
             body.push(number(*effect));
             body.push((strength * WHOLE).round().clamp(0., WHOLE) as u8);
@@ -78,6 +92,7 @@ impl SoundCode {
         if let Some(turn) = self.turn {
             body.extend_from_slice(&[TURN, turn as u8]);
         }
+        body.extend(tempo.flatten());
         seal(body)
     }
 
@@ -131,12 +146,24 @@ impl SoundCode {
             .collect::<Option<Vec<_>>>()?;
         let mut effects: Vec<(Effect, f32)> = Vec::new();
         let mut turn = None;
+        let (mut speed, mut pitch) = (None, None);
         for _ in 0..reader.byte()? {
             let id = reader.byte()?;
             let percent = f32::from(reader.byte()?);
             if id == TURN {
                 turn = TURNS.contains(&percent).then_some(percent);
                 turn?;
+                continue;
+            }
+            if id == SPEED {
+                speed = Some(percent / WHOLE).filter(|speed| SPEEDS.contains(speed));
+                speed?;
+                continue;
+            }
+            if id == PITCH {
+                pitch = Some(percent / TENTHS + PITCHES.start())
+                    .filter(|pitch| PITCHES.contains(pitch));
+                pitch?;
                 continue;
             }
             let Some(effect) = Effect::ALL.into_iter().find(|effect| number(*effect) == id) else {
@@ -153,6 +180,8 @@ impl SoundCode {
             curve: Curve::new(preamp, filters).ok()?,
             effects,
             turn,
+            tempo: speed
+                .map(|speed| Tempo::apart(speed, pitch.unwrap_or_default()).tie(pitch.is_none())),
         })
     }
 }
@@ -304,7 +333,7 @@ mod tests {
         doses[Effect::Reverb as usize] = Dose::new(true, 0.35);
         let filters = vec![band(62.5, 4.5), band(8_000., -2.)];
         let curve = Curve::new(Preamp::Manual(-4.5), filters).unwrap();
-        SoundCode::new("Nocny bas", curve, &doses, 8.)
+        SoundCode::new("Nocny bas", curve, &doses, 8., Tempo::USUAL)
     }
 
     fn body(name: &[u8], rest: &[u8]) -> Vec<u8> {
@@ -342,7 +371,7 @@ mod tests {
             doses[effect as usize] = Dose::new(true, effect.usual_strength());
         }
         let curve = Curve::new(Preamp::Auto, filters).unwrap();
-        let sound = SoundCode::new("Żółta łódź 🎧", curve, &doses, 5.);
+        let sound = SoundCode::new("Żółta łódź 🎧", curve, &doses, 5., Tempo::apart(1.13, -4.7));
         assert_eq!(sound.turn, Some(5.));
         assert_eq!(SoundCode::read(&sound.write()), Ok(sound));
     }
@@ -412,6 +441,9 @@ mod tests {
             body(b"x", &[AUTO, 0, 0, 7]),
             body(b"x", &[AUTO, 0, 1, TURN, 0]),
             body(b"x", &[AUTO, 0, 1, TURN, 21]),
+            body(b"x", &[AUTO, 0, 1, SPEED, 49]),
+            body(b"x", &[AUTO, 0, 1, SPEED, 151]),
+            body(b"x", &[AUTO, 0, 1, PITCH, 121]),
             body(&[0xff, 0xfe], &[AUTO, 0, 0]),
             vec![VERSION, 200, b'x'],
         ];
@@ -426,6 +458,21 @@ mod tests {
         let name = format!(" \u{202e}a\nb\u{0}\u{2066}{} ", "c".repeat(200));
         let read = SoundCode::read(&seal(body(name.as_bytes(), &[AUTO, 0, 0]))).unwrap();
         assert_eq!(read.name, format!("ab{}", "c".repeat(MAX_NAME - 2)));
+    }
+
+    #[test]
+    fn a_speed_travels_with_the_sound() {
+        for tempo in [
+            Tempo::tied(0.5),
+            Tempo::tied(1.25),
+            Tempo::apart(1., -6.),
+            Tempo::apart(1.5, 0.),
+        ] {
+            let sound = SoundCode::new("x", example().curve, &SILENT, 8., tempo);
+            let read = SoundCode::read(&sound.write()).unwrap().tempo.unwrap();
+            assert_eq!(read, tempo);
+        }
+        assert_eq!(example().tempo, None);
     }
 
     #[test]

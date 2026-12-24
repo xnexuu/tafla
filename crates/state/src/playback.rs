@@ -195,6 +195,7 @@ struct LiveClock {
     correction: f64,
     /// Seconds over which the correction is folded in.
     settle: f64,
+    pace: f64,
 }
 
 impl LiveClock {
@@ -204,7 +205,22 @@ impl LiveClock {
             since: None,
             correction: 0.,
             settle: CLOCK_SETTLE.as_secs_f64(),
+            pace: 1.,
         }
+    }
+
+    fn keep_pace(&mut self, pace: f64, now: Instant) {
+        if self.pace == pace {
+            return;
+        }
+        let shown = self.at(now);
+        if let Some(since) = &mut self.since {
+            let elapsed = now.saturating_duration_since(*since).as_secs_f64();
+            self.correction *= 1. - (elapsed / self.settle).clamp(0., 1.);
+            *since = now;
+        }
+        self.base = shown;
+        self.pace = pace;
     }
 
     /// Puts the clock at `at`, running from now or parked there.
@@ -248,7 +264,7 @@ impl LiveClock {
         };
         let elapsed = now.saturating_duration_since(since).as_secs_f64();
         let blend = (elapsed / self.settle).clamp(0., 1.);
-        shifted(self.base, elapsed + self.correction * blend)
+        shifted(self.base, elapsed * self.pace + self.correction * blend)
     }
 }
 
@@ -283,6 +299,27 @@ pub enum PlaybackState {
     Loading,
     /// Nothing plays and this is why, in developer English.
     Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaceBound {
+    Soloist,
+    Station,
+    Together,
+    Elsewhere,
+    AppleMusic,
+}
+
+impl PaceBound {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Soloist => "equalizer-tempo-soloist",
+            Self::Station => "equalizer-tempo-station",
+            Self::Together => "equalizer-tempo-together",
+            Self::Elsewhere => "equalizer-tempo-elsewhere",
+            Self::AppleMusic => "equalizer-tempo-apple",
+        }
+    }
 }
 
 /// Why a streaming track cannot play while the network is gone. Each reason is the Fluent key
@@ -764,6 +801,9 @@ pub struct Playback {
     /// reaches the output without a restart.
     equalizer: music::Equalizer,
     effects: music::Effects,
+    speed: music::Speed,
+    wanted_pace: f32,
+    told_pace: f32,
     audition: music::Audition,
     /// Shared with every engine like the equalizer's reader, and read only while watched.
     meter: Meter,
@@ -986,6 +1026,8 @@ impl Playback {
         let keep_tracks = settings.read(cx).keep_tracks();
         let cache_gb = settings.read(cx).cache_gb();
         vault.set_caching(keep_tracks);
+        let speed = effects.read(cx).speed_reader();
+        let wanted_pace = effects.read(cx).tempo().speed();
         let effects = effects.read(cx).reader();
         let audition = audition.read(cx).reader();
         let (equalizer, meter) = (equalizer.read(cx).reader(), equalizer.read(cx).meter());
@@ -1024,6 +1066,9 @@ impl Playback {
             measuring: None,
             equalizer,
             effects,
+            speed,
+            wanted_pace,
+            told_pace: 1.,
             audition,
             meter,
             analyzer: Analyzer::default(),
@@ -2645,9 +2690,10 @@ impl Playback {
 
     fn preload_lead(&self) -> Duration {
         let reach = self.tuning().transition.reach();
+        let hurry = self.pace().max(1.);
         match reach.is_zero() {
-            true => PRELOAD_BEFORE_END,
-            false => PRELOAD_BEFORE_END + reach + READ_AHEAD,
+            true => PRELOAD_BEFORE_END.mul_f32(hurry),
+            false => (PRELOAD_BEFORE_END + READ_AHEAD).mul_f32(hurry) + reach,
         }
     }
 
@@ -4310,9 +4356,62 @@ impl Playback {
         }
     }
 
-    pub(crate) fn keep_together(&mut self, in_company: bool) {
+    pub(crate) fn keep_together(&mut self, in_company: bool, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.in_company, in_company) != in_company {
             self.line_up_again();
+            self.keep_pace(self.wanted_pace);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn in_company(&self) -> bool {
+        self.in_company
+    }
+
+    pub fn pace(&self) -> f32 {
+        match self.bound_pace() {
+            Some(_) => 1.,
+            None => self.wanted_pace,
+        }
+    }
+
+    pub(crate) fn keep_pace(&mut self, pace: f32) {
+        self.wanted_pace = pace;
+        self.clock.keep_pace(self.pace().into(), Instant::now());
+    }
+
+    pub(crate) fn settle_pace(&mut self, cx: &mut Context<Self>) {
+        self.keep_pace(self.wanted_pace);
+        if self.told_pace != self.pace() {
+            self.told_pace = self.pace();
+            cx.notify();
+        }
+    }
+
+    fn bound_pace(&self) -> Option<PaceBound> {
+        if self.in_company {
+            return Some(PaceBound::Together);
+        }
+        if self.listen_mode().live() {
+            return Some(PaceBound::Station);
+        }
+        let engine = match self.track.is_some() {
+            true => self.active_engine(),
+            false => self.engine.as_deref(),
+        };
+        engine
+            .is_some_and(|engine| !engine.changes_speed())
+            .then_some(PaceBound::Soloist)
+    }
+
+    pub fn pace_bound(&self, cx: &App) -> Option<PaceBound> {
+        #[cfg(windows)]
+        if self.apple_now().is_some_and(|now| now.playing) && !self.wants_playing() {
+            return Some(PaceBound::AppleMusic);
+        }
+        match self.steered(cx) {
+            Some(_) => Some(PaceBound::Elsewhere),
+            None => self.bound_pace(),
         }
     }
 
@@ -4604,6 +4703,7 @@ impl Playback {
             gain: gain(self.level),
             equalizer: self.equalizer.clone(),
             effects: self.effects.clone(),
+            speed: self.speed.clone(),
             audition: self.audition.clone(),
             meter: self.meter.clone(),
             analyzer: self.analyzer.clone(),
@@ -4755,6 +4855,7 @@ impl Playback {
         if local != self.local_active() {
             return;
         }
+        self.clock.keep_pace(self.pace().into(), Instant::now());
         let current_id = self.track.as_ref().and_then(|track| track.id.as_ref());
         if let Some(event_id) = event.id()
             && current_id != Some(event_id)
@@ -5488,6 +5589,10 @@ pub(crate) mod tests {
             self.gathers
         }
 
+        fn changes_speed(&self) -> bool {
+            !self.gathers
+        }
+
         fn play(&self) {
             self.note("play".to_owned());
         }
@@ -5910,7 +6015,7 @@ pub(crate) mod tests {
         assert_eq!(deck.calls(), ["unline"]);
         deck.reaches(176);
         assert_eq!(deck.calls(), ["blend true", "line up b"]);
-        deck.act(|playback, _| playback.keep_together(true));
+        deck.act(|playback, cx| playback.keep_together(true, cx));
         deck.calls();
         deck.reaches(177);
         assert_eq!(deck.calls(), ["blend false", "line up b"]);
@@ -5963,6 +6068,45 @@ pub(crate) mod tests {
         assert!(!deck.waits());
         deck.act(|playback, cx| playback.set_crossfade_seconds(9, cx));
         assert_eq!(deck.calls(), ["start", "hold a 20"]);
+    }
+
+    #[gpui::test]
+    fn a_fast_song_lines_up_the_next_one_sooner(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["one", "two"], cx);
+        deck.plays(0);
+        deck.calls();
+        deck.reaches(167);
+        assert!(deck.calls().is_empty());
+        deck.act(|playback, _| playback.keep_pace(1.5));
+        deck.reaches(167);
+        assert_eq!(deck.calls(), ["line up two"]);
+    }
+
+    #[gpui::test]
+    fn a_speed_waits_out_what_cannot_change_it(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &["one", "two"], cx);
+        deck.act(|playback, cx| {
+            playback.keep_pace(1.3);
+            assert_eq!(playback.pace_bound(cx), Some(PaceBound::Soloist));
+            assert_eq!(playback.pace(), 1.);
+        });
+        let mut deck = Deck::new(false, &["one", "two"], cx);
+        deck.act(|playback, cx| {
+            playback.keep_pace(1.3);
+            assert_eq!((playback.pace_bound(cx), playback.pace()), (None, 1.3));
+            playback.keep_together(true, cx);
+            assert_eq!(playback.pace_bound(cx), Some(PaceBound::Together));
+            assert_eq!(playback.pace(), 1.);
+            playback.keep_together(false, cx);
+            assert_eq!(playback.pace(), 1.3);
+        });
+        deck.shows(TrackId::Station("radio".into()), PlaybackState::Playing);
+        deck.act(|playback, cx| {
+            assert_eq!(playback.pace_bound(cx), Some(PaceBound::Station));
+            assert_eq!(playback.pace(), 1.);
+        });
+        deck.shows(TrackId::from("one"), PlaybackState::Playing);
+        deck.act(|playback, _| assert_eq!(playback.pace(), 1.3));
     }
 
     #[gpui::test]
@@ -6118,6 +6262,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_clock_keeps_to_the_song_through_an_hour_of_changing_speeds() {
+        let began = Instant::now();
+        let mut clock = LiveClock::new();
+        clock.base = Duration::from_secs(5);
+        clock.since = Some(began);
+        let mut song = 5.;
+        let mut shown = clock.at(began);
+        for step in 1..=36_000u32 {
+            let now = began + Duration::from_millis(100) * step;
+            song += clock.pace * 0.1;
+            let seen = clock.at(now);
+            assert!(seen >= shown, "{shown:?} then {seen:?}");
+            assert!(
+                (seen.as_secs_f64() - song).abs() < 0.03,
+                "{seen:?} for {song}"
+            );
+            shown = seen;
+            if step % 170 == 0 {
+                clock.keep_pace(0.5 + f64::from(step % 11) * 0.1, now);
+                assert!(clock.at(now).abs_diff(seen) < Duration::from_micros(1));
+            }
+            if step % 5 == 0 {
+                let late = Duration::from_millis(u64::from(step % 3) * 5);
+                clock.correct_at(Duration::from_secs_f64(song) + late, now);
+            }
+        }
+    }
+
+    #[test]
     fn live_clock_does_not_jump_when_corrected() {
         let began = Instant::now();
         let mut clock = LiveClock {
@@ -6125,6 +6298,7 @@ pub(crate) mod tests {
             since: Some(began),
             correction: 0.,
             settle: 1.,
+            pace: 1.,
         };
         let corrected = began + Duration::from_millis(500);
         let before = clock.at(corrected);
@@ -6143,6 +6317,7 @@ pub(crate) mod tests {
             since: Some(began),
             correction: 0.,
             settle: 1.,
+            pace: 1.,
         };
         clock.correct_at(Duration::from_secs(9), corrected);
 

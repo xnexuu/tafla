@@ -299,7 +299,7 @@ impl Discord {
         let playback = self.playback.read(cx);
         let position = match playback.steered(cx) {
             Some(_) => playback.shown_time(cx).0,
-            None => playback.live_position(),
+            None => on_the_clock(playback.live_position(), playback.pace()),
         };
         let measured = unix_time().saturating_sub(position.as_secs() as i64);
         started_at.abs_diff(measured) > MAX_START_DRIFT_SECONDS
@@ -397,16 +397,18 @@ impl Discord {
         }
         let playback = self.playback.read(cx);
         // while another device has playback, the status is what plays there
-        let (track, playing, position) = match playback.steered(cx) {
+        let (track, playing, position, pace) = match playback.steered(cx) {
             Some(steered) => (
                 playback.shown_track(cx).map(Cow::Owned),
                 steered.state.playing,
                 playback.shown_time(cx).0,
+                1.,
             ),
             None => (
                 playback.track().map(Cow::Borrowed),
                 playback.wants_playing(),
-                playback.live_position(),
+                on_the_clock(playback.live_position(), playback.pace()),
+                playback.pace(),
             ),
         };
         let Some(track) = track.as_deref() else {
@@ -454,7 +456,7 @@ impl Discord {
         }
 
         let started_at = playing.then(|| self.timing.track_started_at(track, position));
-        let duration = track.duration.as_secs() as i64;
+        let duration = on_the_clock(track.duration, pace).as_secs() as i64;
         let public_art = provider.is_some_and(|provider| provider.public_art());
         let lookup =
             !track.id.as_ref().is_some_and(TrackId::is_local) || settings.artwork_for_local_files();
@@ -981,6 +983,13 @@ fn unix_time() -> i64 {
         .as_secs() as i64
 }
 
+fn on_the_clock(song: Duration, pace: f32) -> Duration {
+    match pace == 1. {
+        true => song,
+        false => song.div_f32(pace),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -991,6 +1000,20 @@ mod tests {
             artists: artists.into(),
             album_artist: album_artist.into(),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_faster_song_fills_its_bar_sooner() {
+        let length = Duration::from_secs(200);
+        for pace in [0.8, 1., 1.25] {
+            for heard in [0u64, 30, 100] {
+                let gone = on_the_clock(Duration::from_secs(heard).mul_f32(pace), pace);
+                let whole = on_the_clock(length, pace);
+                let shown = gone.as_secs_f32() / whole.as_secs_f32();
+                let meant = heard as f32 * pace / length.as_secs_f32();
+                assert!((shown - meant).abs() < 1e-4, "{pace}: {shown} for {meant}");
+            }
         }
     }
 

@@ -6,6 +6,7 @@ use sound::blend;
 use sound::blend::band::{Noise, Song};
 use sound::decode::Media;
 use sound::sink::Bench;
+use sound::speed::{self, SpeedWriter, Tempo};
 use tokio::sync::watch;
 
 use super::*;
@@ -111,6 +112,7 @@ struct Rehearsal {
     bench: Bench,
     playlist: Vec<TrackId>,
     heard: Vec<f32>,
+    sped: bool,
 }
 
 fn id(name: &str) -> TrackId {
@@ -123,6 +125,12 @@ fn crossfade(seconds: u64) -> Transition {
 
 impl Rehearsal {
     fn new(transition: Transition, songs: &[(&str, Vec<u8>)]) -> Self {
+        Self::at(None, transition, songs)
+    }
+
+    fn at(speed: Option<&SpeedWriter>, transition: Transition, songs: &[(&str, Vec<u8>)]) -> Self {
+        let speed = speed.map(SpeedWriter::reader);
+        let sped = speed.is_some();
         let shelf = Shelf::default();
         let mut playlist = Vec::new();
         for (name, wav) in songs {
@@ -141,8 +149,14 @@ impl Rehearsal {
         let (lend, borrowed) = mpsc::channel();
         let fetch = Arc::new(shelf.clone());
         std::thread::spawn(move || {
-            let opener: Opener = Box::new(move |cue, _, _| {
-                let (paced, bench) = Paced::bench(cue, RATE);
+            if let Some(speed) = speed {
+                config.speed = speed;
+            }
+            let opener: Opener = Box::new(move |cue, chain, _| {
+                let (paced, bench) = match sped {
+                    true => Paced::bench_through(cue, RATE, &chain),
+                    false => Paced::bench(cue, RATE),
+                };
                 lend.send(bench).unwrap();
                 Ok(paced)
             });
@@ -162,6 +176,7 @@ impl Rehearsal {
             bench: borrowed.recv_timeout(PATIENCE).unwrap(),
             playlist,
             heard: Vec::new(),
+            sped,
         }
     }
 
@@ -202,7 +217,12 @@ impl Rehearsal {
             self.follow();
             match self.bench.queued() {
                 0 if self.over() || waited.elapsed() > PATIENCE => break,
-                0 => std::thread::sleep(Duration::from_millis(2)),
+                0 => {
+                    std::thread::sleep(Duration::from_millis(2));
+                    if self.sped {
+                        self.heard.extend(self.bench.pull(2));
+                    }
+                }
                 1..=2 if waited.elapsed() < DRY => std::thread::sleep(Duration::from_millis(2)),
                 queued => {
                     let most = match queued > 2 {
@@ -269,7 +289,7 @@ fn same(heard: &[f32], meant: &[f32], what: &str) {
     );
     let wrong = heard.iter().zip(meant).position(|(a, b)| a != b);
     assert_eq!(wrong, None, "{what} differs");
-    let rest = &heard[meant.len()..];
+    let rest = heard.get(meant.len()..).unwrap_or_default();
     assert!(
         rest.iter().all(|sample| *sample == 0.),
         "{what}: {} more",
@@ -670,4 +690,154 @@ fn three_songs_fade_one_after_another() {
     let first = joined(&decoded(&songs[0].1), &decoded(&songs[1].1), fade);
     let meant = joined(&first, &decoded(&songs[2].1), fade);
     same(&rig.heard, &meant, "three songs");
+}
+
+fn sped(heard: &[f32], meant: &[f32], tempo: Tempo, what: &str) {
+    let meant = speed::render(meant, RATE, 2, tempo);
+    let settled = RATE as usize / 20 * 2;
+    let end = meant.len() - RATE as usize / 50 * 2;
+    let off = |late: usize, end: usize| {
+        let pairs = heard[late..].iter().zip(&meant).take(end).skip(settled);
+        pairs.fold(0f32, |most, (a, b)| most.max((a - b).abs()))
+    };
+    let late = (0..800)
+        .step_by(2)
+        .min_by(|a, b| off(*a, settled * 2).total_cmp(&off(*b, settled * 2)))
+        .unwrap();
+    assert!(heard.len() - late >= end, "{what} is cut short");
+    let worst = off(late, end);
+    assert!(worst < 1e-6, "{what} is {worst} off, {late} late");
+    let rest = heard.get(late + meant.len()..).unwrap_or_default();
+    assert!(
+        rest.iter().all(|sample| sample.abs() < 1e-3),
+        "{what} rings on"
+    );
+}
+
+#[test]
+fn joins_and_fades_are_the_usual_ones_at_another_speed() {
+    let songs = two(9., 8.);
+    let (one, other) = (decoded(&songs[0].1), decoded(&songs[1].1));
+    let fade = RATE as usize * 2;
+    let gapless = [one.clone(), other.clone()].concat();
+    for speed in [0.7, 1.4] {
+        let tempo = Tempo::tied(speed);
+        let writer = SpeedWriter::new(tempo);
+        let mut rig = Rehearsal::at(Some(&writer), Transition::Off, &songs);
+        rig.start().listen_to_the_end();
+        sped(&rig.heard, &gapless, tempo, "a gapless join");
+        assert_eq!(rig.names().last().unwrap(), "ended two");
+
+        let mut rig = Rehearsal::at(Some(&writer), crossfade(2), &songs);
+        rig.start().listen_to_the_end();
+        sped(
+            &rig.heard,
+            &joined(&one, &other, fade),
+            tempo,
+            "a crossfade",
+        );
+    }
+}
+
+#[test]
+fn a_dj_mix_stays_on_the_beat_at_another_speed() {
+    let play = |bpm: f64, seconds: f64, seed: u64| {
+        let song = Song {
+            bpm,
+            seconds,
+            seed,
+            drums: 0.6,
+            tune: 0.6,
+            ..Song::default()
+        };
+        wav(&song.play(), 2, RATE)
+    };
+    let songs = [("one", play(124., 80., 7)), ("two", play(127., 70., 5))];
+    let mix = Transition::Mix(Duration::from_secs(4));
+    let mut usual = Rehearsal::new(mix, &songs);
+    usual.start().listen_to_the_end();
+    let tempo = Tempo::tied(1.25);
+    let writer = SpeedWriter::new(tempo);
+    let mut rig = Rehearsal::at(Some(&writer), mix, &songs);
+    rig.start().listen_to_the_end();
+    let last = usual
+        .heard
+        .iter()
+        .rposition(|sample| *sample != 0.)
+        .unwrap();
+    sped(
+        &rig.heard,
+        &usual.heard[..(last + 1).next_multiple_of(2)],
+        tempo,
+        "a dj mix",
+    );
+}
+
+#[test]
+fn the_next_song_starts_when_the_first_one_is_heard_out() {
+    let songs = two(8., 9.);
+    for tempo in [Tempo::tied(1.25), Tempo::apart(0.8, 0.)] {
+        let writer = SpeedWriter::new(tempo);
+        let mut rig = Rehearsal::at(Some(&writer), Transition::Off, &songs);
+        let over = 8. / f64::from(tempo.speed());
+        rig.start().listen(over - 0.15);
+        assert_eq!(rig.names(), ["playing one"], "{tempo:?}");
+        rig.listen(0.3);
+        assert_eq!(rig.names()[1..3], ["ended one", "playing two"], "{tempo:?}");
+        rig.listen(2.);
+        std::thread::sleep(Duration::from_millis(600));
+        rig.follow();
+        let at = rig.position("two").unwrap().as_secs_f64();
+        let meant = 2.15 * f64::from(tempo.speed());
+        assert!((at - meant).abs() < 0.15, "{tempo:?}: {at} for {meant}");
+    }
+}
+
+#[test]
+fn a_seek_lands_in_the_song_and_not_on_the_clock() {
+    let songs = two(12., 9.);
+    let one = decoded(&songs[0].1);
+    let tempo = Tempo::tied(1.25);
+    let writer = SpeedWriter::new(tempo);
+    let mut rig = Rehearsal::at(Some(&writer), Transition::Off, &songs[..1]);
+    rig.start().listen(2.);
+    rig.heard.clear();
+    rig.player.seek(Duration::from_secs(7));
+    std::thread::sleep(Duration::from_millis(100));
+    rig.listen(2.);
+    std::thread::sleep(Duration::from_millis(600));
+    rig.follow();
+    let at = rig.position("one").unwrap().as_secs_f64();
+    assert!((at - 9.5).abs() < 0.15, "{at}");
+    let meant = speed::render(&one[RATE as usize * 14..], RATE, 2, tempo);
+    let part = &rig.heard[RATE as usize..][..4_000];
+    let found = (0..RATE as usize * 2).step_by(2).any(|from| {
+        meant[from..]
+            .iter()
+            .zip(part)
+            .all(|(a, b)| (a - b).abs() < 1e-6)
+    });
+    assert!(found, "it plays something else");
+}
+
+#[test]
+fn a_station_plays_at_its_own_speed_and_a_song_after_it_does_not() {
+    let songs = two(4., 8.);
+    let station = TrackId::Station("radio".into());
+    let writer = SpeedWriter::new(Tempo::tied(1.4));
+    let mut rig = Rehearsal::at(Some(&writer), Transition::Off, &songs);
+    let reel = rig.shelf.0.lock().unwrap()[&id("one")].clone();
+    rig.shelf.0.lock().unwrap().insert(station.clone(), reel);
+    rig.playlist = vec![station];
+    rig.start().listen(3.);
+    let one = decoded(&songs[0].1);
+    let heard = sounding(&rig.heard);
+    assert_eq!(heard, &sounding(&one)[..heard.len()]);
+    rig.playlist = vec![id("two")];
+    rig.heard.clear();
+    rig.start().listen(3.);
+    std::thread::sleep(Duration::from_millis(600));
+    rig.follow();
+    let at = rig.position("two").unwrap().as_secs_f64();
+    assert!((at - 4.2).abs() < 0.3, "{at}");
 }

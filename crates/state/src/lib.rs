@@ -90,7 +90,7 @@ pub use downloads::{
     Active, Downloads, DownloadsChanged, Pending, Progress, Remaining, Subject, downloaded,
 };
 pub use drm::{CdmState, Drm};
-pub use effects::Effects;
+pub use effects::{Effects, TempoPick};
 pub use equalizer::{DeviceRule, Equalizer, Fetch, RuleDevice, Sound, Worn};
 pub use folder::FolderShuffle;
 pub use friends::{Friends, FriendsWatch};
@@ -121,7 +121,8 @@ pub use pins::{PinSort, Pins, pinned_item, pinned_track, station_pin};
 #[cfg(windows)]
 pub use playback::{AppleCommand, AppleNow};
 pub use playback::{
-    Origin, Playback, PlaybackState, PositionTick, Sleep, Unreachable, VOLUME_STEP, Whence,
+    Origin, PaceBound, Playback, PlaybackState, PositionTick, Sleep, Unreachable, VOLUME_STEP,
+    Whence,
 };
 pub use playlist_members::{LeaveSettled, PlaylistMembers};
 pub use portraits::Portraits;

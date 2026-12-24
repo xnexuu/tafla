@@ -196,7 +196,7 @@ impl Iterator for Live {
         if self.channel == 0 {
             if !self.published {
                 self.published = true;
-                self.format.publish(self.rate, STEREO, 1);
+                self.format.publish(self.rate, STEREO, true, 1);
             }
             self.frame = self.pull();
         }

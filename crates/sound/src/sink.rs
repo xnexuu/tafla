@@ -5,7 +5,7 @@
 
 use std::num::NonZero;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -82,6 +82,7 @@ pub struct Cue {
     /// Samples that have reached the output since the last clear, taken in batches of
     /// `REPORT_EVERY` and whatever a chunk has left when it ends.
     played: Arc<AtomicU64>,
+    line: Arc<OnceLock<PublishedFormat>>,
     written: UnboundedSender<()>,
 }
 
@@ -92,6 +93,7 @@ impl Cue {
             state: Arc::default(),
             generation: Arc::default(),
             played: Arc::default(),
+            line: Arc::default(),
             written,
         };
         (cue, receiver)
@@ -105,6 +107,9 @@ impl Cue {
         self.state.store(Admit::Cleared as u8, Ordering::Relaxed);
         self.generation.fetch_add(1, Ordering::Release);
         self.played.store(0, Ordering::Relaxed);
+        if let Some(line) = self.line.get() {
+            line.cut();
+        }
     }
 
     /// Lets writes through again and has the next one reported.
@@ -124,7 +129,10 @@ impl Cue {
     /// Samples heard since the last clear, across every channel, short by fewer than
     /// `REPORT_EVERY` of the chunk playing. A chunk that has ended has handed in all of its own.
     pub fn played(&self) -> u64 {
-        self.played.load(Ordering::Relaxed)
+        let unheard = self.line.get().map_or(0, PublishedFormat::unheard);
+        self.played
+            .load(Ordering::Relaxed)
+            .saturating_sub(u64::from(unheard))
     }
 
     /// Decides a write: refused after a clear, reported when armed, plain otherwise. A clear
@@ -166,6 +174,13 @@ pub struct Packet {
     samples: Vec<f32>,
     channels: ChannelCount,
     rate: SampleRate,
+    live: bool,
+}
+
+impl Packet {
+    pub fn live(self, live: bool) -> Self {
+        Self { live, ..self }
+    }
 }
 
 /// Sample buffers that have played out, handed back to the decoder for its next packets, so
@@ -209,6 +224,7 @@ struct Chunk {
     at: usize,
     channels: ChannelCount,
     rate: SampleRate,
+    on_air: bool,
     /// Where the chunk announces its format to the chain as it starts playing.
     format: PublishedFormat,
     born: u32,
@@ -238,6 +254,7 @@ impl Chunk {
             at: 0,
             channels: packet.channels,
             rate: packet.rate,
+            on_air: packet.live,
             format: format.clone(),
             born,
             generation: cue.generation.clone(),
@@ -278,7 +295,8 @@ impl Iterator for Chunk {
             return None;
         };
         if self.at == 0 {
-            self.format.publish(self.rate, self.channels, self.born);
+            self.format
+                .publish(self.rate, self.channels, self.on_air, self.born);
         }
         self.at += 1;
         self.unreported += 1;
@@ -453,12 +471,32 @@ impl Paced {
 
     #[cfg(any(test, feature = "bench"))]
     pub fn bench(cue: Cue, rate: u32) -> (Self, Bench) {
+        Self::rehearse(cue, rate, |source, _| Box::new(source))
+    }
+
+    #[cfg(any(test, feature = "bench"))]
+    pub fn bench_through(cue: Cue, rate: u32, chain: &Chain) -> (Self, Bench) {
+        Self::rehearse(cue, rate, |source, format| {
+            Box::new(chain.apply(source, format, rate, false))
+        })
+    }
+
+    #[cfg(any(test, feature = "bench"))]
+    fn rehearse(
+        cue: Cue,
+        rate: u32,
+        through: impl FnOnce(
+            rodio::queue::SourcesQueueOutput,
+            PublishedFormat,
+        ) -> Box<dyn Iterator<Item = f32> + Send>,
+    ) -> (Self, Bench) {
         let (player, source) = rodio::Player::new();
         player.pause();
         let player = Arc::new(player);
-        let queue = Queue::new(player.clone(), PublishedFormat::default(), rate, cue);
+        let format = PublishedFormat::default();
+        let queue = Queue::new(player.clone(), format.clone(), rate, cue);
         let bench = Bench {
-            source: Box::new(source),
+            source: through(source, format),
             live: queue.live.clone(),
         };
         let paced = Self {
@@ -474,6 +512,7 @@ impl Paced {
             return Err(self.disconnected());
         }
         self.queue.draining = false;
+        self.queue.format.pause(false);
         self.output.play();
         // a stream that paused on a device the system no longer plays on retires as it wakes
         if self.output.failed() {
@@ -492,7 +531,10 @@ impl Paced {
                 self.output.rest();
                 self.queue.drain();
             }
-            false => self.output.pause(),
+            false => {
+                self.queue.format.pause(true);
+                self.output.pause();
+            }
         }
     }
 
@@ -580,6 +622,7 @@ impl Queue {
         let resampler = RealtimeResampler::new(config)
             .expect("PRESET_GOOD at the device's non-zero rate, in stereo, is a valid config");
         let generation = cue.generation.load(Ordering::Relaxed);
+        cue.line.set(format.clone()).ok();
         Self {
             player,
             format,
@@ -596,6 +639,7 @@ impl Queue {
     /// Lets the player run while the output is paused, so the chunks a clear retired play out
     /// and the chain idles. The next chunk appended pauses it again, to wait for `play`.
     fn drain(&mut self) {
+        self.format.pause(false);
         self.player.play();
         self.draining = true;
     }
@@ -618,6 +662,7 @@ impl Queue {
         }
         let resampler = &mut self.resampler;
         let channels = usize::from(packet.channels.get());
+        let live = packet.live;
 
         // pieces about as long as the packet, so a resampled queue paces like the packets did
         let frames = packet.samples.len() / channels;
@@ -634,7 +679,7 @@ impl Queue {
             resampler.reset();
             return 0;
         }
-        self.queue_ready(piece, born)
+        self.queue_ready(piece, live, born)
     }
 
     fn full(&self) -> bool {
@@ -657,7 +702,7 @@ impl Queue {
             resampler.reset();
             return 0;
         }
-        self.queue_ready(TAIL_FRAMES, born)
+        self.queue_ready(TAIL_FRAMES, false, born)
     }
 
     fn held_back(&self) -> usize {
@@ -667,7 +712,7 @@ impl Queue {
     /// Queues what the resampler has ready in pieces of `frames` frames, as audio of cue
     /// generation `born`, and returns how many samples that added. A partial piece waits for the
     /// next write (except the tail of a span, which is queued as it is).
-    fn queue_ready(&mut self, frames: usize, born: u32) -> usize {
+    fn queue_ready(&mut self, frames: usize, live: bool, born: u32) -> usize {
         let mut queued = 0;
         loop {
             let Some(span) = self.resampler.read_span(frames) else {
@@ -679,7 +724,7 @@ impl Queue {
             let Some(packet) = packet(samples, channels, rate) else {
                 continue;
             };
-            queued += self.append(packet, born);
+            queued += self.append(packet.live(live), born);
         }
     }
 
@@ -692,6 +737,7 @@ impl Queue {
             return 0;
         }
         if std::mem::take(&mut self.draining) {
+            self.format.pause(true);
             self.player.pause();
         }
         let chunk = Chunk::new(
@@ -750,6 +796,7 @@ pub fn packet(samples: Vec<f32>, channels: u16, rate: u32) -> Option<Packet> {
         samples,
         channels: NonZero::new(channels)?,
         rate: NonZero::new(rate)?,
+        live: false,
     })
 }
 
@@ -897,6 +944,7 @@ mod tests {
             spectrum: Spectrum::new(),
             meter: Meter::default(),
             analyzer: Analyzer::default(),
+            speed: Default::default(),
         };
         (
             player,

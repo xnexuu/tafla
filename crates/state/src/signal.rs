@@ -346,6 +346,7 @@ impl Signal {
         let outputs = self.outputs.read(cx);
         let eq = self.equalizer.read(cx);
         let effects = self.effects.read(cx);
+        let retimed = effects.tempo().changes() && playback.pace_bound(cx).is_none();
         let effected = effects.heard().next().is_some() || effects.knob_parked();
         let ready = effects.engaged() && !eq.enabled();
         let active = takeover::standing() == Standing::Active && !playback.local_active();
@@ -363,7 +364,7 @@ impl Signal {
             SignalPath {
                 track: track.cloned(),
                 equalizer,
-                effects: (effected && !direct) || (ready && taken),
+                effects: (effected && !direct) || (ready && taken) || retimed,
                 level: playback.volume(),
                 volume: playback.volume_gain(),
                 stream,

@@ -98,6 +98,17 @@ impl Controls {
         }
     }
 
+    pub fn set_rate(&mut self, rate: f64) {
+        #[cfg(target_os = "windows")]
+        if let Some(transport) = &self.transport
+            && let Err(error) = transport.SetPlaybackRate(rate)
+        {
+            log::warn!("remote: cannot publish the speed: {error}");
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = rate;
+    }
+
     pub fn seeked(&mut self, _at: Duration) {}
 
     pub fn set_volume(&mut self, _level: f64) {}

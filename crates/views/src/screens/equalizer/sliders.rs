@@ -484,7 +484,7 @@ fn key(region: Region) -> &'static str {
     }
 }
 
-fn signed(db: f64) -> String {
+pub(super) fn signed(db: f64) -> String {
     let shown = figure(db, 1);
     match db > 0. && shown != "0" {
         true => format!("+{shown}"),

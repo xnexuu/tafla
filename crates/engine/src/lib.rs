@@ -420,6 +420,10 @@ impl Player for Handle {
         self.commands.send(Command::Retune(tuning)).is_ok()
     }
 
+    fn changes_speed(&self) -> bool {
+        true
+    }
+
     fn spectrum(&self) -> Option<Spectrum> {
         Some(self.spectrum.clone())
     }
@@ -602,6 +606,7 @@ async fn engine_loop<F: Fetch>(
         volume: Volume::new(config.gain),
         equalizer: config.equalizer.clone(),
         effects: config.effects.clone(),
+        speed: config.speed.clone(),
         audition: config.audition.clone(),
         spectrum,
         meter: config.meter.clone(),
@@ -1885,7 +1890,7 @@ fn audio_loop<F: Fetch>(
         let Some(chunk) = packet(samples, held.channels, held.rate) else {
             continue;
         };
-        match paced.write(chunk) {
+        match paced.write(chunk.live(held.id.is_station())) {
             Ok(queued) => written += queued as u64,
             Err(_) => return,
         }
@@ -2149,6 +2154,7 @@ mod tests {
             )
             .reader(),
             effects: Default::default(),
+            speed: Default::default(),
             audition: Default::default(),
             meter: Default::default(),
             analyzer: Default::default(),

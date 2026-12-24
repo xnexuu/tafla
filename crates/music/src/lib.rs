@@ -72,6 +72,7 @@ pub use sound::output::{self, Server as SoundServer, missing_bridge};
 pub use sound::spectrum::{
     Analyzer, Ear, Level, Listening, Loudness, Outlet, Sound, Spectrum, Watch,
 };
+pub use sound::speed::{self, Speed};
 pub use sound::takeover;
 
 pub const LOCAL_TRACK_PREFIX: &str = "local:";
@@ -663,6 +664,7 @@ pub struct PlaybackConfig {
     pub gain: f32,
     pub equalizer: Equalizer,
     pub effects: Effects,
+    pub speed: Speed,
     pub audition: Audition,
     /// Shared like `equalizer`: every output the engine opens reports its loudest sample here.
     pub meter: Meter,
@@ -1051,6 +1053,10 @@ pub trait Player: Send + Sync {
 
     fn transition_at_start(&self) -> Option<Transition> {
         None
+    }
+
+    fn changes_speed(&self) -> bool {
+        false
     }
 
     /// Whether the player sounds through a program of its own that stays on the device it opened

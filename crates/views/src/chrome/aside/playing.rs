@@ -163,10 +163,13 @@ impl PlayingPanel {
             now: at.and_then(|at| line(&lines[at].text)),
             next: coming.iter().find_map(|coming| line(&coming.text)),
         };
-        let wait = coming
-            .first()
-            .filter(|_| playing)
-            .map(|coming| coming.start.saturating_sub(position));
+        let wait = coming.first().filter(|_| playing).map(|coming| {
+            let left = coming.start.saturating_sub(position);
+            match playback.steered(cx) {
+                Some(_) => left,
+                None => left.div_f32(playback.pace()),
+            }
+        });
         (verse, wait)
     }
 
