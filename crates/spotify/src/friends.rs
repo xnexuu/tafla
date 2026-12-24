@@ -67,9 +67,7 @@ impl Friends {
             return;
         }
         for name in &mut who {
-            *name = percent_encoding::percent_decode_str(name)
-                .decode_utf8_lossy()
-                .into_owned();
+            *name = decoded(name);
         }
         who.sort_unstable();
         who.dedup();
@@ -212,6 +210,7 @@ impl FriendFeed for Friends {
         let counts = (live.len(), listed.len());
         let who = live.iter().map(|friend| friend.who.id.clone()).collect();
         let mut friends = together(live, listed);
+        mark_own(&mut friends, self.session.username());
         let dress = async {
             self.hydrate(&mut friends).await;
             self.name(&mut friends).await;
@@ -244,6 +243,19 @@ fn open<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
     kept.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn decoded(name: &str) -> String {
+    percent_encoding::percent_decode_str(name)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+fn mark_own(friends: &mut [FriendActivity], username: &str) {
+    let username = decoded(username);
+    for friend in friends {
+        friend.own = decoded(&friend.who.id) == username;
+    }
+}
+
 fn heard(feed: Feed) -> Vec<FriendActivity> {
     feed.entities.into_iter().filter_map(listening).collect()
 }
@@ -269,6 +281,7 @@ fn listening(entity: Entity) -> Option<FriendActivity> {
         }),
         at: at.as_second(),
         playing: Some(activity.is_playing),
+        own: false,
     })
 }
 
@@ -346,6 +359,7 @@ fn activity(buddy: Buddy) -> Option<FriendActivity> {
         track: track(buddy.track),
         at: buddy.timestamp / 1000,
         playing: None,
+        own: false,
     })
 }
 
@@ -498,6 +512,15 @@ mod tests {
         assert_eq!(friends[0].who.name, "Ada");
         assert_eq!(friends[0].track.provider_id(), Some("t1"));
         assert_eq!(friends[2].track.name, "Hers");
+    }
+
+    #[test]
+    fn the_listener_is_told_apart_from_the_friends() {
+        let mut friends = hear(LIVE);
+        friends[1].who.id = "b%C3%B3".to_owned();
+        mark_own(&mut friends, "b\u{f3}");
+        let own: Vec<_> = friends.iter().map(|friend| friend.own).collect();
+        assert_eq!(own, [false, true]);
     }
 
     #[test]
