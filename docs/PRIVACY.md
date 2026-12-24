@@ -2,7 +2,7 @@
 
 Tafla does not require a Tafla account. It does not collect or store users' music libraries, listening history, streaming credentials or personal profiles on any server of its own.
 
-Tafla does reach the network on its own in a few cases: update checks, lyrics lookups and, only after you agree to it, anonymous counting. Everything else on this page happens only after the user does something that needs it, such as signing in to a service, turning a feature on, opening a shared link or opening the About page. This page lists every place Tafla sends data and what it sends.
+Tafla does reach the network on its own in a few cases: update checks, announcements, lyrics lookups and, only after you agree to it, anonymous counting. Everything else on this page happens only after the user does something that needs it, such as signing in to a service, turning a feature on, opening a shared link or opening the About page. This page lists every place Tafla sends data and what it sends.
 
 ## Anonymous counting
 
@@ -29,6 +29,12 @@ The counter runs on Cloudflare, which handles the connection. As with any websit
 Tafla asks GitHub (api.github.com) for the latest release when it starts and every six hours while it runs. With automatic updates on, it downloads the new release and its checksums from github.com. GitHub receives the request like it would from a web browser, along with the Tafla version.
 
 Update checks are on by default on Windows and for copies that update themselves, such as the AppImage and the macOS app. They are off for copies installed through a package manager. They can be turned off with "Check for updates" in the settings. Switching the update channel checks once even when checks are off.
+
+## Announcements
+
+Tafla asks its own website (tafla.pages.dev) whether there is an important message, for example about a Spotify outage, shortly after it starts and every ten minutes while it runs. The request carries the Tafla version and nothing about you, your accounts or the number used for counting, whether or not you agreed to counting. The site runs on Cloudflare, which sees the IP address the request comes from.
+
+Announcements are on by default and can be turned off with "Show announcements" in the settings. Turning them off stops the requests.
 
 ## Lyrics
 
