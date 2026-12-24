@@ -60,6 +60,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pick your headphones, or accept the model Tafla recognises, and hear them corrected under
   every sound. The chosen model's correction is downloaded from AutoEq.
 - Crossfade or DJ-mix songs, set in settings or the player bar.
+- Copy a playlist or your liked songs to another service, checking every match first.
 
 ### Changed
 
