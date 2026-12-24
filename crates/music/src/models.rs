@@ -93,6 +93,7 @@ pub struct FriendActivity {
     pub context: Option<FriendContext>,
     pub at: i64,
     pub playing: Option<bool>,
+    pub own: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
