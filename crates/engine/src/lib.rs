@@ -602,6 +602,7 @@ async fn engine_loop<F: Fetch>(
         volume: Volume::new(config.gain),
         equalizer: config.equalizer.clone(),
         effects: config.effects.clone(),
+        speed: Default::default(),
         audition: config.audition.clone(),
         spectrum,
         meter: config.meter.clone(),

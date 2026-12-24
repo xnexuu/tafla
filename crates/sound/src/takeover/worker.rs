@@ -188,6 +188,7 @@ impl Engaged {
         let chain = Chain {
             volume: Volume::new(1.),
             analyzer: tools.analyzer.clone(),
+            speed: Default::default(),
             equalizer: tools.equalizer.clone(),
             effects: tools.effects.clone(),
             audition: tools.audition.clone(),

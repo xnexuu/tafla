@@ -1,6 +1,6 @@
 use std::num::NonZero;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use rodio::source::SeekError;
@@ -10,6 +10,7 @@ use crate::audition::{Audition, AuditionStage};
 use crate::effects::{DeckStage, Effects, EffectsStage};
 use crate::equalizer::{Equalizer, FilterStage, Limiter};
 use crate::spectrum::{Analyzer, Probe, Spectrum, Tap};
+use crate::speed::{Speed, SpeedStage};
 
 pub const RAMP: Duration = Duration::from_millis(25);
 /// How long the outputs keep feeding the meter after it was last read, in audio. A screen reads
@@ -76,19 +77,95 @@ impl Meter {
 /// The rate, channel count and cue generation each chunk publishes as it yields its first sample.
 /// Zero tells the chain to pass through queue silence without processing it.
 #[derive(Clone, Default)]
-pub(crate) struct PublishedFormat(Arc<AtomicU64>);
+pub(crate) struct PublishedFormat(Arc<Published>);
+
+#[derive(Default)]
+struct Published {
+    word: AtomicU64,
+    cuts: AtomicU32,
+    paused: AtomicBool,
+    unheard: AtomicU32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Format(u64);
+
+impl Format {
+    const LIVE: u16 = 1 << 15;
+
+    fn new(rate: SampleRate, channels: ChannelCount, live: bool, born: u32) -> Self {
+        let channels = channels.get() & !Self::LIVE
+            | match live {
+                true => Self::LIVE,
+                false => 0,
+            };
+        Self(u64::from(born as u16) << 48 | u64::from(rate.get()) << 16 | u64::from(channels))
+    }
+
+    pub(crate) fn played(rate: u32, channels: u16) -> Self {
+        Self(1 << 48 | u64::from(rate) << 16 | u64::from(channels & !Self::LIVE))
+    }
+
+    pub(crate) fn rate(self) -> u32 {
+        (self.0 >> 16) as u32
+    }
+
+    pub(crate) fn channels(self) -> u16 {
+        self.0 as u16 & !Self::LIVE
+    }
+
+    pub(crate) fn width(self) -> usize {
+        usize::from(self.channels())
+    }
+
+    pub(crate) fn live(self) -> bool {
+        self.0 as u16 & Self::LIVE != 0
+    }
+
+    pub(crate) fn continues(self, other: Self) -> bool {
+        self.0 >> 48 == other.0 >> 48
+    }
+}
 
 impl PublishedFormat {
-    pub(crate) fn publish(&self, rate: SampleRate, channels: ChannelCount, born: u32) {
-        let word =
-            u64::from(born as u16) << 48 | u64::from(rate.get()) << 16 | u64::from(channels.get());
-        self.0.store(word, Ordering::Relaxed);
+    pub(crate) fn publish(&self, rate: SampleRate, channels: ChannelCount, live: bool, born: u32) {
+        let format = Format::new(rate, channels, live, born);
+        self.0.word.store(format.0, Ordering::Relaxed);
     }
 
     /// Marks the queue empty on the audio thread. The chain passes silence through until
     /// another chunk publishes its format.
     pub(crate) fn clear(&self) {
-        self.0.store(0, Ordering::Relaxed);
+        self.0.word.store(0, Ordering::Relaxed);
+    }
+
+    fn read(&self) -> Format {
+        Format(self.0.word.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn cut(&self) {
+        self.0.cuts.fetch_add(1, Ordering::Release);
+        self.0.unheard.store(0, Ordering::Relaxed);
+    }
+
+    pub(crate) fn cuts(&self) -> u32 {
+        self.0.cuts.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn pause(&self, paused: bool) {
+        self.0.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.0.paused.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn hold_back(&self, samples: u32) {
+        self.0.unheard.store(samples, Ordering::Relaxed);
+    }
+
+    pub(crate) fn unheard(&self) -> u32 {
+        self.0.unheard.load(Ordering::Relaxed)
     }
 }
 
@@ -98,10 +175,10 @@ impl PublishedFormat {
 pub(crate) struct Frames {
     format: PublishedFormat,
     /// The word last read, so a change is noticed on the sample that brings it.
-    seen: u64,
+    seen: Format,
     /// The format and cue generation the stages last took up. A queue that runs dry and comes
     /// back in both keeps their state, so an underrun adds no click to its gap.
-    taken: u64,
+    taken: Format,
     channel: u16,
 }
 
@@ -117,8 +194,8 @@ impl Frames {
     pub(crate) fn new(format: PublishedFormat) -> Self {
         Self {
             format,
-            seen: 0,
-            taken: 0,
+            seen: Format::default(),
+            taken: Format::default(),
             channel: 0,
         }
     }
@@ -131,7 +208,7 @@ impl Frames {
     ) -> Option<(f32, Option<Place>)> {
         let sample = input.next()?;
         // The chunk publishes during the pull, so the word is read after it.
-        let word = self.format.0.load(Ordering::Relaxed);
+        let word = self.format.read();
         if word != self.seen {
             self.seen = word;
             self.channel = 0;
@@ -151,12 +228,16 @@ impl Frames {
         Some((sample, Some(Place { channel, changed })))
     }
 
-    pub(crate) fn rate(&self) -> u32 {
-        (self.seen >> 16) as u32
+    fn channels(&self) -> u16 {
+        self.seen.channels()
     }
 
-    pub(crate) fn channels(&self) -> u16 {
-        self.seen as u16
+    pub(crate) fn format(&self) -> Format {
+        self.seen
+    }
+
+    pub(crate) fn between(&self) -> bool {
+        self.channel == 0
     }
 }
 
@@ -167,6 +248,7 @@ pub struct Chain {
     pub volume: Volume,
     /// Hears the music ahead of the equalizer for the equalizer screen, shared like `meter`.
     pub analyzer: Analyzer,
+    pub speed: Speed,
     pub equalizer: Equalizer,
     pub effects: Effects,
     pub audition: Audition,
@@ -195,7 +277,7 @@ impl Chain {
 /// within full scale. One frame count places every sample for all of them.
 pub(crate) struct Chained<I> {
     input: I,
-    frames: Frames,
+    speed: SpeedStage,
     probe: Probe,
     equalizer: FilterStage,
     effects: EffectsStage,
@@ -236,7 +318,7 @@ impl<I: Source> Chained<I> {
         let gain = chain.volume.get();
         Self {
             input,
-            frames: Frames::new(format),
+            speed: SpeedStage::new(chain.speed.clone(), format, rate),
             probe: chain.analyzer.probe(),
             equalizer: FilterStage::new(chain.equalizer.clone()),
             effects: EffectsStage::new(chain.effects.clone()),
@@ -264,8 +346,8 @@ impl<I: Source> Chained<I> {
 
     /// Takes up a new format. Every stage learns it, and the ramp keeps its length in time.
     fn resync(&mut self) {
-        let rate = self.frames.rate();
-        let channels = self.frames.channels();
+        let rate = self.speed.rate();
+        let channels = self.speed.channels();
         self.equalizer.set_format(rate, channels);
         self.effects.set_format(rate, channels);
         self.deck.set_format(rate, channels);
@@ -296,7 +378,7 @@ impl<I: Source> Iterator for Chained<I> {
     type Item = f32;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let (sample, place) = self.frames.pull(&mut self.input)?;
+        let (sample, place) = self.speed.pull(&mut self.input)?;
         let Some(place) = place else {
             return Some(sample);
         };
@@ -318,6 +400,7 @@ impl<I: Source> Iterator for Chained<I> {
                 self.equalizer.limiting()
                     || self.effects.active()
                     || self.deck.active()
+                    || self.speed.active()
                     || self.audition.sounding(),
             );
             self.unscaled = self.tap.begin();
@@ -373,16 +456,19 @@ impl<I: Source> Iterator for Chained<I> {
 
 impl<I: Source> Source for Chained<I> {
     fn current_span_len(&self) -> Option<usize> {
-        self.input.current_span_len()
+        self.speed.span().or_else(|| self.input.current_span_len())
     }
 
     fn channels(&self) -> NonZero<u16> {
-        self.input.channels()
+        match NonZero::new(self.speed.channels()) {
+            Some(channels) if self.speed.active() => channels,
+            _ => self.input.channels(),
+        }
     }
 
     fn sample_rate(&self) -> NonZero<u32> {
         match self.idle_rate {
-            Some(rate) if self.frames.rate() == 0 => rate,
+            Some(rate) if self.speed.rate() == 0 => rate,
             _ => self.input.sample_rate(),
         }
     }
@@ -393,6 +479,7 @@ impl<I: Source> Source for Chained<I> {
 
     fn try_seek(&mut self, position: Duration) -> Result<(), SeekError> {
         self.input.try_seek(position)?;
+        self.speed.reset();
         self.equalizer.reset();
         self.effects.reset();
         self.deck.reset();
@@ -521,6 +608,7 @@ mod tests {
         let chain = Chain {
             volume: Volume::new(1.),
             analyzer: Analyzer::default(),
+            speed: Speed::default(),
             equalizer: equalizer.reader(),
             effects,
             audition,
@@ -529,7 +617,7 @@ mod tests {
         };
         let (rate, channels) = (NonZero::new(48_000).unwrap(), NonZero::new(2).unwrap());
         let format = PublishedFormat::default();
-        format.publish(rate, channels, 1);
+        format.publish(rate, channels, false, 1);
         let source = SamplesBuffer::new(channels, rate, samples);
         chain.apply(source, format, 48_000, false)
     }
