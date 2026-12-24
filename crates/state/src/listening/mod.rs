@@ -582,6 +582,8 @@ impl Listening {
                     needs: asked_for(&needs),
                     you,
                 });
+                self.playback
+                    .update(cx, |playback, _| playback.keep_together(true));
                 self.echoed = self.sent;
                 self.baseline = None;
                 self.shared = state.clone();
@@ -724,6 +726,8 @@ impl Listening {
     /// Drops the session and everything kept about it.
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.room = None;
+        self.playback
+            .update(cx, |playback, _| playback.keep_together(false));
         self.link = None;
         self.hearing = None;
         self.asking = false;

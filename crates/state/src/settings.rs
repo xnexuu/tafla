@@ -31,7 +31,7 @@ use gpui::{
     WindowBounds, point, px, size,
 };
 use lyrics::LOCAL;
-use music::{Codec, Quality, Transcode, WritingSystem};
+use music::{Codec, Quality, Transcode, Transition, WritingSystem};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,7 @@ use crate::layouts::{Arrangement, Layouts, SavedLayout};
 use crate::panels::{Item, Panels, StoredPanels};
 use crate::pins::PinSort;
 use crate::queue::{Resume, gap_target};
+use crate::transition::{CROSSFADE_SECONDS, TransitionKind};
 use crate::updates::{Channel, updates_itself};
 use crate::{Hit, Outcome, Repeat, Shuffle, Sonora, Toasts};
 
@@ -648,6 +649,8 @@ struct Visualizer {
 struct Playback {
     normalisation: bool,
     gapless: bool,
+    transition: String,
+    crossfade_seconds: u32,
     sponsorblock: bool,
     /// Whether songs the streaming service marks as made by AI are taken out of the queue.
     skip_ai_music: bool,
@@ -1155,6 +1158,8 @@ impl Default for Playback {
         Self {
             normalisation: false,
             gapless: true,
+            transition: TransitionKind::default().id().to_owned(),
+            crossfade_seconds: CROSSFADE_SECONDS,
             sponsorblock: false,
             skip_ai_music: false,
             stream_quality: Quality::default().id().to_owned(),
@@ -1704,6 +1709,15 @@ impl AppSettings {
 
     pub fn gapless(&self) -> bool {
         self.values.playback.gapless
+    }
+
+    pub fn transition(&self) -> TransitionKind {
+        TransitionKind::read(&self.values.playback.transition)
+    }
+
+    pub fn crossfade_seconds(&self) -> u32 {
+        let (least, most) = Transition::SECONDS;
+        self.values.playback.crossfade_seconds.clamp(least, most)
     }
 
     pub fn sponsorblock(&self) -> bool {
@@ -2642,6 +2656,16 @@ impl AppSettings {
 
     pub fn set_normalisation(&mut self, normalisation: bool, cx: &mut Context<Self>) {
         self.values.playback.normalisation = normalisation;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_transition(&mut self, kind: TransitionKind, cx: &mut Context<Self>) {
+        self.values.playback.transition = kind.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_crossfade_seconds(&mut self, seconds: u32, cx: &mut Context<Self>) {
+        self.values.playback.crossfade_seconds = seconds;
         self.schedule_save(cx);
     }
 
