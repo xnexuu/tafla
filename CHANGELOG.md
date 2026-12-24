@@ -44,6 +44,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Sweep a DJ filter over the music with one knob.
 - Grab a spinning record and scratch the playing song.
 - Choose whether Tafla may count its users anonymously, off until you agree.
+- Put your own accent colour on top of any theme.
+- Make your own theme from any other, watch it live and save it as a file.
+- Ten new themes, six dark and four light.
+- See every theme on one page, yours first, and filter light from dark.
+- Two more icon packs, the filled Material and the thin Phosphor.
+- Choose how strongly the cover colours the background.
 
 ### Changed
 
