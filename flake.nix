@@ -85,6 +85,7 @@
               "Cargo.toml"
               "Cargo.lock"
               "crates"
+              "third-party"
               "assets"
               "COPYING"
             ]

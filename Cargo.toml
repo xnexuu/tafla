@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["vendor"]
+exclude = ["vendor", "third-party"]
 
 [workspace.package]
 version = "0.55.1"
@@ -273,6 +273,9 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = [
     "connect",
     "rustls-tls-native-roots",
 ] }
+
+[patch."https://github.com/sonorahq/gpui"]
+gpui_renderer_d3d11 = { path = "third-party/gpui_renderer_d3d11" }
 
 [patch.crates-io]
 # Symphonia 0.6.1 plus a fix that decodes the 33-bit side channel of 32-bit stereo FLAC. Every
