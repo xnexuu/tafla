@@ -115,6 +115,7 @@ pub(super) struct Sides {
     last: Option<Service>,
     lingering: Option<Instant>,
     yielded: Option<Instant>,
+    main_silent: bool,
     leaps: u8,
     allowed: bool,
     liking: Option<Task<()>>,
@@ -171,6 +172,7 @@ impl Sides {
 
     pub(super) fn main_replaced(&mut self) {
         self.lingering = None;
+        self.main_silent = false;
     }
 
     pub(super) fn loads(&mut self, service: Service) -> bool {
@@ -362,10 +364,13 @@ impl Playback {
                 player.pause();
             }
         }
+        let sounding = self.service() == Some(Service::Main)
+            && matches!(self.state, PlaybackState::Playing | PlaybackState::Loading);
+        if target != Service::Main && sounding {
+            self.sides.main_silent = false;
+        }
         if target.is_side() && self.sides.last == Some(Service::Main) {
             let now = cx.background_executor().now();
-            let sounding = self.service() == Some(Service::Main)
-                && matches!(self.state, PlaybackState::Playing | PlaybackState::Loading);
             self.sides.yielded = Some(now);
             self.sides.lingering = sounding.then_some(now + QUIET_PATIENCE);
         }
@@ -404,8 +409,12 @@ impl Playback {
                 if *from == Service::Main =>
             {
                 self.sides.lingering = None;
+                self.sides.main_silent = true;
             }
             BackendEvent::Playing { .. } => {
+                if *from == Service::Main {
+                    self.sides.main_silent = false;
+                }
                 let active = self.service().unwrap_or(Service::Main);
                 if active != *from
                     && (from.is_side() || active.is_side())
@@ -433,7 +442,7 @@ impl Playback {
             .sides
             .yielded
             .is_some_and(|at| now.saturating_duration_since(at) >= COMMAND_GRACE);
-        if *from != Service::Main || !self.on_side() || !settled {
+        if *from != Service::Main || !self.on_side() || !settled || !self.sides.main_silent {
             return false;
         }
         let queue = self.queue.read(cx);
@@ -1186,6 +1195,7 @@ pub(crate) mod tests {
     };
 
     use super::*;
+    use crate::SessionEvent;
     use crate::playback::tests::{Deck, Gains, Maker, Voice};
     use crate::playback::{Refusal, Sleep};
     use crate::transition::TransitionKind;
@@ -2316,6 +2326,10 @@ pub(crate) mod tests {
         assert_eq!(rig.shows().0, S1);
 
         rig.wait(COMMAND_GRACE);
+        rig.main_says(BackendEvent::Paused {
+            id: Some("a".into()),
+            at: Duration::from_secs(40),
+        });
         plays(&mut rig, "a");
         assert_eq!(rig.deck.calls(), ["side pause"]);
         assert_eq!(rig.shows(), ("a".to_owned(), PlaybackState::Playing, 40));
@@ -2330,6 +2344,51 @@ pub(crate) mod tests {
         plays(&mut rig, "elsewhere");
         assert_eq!(rig.deck.calls(), ["side pause"]);
         assert_eq!(rig.shows().1, PlaybackState::Paused);
+    }
+
+    #[gpui::test]
+    fn a_play_the_main_engine_never_paused_before_is_silenced(cx: &mut TestAppContext) {
+        let at = Duration::from_secs(40);
+        let plays = |rig: &mut Rig| {
+            rig.main_says(BackendEvent::Playing {
+                id: Some("a".into()),
+                at,
+            });
+            rig.wait(SECOND);
+        };
+        let pauses = |rig: &mut Rig| {
+            rig.main_says(BackendEvent::Paused {
+                id: Some("a".into()),
+                at,
+            });
+        };
+        let mut rig = Rig::new(&["a", S1, "b"], SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck.act(|playback, cx| playback.next(cx));
+        rig.wait(Duration::from_secs(2));
+        rig.side_plays(0);
+        rig.wait(COMMAND_GRACE);
+        for _ in 0..2 {
+            rig.deck.calls();
+            plays(&mut rig);
+            assert_eq!(rig.deck.calls(), ["give way"]);
+            assert_eq!(rig.shows(), (S1.to_owned(), PlaybackState::Playing, 0));
+            assert_eq!(rig.queue(), ["a", S1, "b"]);
+        }
+
+        pauses(&mut rig);
+        let (session, _) = rig.deck.owners();
+        session.update(rig.deck.cx, |_, cx| cx.emit(SessionEvent::Reconnected));
+        rig.deck.cx.run_until_parked();
+        rig.deck.calls();
+        plays(&mut rig);
+        assert_eq!(rig.deck.calls(), ["give way"]);
+        assert_eq!(rig.now(), Some(S1.into()));
+        assert_eq!(rig.queue(), ["a", S1, "b"]);
+
+        pauses(&mut rig);
+        plays(&mut rig);
+        assert_eq!(rig.now(), Some("a".into()));
     }
 
     #[test]
