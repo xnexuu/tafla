@@ -213,8 +213,18 @@ impl Hit {
     /// without an id is not kept.
     pub fn remember(&self, cx: &mut App) {
         let sonora = Sonora::global(cx);
-        let session = sonora.session.read(cx);
-        let slug = match self {
+        let Some(slug) = self.kept_under(sonora.session.read(cx)) else {
+            return;
+        };
+        let hit = self.clone();
+        sonora
+            .settings
+            .clone()
+            .update(cx, |settings, cx| settings.remember_pick(slug, hit, cx));
+    }
+
+    pub(crate) fn kept_under(&self, session: &Session) -> Option<&'static str> {
+        match self {
             Hit::Song(track) => track
                 .id
                 .as_ref()
@@ -225,15 +235,7 @@ impl Hit {
             Hit::Playlist(list) => session.slug_for(&list.id),
             Hit::Station(station) => session.slug_for(&station.id),
             Hit::Radio(_) | Hit::Set(_) => None,
-        };
-        let Some(slug) = slug else {
-            return;
-        };
-        let hit = self.clone();
-        sonora
-            .settings
-            .clone()
-            .update(cx, |settings, cx| settings.remember_pick(slug, hit, cx));
+        }
     }
 
     /// Drops the hit from the search history.

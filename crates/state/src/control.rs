@@ -18,7 +18,7 @@ use music::link::Linked;
 use music::takeover::{self, Standing};
 use music::{
     Encoding, Found, ItemId, Lyrics as Sheet, LyricsHit, MediaKind, MusicApi, MusicProvider,
-    RadioSeed, Track, TrackId,
+    RadioSeed, Route, Track, TrackId,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -1182,15 +1182,7 @@ fn current(playback: &Playback, cx: &App) -> Option<Current> {
     };
     let sonora = Sonora::global(cx);
     let id = track.id.as_ref();
-    let provider = match id.is_some_and(TrackId::is_local) {
-        true => Some(LOCAL.to_owned()),
-        false => {
-            let session = sonora.session.read(cx);
-            let side = id.filter(|id| id.side().is_some());
-            side.map_or_else(|| session.provider_slug(), |id| session.track_slug(id))
-                .map(str::to_owned)
-        }
-    };
+    let provider = provider_of(sonora.session.read(cx), id);
     Some(Current {
         state,
         track: wire_track(&track),
@@ -1203,6 +1195,15 @@ fn current(playback: &Playback, cx: &App) -> Option<Current> {
         origin: playback.origin(cx).map(wire_origin),
         audio: audio(playback, cx).map(Box::new),
     })
+}
+
+pub(crate) fn provider_of(session: &Session, id: Option<&TrackId>) -> Option<String> {
+    let slug = match id.map(TrackId::route) {
+        Some(Route::Local) if id.is_some_and(TrackId::is_local) => Some(LOCAL),
+        Some(Route::Side(_)) => id.and_then(|id| session.track_slug(id)),
+        Some(Route::Main | Route::Local) | None => session.provider_slug(),
+    };
+    slug.map(str::to_owned)
 }
 
 /// What Sonora knows of the sound it plays itself: how the track is encoded and where it goes.
