@@ -18,7 +18,7 @@ use super::address::is_near;
 use super::covers::{self, Covers, Fit, Found, Picture};
 use super::http::{self, Request, Route};
 use super::token::Token;
-use super::wire::{self, Command, Heard, Hello, Moment, close};
+use super::wire::{self, Browse, Command, Heard, Hello, Moment, close};
 
 const MAX_MESSAGE: usize = 4 * 1024;
 const READ_BUFFER: usize = 4 * 1024;
@@ -78,6 +78,19 @@ pub(super) enum Event {
         phone: u64,
         command: Command,
     },
+}
+
+impl Event {
+    pub(super) fn starts(&self) -> bool {
+        matches!(
+            self,
+            Self::Asked {
+                command: Command::Jump(_)
+                    | Command::Browse(Browse::PlayList { .. } | Browse::PlayFrom { .. }),
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -349,7 +362,7 @@ async fn answer(stream: &mut TcpStream, hub: &Hub) -> Option<String> {
         Ok(Route::Socket { accept }) => return Some(accept),
         Ok(Route::File(file)) => (http::file(file, hub.address), None),
         Ok(Route::Icon) => (http::nothing(), None),
-        Ok(Route::Cover(key)) => match hub.picture(&key).await {
+        Ok(Route::Cover(key)) => match waited(stream, hub.picture(&key)).await? {
             Some(picture) => (
                 http::picture(picture.kind, picture.bytes.len()),
                 Some(picture),
@@ -370,6 +383,15 @@ async fn answer(stream: &mut TcpStream, hub: &Hub) -> Option<String> {
     .ok()?;
     timeout(DRAIN, drain(stream)).await.ok();
     None
+}
+
+async fn waited<T>(stream: &mut TcpStream, work: impl Future<Output = T>) -> Option<T> {
+    let mut more = [0; 1];
+    tokio::select! {
+        biased;
+        done = work => Some(done),
+        _ = stream.read(&mut more) => None,
+    }
 }
 
 async fn drain(stream: &mut TcpStream) {

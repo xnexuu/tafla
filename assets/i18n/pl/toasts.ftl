@@ -349,3 +349,4 @@ toast-playlist-copy-paused = Kopiowanie { $name } zostało przerwane
 toast-playlist-copy-done = Skopiowano { $name }
 toast-playlist-copy-show = Pokaż
 toast-playlist-copy-search-failed = Nie udało się poszukać innego dopasowania
+toast-phone-remote-unsaved = Nie udało się zapisać nowego kodu. Po ponownym uruchomieniu Tafli rozłącz wszystkie telefony jeszcze raz i zeskanuj kod.

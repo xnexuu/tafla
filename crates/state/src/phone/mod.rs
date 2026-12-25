@@ -29,8 +29,8 @@ use wire::{Can, Command, Item, Moment, Palette, Shown, Song};
 
 use crate::playback::PlaybackEvent;
 use crate::{
-    AppSettings, Cover, Io, Library, Listening, Network, Playback, Queue, QueuePosition, QueueView,
-    Reconnected, Session,
+    AppSettings, Cover, Io, Library, Listening, Network, Outcome, Playback, Queue, QueuePosition,
+    QueueView, Reconnected, Session, Toasts,
 };
 
 const PORT: u16 = 24870;
@@ -282,7 +282,9 @@ impl Phone {
     pub fn disconnect_all(&mut self, cx: &mut Context<Self>) {
         match Token::fresh() {
             Ok(token) => {
-                self.setup.tokens.save(&token);
+                if !self.setup.tokens.save(&token) {
+                    Toasts::show(Outcome::Failed, "toast-phone-remote-unsaved", cx);
+                }
                 if let Some(server) = &self.server {
                     server.hub.revoke(token.clone());
                     let port = server.address().port();
@@ -448,7 +450,16 @@ impl Phone {
         self.server = Some(server);
         self.hearing = Some(cx.spawn(async move |this, cx| {
             while let Some(event) = heard.recv().await {
-                if this.update(cx, |this, cx| this.hear(event, cx)).is_err() {
+                let mut events = vec![event];
+                while let Ok(event) = heard.try_recv() {
+                    events.push(event);
+                }
+                let told = this.update(cx, |this, cx| {
+                    for event in newest(events) {
+                        this.hear(event, cx);
+                    }
+                });
+                if told.is_err() {
                     break;
                 }
             }
@@ -763,6 +774,16 @@ impl Phone {
         }
         self.palette = Some(palette);
     }
+}
+
+fn newest(events: Vec<Event>) -> Vec<Event> {
+    let last = events.iter().rposition(Event::starts);
+    events
+        .into_iter()
+        .enumerate()
+        .filter(|(at, event)| Some(*at) == last || !event.starts())
+        .map(|(_, event)| event)
+        .collect()
 }
 
 fn palette(cx: &App) -> Palette {

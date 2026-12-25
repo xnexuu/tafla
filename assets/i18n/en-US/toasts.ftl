@@ -311,3 +311,4 @@ toast-playlist-copy-paused = Copying { $name } stopped
 toast-playlist-copy-done = Copied { $name }
 toast-playlist-copy-show = Show
 toast-playlist-copy-search-failed = Couldn't search for another match
+toast-phone-remote-unsaved = Could not save the new code. After Tafla restarts, disconnect all phones once more and scan again.

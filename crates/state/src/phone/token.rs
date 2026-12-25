@@ -52,6 +52,11 @@ impl TokenFile {
         Self(None)
     }
 
+    #[cfg(test)]
+    pub(super) fn at(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
     pub(super) fn load(&self) -> Result<Token> {
         let kept = self
             .0
@@ -66,17 +71,20 @@ impl TokenFile {
         Ok(token)
     }
 
-    pub(super) fn save(&self, token: &Token) {
+    pub(super) fn save(&self, token: &Token) -> bool {
         let Some(path) = &self.0 else {
-            return;
+            return true;
         };
-        if let Err(error) = credentials::write(path, token.text().as_bytes()) {
+        let kept = credentials::write(path, token.text().as_bytes());
+        if let Err(error) = &kept {
+            let cause = error.root_cause().downcast_ref::<std::io::Error>();
             log::warn!(
-                "phone: cannot keep the pairing past this run: {}",
-                error.root_cause()
+                "phone: cannot keep the pairing past this run: {:?}",
+                cause.map(std::io::Error::kind)
             );
             credentials::remove(path);
         }
+        kept.is_ok()
     }
 }
 

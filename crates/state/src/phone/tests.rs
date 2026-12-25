@@ -17,14 +17,15 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::server::{Event, Limits, Place, Server};
 use super::token::{Token, TokenFile};
-use super::wire::{Can, Command, Moment, Shown};
+use super::wire::{Browse, Can, Command, Moment, Shown};
 use super::{
-    LOOK_AFTER_TROUBLE, LOOK_AGAIN, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
-    covers::Picture,
+    LOOK_AFTER_TROUBLE, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
+    covers::Picture, newest,
 };
 use crate::playback::tests::Deck;
 use crate::{
-    Cover, Io, Library, Listening, Network, Origin, PlaybackState, Reconnected, Session, Shelf,
+    Cover, Io, Library, Listening, Network, Origin, PlaybackState, QueuePosition, Reconnected,
+    Session, Shelf, Toasts,
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -441,6 +442,45 @@ fn network(name: &str, home: bool) -> PhoneNetwork {
     }
 }
 
+#[tokio::test]
+async fn a_promised_cover_is_fetched_once_it_is_asked_for() {
+    let desk = Desk::open(Limits::default()).await;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("cover.png");
+    image::RgbImage::new(900, 900).save(&path).unwrap();
+    let source = format!("file://{}", path.display());
+    let key = desk.server.hub.covers().promise(&source).unwrap();
+
+    for _ in 0..2 {
+        let cover = fetch(desk.server.address(), &format!("/cover/{key}")).await;
+        assert!(cover.starts_with("HTTP/1.1 200 OK\r\n"), "{cover:.80}");
+        assert!(cover.contains("Content-Type: image/jpeg\r\n"));
+        std::fs::remove_file(&path).ok();
+    }
+}
+
+#[tokio::test]
+async fn a_cover_nobody_waits_for_any_more_is_dropped() {
+    let desk = Desk::open(Limits::default()).await;
+    let address = desk.server.address();
+    let silent = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let source = format!("http://{}/cover", silent.local_addr().unwrap());
+    let key = desk.server.hub.covers().promise(&source).unwrap();
+
+    let mut phone = TcpStream::connect(address).await.unwrap();
+    phone
+        .write_all(format!("GET /cover/{key} HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let (mut asked, _) = timeout(PATIENCE, silent.accept()).await.unwrap().unwrap();
+    drop(phone);
+    let mut rest = Vec::new();
+    let ended = timeout(PATIENCE, asked.read_to_end(&mut rest)).await;
+    assert!(ended.is_ok(), "the cover is still being fetched");
+}
+
 struct Room<'a> {
     deck: Deck<'a>,
     phone: Entity<Phone>,
@@ -448,7 +488,7 @@ struct Room<'a> {
     library: Entity<Library>,
     shop: Arc<Shop>,
     networks: Arc<Mutex<Vec<PhoneNetwork>>>,
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -520,7 +560,7 @@ impl<'a> Room<'a> {
             library: shelves,
             shop,
             networks: seen,
-            _root: root,
+            root,
             runtime: tokio::runtime::Runtime::new().unwrap(),
         }
     }
@@ -761,8 +801,21 @@ fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
     let (line, _) = room.message(line, "list", |list| list["failed"] == true);
     let line = room.say(line, json!({"type": "open", "id": "mix"}));
     let (line, _) = room.message(line, "list", |list| list["failed"] == true);
-    let line = room.say(line, json!({"type": "play_list", "id": mix}));
+    room.deck.act(|playback, cx| playback.set_shuffle(true, cx));
+    let line = room.say(
+        line,
+        json!({"type": "play_list", "id": mix, "shuffle": false}),
+    );
     let (line, _) = room.state(line, |state| state["track"]["title"] == "Song number0");
+    room.deck
+        .cx
+        .read_entity(&room.deck.playback, |playback, cx| {
+            assert!(!playback.shown_shuffle(cx));
+            let next = playback
+                .shown_queue(cx)
+                .track(QueuePosition::Upcoming(0), cx);
+            assert_eq!(next.unwrap().name, "Song number1");
+        });
 
     let session = room.session.clone();
     session.update(room.deck.cx, |session, cx| session.sign_out(cx));
@@ -813,7 +866,7 @@ fn a_busy_port_is_left_only_until_it_is_free_again(cx: &mut TestAppContext) {
 
     drop(blocker);
     room.until("a phone is counted", |phone| phone.phones() == 1);
-    room.deck.wait(LOOK_AGAIN);
+    room.deck.wait(LOOK_SELDOM);
     std::thread::sleep(Duration::from_millis(50));
     room.deck.wait(Duration::ZERO);
     assert_ne!(room.ask(|phone, _| port(phone)), Some(busy));
@@ -846,5 +899,62 @@ fn the_network_is_read_seldom_until_a_phone_or_the_code_needs_it(cx: &mut TestAp
     known.update(room.deck.cx, |_, cx| cx.emit(Reconnected));
     room.until("a network that is back is noticed", |phone| {
         phone.status() == PhoneStatus::On
+    });
+}
+
+#[test]
+fn only_the_newest_of_waiting_starts_is_carried_out() {
+    let asked = |command| Event::Asked { phone: 1, command };
+    let from = |id: &str| {
+        asked(Command::Browse(Browse::PlayList {
+            id: id.to_owned(),
+            shuffle: false,
+        }))
+    };
+    let left: Vec<Command> = newest(vec![
+        from("a"),
+        asked(Command::Next),
+        asked(Command::Jump("b".to_owned())),
+        asked(Command::Next),
+        from("c"),
+        asked(Command::Volume(0.5)),
+    ])
+    .into_iter()
+    .filter_map(|event| match event {
+        Event::Asked { command, .. } => Some(command),
+        Event::Joined { .. } => None,
+    })
+    .collect();
+    assert_eq!(
+        left,
+        [
+            Command::Next,
+            Command::Next,
+            Command::Browse(Browse::PlayList {
+                id: "c".to_owned(),
+                shuffle: false,
+            }),
+            Command::Volume(0.5),
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_new_token_that_cannot_be_kept_is_told(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let blocked = room.root.path().join("blocked");
+    std::fs::write(&blocked, "").unwrap();
+    room.ask(|phone, cx| {
+        phone.setup.tokens = TokenFile::at(blocked.join("token"));
+        phone.disconnect_all(cx);
+    });
+    let toasts = room.deck.cx.update(Toasts::entity);
+    room.deck.cx.read_entity(&toasts, |toasts, _| {
+        assert!(
+            toasts
+                .shown()
+                .iter()
+                .any(|toast| toast.key == "toast-phone-remote-unsaved")
+        );
     });
 }
