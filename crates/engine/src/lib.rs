@@ -235,6 +235,14 @@ pub fn start<F: Fetch>(
     fetch: F,
     config: PlaybackConfig,
 ) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+    start_on(Stage::device(), fetch, config)
+}
+
+fn start_on<F: Fetch>(
+    stage: Stage,
+    fetch: F,
+    config: PlaybackConfig,
+) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
     let (commands, command_rx) = unbounded_channel();
     let (events, event_rx) = unbounded_channel();
     let spectrum = Spectrum::new();
@@ -251,7 +259,7 @@ pub fn start<F: Fetch>(
                 command_rx,
                 events,
                 engine_spectrum,
-                Stage::device(),
+                stage,
             )
         });
     if let Err(error) = spawned {
@@ -2216,7 +2224,11 @@ mod tests {
     #[tokio::test]
     async fn a_spoiled_preload_is_fetched_again_on_load() {
         let fetch = Clips::default();
-        let (player, _events) = start(fetch.clone(), config());
+        let stage = Stage {
+            open: Box::new(|cue, _, _| Ok(Paced::bench(cue, 44_100).0)),
+            ..Stage::device()
+        };
+        let (player, _events) = start_on(stage, fetch.clone(), config());
         let (one, two) = (TrackId::from("one"), TrackId::from("two"));
         player.load_paused_at(&one, Duration::ZERO).unwrap();
         player.preload(&two, false).unwrap();
