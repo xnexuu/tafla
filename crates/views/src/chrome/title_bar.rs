@@ -36,6 +36,7 @@ use state::{
     AppSettings, Item, ProviderInfo, Session, Shelf, SideTab, Slot, Sonora, Source, Variant,
 };
 
+const ACCOUNT: &str = "account";
 const SPOTIFY_ACCOUNT: &str = "https://www.spotify.com/account/overview/";
 const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
 /// The rule between the current screen's controls and the account and sidebar segment.
@@ -538,7 +539,11 @@ impl TitleBar {
         let session = Sonora::global(cx).session.clone();
         let mut infos: Vec<ProviderInfo> = Vec::new();
         let mut offline = None;
-        for source in session.read(cx).sources() {
+        let sources: Vec<Source> = match self.popovers.shows(ACCOUNT) {
+            true => session.read(cx).sources().collect(),
+            false => Vec::new(),
+        };
+        for source in sources {
             match source {
                 Source::Account(info) => infos.push(info),
                 Source::Offline { active, .. } => offline = Some(active),
@@ -654,7 +659,7 @@ impl TitleBar {
             });
 
         Self::pane(
-            Picker::icon("account", &self.popovers, "icons/circle-user-round.svg")
+            Picker::icon(ACCOUNT, &self.popovers, "icons/circle-user-round.svg")
                 .tooltip("tool-account")
                 .name(t!("tool-account"))
                 .fit()
@@ -910,7 +915,9 @@ impl TitleBar {
 
 impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.keep_provider_menus(cx);
+        if self.popovers.shows(ACCOUNT) {
+            self.keep_provider_menus(cx);
+        }
         panels::animate(window, cx);
         if self.options.floating {
             return self.floating(window, cx);
