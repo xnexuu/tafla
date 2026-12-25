@@ -341,7 +341,10 @@ impl Playback {
             .update(cx, |session, cx| session.wake_side(slot, cx));
         match status {
             SideStatus::Live if self.raise_side(slot, cx) => Reach::Ready,
-            SideStatus::Waking => Reach::Waking,
+            SideStatus::Waking => {
+                self.sides.entry(slot).drop_player();
+                Reach::Waking
+            }
             SideStatus::Live | SideStatus::Asleep | SideStatus::Failed => {
                 self.bar_side(slot, cx);
                 Reach::Out
@@ -621,7 +624,9 @@ impl Playback {
         if status != SideStatus::Waking {
             return false;
         }
-        self.sides.entry(slot).revived = Some(id.clone());
+        let side = self.sides.entry(slot);
+        side.drop_player();
+        side.revived = Some(id.clone());
         self.unsent = Some(self.position);
         self.await_side(id, cx);
         true
@@ -867,7 +872,7 @@ mod tests {
         }
 
         async fn restore(&self) -> anyhow::Result<Option<ProviderSession>> {
-            Ok(None)
+            std::future::pending().await
         }
 
         async fn sign_in(
@@ -1481,6 +1486,8 @@ mod tests {
         stale(&mut rig);
         rig.says(broken);
         assert_eq!(rig.shows(), (S1.to_owned(), PlaybackState::Loading, 40));
+        rig.deck
+            .act(|playback, _| assert!(playback.sides.player(SLOT).is_none()));
         rig.seat(SideStatus::Live);
         rig.wait(SECOND);
         assert_eq!(rig.loads(), ["side load 1 40"]);
