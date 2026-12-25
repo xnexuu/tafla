@@ -37,7 +37,7 @@ use crate::shared::hero::{HeroMetaStrip, HeroPlayButton, PageHero};
 use crate::shared::list_bar::ListBar;
 use crate::shared::page::Page;
 use crate::shared::pins::Pinned as _;
-use crate::shared::stage::Stage;
+use crate::shared::stage::{PinnedHero, Stage};
 use crate::shared::table_memory::TableMemory;
 use crate::shared::tracks::{
     PlaybackStatus, SONGS_COLUMNS, TrackField, TrackSource, TrackTable as _, Tracks,
@@ -259,6 +259,7 @@ pub struct LibraryView {
     context_menu: Option<(LibraryMenu, Point<Pixels>)>,
     toolbar: Entity<Toolbar>,
     songs_toolbar: Entity<Toolbar>,
+    hero: Entity<PinnedHero>,
     popovers: Popovers,
     sliders: [Sliders; 4],
     me: WeakEntity<Self>,
@@ -429,6 +430,7 @@ impl LibraryView {
         let me = cx.entity();
         let toolbar = Toolbar::searchable(&me, cx);
         let songs_toolbar = Toolbar::docked(&me, "list-search", Self::search_songs, cx);
+        let hero = PinnedHero::new(&me, &songs, cx);
 
         let card_scrollbar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id));
 
@@ -459,6 +461,7 @@ impl LibraryView {
             context_menu: None,
             toolbar,
             songs_toolbar,
+            hero,
             popovers: Popovers::default(),
             sliders: Section::ALL.map(|_| Sliders::default()),
             me: me.downgrade(),
@@ -1329,6 +1332,7 @@ impl Render for LibraryView {
                         page.headed(
                             Stage::backdrop(&self.scrollbar).accent(),
                             self.header(window, cx),
+                            &self.hero,
                             window,
                             cx,
                         )

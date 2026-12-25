@@ -44,7 +44,7 @@ use crate::shared::page::Page;
 use crate::shared::participants::{self, ParticipantsWindow, PeopleLine};
 use crate::shared::shelved::Shelved;
 use crate::shared::shelves::CardRail;
-use crate::shared::stage::Stage;
+use crate::shared::stage::{PinnedHero, Stage};
 use crate::shared::table_memory::TableMemory;
 use crate::shared::tracks::{
     PickPerson, PlaybackStatus, TrackField, TrackSource, TrackTable as _, Tracks, playback_status,
@@ -139,6 +139,7 @@ pub(crate) struct DetailView {
     narrow: bool,
     people: Vec<Arc<Contributor>>,
     toolbar: Entity<Toolbar>,
+    hero: Entity<PinnedHero>,
     popovers: Popovers,
     sliders: Sliders,
     me: WeakEntity<Self>,
@@ -337,6 +338,7 @@ impl DetailView {
             _ => Toolbar::searchable(&me, cx),
         };
 
+        let hero = PinnedHero::new(&me, &table, cx);
         let mut view = Self {
             detail,
             playback,
@@ -355,6 +357,7 @@ impl DetailView {
             narrow: true,
             people: Vec::new(),
             toolbar,
+            hero,
             popovers: Popovers::default(),
             sliders: Sliders::default(),
             me: me.downgrade(),
@@ -1066,7 +1069,7 @@ impl Render for DetailView {
                     .hold()
                     .pt(inset)
                     .pb(inset)
-                    .headed(stage, self.header(window, cx), window, cx)
+                    .headed(stage, self.header(window, cx), &self.hero, window, cx)
                     .child(div().when_some(countdown, |this, pill| {
                         this.flex().px(inset).pb_6().child(pill)
                     }))

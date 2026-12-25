@@ -36,7 +36,7 @@ use crate::shared::page::Page;
 use crate::shared::picks::{Picks, Shape};
 use crate::shared::shelved::Shelved;
 use crate::shared::shelves::{CardRail, PagedHead};
-use crate::shared::stage::Stage;
+use crate::shared::stage::{PinnedHero, Stage};
 use crate::shared::table_memory::TableMemory;
 use crate::shared::tracks::{
     PlaybackStatus, TrackSource, TrackTable as _, Tracks, playback_status,
@@ -102,6 +102,7 @@ pub(crate) struct ArtistView {
     settings: Entity<AppSettings>,
     toolbar: Entity<Toolbar>,
     me: WeakEntity<Self>,
+    hero: Entity<PinnedHero>,
     popovers: Popovers,
     /// Where the releases grid's leading edge landed last frame, in window coordinates, or
     /// none until it has been laid out once. `hold_releases` needs it to tell how deep the
@@ -242,6 +243,7 @@ impl ArtistView {
         // The hero portrait hides while the viewer shows it, until it lands back on it.
         cx.observe(&cover_viewer, |_, _, cx| cx.notify()).detach();
 
+        let hero = PinnedHero::new(&me, &table, cx);
         Self {
             popular: Rc::new(detail.read(cx).tracks().to_vec()),
             claimed: false,
@@ -268,6 +270,7 @@ impl ArtistView {
             settings,
             toolbar,
             me: me.downgrade(),
+            hero,
             popovers: Popovers::default(),
             release_lead: Rc::new(Cell::new(None)),
             release_columns: 0,
@@ -1272,7 +1275,7 @@ impl Render for ArtistView {
             .pt(inset)
             .pb(inset)
             .on_scroll(cx.listener(Self::release_scroll))
-            .sticky_header(self.stage(cx), self.header(cx), window, cx)
+            .sticky_header(self.stage(cx), self.header(cx), &self.hero, window, cx)
             .child(div().px(inset).children(heading))
             .when(listed, |page| {
                 page.table(&self.table).children(self.more_popular(cx))

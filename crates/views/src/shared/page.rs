@@ -15,7 +15,7 @@ use ui::{
 
 use crate::chrome::{Chrome, Sides};
 use crate::shared::hero::{FoldHeights, PageHero};
-use crate::shared::stage::{Fold, Stage, StickyHero};
+use crate::shared::stage::{Fold, PinnedHero, Stage, StickyHero};
 
 /// The width of the border around a framed table, which starts its rows this much lower than
 /// the box the page measures the scroll from.
@@ -88,6 +88,7 @@ struct Frame {
 /// A hero the page pins over its top, and the heights it folds between.
 struct Sticky {
     hero: PageHero,
+    pinned: Entity<PinnedHero>,
     /// How far below the page's top padding the hero's cover stands at rest.
     rise: Pixels,
     heights: FoldHeights,
@@ -156,6 +157,7 @@ impl Page {
         mut self,
         stage: Stage,
         hero: PageHero,
+        pinned: &Entity<PinnedHero>,
         window: &Window,
         cx: &App,
     ) -> Self {
@@ -165,6 +167,7 @@ impl Page {
             .push(Part::Stage(stage.room(heights.rest).into_any_element()));
         self.sticky = Some(Sticky {
             hero,
+            pinned: pinned.clone(),
             rise,
             heights,
         });
@@ -175,6 +178,7 @@ impl Page {
         mut self,
         stage: Stage,
         hero: PageHero,
+        pinned: &Entity<PinnedHero>,
         window: &Window,
         cx: &App,
     ) -> Self {
@@ -183,7 +187,7 @@ impl Page {
                 self.beside = Some(hero);
                 self
             }
-            false => self.sticky_header(stage, hero, window, cx),
+            false => self.sticky_header(stage, hero, pinned, window, cx),
         }
     }
 
@@ -478,10 +482,18 @@ impl RenderOnce for Page {
         };
         let hero = sticky.zip(fold).map(|(sticky, (fold, above))| {
             let pad = sticky.heights.pad;
-            StickyHero::new(sticky.hero, fold, above, &self.bar, sides, pad)
-                .centred(centred)
-                .below(floats)
-                .into_any_element()
+            StickyHero::new(
+                sticky.hero,
+                sticky.pinned,
+                fold,
+                above,
+                &self.bar,
+                sides,
+                pad,
+            )
+            .centred(centred)
+            .below(floats)
+            .into_any_element()
         });
         let hero = hero.or_else(|| {
             let metrics = cx.theme().metrics;

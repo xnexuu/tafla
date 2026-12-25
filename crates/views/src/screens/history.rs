@@ -12,7 +12,7 @@ use crate::chrome::{Searchable, Tool, Toolbar, Tooled};
 use crate::shared::blend::Joined;
 use crate::shared::hero::{HeroMetaStrip, PageHero};
 use crate::shared::page::Page;
-use crate::shared::stage::Stage;
+use crate::shared::stage::{PinnedHero, Stage};
 use crate::shared::tracks::{HISTORY_COLUMNS, TrackSource, TrackTable as _, Tracks};
 
 struct HistoryTracks(Entity<History>);
@@ -32,6 +32,7 @@ pub(crate) struct HistoryView {
     scrollbar: Entity<Scrollbar>,
     table: Entity<TableState<TrackSource>>,
     toolbar: Entity<Toolbar>,
+    hero: Entity<PinnedHero>,
     clearing: bool,
 }
 
@@ -88,11 +89,13 @@ impl HistoryView {
         .detach();
 
         let toolbar = Toolbar::searchable(&cx.entity(), cx);
+        let hero = PinnedHero::new(&cx.entity(), &table, cx);
         Self {
             history,
             scrollbar,
             table,
             toolbar,
+            hero,
             clearing: false,
         }
     }
@@ -198,6 +201,7 @@ impl Render for HistoryView {
             .headed(
                 Stage::backdrop(&self.scrollbar).accent(),
                 self.header(cx),
+                &self.hero,
                 window,
                 cx,
             )

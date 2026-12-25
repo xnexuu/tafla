@@ -1,7 +1,10 @@
 use std::ops::Range;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Corners, Div, Entity, Pixels, StyleRefinement, Window, div, point};
+use gpui::{
+    AnyElement, App, Context, Corners, Div, Empty, Entity, Pixels, Render, StyleRefinement, Window,
+    div, point,
+};
 use music::features::BannerShape;
 use state::Sonora;
 use ui::{
@@ -265,6 +268,7 @@ impl Fold {
 #[derive(IntoElement)]
 pub(crate) struct StickyHero {
     hero: PageHero,
+    pinned: Entity<PinnedHero>,
     fold: Fold,
     /// The room the hero keeps above its cover at rest, see `FoldHeights::resting`.
     above: Pixels,
@@ -282,6 +286,7 @@ pub(crate) struct StickyHero {
 impl StickyHero {
     pub(crate) fn new(
         hero: PageHero,
+        pinned: Entity<PinnedHero>,
         fold: Fold,
         above: Pixels,
         bar: &Entity<Scrollbar>,
@@ -290,6 +295,7 @@ impl StickyHero {
     ) -> Self {
         Self {
             hero,
+            pinned,
             fold,
             above,
             bar: bar.clone(),
@@ -390,20 +396,100 @@ impl RenderOnce for StickyHero {
                         .when(frost < 1., |this| this.opacity(frost)),
                 )
             })
+            .child(PinnedHero::shown(
+                &self.pinned,
+                self.hero,
+                Pose {
+                    progress: fold.progress,
+                    above: self.above,
+                    left: rest_left + (folded_left - rest_left) * frost,
+                    right: rest_right + (folded_right - rest_right) * frost,
+                },
+                cx,
+            ))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pose {
+    progress: f32,
+    above: Pixels,
+    left: Pixels,
+    right: Pixels,
+}
+
+pub(crate) struct PinnedHero {
+    next: Option<PageHero>,
+    pose: Option<Pose>,
+    fresh: bool,
+}
+
+impl PinnedHero {
+    pub(crate) fn new<V: 'static, T: 'static>(
+        page: &Entity<V>,
+        table: &Entity<T>,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            cx.observe(page, |pinned: &mut Self, _, cx| {
+                pinned.fresh |= !ui::scrolling(cx);
+            })
+            .detach();
+            cx.observe(table, |pinned, _, _| pinned.fresh = true)
+                .detach();
+            Self {
+                next: None,
+                pose: None,
+                fresh: true,
+            }
+        })
+    }
+
+    fn take(&mut self, hero: PageHero, pose: Pose) -> bool {
+        let stale = self.fresh || self.pose != Some(pose);
+        self.next = Some(hero);
+        self.pose = Some(pose);
+        self.fresh = false;
+        stale
+    }
+
+    fn shown(pinned: &Entity<Self>, hero: PageHero, pose: Pose, cx: &mut App) -> AnyElement {
+        let stale = pinned.update(cx, |pinned, _| pinned.take(hero, pose));
+        let drawn = pinned.clone();
+        div()
+            .size_full()
+            .on_children_prepainted(move |_, _, cx| {
+                drawn.update(cx, |pinned, _| pinned.next = None);
+            })
             .child(
-                div()
-                    .relative()
-                    .pl(rest_left + (folded_left - rest_left) * frost)
-                    .pr(rest_right + (folded_right - rest_right) * frost)
-                    .child(self.hero.folded(fold.progress, self.above)),
+                pinned
+                    .clone()
+                    .cached(StyleRefinement::default().size_full())
+                    .stale(stale),
             )
+            .into_any_element()
+    }
+}
+
+impl Render for PinnedHero {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let Some((hero, pose)) = self.next.take().zip(self.pose) else {
+            return Empty.into_any_element();
+        };
+        div()
+            .relative()
+            .w_full()
+            .pl(pose.left)
+            .pr(pose.right)
+            .child(hero.folded(pose.progress, pose.above))
+            .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::px;
+    use gpui::{TestAppContext, px};
 
     const START: Pixels = px(80.);
     const EXPANDED: Pixels = px(164.);
@@ -415,6 +501,32 @@ mod tests {
 
     fn near(a: Pixels, b: Pixels) -> bool {
         (a - b).abs() < px(0.001)
+    }
+
+    #[gpui::test]
+    fn a_pinned_hero_is_built_again_for_its_page_its_table_and_its_fold(cx: &mut TestAppContext) {
+        let (page, table) = (cx.new(|_| ()), cx.new(|_| ()));
+        let pinned = cx.update(|cx| PinnedHero::new(&page, &table, cx));
+        let pose = |progress: f32| Pose {
+            progress,
+            above: px(10.),
+            left: px(20.),
+            right: px(20.),
+        };
+        let stale = |progress: f32, cx: &mut TestAppContext| {
+            let hero = PageHero::new("hero", "Songs");
+            pinned.update(cx, |pinned, _| pinned.take(hero, pose(progress)))
+        };
+
+        assert!(stale(1., cx));
+        assert!(!stale(1., cx));
+        assert!(stale(0.5, cx));
+        assert!(!stale(0.5, cx));
+        for shown in [&page, &table] {
+            shown.update(cx, |_, cx| cx.notify());
+            assert!(stale(0.5, cx));
+            assert!(!stale(0.5, cx));
+        }
     }
 
     #[test]
