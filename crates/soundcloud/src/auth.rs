@@ -129,6 +129,8 @@ pub(crate) struct Credentials {
     pub cookies: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    #[serde(skip)]
+    pub stored: bool,
 }
 
 impl Credentials {
@@ -263,7 +265,8 @@ impl Account {
 
     pub fn load(&self) -> Option<Credentials> {
         let bytes = std::fs::read(self.path()).ok()?;
-        let credentials: Credentials = serde_json::from_slice(&bytes).ok()?;
+        let mut credentials: Credentials = serde_json::from_slice(&bytes).ok()?;
+        credentials.stored = true;
         credentials.token().is_some().then_some(credentials)
     }
 
