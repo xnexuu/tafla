@@ -562,6 +562,10 @@ impl Player for Remote {
         self.send(Order::Pause);
     }
 
+    fn give_way(&self) {
+        self.send(Order::GiveWay);
+    }
+
     fn stop(&self) {
         self.send(Order::Stop);
     }

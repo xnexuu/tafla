@@ -107,6 +107,7 @@ pub(crate) enum Order {
     Context(Option<Collection>),
     Play,
     Pause,
+    GiveWay,
     Stop,
     Seek(Duration),
     /// From 0 to 100.
@@ -884,6 +885,12 @@ impl Desk {
             Order::Context(within) => self.within = within,
             Order::Play => self.play(),
             Order::Pause => self.pause(),
+            Order::GiveWay if self.want.is_some() => self.pause(),
+            Order::GiveWay => {
+                if self.drift.take().is_some() && self.ready {
+                    self.command(Sent::Other, json!({"command": "pause"}));
+                }
+            }
             Order::Stop => {
                 self.probe = None;
                 self.pause();
@@ -3696,6 +3703,32 @@ mod tests {
                 .any(|command| command["command"] == "pause");
             assert_eq!(paused, expected == Outcome::Ended, "{case}");
         }
+    }
+
+    #[test]
+    fn a_song_soloist_moved_on_to_is_silenced_when_it_gives_way() {
+        let (mut desk, mut received) = playing("current", &["next"], 65_000);
+        report(&mut desk, "next", "playlist");
+        assert_eq!(outcome(&mut received), Outcome::Ended);
+        let pauses = |desk: &mut Desk| {
+            std::mem::take(&mut desk.outbox)
+                .iter()
+                .filter(|command| command["command"] == "pause")
+                .count()
+        };
+        pauses(&mut desk);
+        desk.order(Order::Pause);
+        assert_eq!(pauses(&mut desk), 0);
+        desk.order(Order::GiveWay);
+        assert_eq!(pauses(&mut desk), 1);
+        desk.order(Order::GiveWay);
+        assert_eq!(pauses(&mut desk), 0);
+
+        let (mut desk, _received) = playing("current", &["next"], 30_000);
+        pauses(&mut desk);
+        desk.order(Order::GiveWay);
+        assert_eq!(pauses(&mut desk), 1);
+        assert!(desk.want.as_ref().is_some_and(|want| !want.playing));
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod order;
 pub mod potoken;
 pub mod progress;
 mod redact;
+pub mod side;
 pub mod smart;
 mod song_ref;
 pub use song_ref::{Isrc, SongRef};
@@ -1074,6 +1075,9 @@ pub trait Player: Send + Sync {
     fn repeat(&self, _mode: connect::Repeat) {}
     fn play(&self);
     fn pause(&self);
+    fn give_way(&self) {
+        self.pause();
+    }
     /// Drops the track and everything fetched for it, as stopping a radio station does. Play
     /// does nothing afterwards until another track is loaded.
     fn stop(&self) {
