@@ -68,6 +68,22 @@ side-left-out = { $count ->
     [one] { $count } song from another service was left out
    *[other] { $count } songs from another service were left out
 }
+side-waits-session = { $count ->
+    [one] { $count } song from another service waits until the Session ends
+   *[other] { $count } songs from another service wait until the Session ends
+}
+side-waits-jam = { $count ->
+    [one] { $count } song from another service waits until the Jam ends
+   *[other] { $count } songs from another service wait until the Jam ends
+}
+side-back-session = { $count ->
+    [one] The Session is over. { $count } song from another service is back in the queue
+   *[other] The Session is over. { $count } songs from another service are back in the queue
+}
+side-back-jam = { $count ->
+    [one] The Jam is over. { $count } song from another service is back in the queue
+   *[other] The Jam is over. { $count } songs from another service are back in the queue
+}
 side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue

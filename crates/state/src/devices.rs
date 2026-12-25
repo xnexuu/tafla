@@ -1184,7 +1184,9 @@ impl Devices {
         let mut library_changed = false;
         let mut list_changed = false;
         let mut playlists = HashMap::new();
+        let mut company_changed = false;
         for event in events {
+            company_changed |= matches!(event, Event::Roster(_) | Event::Jam(_));
             match event {
                 Event::Roster(roster) => self.set_roster(roster, cx),
                 Event::Command(command) => self.run(command, cx),
@@ -1260,6 +1262,10 @@ impl Devices {
                     Toasts::show(Outcome::Failed, "toast-jam-failed", cx);
                 }
             }
+        }
+        if company_changed {
+            let playback = self.playback.clone();
+            cx.defer(move |cx| playback.update(cx, |playback, cx| playback.tend_company(cx)));
         }
         if library_changed || list_changed || !playlists.is_empty() {
             self.library.update(cx, |library, cx| {

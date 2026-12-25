@@ -1034,7 +1034,10 @@ impl Playback {
                 };
                 this.rebind(playback, cx);
             }
-            SessionEvent::SignedOut => this.teardown(cx),
+            SessionEvent::SignedOut => {
+                this.sides.forget_waiting();
+                this.teardown(cx)
+            }
             // The online engine gives way to the one that plays downloads, picking the current
             // track up where it was. A provider with none stops streaming altogether.
             SessionEvent::WentOffline => match session.read(cx).playback() {
@@ -1071,6 +1074,7 @@ impl Playback {
         })
         .detach();
         cx.observe(&queue, |this, _, cx| {
+            this.tend_company(cx);
             this.recall_unwanted(cx);
             this.continue_station(cx);
             this.suggest_similar(false, cx);
@@ -4723,6 +4727,7 @@ impl Playback {
         if std::mem::replace(&mut self.in_company, in_company) != in_company {
             self.line_up_again();
             self.keep_pace(self.wanted_pace);
+            self.tend_company(cx);
             cx.notify();
         }
     }
@@ -5260,6 +5265,7 @@ impl Playback {
             }
             return;
         }
+        self.tend_company(cx);
         self.overhear(&event, from);
         if self.service().unwrap_or(Service::Main) != *from || self.sides.awaits() {
             return;

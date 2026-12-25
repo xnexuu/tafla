@@ -70,6 +70,30 @@ side-left-out = { $count ->
     [many] Pominięto { $count } utworów z innego serwisu
    *[other] Pominięto { $count } utworów z innego serwisu
 }
+side-waits-session = { $count ->
+    [one] { $count } utwór z innego serwisu czeka do końca Sesji
+    [few] { $count } utwory z innego serwisu czekają do końca Sesji
+    [many] { $count } utworów z innego serwisu czeka do końca Sesji
+   *[other] { $count } utworów z innego serwisu czeka do końca Sesji
+}
+side-waits-jam = { $count ->
+    [one] { $count } utwór z innego serwisu czeka do końca Jamu
+    [few] { $count } utwory z innego serwisu czekają do końca Jamu
+    [many] { $count } utworów z innego serwisu czeka do końca Jamu
+   *[other] { $count } utworów z innego serwisu czeka do końca Jamu
+}
+side-back-session = { $count ->
+    [one] Sesja się skończyła. { $count } utwór z innego serwisu wrócił do kolejki
+    [few] Sesja się skończyła. { $count } utwory z innego serwisu wróciły do kolejki
+    [many] Sesja się skończyła. { $count } utworów z innego serwisu wróciło do kolejki
+   *[other] Sesja się skończyła. { $count } utworów z innego serwisu wróciło do kolejki
+}
+side-back-jam = { $count ->
+    [one] Jam się skończył. { $count } utwór z innego serwisu wrócił do kolejki
+    [few] Jam się skończył. { $count } utwory z innego serwisu wróciły do kolejki
+    [many] Jam się skończył. { $count } utworów z innego serwisu wróciło do kolejki
+   *[other] Jam się skończył. { $count } utworów z innego serwisu wróciło do kolejki
+}
 side-from = Z { $name }
 side-likes-reading = Wczytywanie polubionych z { $name }…
 side-likes-queued = Polubione z { $name } są już w kolejce

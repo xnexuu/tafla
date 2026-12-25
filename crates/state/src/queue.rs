@@ -18,7 +18,7 @@ pub use view::{QueueView, RemoteQueuePick};
 pub type Resume = logic::queue::Resume<Origin>;
 
 /// A track removed from the queue on its own, and where it sat.
-type Taken = Removed<Origin>;
+pub(crate) type Taken = Removed<Origin>;
 
 /// What an Undo on a queue toast puts back. The toast's handler holds the only strong
 /// reference, so the tracks are let go once the toast is, and taking them empties it.
@@ -216,6 +216,30 @@ impl Queue {
             regain,
             cx,
         );
+        Toasts::post(toast, cx);
+    }
+
+    pub(crate) fn take_sides(&mut self, cx: &mut Context<Self>) -> Vec<Taken> {
+        self.edit(cx, |order| order.take_sides(|_| true))
+    }
+
+    pub(crate) fn return_sides(
+        &mut self,
+        waiting: Vec<Taken>,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let uids: Vec<String> = waiting.iter().map(|taken| taken.uid().to_owned()).collect();
+        self.put_back(waiting, cx);
+        let queue = cx.entity().downgrade();
+        let toast = Toast::new(Outcome::Info, key).count(uids.len());
+        let toast = toast.undo(move |cx| {
+            queue
+                .update(cx, |queue, cx| {
+                    queue.edit(cx, |order| order.drop_upcoming(&uids))
+                })
+                .ok();
+        });
         Toasts::post(toast, cx);
     }
 
