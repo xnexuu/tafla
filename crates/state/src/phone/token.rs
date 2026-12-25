@@ -71,7 +71,10 @@ impl TokenFile {
             return;
         };
         if let Err(error) = credentials::write(path, token.text().as_bytes()) {
-            log::warn!("phone: cannot keep the pairing past this run: {error:#}");
+            log::warn!(
+                "phone: cannot keep the pairing past this run: {}",
+                error.root_cause()
+            );
             credentials::remove(path);
         }
     }

@@ -496,8 +496,8 @@ impl Phone {
                 open.since = Instant::now();
                 self.tell_page(phone, cx);
             }
-            Err(reason) => {
-                log::debug!("phone: cannot load a list: {reason}");
+            Err(_) => {
+                log::debug!("phone: cannot load a list");
                 let (handle, offset) = (open.handle.clone(), open.offset);
                 visitor.open = None;
                 self.books.tell(phone, wire::list_failed(&handle, offset));
