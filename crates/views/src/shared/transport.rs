@@ -7,6 +7,7 @@ use ui::{ActiveTheme as _, Button, IconSwap, Side};
 
 use crate::chrome::NextPeek;
 use crate::shared::ambient;
+use crate::shared::beside::ServiceMark;
 
 pub(crate) const PLAY_SIDE: f32 = 1.25;
 const PLAY_GLYPH: f32 = 0.65;
@@ -23,6 +24,7 @@ pub(crate) struct LikeButton {
     station: bool,
     playback: Entity<Playback>,
     frosted: bool,
+    service: Option<ServiceMark>,
 }
 
 /// The shuffle, previous, play, next and repeat buttons of a player. `big` is only true in
@@ -46,6 +48,7 @@ impl LikeButton {
             station: ListenMode::of(track).live(),
             playback: playback.clone(),
             frosted: false,
+            service: track.and_then(|track| ServiceMark::of(track, cx)),
         }
     }
 
@@ -58,6 +61,9 @@ impl LikeButton {
 
 impl RenderOnce for LikeButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        if let Some(service) = self.service {
+            return service.into_any_element();
+        }
         let theme = *cx.theme();
         let library = Sonora::global(cx).library.clone();
         let playback = self.playback;
@@ -92,6 +98,7 @@ impl RenderOnce for LikeButton {
                     library.update(cx, |library, cx| library.toggle(track, cx));
                 }
             })
+            .into_any_element()
     }
 }
 

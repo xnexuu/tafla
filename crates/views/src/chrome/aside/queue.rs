@@ -28,9 +28,10 @@ use ui::{
 
 use crate::chrome::{Chrome, PlayerBar, section_label};
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside::{self, ServiceMark};
 use crate::shared::effects;
 use crate::shared::menus::ItemMenu;
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::{carried, dropped_sides};
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 
 use super::sheet::FADE;
@@ -324,7 +325,9 @@ impl QueuePanel {
                             addition: Addition::Tracks(this.kept_tracks(cx)),
                             shelf: Shelf::Streaming,
                         };
+                        let left_out = beside::sides(&this.queued_ids(cx).collect::<Vec<_>>());
                         PlaylistEditor::open(edit, window, cx);
+                        beside::tell_left_out(left_out, cx);
                     })),
             )
             .child(
@@ -365,13 +368,16 @@ impl QueuePanel {
     }
 
     fn queue_tracks<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = TrackId> + 'a {
+        self.queued_ids(cx).filter(TrackId::of_main)
+    }
+
+    fn queued_ids<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = TrackId> + 'a {
         let queue = self.queue.read(cx);
         queue
             .current()
             .into_iter()
             .chain(queue.upcoming())
             .filter_map(|track| track.id.clone())
-            .filter(TrackId::of_main)
     }
 
     /// The upcoming occurrence ids in the order the queue lists them.
@@ -533,9 +539,13 @@ impl QueuePanel {
                     });
                 }
                 (Some(_), None) => {}
-                (None, gap) => self.playback.update(cx, |playback, cx| {
-                    playback.enqueue_pins(&dragged.pins(), gap, cx)
-                }),
+                (None, gap) => {
+                    let pins = dragged.pins();
+                    let known = dropped_sides(&pins, cx);
+                    self.playback.update(cx, |playback, cx| {
+                        playback.enqueue_dropped(&pins, &known, gap, cx)
+                    })
+                }
             },
             Dragged::Paths(paths) => self.playback.update(cx, |playback, cx| {
                 playback.enqueue_paths(paths.to_vec(), gap, cx)
@@ -592,7 +602,7 @@ impl QueuePanel {
             QueuePosition::Upcoming(_) => theme.foreground,
         };
         let station = ListenMode::of(Some(&track)).live();
-        let pin = track.pin();
+        let pin = carried(&track);
         let menu_track = track.clone();
         // A queue entry keeps its uid while it moves, so its nodes stay put for screen readers.
         let key = match (uid.as_deref(), position) {
@@ -650,6 +660,9 @@ impl QueuePanel {
         .chosen(look.picked)
         .when(track.explicit, Card::explicit)
         .when(look.recommended, Card::recommended)
+        .when_some(ServiceMark::of(&track, cx), |card, service| {
+            card.mark(service.icon, service.label)
+        })
         .when(station, |card| card.fallback("icons/radio.svg").stops())
         .when(!remote || current || remote_pick.is_some(), |card| {
             card.play(
@@ -1268,7 +1281,7 @@ fn song_pins<'a>(picked: &Picked, tracks: impl Iterator<Item = (&'a Track, &'a s
     }
     tracks
         .filter(|(_, uid)| picked.holds(uid))
-        .filter_map(|(track, _)| track.pin())
+        .filter_map(|(track, _)| carried(track))
         .filter(|pin| pin.kind == PinKind::Song)
         .collect()
 }

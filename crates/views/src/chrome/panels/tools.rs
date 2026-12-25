@@ -17,6 +17,7 @@ use ui::{ActiveTheme as _, Menu, MenuItem};
 use super::shade;
 use crate::chrome::SidebarRight;
 use crate::screens::equalizer::Category;
+use crate::shared::beside::savable;
 use crate::shared::nav::{any_stations, entry_offered};
 use crate::shared::transition;
 
@@ -615,7 +616,7 @@ impl Tool for Like {
         !playback.shown_listen_mode(cx).live()
             && playback
                 .shown_track(cx)
-                .is_some_and(|track| track.id.is_some())
+                .is_some_and(|track| savable(&track))
     }
 
     fn on(&self, cx: &App) -> Option<bool> {

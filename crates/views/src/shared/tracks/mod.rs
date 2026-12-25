@@ -35,7 +35,7 @@ use ui::{
 };
 
 use crate::shared::blend::{Joined, Reach};
-use crate::shared::pins::{Pinned as _, origin_tag};
+use crate::shared::pins::{carried, origin_tag};
 
 pub(crate) use columns::{
     HISTORY_COLUMNS, LIBRARY_COLUMNS, SONGS_COLUMNS, STATION_COLUMNS, TrackField, album_columns,
@@ -720,6 +720,7 @@ impl TrackSource {
     /// the network is gone.
     fn plays_now(&self, track: &Track, cx: &App) -> bool {
         track.playable
+            && !self.playback.read(cx).side_closed(track, cx)
             && self
                 .playback
                 .read(cx)
@@ -1151,7 +1152,13 @@ impl TableSource for TrackSource {
     /// of the toast picking it would raise.
     fn tip(&self, row: usize, cx: &App) -> Option<SharedString> {
         let track = self.provider.tracks(cx).get(row)?;
-        let reason = self.playback.read(cx).unreachable_reason(track, cx)?;
+        let playback = self.playback.read(cx);
+        if playback.side_closed(track, cx) {
+            return playback
+                .sides_refused(std::slice::from_ref(track), cx)
+                .map(|reason| i18n::lookup(reason, None));
+        }
+        let reason = playback.unreachable_reason(track, cx)?;
         let mut args = i18n::FluentArgs::new();
         if let Some(provider) = reason.provider() {
             args.set("name", i18n::Value::value(provider.as_ref()));
@@ -1188,7 +1195,7 @@ impl TableSource for TrackSource {
     fn pin(&self, row: usize, cx: &App) -> Option<Pin> {
         let tracks = self.provider.tracks(cx);
         let track = tracks.get(row)?;
-        Some(track.pin()?.origin(self.origin_tag(track, tracks, cx)))
+        Some(carried(track)?.origin(self.origin_tag(track, tracks, cx)))
     }
 
     fn cell(&self, cell: Cell<TrackField>, cx: &mut App) -> AnyElement {

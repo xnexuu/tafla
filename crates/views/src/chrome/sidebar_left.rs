@@ -18,11 +18,12 @@ use input::TogglePowerbar;
 use music::{ItemId, Shape, Track};
 use router::{Destination, Navigation, NavigationEvent, navigate};
 use state::{
-    Addition, AppSettings, Item, Leaving, Library, Origin, PinSort, Pins, Playback, Shelf, Slot,
-    Sonora, Variant,
+    Addition, AppSettings, Item, Leaving, Library, Origin, Outcome, PinSort, Pins, Playback, Shelf,
+    Slot, Sonora, Toasts, Variant,
 };
 
 use crate::chrome::panels;
+use crate::shared::beside;
 use crate::shared::cards::track_status;
 use crate::shared::menus::{ItemMenu, item_menu};
 use crate::shared::pins::leaving;
@@ -809,7 +810,8 @@ impl SidebarLeft {
                     let into = (drop_into(event.bounds, event.event.position)
                         && this.accepts(dragged, &target, cx))
                     .then(|| target.clone());
-                    let (gap, shelf) = match (&into, dragged.is_group(), entry) {
+                    let gapless = dragged.is_group() || beside::is_side_pin(&dragged.pin);
+                    let (gap, shelf) = match (&into, gapless, entry) {
                         (Some(_), _, _) | (None, true, _) => (None, None),
                         (None, false, Entry::Pinned(_)) => (Some(gap), None),
                         (None, false, Entry::Liked) => (Some(0), None),
@@ -867,10 +869,7 @@ impl SidebarLeft {
         let playlist = state::pinned_item(target);
         let shelf = Shelf::of(&playlist);
         target.kind == PinKind::Playlist
-            && dragged.pins().iter().all(|song| {
-                song.kind == PinKind::Song
-                    && Shelf::of_track(&state::pinned_track(song)) == Some(shelf)
-            })
+            && beside::taken(&dragged.pins(), shelf).is_some()
             && self.library.read(cx).is_editable(&playlist)
     }
 
@@ -1016,7 +1015,7 @@ impl Render for SidebarLeft {
                     event
                         .drag(cx)
                         .mark_taken(event.bounds.contains(&event.event.position));
-                    if this.dropping {
+                    if this.dropping || beside::is_side_pin(&event.drag(cx).pin) {
                         return;
                     }
                     this.dropping = true;
@@ -1028,9 +1027,18 @@ impl Render for SidebarLeft {
                 let shelf = this.shelf_gap.take();
                 this.dropping = false;
                 match (this.drop_into.take(), dragged.is_group()) {
-                    (Some(playlist), true) => this.add_all_into(&playlist, &dragged.pins(), cx),
+                    (Some(playlist), true) => {
+                        let shelf = Shelf::of(&state::pinned_item(&playlist));
+                        if let Some((songs, left_out)) = beside::taken(&dragged.pins(), shelf) {
+                            this.add_all_into(&playlist, &songs, cx);
+                            beside::tell_left_out(left_out, cx);
+                        }
+                    }
                     (Some(playlist), false) => this.add_into(&playlist, &dragged.pin, window, cx),
                     (None, true) => {}
+                    (None, false) if beside::is_side_pin(&dragged.pin) => {
+                        Toasts::show(Outcome::Info, "side-not-pinned", cx);
+                    }
                     (None, false) => {
                         let pin = dragged.pin.clone().origin(None);
                         this.pins.update(cx, |pins, cx| match shelf {

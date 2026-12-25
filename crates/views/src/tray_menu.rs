@@ -15,6 +15,7 @@ use ui::{
 use crate::root::{Root, ui_font};
 use crate::shared::adaptive::Adaptive;
 use crate::shared::ambient::Ambient;
+use crate::shared::beside::has_page;
 use crate::shared::seek;
 use crate::shared::transport::{self, PLAY_SIDE};
 
@@ -182,8 +183,9 @@ impl TrayMenu {
     }
 
     fn lines(&self, cx: &App) -> &'static [&'static [Spot]] {
-        match self.playback.read(cx).has_shown_track(cx) {
-            true => PLAYING,
+        let playback = self.playback.read(cx);
+        match playback.has_shown_track(cx) {
+            true => reachable(playback.shown_track(cx).as_ref()),
             false => QUIET,
         }
     }
@@ -247,7 +249,7 @@ impl TrayMenu {
             true => title.clone(),
             false => format!("{title}, {artists}").into(),
         };
-        let opens = track.id.is_some();
+        let opens = has_page(track);
         div()
             .id("tray-song")
             .role(match opens {
@@ -262,7 +264,7 @@ impl TrayMenu {
             .h(song_height(&metrics))
             .px(metrics.pad)
             .rounded(inner_radius(&metrics))
-            .track_focus(self.handle(Spot::Song))
+            .when(opens, |this| this.track_focus(self.handle(Spot::Song)))
             .focus_visible(|style| style.bg(theme.table_hover))
             .when(opens, |this| {
                 this.cursor_pointer()
@@ -614,6 +616,13 @@ fn calmed(color: Hsla, page: Hsla, theme: &Theme) -> Hsla {
     calm
 }
 
+fn reachable(track: Option<&Track>) -> &'static [&'static [Spot]] {
+    match track.is_some_and(Track::is_side) {
+        true => &PLAYING[1..],
+        false => PLAYING,
+    }
+}
+
 fn walk(lines: &[&[Spot]], from: Option<Spot>, step: Step) -> Option<Spot> {
     let middle = |line: &&[Spot]| line.get(line.len() / 2).copied();
     let first = lines.first()?;
@@ -664,6 +673,20 @@ mod tests {
         assert_eq!(step(Some(Spot::Show), Step::Up), Some(Spot::Play));
         assert_eq!(step(Some(Spot::Quit), Step::Down), Some(Spot::Song));
         assert_eq!(step(Some(Spot::Repeat), Step::Right), None);
+    }
+
+    #[test]
+    fn a_side_song_opens_no_page_so_the_keys_pass_over_it() {
+        let main = Track {
+            id: Some("1".into()),
+            ..Track::default()
+        };
+        assert_eq!(reachable(Some(&main)), PLAYING);
+        assert_eq!(reachable(None), PLAYING);
+        let lines = reachable(Some(&main.into_side("soundcloud")));
+        assert_eq!(walk(lines, None, Step::Down), Some(Spot::Play));
+        assert_eq!(walk(lines, Some(Spot::Quit), Step::Down), Some(Spot::Play));
+        assert!(lines.iter().all(|line| !line.contains(&Spot::Song)));
     }
 
     #[test]

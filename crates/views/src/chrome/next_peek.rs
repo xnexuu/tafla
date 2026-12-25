@@ -18,7 +18,8 @@ use ui::{
 };
 
 use crate::chrome::SidebarRight;
-use crate::shared::pins::Pinned as _;
+use crate::shared::beside::ServiceMark;
+use crate::shared::pins::carried;
 use crate::shared::transport;
 
 const LISTED: usize = 5;
@@ -164,6 +165,7 @@ impl NextPeek {
         let playable = editable || listing.remote_pick(position, cx).is_some();
         let next = index == 0;
         let artists = SharedString::from(track.artists.clone());
+        let service = ServiceMark::of(&track, cx);
         let description = match next {
             true => SharedString::from(format!("{}, {artists}", t!("queue-peek-next"))),
             false => artists.clone(),
@@ -186,6 +188,9 @@ impl NextPeek {
             card.meta(ClippedText::new("artists", artists))
         })
         .when(track.explicit, Card::explicit)
+        .when_some(service, |card, service| {
+            card.mark(service.icon, service.label)
+        })
         .when(listing.recommended(position, cx), Card::recommended)
         .when(next, |card| {
             card.tint(theme.primary)
@@ -220,7 +225,7 @@ impl NextPeek {
                 }),
             )
         })
-        .when_some(track.pin().filter(|_| editable), |card, pin| {
+        .when_some(carried(&track).filter(|_| editable), |card, pin| {
             card.pin_from(pin, Spot::new(PEEK, index).revision(listing.revision(cx)))
         });
 

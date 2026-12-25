@@ -18,6 +18,7 @@ use super::overview::chip;
 use super::words::{hour_span, picked, range, spell};
 use super::{GAP, LEAD, StatisticsView, Tops};
 use crate::shared::album_grid::{CardGrid, CardLayout};
+use crate::shared::beside;
 use crate::shared::cards;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 
@@ -481,7 +482,9 @@ impl StatisticsView {
             .on_click(move |_, _, cx| {
                 let queue = rankings.queue(MIX);
                 rankings.playback.update(cx, |playback, cx| {
-                    let first = queue.iter().position(|track| track.playable);
+                    let first = queue
+                        .iter()
+                        .position(|track| track.playable && !playback.side_closed(track, cx));
                     playback.start(queue, first.unwrap_or_default(), None, cx)
                 });
             })
@@ -516,17 +519,19 @@ impl StatisticsView {
                 .icon("icons/list-plus.svg")
                 .label(t!("statistics-save"))
                 .on_click(move |_, window, cx| {
-                    let ids = rankings
+                    let held: Vec<TrackId> = rankings
                         .queue(MIX)
                         .into_iter()
                         .filter_map(|track| track.id)
-                        .filter(|id| on_shelf(shelf, id))
                         .collect();
+                    let left_out = beside::sides(&held);
+                    let ids = held.into_iter().filter(|id| on_shelf(shelf, id)).collect();
                     let edit = Edit::Create {
                         addition: Addition::Tracks(ids),
                         shelf,
                     };
                     PlaylistEditor::open(edit, window, cx);
+                    beside::tell_left_out(left_out, cx);
                 }),
         )
     }
@@ -558,6 +563,11 @@ fn playable(
         }
     };
     let pressed = start.clone();
+    if playback.read(cx).side_closed(track, cx) {
+        return cards::track_card(id, track, playback, cx)
+            .tint(cx.theme().muted_foreground)
+            .press(move |_, _, cx| pressed(cx));
+    }
     cards::track_card(id, track, playback, cx)
         .play(playing, move |_, _, cx| start(cx))
         .press(move |_, _, cx| pressed(cx))

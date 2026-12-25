@@ -1,6 +1,9 @@
-use music::{Album, Playlist, SavedArtist, Station, Track};
-use state::{Hit, Leaving, Origin, Whence};
+use gpui::App;
+use music::{Album, Playlist, SavedArtist, Station, Track, TrackId};
+use state::{Hit, Leaving, Origin, Sonora, Whence};
 use ui::{DragOrigin, Pin, PinKind};
+
+use crate::shared::beside::is_side_pin;
 
 pub(crate) trait Pinned {
     fn pin(&self) -> Option<Pin>;
@@ -9,16 +12,20 @@ pub(crate) trait Pinned {
 impl Pinned for Track {
     /// A song's pin, or a station's for a radio station.
     fn pin(&self) -> Option<Pin> {
-        let id = self.id.as_ref()?;
-        if id.is_station() {
-            return state::station_pin(self);
-        }
-
-        Some(
-            Pin::new(PinKind::Song, id.to_string(), self.name.clone())
-                .cover(self.cover.as_deref().map(str::to_owned)),
-        )
+        carried(self).filter(|_| !self.is_side())
     }
+}
+
+pub(crate) fn carried(track: &Track) -> Option<Pin> {
+    let id = track.id.as_ref()?;
+    if id.is_station() {
+        return state::station_pin(track);
+    }
+
+    Some(
+        Pin::new(PinKind::Song, id.to_string(), track.name.clone())
+            .cover(track.cover.as_deref().map(str::to_owned)),
+    )
 }
 
 impl Pinned for Album {
@@ -86,6 +93,24 @@ impl Pinned for Hit {
 
         Some(Pin::new(kind, id.to_string(), name).cover(cover))
     }
+}
+
+pub(crate) fn dropped_sides(pins: &[Pin], cx: &App) -> Vec<Track> {
+    let wanted: Vec<TrackId> = pins
+        .iter()
+        .filter(|pin| is_side_pin(pin))
+        .map(state::pinned_track)
+        .collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let history = Sonora::global(cx).history.read(cx);
+    history
+        .tracks()
+        .iter()
+        .filter(|track| track.id.as_ref().is_some_and(|id| wanted.contains(id)))
+        .cloned()
+        .collect()
 }
 
 /// The drag tag for a song picked up from `origin`: what a move takes it out of, the favorites

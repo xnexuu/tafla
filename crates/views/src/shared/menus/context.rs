@@ -24,6 +24,7 @@ use ui::{
     PinKind, Scrollbar, SubmenuState,
 };
 
+use crate::shared::beside::tell_left_out;
 use crate::shared::blend::LOCAL_MARK;
 use crate::shared::confirm::Confirm;
 use crate::shared::copy_text;
@@ -115,6 +116,36 @@ impl Item {
             Self::Track(track) | Self::Friend(_, track) => track.pin(),
             Self::Folder(pin) => Some(pin.clone()),
             Self::Station(station) => station.pin(),
+        }
+    }
+}
+
+struct OwnSongs {
+    own: Vec<Track>,
+    ids: Vec<TrackId>,
+    imported: bool,
+    left_out: usize,
+}
+
+impl OwnSongs {
+    fn of(tracks: &[Track]) -> Self {
+        let own: Vec<Track> = tracks
+            .iter()
+            .filter(|track| !track.is_side())
+            .cloned()
+            .collect();
+        let held: Vec<TrackId> = own.iter().filter_map(|track| track.id.clone()).collect();
+        let imported = !held.is_empty() && held.iter().all(TrackId::is_local);
+        let ids = match imported {
+            true => held,
+            false => held.into_iter().filter(TrackId::of_main).collect(),
+        };
+        let left_out = tracks.len() - own.len();
+        Self {
+            own,
+            ids,
+            imported,
+            left_out,
         }
     }
 }
@@ -281,6 +312,7 @@ impl ItemMenu {
         addition: Addition,
         shelf: Shelf,
         lead: Vec<MenuItem>,
+        left_out: usize,
         cx: &App,
     ) -> Menu {
         let library = Sonora::global(cx).library.clone();
@@ -315,6 +347,7 @@ impl ItemMenu {
                     window,
                     cx,
                 );
+                tell_left_out(left_out, cx);
             });
         if playlists.is_empty() {
             Menu::new("playlist-submenu")
@@ -376,6 +409,7 @@ impl ItemMenu {
                             let library = library.clone();
                             let track_ids = ids.clone();
                             item.on_click(move |_, _, cx| {
+                                tell_left_out(left_out, cx);
                                 if held {
                                     library.update(cx, |library, cx| {
                                         library.remove_tracks_from_playlist(
@@ -434,7 +468,7 @@ impl ItemMenu {
             Route::Local if id.is_local() => Shelf::Local,
             Route::Local | Route::Side(_) => return None,
         };
-        Some(self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), cx))
+        Some(self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), 0, cx))
     }
 
     /// The state of the Copy link submenu, for a menu built outside this one such as an
@@ -457,17 +491,17 @@ impl ItemMenu {
         };
         let count = tracks.len();
         let many = count > 1;
-        let held: Vec<TrackId> = tracks.iter().filter_map(|track| track.id.clone()).collect();
-        let imported = !held.is_empty() && held.iter().all(TrackId::is_local);
-        let ids: Vec<TrackId> = match imported {
-            true => held,
-            false => held.into_iter().filter(TrackId::of_main).collect(),
-        };
+        let OwnSongs {
+            own,
+            ids,
+            imported,
+            left_out,
+        } = OwnSongs::of(tracks);
         let shelf = match imported {
             true => Shelf::Local,
             false => Shelf::Streaming,
         };
-        let shared = track.id.as_ref().is_none_or(|id| id.side().is_none());
+        let shared = !track.is_side();
         let link = track.id.as_ref().filter(|_| !many).and_then(Shelved::track);
         let apple = apple_music_item(MediaKind::Track, link.as_ref(), cx);
         let copy = (!many && shared).then(|| self.track_link_item(track, link, cx));
@@ -595,10 +629,13 @@ impl ItemMenu {
             let ids = ids.clone();
             MenuItem::new(
                 "delete-track-files",
-                t!("menu-delete-track-files", count = count.max(1)),
+                t!("menu-delete-track-files", count = own.len()),
             )
             .icon("icons/trash-2.svg")
-            .on_click(move |_, _, cx| Confirm::delete_track_files(ids.clone(), cx))
+            .on_click(move |_, _, cx| {
+                Confirm::delete_track_files(ids.clone(), cx);
+                tell_left_out(left_out, cx);
+            })
         });
 
         // Internet radio stations are no songs. They reach the queue only by being played, so
@@ -620,11 +657,17 @@ impl ItemMenu {
             false => Some(
                 MenuItem::new(
                     "add-to-playlist",
-                    t!("menu-add-to-playlist", count = count.max(1)),
+                    t!("menu-add-to-playlist", count = own.len()),
                 )
                 .icon("icons/square-plus.svg")
                 .submenu(
-                    self.playlist_rows(Addition::Tracks(ids.clone()), shelf, Vec::new(), cx),
+                    self.playlist_rows(
+                        Addition::Tracks(ids.clone()),
+                        shelf,
+                        Vec::new(),
+                        left_out,
+                        cx,
+                    ),
                     self.playlist_submenu.clone(),
                 ),
             ),
@@ -646,7 +689,7 @@ impl ItemMenu {
                         reposts.update(cx, |reposts, cx| reposts.toggle(&id, cx));
                     })
             });
-        let tiles = track_tiles(tracks, &ids, shelf, imported, pinnable, cx);
+        let tiles = track_tiles((&own, left_out), &ids, shelf, imported, pinnable, cx);
 
         sections(
             item_shell("track-context-menu", tiles)
@@ -687,6 +730,9 @@ fn queue_item(
     let playback = Sonora::global(cx).playback.read(cx);
     if queued.is_empty() || playback.mixes(queued, cx) {
         return item.disabled();
+    }
+    if let Some(reason) = playback.sides_refused(queued, cx) {
+        return item.disabled().tooltip(reason);
     }
     let queued = queued.to_vec();
     item.on_click(move |_, _, cx| {
@@ -920,18 +966,13 @@ fn heart_tile_tipped(saved: bool, tip: &'static str) -> Tile {
 /// The tiles of a track menu. Several tracks are favorited unless every one of them is already,
 /// in which case they are all taken out, and the library and download tiles work the same way.
 fn track_tiles(
-    tracks: &[Track],
+    (tracks, left_out): (&[Track], usize),
     ids: &[TrackId],
     shelf: Shelf,
     imported: bool,
     pin: Option<Pin>,
     cx: &App,
 ) -> Vec<Tile> {
-    let tracks: Vec<Track> = tracks
-        .iter()
-        .filter(|track| track.id.as_ref().is_none_or(|id| id.side().is_none()))
-        .cloned()
-        .collect();
     if tracks.is_empty() {
         return pin.map(|pin| pin_tile(pin, cx)).into_iter().collect();
     }
@@ -961,6 +1002,7 @@ fn track_tiles(
     let heart = heart_tile(saved).when(!favorable.is_empty(), |tile| {
         let library = library.clone();
         tile.on_click(move |_, cx| {
+            tell_left_out(left_out, cx);
             library.update(cx, |library, cx| {
                 if saved {
                     library.save_tracks(favorable.clone(), false, cx);
@@ -984,6 +1026,7 @@ fn track_tiles(
             .when(!held.is_empty(), |tile| {
                 let library = library.clone();
                 tile.on_click(move |_, cx| {
+                    tell_left_out(left_out, cx);
                     library.update(cx, |library, cx| {
                         for track in held.clone() {
                             let there = track
@@ -1000,7 +1043,7 @@ fn track_tiles(
     });
 
     let download = (!ids.is_empty() && !imported)
-        .then(|| track_download_tile(&tracks, ids, cx))
+        .then(|| track_download_tile((tracks, left_out), ids, cx))
         .flatten();
 
     [heart]
@@ -1050,7 +1093,11 @@ fn download_tile(
 /// is on its way, as in once every track is, and as failed when a track failed and none is
 /// left running. Nothing shows for a provider that cannot download, unless something is there
 /// to remove.
-fn track_download_tile(tracks: &[Track], ids: &[TrackId], cx: &App) -> Option<Tile> {
+fn track_download_tile(
+    (tracks, left_out): (&[Track], usize),
+    ids: &[TrackId],
+    cx: &App,
+) -> Option<Tile> {
     // downloads keep the provider's own ids, since nothing else downloads
     let ids: Vec<String> = ids
         .iter()
@@ -1095,11 +1142,15 @@ fn track_download_tile(tracks: &[Track], ids: &[TrackId], cx: &App) -> Option<Ti
         progress,
         done,
         move |cx| {
+            tell_left_out(left_out, cx);
             downloads.update(cx, |downloads, cx| {
                 downloads.download_tracks(tracks.clone(), cx)
             })
         },
-        move |cx| removing.update(cx, |downloads, cx| downloads.remove_tracks(&ids, cx)),
+        move |cx| {
+            tell_left_out(left_out, cx);
+            removing.update(cx, |downloads, cx| downloads.remove_tracks(&ids, cx));
+        },
     ))
 }
 
@@ -1197,6 +1248,7 @@ pub(crate) fn album_menu(
             Addition::Album(album_id.clone()),
             Shelf::of(&album_id),
             Vec::new(),
+            0,
             cx,
         ),
         menus.playlist_submenu.clone(),
@@ -2211,4 +2263,53 @@ fn new_folder_item(shelf: Shelf, parent: Option<ItemId>) -> MenuItem {
 enum Saved {
     Album(Album),
     Playlist(Playlist),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIDE: &str = "side:soundcloud:1";
+
+    fn reach(ids: &[&str]) -> (Vec<String>, usize, bool, usize) {
+        let tracks: Vec<Track> = ids
+            .iter()
+            .map(|id| Track {
+                id: Some((*id).into()),
+                ..Track::default()
+            })
+            .collect();
+        let reach = OwnSongs::of(&tracks);
+        let ids = reach.ids.iter().map(ToString::to_string).collect();
+        (ids, reach.own.len(), reach.imported, reach.left_out)
+    }
+
+    fn named(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_menu_acts_on_no_side_song() {
+        assert_eq!(reach(&[SIDE]), (Vec::new(), 0, false, 1));
+        assert_eq!(
+            reach(&["1", SIDE, "2", SIDE]),
+            (named(&["1", "2"]), 2, false, 2)
+        );
+        let files = ["local:/a.mp3", "local:/b.mp3"];
+        assert_eq!(
+            reach(&[files[0], SIDE, files[1]]),
+            (named(&files), 2, true, 1)
+        );
+    }
+
+    #[test]
+    fn a_selection_without_side_songs_is_reached_as_before() {
+        assert_eq!(reach(&["1", "2"]), (named(&["1", "2"]), 2, false, 0));
+        assert_eq!(
+            reach(&["local:/a.mp3"]),
+            (named(&["local:/a.mp3"]), 1, true, 0)
+        );
+        assert_eq!(reach(&["1", "local:/a.mp3"]), (named(&["1"]), 2, false, 0));
+        assert_eq!(reach(&["station:http://radio"]), (Vec::new(), 1, false, 0));
+    }
 }

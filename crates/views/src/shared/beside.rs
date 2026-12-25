@@ -1,8 +1,87 @@
+use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Entity, SharedString, div};
+use gpui::{AnyElement, App, Entity, SharedString, Window, div};
 use i18n::{FluentArgs, Value as _, t};
-use state::{Search, SideNote};
-use ui::{ActiveTheme as _, Button, Spinner, Vacancy};
+use music::{Track, TrackId};
+use state::{Outcome, Search, Shelf, SideNote, Sonora, Toast, Toasts};
+use ui::{ActiveTheme as _, Badge, Button, Perch, Pin, PinKind, Spinner, Tipped as _, Vacancy};
+
+use crate::shared::marks::ProviderMark;
+
+#[derive(Clone, IntoElement)]
+pub(crate) struct ServiceMark {
+    pub(crate) icon: &'static str,
+    pub(crate) label: SharedString,
+}
+
+impl ServiceMark {
+    pub(crate) fn of(track: &Track, cx: &App) -> Option<Self> {
+        let id = track.id.as_ref()?;
+        let slot = &id.side()?.slot;
+        let session = Sonora::global(cx).session.read(cx);
+        let name = session
+            .provider_for(id)
+            .map_or(&**slot, |provider| provider.name());
+        Some(Self {
+            icon: ProviderMark::of(slot).logo(),
+            label: t!("side-from", name = name),
+        })
+    }
+}
+
+impl RenderOnce for ServiceMark {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        div()
+            .id("song-service")
+            .role(Role::Image)
+            .aria_label(self.label.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(cx.theme().metrics.control_small)
+            .child(Badge::icon(self.icon))
+            .tip_label(self.label, Perch::Above)
+    }
+}
+
+pub(crate) fn savable(track: &Track) -> bool {
+    track
+        .id
+        .as_ref()
+        .is_some_and(|id| !id.is_station() && id.side().is_none())
+}
+
+pub(crate) fn has_page(track: &Track) -> bool {
+    track.id.is_some() && !track.is_side()
+}
+
+pub(crate) fn is_side_pin(pin: &Pin) -> bool {
+    pin.kind == PinKind::Song && state::pinned_track(pin).side().is_some()
+}
+
+pub(crate) fn taken(pins: &[Pin], shelf: Shelf) -> Option<(Vec<Pin>, usize)> {
+    let own: Vec<Pin> = pins
+        .iter()
+        .filter(|pin| !is_side_pin(pin))
+        .cloned()
+        .collect();
+    let fits = |pin: &Pin| {
+        pin.kind == PinKind::Song && Shelf::of_track(&state::pinned_track(pin)) == Some(shelf)
+    };
+    let left_out = pins.len() - own.len();
+    (!own.is_empty() && own.iter().all(fits)).then_some((own, left_out))
+}
+
+pub(crate) fn sides<'a>(ids: impl IntoIterator<Item = &'a TrackId>) -> usize {
+    ids.into_iter().filter(|id| id.side().is_some()).count()
+}
+
+pub(crate) fn tell_left_out(count: usize, cx: &mut App) {
+    if count > 0 {
+        Toasts::post(Toast::new(Outcome::Info, "side-left-out").count(count), cx);
+    }
+}
 
 pub(crate) fn text(note: &SideNote) -> SharedString {
     let mut args = FluentArgs::new();
@@ -36,4 +115,79 @@ pub(crate) fn note(
             .on_click(move |_, _, cx| search.update(cx, |search, cx| search.ask(&query, cx))),
     )
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::menus::Item;
+    use crate::shared::pins::{Pinned as _, carried};
+
+    fn track(id: &str) -> Track {
+        Track {
+            id: Some(id.into()),
+            name: id.to_owned(),
+            playable: true,
+            ..Track::default()
+        }
+    }
+
+    fn drag(ids: &[&str]) -> Vec<Pin> {
+        ids.iter().filter_map(|id| carried(&track(id))).collect()
+    }
+
+    const SIDE: &str = "side:soundcloud:1";
+
+    #[test]
+    fn a_side_song_offers_no_heart_page_or_pin() {
+        for (id, saved, page, pins) in [
+            ("1", true, true, true),
+            ("local:/a.mp3", true, true, true),
+            (SIDE, false, false, false),
+        ] {
+            let track = track(id);
+            assert_eq!(savable(&track), saved, "{id}");
+            assert_eq!(has_page(&track), page, "{id}");
+            assert_eq!(track.pin().is_some(), pins, "{id}");
+            assert_eq!(Item::Track(track).pin().is_some(), pins, "{id}");
+        }
+        assert!(!savable(&track("station:http://radio")));
+        assert!(!savable(&Track::default()));
+        assert!(!has_page(&Track::default()));
+    }
+
+    #[test]
+    fn a_side_song_is_carried_within_the_queue_and_known_on_a_drop() {
+        let pins = drag(&["1", SIDE]);
+        assert_eq!(pins.len(), 2);
+        assert!(!is_side_pin(&pins[0]));
+        assert!(is_side_pin(&pins[1]));
+        assert!(!is_side_pin(&Pin::new(PinKind::Album, SIDE, "Album")));
+    }
+
+    #[test]
+    fn a_playlist_takes_the_main_songs_of_a_mixed_drag() {
+        let ids = |taken: Option<(Vec<Pin>, usize)>| {
+            taken.map(|(pins, left_out)| {
+                let ids: Vec<String> = pins.into_iter().map(|pin| pin.id).collect();
+                (ids, left_out)
+            })
+        };
+        let of = |songs: &[&str], shelf| ids(taken(&drag(songs), shelf));
+        let some = |songs: &[&str], left_out| {
+            Some((songs.iter().map(|id| (*id).to_owned()).collect(), left_out))
+        };
+        assert_eq!(of(&["1", "2"], Shelf::Streaming), some(&["1", "2"], 0));
+        assert_eq!(
+            of(&["1", SIDE, "2"], Shelf::Streaming),
+            some(&["1", "2"], 1)
+        );
+        assert_eq!(of(&[SIDE], Shelf::Streaming), None);
+        assert_eq!(of(&[SIDE], Shelf::Local), None);
+        assert_eq!(of(&["1", "local:/a.mp3"], Shelf::Streaming), None);
+        assert_eq!(
+            of(&["local:/a.mp3", SIDE], Shelf::Local),
+            some(&["local:/a.mp3"], 1)
+        );
+    }
 }
