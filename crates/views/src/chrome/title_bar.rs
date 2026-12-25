@@ -18,20 +18,20 @@ use gpui::{
 use ui::TrafficLightControls;
 use ui::WindowControls;
 use ui::{
-    ActiveTheme as _, Avatar, Badge, Button, Glass as _, Kbd, Menu, MenuItem, Picker, Popovers,
-    Popup, Room, SMALL_INSET, Slots, Spin, SubmenuState, cover_image,
+    ActiveTheme as _, Badge, Button, Glass as _, Kbd, Menu, MenuItem, Picker, Popovers, Popup,
+    Room, SMALL_INSET, Slots, Spin, SubmenuState, cover_image,
 };
 
 use crate::chrome::capsule::{self, Capsule};
 use crate::chrome::downloads::DownloadsButton;
 use crate::chrome::panels::{self, Look};
-use crate::chrome::{Chrome, SidebarRight};
+use crate::chrome::{Chrome, SidebarRight, jam};
 use crate::screens::search::SearchView;
 use crate::shared::cells;
 use crate::shared::marks::ProviderMark;
 use i18n::t;
 use input::{OpenSearch, Refresh, ToggleSidebar};
-use music::Identity;
+use music::{Contributor, Identity};
 use router::{Destination, LibraryTab, Navigation, Screen, SettingsPage, navigate, open_settings};
 use state::{
     AppSettings, Item, ProviderInfo, Session, SessionState, Shelf, SideTab, Slot, Sonora, Source,
@@ -555,12 +555,13 @@ impl TitleBar {
         let side = metrics.title_control - PANE_BORDER * 2.;
         let size = ui::snapped(side - PORTRAIT_RING * 2., window);
         let session = Sonora::global(cx).session.read(cx);
-        let url = portrait(session.state(), session.guest()).map(SharedString::new);
-        let loaded =
-            url.filter(|url| matches!(cover_image(url, size, window, cx), Poll::Ready(Some(_))));
-        let Some(url) = loaded else {
+        let Some(mut person) = person(session.state(), !session.local_only() && !session.guest())
+        else {
             return Picker::icon(ACCOUNT, &self.popovers, ACCOUNT_ICON);
         };
+        person.avatar = person
+            .avatar
+            .filter(|url| matches!(cover_image(url, size, window, cx), Poll::Ready(Some(_))));
         let width = ACCOUNT_GLYPH + SMALL_INSET * 2.;
         let height = metrics.control_small;
         let button = Button::new(SharedString::from(format!("{ACCOUNT}-picker")))
@@ -570,7 +571,7 @@ impl TitleBar {
             .size(side)
             .px_0()
             .rounded(crate::chrome::softened(side / 2., cx))
-            .leading(Avatar::new(Some(url)).size(size));
+            .leading(jam::adder_face(&person, size));
         Picker::face(ACCOUNT, &self.popovers, button)
             .w(width)
             .h(height)
@@ -1187,14 +1188,15 @@ fn traffic_lights_inset(settings: &AppSettings, height: Pixels, zoom: f32) -> Op
     None
 }
 
-fn portrait(state: &SessionState, guest: bool) -> Option<&str> {
+fn person(state: &SessionState, known: bool) -> Option<Contributor> {
     let SessionState::SignedIn(profile) = state else {
         return None;
     };
-    profile
-        .avatar
-        .as_deref()
-        .filter(|url| !guest && !url.is_empty())
+    known.then(|| Contributor {
+        id: profile.id.clone(),
+        name: profile.display_name.clone(),
+        avatar: profile.avatar.clone().filter(|url| !url.is_empty()),
+    })
 }
 
 /// Whether the title bar shows the dev badge. A debug build shows it unless `SONORA_DEV_BADGE=0`
@@ -1414,21 +1416,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_account_button_wears_only_the_active_accounts_picture() {
+    fn the_account_button_shows_the_active_account_and_nobody_else() {
         let signed_in = |avatar: Option<&str>| {
             SessionState::SignedIn(UserProfile {
+                display_name: "xNexuu".to_owned(),
                 avatar: avatar.map(str::to_owned),
                 ..UserProfile::default()
             })
         };
+        let avatar = |state: &SessionState| person(state, true).unwrap().avatar;
 
-        assert_eq!(portrait(&signed_in(Some("first")), false), Some("first"));
-        assert_eq!(portrait(&signed_in(Some("second")), false), Some("second"));
-        assert_eq!(portrait(&signed_in(Some("")), false), None);
-        assert_eq!(portrait(&signed_in(None), false), None);
-        assert_eq!(portrait(&signed_in(Some("guest")), true), None);
-        assert_eq!(portrait(&SessionState::Restoring, false), None);
-        assert_eq!(portrait(&SessionState::SignedOut, false), None);
+        assert_eq!(avatar(&signed_in(Some("first"))).as_deref(), Some("first"));
+        assert_eq!(
+            avatar(&signed_in(Some("second"))).as_deref(),
+            Some("second")
+        );
+        assert_eq!(avatar(&signed_in(Some(""))), None);
+        let plain = person(&signed_in(None), true).unwrap();
+        assert_eq!((plain.name.as_str(), plain.avatar), ("xNexuu", None));
+        assert!(person(&signed_in(Some("guest")), false).is_none());
+        assert!(person(&SessionState::Restoring, true).is_none());
+        assert!(person(&SessionState::SignedOut, true).is_none());
     }
 
     #[test]
