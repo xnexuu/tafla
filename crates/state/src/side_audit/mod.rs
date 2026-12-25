@@ -3,13 +3,16 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use cli::commands::{PlaybackCommand, PlaylistCommand, QueueCommand, Request, Switch};
+use cli::wire::{Failure, Reply};
 use gpui::{App, AppContext as _, Context, Entity, TestAppContext};
 use music::{
-    ArtistRef, ItemId, LyricsHit, LyricsProvider, LyricsQuery, PlaybackEvent, PlaybackFactory,
-    Track, TrackId, UserProfile,
+    ArtistRef, ItemId, LyricsHit, LyricsProvider, LyricsQuery, MediaKind, PlaybackEvent,
+    PlaybackFactory, Track, TrackId, UserProfile,
 };
 use scrobble::{Account, Link, Play, Secret, Service as Submits};
 use storage::{Cache, Database};
+use tokio::sync::oneshot;
 use ui::{Pin, PinKind};
 
 use crate::canvas::TrackCanvas;
@@ -23,12 +26,13 @@ use crate::sheets::Sheets;
 use crate::sponsorblock::SponsorBlock;
 use crate::statistics::{Look, Period};
 use crate::{
-    AiFilter, Comments, Cover, Devices, DiscordBadge, Io, Lyrics, Network, Portraits, Reposts,
-    Scrobbling, Shelf, SideStatus, Statistics,
+    AiFilter, Comments, Control, Cover, Devices, DiscordBadge, Hit, Io, Links, Lyrics, Network,
+    Origin, Playback, Portraits, QueuePlacement, QueuePosition, Repeat, Reposts, Scrobbling, Shelf,
+    SideSet, SideStatus, Statistics,
 };
 use main_service::{MAIN, Main, MainLyrics, Service};
 
-mod main_service;
+pub(crate) mod main_service;
 
 const SLOT: &str = "soundcloud";
 const NATIVE: &str = "9081726354";
@@ -39,6 +43,7 @@ const COVER: &str = "https://i1.sndcdn.com/lantern.jpg";
 const ISRC: &str = "QZSID2600001";
 const LENGTH: Duration = Duration::from_secs(180);
 const MIX: &str = "mix";
+const LIST: &str = "5150515";
 
 type Action = (&'static str, &'static [&'static str], fn(&mut Stage, Track));
 
@@ -250,6 +255,284 @@ const ACTIONS: &[Action] = &[
     ("canvas.want", &["canvas"], |stage, song| {
         stage.act(|stage, cx| stage.canvas.update(cx, |it, cx| it.want(&id(&song), cx)))
     }),
+    ("playback.play", &[], |stage, song| {
+        stage.playback(|it, cx| it.play(&song, cx))
+    }),
+    ("playback.preload", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            let _ = cx;
+            it.preload(&song)
+        })
+    }),
+    ("playback.start", &["report"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.start(vec![song.clone(), song], 1, Some(listed()), cx));
+        stage.settle();
+        stage.plays();
+    }),
+    ("playback.start_from", &[], |stage, song| {
+        stage.playback(|it, cx| it.start_from(song, Duration::from_secs(9), cx))
+    }),
+    ("playback.start_any", &[], |stage, song| {
+        stage.playback(|it, cx| it.start_any(vec![song], Some(listed()), cx))
+    }),
+    ("playback.shuffle_any", &[], |stage, song| {
+        stage.playback(|it, cx| it.shuffle_any(vec![song.clone(), song], Some(listed()), cx))
+    }),
+    ("playback.play_radio", &["track_radio"], |stage, song| {
+        stage.playback(|it, cx| it.play_radio(&song, cx))
+    }),
+    ("playback.enqueue", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.enqueue(song, cx))
+    }),
+    ("playback.play_next", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.play_next(song, cx))
+    }),
+    ("playback.play_last", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.play_last(song, cx))
+    }),
+    ("playback.enqueue_tracks", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            it.enqueue_tracks(
+                vec![song.clone(), song],
+                Some(listed()),
+                QueuePlacement::End,
+                cx,
+            )
+        })
+    }),
+    ("playback.insert_all", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.insert_all(vec![song], 0, Some(listed()), cx))
+    }),
+    ("playback.enqueue_pins", &["track"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.enqueue_pins(&[pin(&song)], None, cx))
+    }),
+    ("playback.enqueue_dropped", &["track"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.enqueue_dropped(&[pin(&song)], &[song], Some(0), cx))
+    }),
+    (
+        "playback.enqueue_collection",
+        &["track_radio"],
+        |stage, song| {
+            stage.playing(&song);
+            stage.playback(|it, cx| {
+                it.enqueue_collection(Origin::radio(&id(&song)), QueuePlacement::End, cx)
+            })
+        },
+    ),
+    ("playback.warm_origin", &["track_radio"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.warm_origin(&Origin::radio(&id(&song)), cx))
+    }),
+    ("playback.play_origin", &["track_radio"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.play_origin(Origin::radio(&id(&song)), cx))
+    }),
+    (
+        "playback.shuffle_origin",
+        &["track_radio"],
+        |stage, song| {
+            stage.playing(&song);
+            stage.playback(|it, cx| it.shuffle_origin(Origin::radio(&id(&song)), cx))
+        },
+    ),
+    ("playback.toggle_origin", &["track_radio"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.toggle_origin(&Origin::radio(&id(&song)), cx))
+    }),
+    ("playback.remove_queued", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            let uid = it.queue_uid(QueuePosition::Upcoming(0), cx).unwrap();
+            it.remove_queued(&uid, cx);
+        })
+    }),
+    ("playback.move_queued", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            let uid = it.queue_uid(QueuePosition::Upcoming(0), cx).unwrap();
+            it.move_queued(&uid, 2, cx);
+        })
+    }),
+    ("playback.play_queue", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            let uid = it.queue_uid(QueuePosition::Upcoming(0), cx).unwrap();
+            it.play_queue(&uid, cx)
+        })
+    }),
+    ("playback.remove_from_queue", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.remove_from_queue(&[id(&song)], cx))
+    }),
+    ("playback.clear_queued", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.clear_queued(cx))
+    }),
+    ("playback.next", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.next(cx))
+    }),
+    ("playback.previous", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.previous(cx))
+    }),
+    ("playback.toggle_radio", &["track_radio"], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            it.toggle_radio(cx);
+            it.toggle_radio(cx)
+        })
+    }),
+    ("playback.set_repeat", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.set_repeat(Repeat::All, cx))
+    }),
+    ("playback.cycle_repeat", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.cycle_repeat(cx))
+    }),
+    ("playback.toggle_repeat", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            it.toggle_repeat(cx);
+            it.set_repeat(Repeat::Off, cx)
+        })
+    }),
+    ("playback.set_shuffle", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.set_shuffle(true, cx))
+    }),
+    ("playback.toggle_shuffle", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.toggle_shuffle(cx))
+    }),
+    ("playback.cycle_shuffle", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            it.cycle_shuffle(cx);
+            it.cycle_shuffle(cx);
+            it.cycle_shuffle(cx)
+        })
+    }),
+    ("playback.pause", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.pause(cx))
+    }),
+    ("playback.resume", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            it.pause(cx);
+            it.resume(cx)
+        })
+    }),
+    ("playback.toggle_play", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.toggle_play(cx))
+    }),
+    ("playback.seek", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.seek(Duration::from_secs(9), cx))
+    }),
+    ("playback.seek_fraction", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.seek_fraction(0.5, cx))
+    }),
+    ("playback.skip", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.skip(true, cx))
+    }),
+    ("playback.set_sleep", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| {
+            it.set_sleep(Some(crate::Sleep::EndOfTrack), cx);
+            it.set_sleep(None, cx)
+        })
+    }),
+    ("playback.set_transition", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.set_transition(crate::TransitionKind::Crossfade, cx))
+    }),
+    ("playback.apply_transition", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.apply_transition(cx))
+    }),
+    ("playback.enqueue_side_likes", &[], |stage, song| {
+        stage.playing(&song);
+        stage.playback(|it, cx| it.enqueue_side_likes(SLOT, cx))
+    }),
+    (
+        "control.answer, like",
+        &["set_track_saved"],
+        |stage, song| {
+            stage.library(|it, cx| it.reload(Shelf::Streaming, cx));
+            stage.settle();
+            stage.playing(&song);
+            stage.asks(Request::Like(Some(Switch::Toggle)));
+        },
+    ),
+    (
+        "control.answer, create a playlist",
+        &["create_playlist"],
+        |stage, song| {
+            stage.asks(Request::Playlists(PlaylistCommand::Create {
+                name: "Road".to_owned(),
+                tracks: vec![id(&song).to_string()],
+                local: false,
+            }));
+        },
+    ),
+    (
+        "control.answer, add to a playlist",
+        &["add_tracks_to_playlist"],
+        |stage, song| {
+            stage.asks(Request::Playlists(PlaylistCommand::AddTracks {
+                id: MIX.to_owned(),
+                tracks: vec![id(&song).to_string()],
+            }));
+        },
+    ),
+    (
+        "control.answer, remove from a playlist",
+        &["playlist_tracks"],
+        |stage, song| {
+            stage.asks(Request::Playlists(PlaylistCommand::RemoveTracks {
+                id: MIX.to_owned(),
+                tracks: vec![id(&song).to_string()],
+            }));
+        },
+    ),
+    ("control.answer, steer", &[], |stage, song| {
+        stage.playing(&song);
+        for command in [
+            PlaybackCommand::Pause,
+            PlaybackCommand::Play,
+            PlaybackCommand::Seek(50),
+            PlaybackCommand::Shuffle(Some(Switch::Toggle)),
+            PlaybackCommand::Next,
+            PlaybackCommand::Previous,
+        ] {
+            stage.asks(Request::Playback(command));
+        }
+        stage.asks(Request::Queue(QueueCommand::Snapshot));
+        stage.asks(Request::Queue(QueueCommand::ClearUpcoming));
+    }),
+    ("links.share", &["server_share"], |stage, song| {
+        let id = id(&song).to_string();
+        stage.act(|stage, cx| {
+            stage
+                .links
+                .update(cx, |it, cx| it.share(MediaKind::Track, id, cx))
+        })
+    }),
 ];
 
 const WATCHED: &[(&str, &str)] = &[
@@ -262,6 +545,13 @@ const WATCHED: &[(&str, &str)] = &[
     ("listening", include_str!("../listening/mod.rs")),
     ("reposts", include_str!("../reposts.rs")),
     ("canvas", include_str!("../canvas.rs")),
+    ("playback", include_str!("../playback.rs")),
+    ("playback", include_str!("../playback/sides.rs")),
+    ("control", include_str!("../control.rs")),
+    ("search", include_str!("../search.rs")),
+    ("links", include_str!("../links.rs")),
+    ("phone", include_str!("../phone/mod.rs")),
+    ("phone", include_str!("../phone/library.rs")),
 ];
 
 const TAKES_NO_SONG: &[&str] = &[
@@ -300,6 +590,39 @@ const TAKES_NO_SONG: &[&str] = &[
     "listening.start",
     "listening.join",
     "listening.save_server",
+    "playback.open_paths",
+    "playback.enqueue_paths",
+    "playback.set_lead_in",
+    "playback.claim_start",
+    "playback.toggle_muted",
+    "playback.set_muted",
+    "playback.set_volume",
+    "playback.slide_volume",
+    "playback.end_volume_slide",
+    "playback.nudge_volume",
+    "playback.measure_storage",
+    "playback.clear_cache",
+    "playback.set_cache_gb",
+    "playback.set_keep_tracks",
+    "playback.set_gapless",
+    "playback.set_crossfade_seconds",
+    "playback.pick_transition",
+    "playback.set_transcode",
+    "playback.set_quality",
+    "playback.set_normalisation",
+    "control.watch",
+    "search.ask",
+    "search.ask_after",
+    "links.open",
+    "links.supersede_copy",
+    "links.prefetch_universal",
+    "links.share_universal",
+    "links.decline_theme",
+    "links.install_theme",
+    "phone.show_code",
+    "phone.set_on",
+    "phone.use_network",
+    "phone.disconnect_all",
 ];
 
 #[derive(Default)]
@@ -369,6 +692,8 @@ struct Stage<'a> {
     reposts: Entity<Reposts>,
     canvas: Entity<TrackCanvas>,
     playback: Entity<crate::Playback>,
+    control: Entity<Control>,
+    links: Entity<Links>,
     _others: (
         Entity<Comments>,
         Entity<SponsorBlock>,
@@ -501,6 +826,16 @@ impl<'a> Stage<'a> {
                 cx,
             )
         });
+        let control = {
+            let (session, playback) = (session.clone(), playback.clone());
+            let library = library.clone();
+            cx.new(|cx| Control::new(session, playback, library, cx))
+        };
+        let links = {
+            let (session, devices) = (session.clone(), devices.clone());
+            let settings = settings.clone();
+            cx.new(|cx| Links::new(session, devices, settings, cx))
+        };
         let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));
         let portraits = cx.new(|cx| Portraits::new(session.clone(), io.clone(), cx));
         let discord = cx.new(|cx| {
@@ -560,6 +895,8 @@ impl<'a> Stage<'a> {
             reposts,
             canvas,
             playback,
+            control,
+            links,
             _others: (comments, sponsorblock, ai_filter, devices),
             _root: root,
         };
@@ -572,6 +909,42 @@ impl<'a> Stage<'a> {
         let cx = self.deck.cx.clone();
         cx.update(|cx| act(self, cx));
         cx.run_until_parked();
+    }
+
+    fn playback(&mut self, act: impl FnOnce(&mut Playback, &mut Context<Playback>)) {
+        self.act(|stage, cx| stage.playback.update(cx, act));
+    }
+
+    fn playing(&mut self, song: &Track) {
+        self.starts(vec![song.clone(), song.clone(), song.clone()]);
+        self.plays();
+    }
+
+    fn asks(&mut self, request: Request) -> Reply {
+        let (reply, mut answer) = oneshot::channel();
+        self.act(|stage, cx| {
+            stage
+                .control
+                .update(cx, |it, cx| it.answer(request, reply, cx))
+        });
+        let mut said = None;
+        self.until(|_| {
+            said = said.take().or_else(|| answer.try_recv().ok());
+            said.is_some()
+        });
+        said.expect("the command line is answered")
+    }
+
+    fn leaves(&mut self) {
+        self.listening(|it, cx| it.leave(cx));
+        self.settle();
+    }
+
+    fn joins(&mut self) {
+        let listening = self.listening.clone();
+        let told = listening.update(self.deck.cx, |it, cx| it.seat(MAIN, cx));
+        self.session_told = Box::new(told);
+        self.settle();
     }
 
     fn library(&mut self, act: impl FnOnce(&mut Library, &mut Context<Library>)) {
@@ -782,6 +1155,10 @@ fn id(track: &Track) -> TrackId {
     track.id.clone().unwrap()
 }
 
+fn listed() -> Origin {
+    Origin::playlist(ItemId::provider(LIST)).named("Lantern list")
+}
+
 fn mix() -> ItemId {
     ItemId::provider(MIX)
 }
@@ -799,6 +1176,7 @@ fn names_the_side_song(text: &str) -> bool {
 #[gpui::test]
 fn nothing_about_a_side_song_reaches_the_main_account(cx: &mut TestAppContext) {
     let mut stage = Stage::new(cx);
+    stage.leaves();
     for (name, _, act) in ACTIONS {
         stage.forget();
         act(&mut stage, side());
@@ -882,8 +1260,11 @@ fn a_session_is_never_told_of_a_side_song(cx: &mut TestAppContext) {
         vec![other("before"), side(), other("after")],
         vec![side(), other("after")],
     ] {
-        stage.shared.clear();
+        stage.leaves();
         stage.starts(songs);
+        stage.plays();
+        stage.shared.clear();
+        stage.joins();
         stage.plays();
         let shared = stage.shared.concat();
         assert!(shared.contains("after"), "{shared}");
@@ -957,6 +1338,7 @@ fn the_plays_of_a_muted_service_stay_out_of_the_linked_ones(cx: &mut TestAppCont
         settings.update(stage.deck.cx, |settings, cx| {
             settings.set_scrobbles(muted, false, cx)
         });
+        stage.leaves();
         stage.starts(vec![side()]);
         stage.plays();
         stage.hears_out();
@@ -990,6 +1372,148 @@ fn the_same_actions_are_heard_for_a_song_of_the_main_account(cx: &mut TestAppCon
         stage.idles();
         assert!(missed.is_empty(), "{name} was not heard as {missed:?}");
     }
+}
+
+#[gpui::test]
+fn a_main_song_never_carries_the_list_a_side_song_came_from(cx: &mut TestAppContext) {
+    type Fill = fn(&mut Playback, &mut Context<Playback>);
+    let fills: [(&str, Fill); 5] = [
+        ("a mixed list", |it, cx| {
+            it.start(vec![side(), other("after")], 0, Some(listed()), cx)
+        }),
+        ("a side list and a song after it", |it, cx| {
+            it.start(vec![side()], 0, Some(listed()), cx);
+            it.enqueue(other("after"), cx);
+        }),
+        ("a side list and a main song last", |it, cx| {
+            it.start(vec![side()], 0, Some(listed()), cx);
+            it.play_last(other("after"), cx);
+        }),
+        ("a mixed list queued", |it, cx| {
+            it.start(vec![side()], 0, None, cx);
+            let songs = vec![side(), other("after")];
+            it.enqueue_tracks(songs, Some(listed()), QueuePlacement::End, cx);
+            let uid = it.queue_uid(QueuePosition::Upcoming(0), cx).unwrap();
+            it.remove_queued(&uid, cx);
+        }),
+        ("a mixed list dropped in", |it, cx| {
+            it.start(vec![side()], 0, None, cx);
+            let songs = vec![other("after"), side()];
+            it.insert_all(songs, 0, Some(listed()), cx);
+        }),
+    ];
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    for (name, fill) in fills {
+        stage.playback(fill);
+        stage.settle();
+        stage.forget();
+        stage.plays();
+        stage.hears_out();
+        stage.says(|id| PlaybackEvent::Ended { id });
+        stage.plays();
+        stage.hears_out();
+        stage.playback(|it, cx| it.pause(cx));
+        stage.says(|id| PlaybackEvent::Paused {
+            id,
+            at: Duration::from_secs(9),
+        });
+        stage.playback(|it, cx| it.resume(cx));
+        stage.plays();
+        let queue = stage.deck.queue();
+        let mut left = (None, None);
+        stage.act(|_, cx| {
+            let queue = queue.read(cx);
+            let playing = queue.current().and_then(|track| track.id.clone());
+            left = (playing, queue.context_origin().cloned());
+        });
+        stage.says(|id| PlaybackEvent::Ended { id });
+        let missed = stage.unheard(&["report_play", "streamed", "publish"]);
+        assert!(missed.is_empty(), "{name}: {missed:?}");
+        let told = stage.told_the_main_account().concat();
+        assert!(!told.contains(LIST), "{name}: {told}");
+        assert!(!names_the_side_song(&told), "{name}: {told}");
+        assert_eq!(left, (Some("after".into()), None), "{name}");
+    }
+}
+
+#[gpui::test]
+fn a_side_list_whose_songs_are_turned_away_leaves_no_origin(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    let queue = stage.deck.queue();
+    stage.playback(|it, cx| it.start(vec![side(), other("after")], 1, Some(listed()), cx));
+    stage.settle();
+    assert_eq!(stage.queued(), ["after"]);
+    stage.act(|_, cx| assert_eq!(queue.read(cx).context_origin(), None));
+    let told = stage.told_the_main_account().concat();
+    assert!(told.contains("after") && !told.contains(LIST), "{told}");
+}
+
+#[gpui::test]
+fn the_command_line_says_no_to_a_side_song(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    stage.playing(&side());
+    let refused = Reply::Failed(Failure::Unsupported);
+    for switch in [
+        None,
+        Some(Switch::On),
+        Some(Switch::Off),
+        Some(Switch::Toggle),
+    ] {
+        assert_eq!(stage.asks(Request::Like(switch)), refused);
+    }
+    let tracks = || vec!["a".to_owned(), id(&side()).to_string()];
+    for command in [
+        PlaylistCommand::Create {
+            name: "Road".to_owned(),
+            tracks: tracks(),
+            local: false,
+        },
+        PlaylistCommand::AddTracks {
+            id: MIX.to_owned(),
+            tracks: tracks(),
+        },
+        PlaylistCommand::RemoveTracks {
+            id: MIX.to_owned(),
+            tracks: tracks(),
+        },
+    ] {
+        assert_eq!(stage.asks(Request::Playlists(command)), refused);
+    }
+    let (session, _) = stage.deck.owners();
+    stage.act(|_, cx| {
+        let session = session.read(cx);
+        let named = |id: Option<&TrackId>| crate::control::provider_of(session, id);
+        assert_eq!(named(Some(&id(&side()))).as_deref(), Some(SLOT));
+        assert_eq!(named(Some(&"a".into())).as_deref(), Some(MAIN));
+        assert_eq!(named(None).as_deref(), Some(MAIN));
+        assert_eq!(
+            named(Some(&"local:/a.mp3".into())).as_deref(),
+            Some("local")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_side_result_is_not_kept_in_the_search_history(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    let (session, _) = stage.deck.owners();
+    let set = SideSet {
+        id: LIST.to_owned(),
+        slot: SLOT.into(),
+        service: "SoundCloud".to_owned(),
+        name: "Lantern list".to_owned(),
+        cover: None,
+        tracks: vec![side()],
+    };
+    stage.act(|_, cx| {
+        let session = session.read(cx);
+        assert_eq!(Hit::Song(Box::new(side())).kept_under(session), None);
+        assert_eq!(Hit::Set(Arc::new(set)).kept_under(session), None);
+        let main = Hit::Song(Box::new(song("a")));
+        assert_eq!(main.kept_under(session), Some(MAIN));
+    });
 }
 
 #[test]

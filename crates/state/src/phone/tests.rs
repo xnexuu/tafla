@@ -24,7 +24,7 @@ use super::{
 };
 use crate::playback::sides::tests::Cloud;
 use crate::playback::tests::{Deck, Maker};
-use crate::side_witness::MainWitness;
+use crate::side_audit::main_service::Main;
 use crate::{
     Cover, Io, Library, Listening, Network, Origin, PlaybackState, QueuePosition, Reconnected,
     Session, Shelf, SideStatus, Toasts,
@@ -909,7 +909,7 @@ fn the_network_is_read_seldom_until_a_phone_or_the_code_needs_it(cx: &mut TestAp
 #[gpui::test]
 fn a_song_of_another_service_plays_from_the_phone_and_tells_nothing_of_it(cx: &mut TestAppContext) {
     let mut room = Room::new(&["one"], cx);
-    let witness = Arc::new(MainWitness::default());
+    let main = Main::new();
     let session = room.session.clone();
     let (_, settings) = room.deck.owners();
     settings.update(room.deck.cx, |settings, cx| {
@@ -925,13 +925,13 @@ fn a_song_of_another_service_plays_from_the_phone_and_tells_nothing_of_it(cx: &m
         jam: Default::default(),
     };
     session.update(room.deck.cx, |session, cx| {
-        session.serve("main", witness.clone(), witness.features());
+        session.serve("main", main.clone(), main.features());
         let profile = UserProfile {
             id: "me".to_owned(),
             display_name: "Me".to_owned(),
             avatar: None,
         };
-        session.sign_in_as(Some(profile), witness.features());
+        session.sign_in_as(Some(profile), main.features());
         session.seat_side(Arc::new(Cloud), SideStatus::Live, Some(Arc::new(maker)), cx);
     });
     room.deck.cx.run_until_parked();
@@ -1039,11 +1039,11 @@ fn a_song_of_another_service_plays_from_the_phone_and_tells_nothing_of_it(cx: &m
             assert!(!text.contains(secret), "{secret} was told in {text}");
         }
     }
-    let asked = witness.heard();
-    assert!(
-        asked.iter().all(|call| call.ends_with("-1")),
-        "only the main songs are asked about: {asked:?}"
-    );
+    for call in main.calls() {
+        for secret in ["Aside", "side:", "987654", "artwork-42"] {
+            assert!(!call.about.contains(secret), "{call:?}");
+        }
+    }
 }
 
 #[test]
