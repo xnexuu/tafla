@@ -84,7 +84,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 Root: HKA; Subkey: "Software\Tafla"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Tafla\Capabilities"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Tafla\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Tafla\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "A native, familiar music streaming client"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Tafla\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "An unofficial music player for your streaming account and local files"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Tafla\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#AppExeName},0"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppName}"; ValueData: "Software\Tafla\Capabilities"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppName}"; Flags: uninsdeletekey

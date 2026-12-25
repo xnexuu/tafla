@@ -1,14 +1,5 @@
 {
-  description = "A native, familiar music streaming client";
-
-  # CI builds the `stable` and `nightly` branches and every push to main for Linux and Apple
-  # silicon macOS and pushes the result here, so the package downloads instead of compiling.
-  nixConfig = {
-    extra-substituters = [ "https://sonora.cachix.org" ];
-    extra-trusted-public-keys = [
-      "sonora.cachix.org-1:qbPeDsvZPbwUWHpQS5Oe0bjz5oHAVscHem+MCzwrc9Q="
-    ];
-  };
+  description = "An unofficial music player for your streaming account and local files";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -47,7 +38,7 @@
       soloistRuntime =
         pkgs:
         lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          SONORA_SOLOIST_LAUNCHER = pkgs.writeShellScript "sonora-soloist" ''
+          SONORA_SOLOIST_LAUNCHER = pkgs.writeShellScript "tafla-soloist" ''
             # Supply client.conf for Soloist's preflight when there are no host overrides.
             if [[ $HOME && ! -v PIPEWIRE_CONFIG_DIR && ! -v PIPEWIRE_CONFIG_PREFIX && ! -v PIPEWIRE_CONFIG_NAME ]]; then
               for config in "''${XDG_CONFIG_HOME:-$HOME/.config}"/pipewire/{client.conf,client.conf.d/*.conf} \
@@ -94,7 +85,10 @@
               "docs/THIRD-PARTY.md"
               "scripts"
               "scripts/install-licenses.sh"
-            ];
+              "packaging"
+            ]
+            || lib.hasPrefix "packaging/linux" relative
+            || lib.hasPrefix "packaging/macos" relative;
         };
 
       # The nightly's version. Only the commit the nightly workflow puts on the `nightly` branch
@@ -157,7 +151,7 @@
               );
 
           alsaPluginDirectory = pkgs.symlinkJoin {
-            name = "sonora-alsa-plugins";
+            name = "tafla-alsa-plugins";
             paths = [
               "${pkgs.pipewire}/lib/alsa-lib"
               "${pkgs.alsa-plugins}/lib/alsa-lib"
@@ -175,8 +169,8 @@
             patchelf \
               --set-interpreter "${pkgs.stdenv.cc.bintools.dynamicLinker}" \
               --add-rpath "${lib.makeLibraryPath (runtimeLibraries ++ [ pkgs.stdenv.cc.cc.lib ])}" \
-              "$out/bin/sonora"
-            wrapProgram "$out/bin/sonora" \
+              "$out/bin/tafla"
+            wrapProgram "$out/bin/tafla" \
               --set ALSA_PLUGIN_DIR ${alsaPluginDirectory} \
               --prefix GIO_EXTRA_MODULES : ${pkgs.glib-networking}/lib/gio/modules \
               --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : ${gstPluginPath} \
@@ -213,7 +207,7 @@
           commonArgs = {
             inherit src;
             inherit cargoVendorDir;
-            pname = "sonora";
+            pname = "tafla";
             version = cargoVersion;
             strictDeps = true;
             doCheck = false;
@@ -269,7 +263,7 @@
 
           # Compiles the checked-out tree. On the `nightly` branch it takes the nightly's version, commit
           # and update channel, which the app reads at compile time.
-          sonora = craneLib.buildPackage (
+          tafla = craneLib.buildPackage (
             commonArgs
             // {
               inherit cargoArtifacts;
@@ -289,45 +283,43 @@
               installPhase = ''
                 runHook preInstall
 
-                install -Dm755 target/release/sonora "$out/bin/sonora"
+                install -Dm755 target/release/tafla "$out/bin/tafla"
                 ${
                   if pkgs.stdenv.hostPlatform.isDarwin then
                     ''
-                      install -Dm755 target/release/sonora "$out/Applications/Sonora.app/Contents/MacOS/sonora"
-                      install -Dm444 "$src/assets/macos/sonora.icns" \
-                        "$out/Applications/Sonora.app/Contents/Resources/sonora.icns"
-                      install -Dm444 "$src/assets/macos/Assets.car" \
-                        "$out/Applications/Sonora.app/Contents/Resources/Assets.car"
+                      install -Dm755 target/release/tafla "$out/Applications/Tafla.app/Contents/MacOS/tafla"
+                      install -Dm444 "$src/packaging/macos/tafla.icns" \
+                        "$out/Applications/Tafla.app/Contents/Resources/tafla.icns"
 
                       sed \
                         "s/@VERSION@/$version/g" \
-                        "$src/assets/macos/Info.plist" \
-                        > "$out/Applications/Sonora.app/Contents/Info.plist"
+                        "$src/packaging/macos/Info.plist" \
+                        > "$out/Applications/Tafla.app/Contents/Info.plist"
 
-                      LICENSE_DIR="$out/Applications/Sonora.app/Contents/Resources"
+                      LICENSE_DIR="$out/Applications/Tafla.app/Contents/Resources"
                     ''
                   else
                     ''
-                      install -Dm444 "$src/assets/linux/sonora.desktop" \
-                        "$out/share/applications/sonora.desktop"
-                      install -Dm444 "$src/assets/linux/sonora.svg" \
-                        "$out/share/icons/hicolor/scalable/apps/sonora.svg"
-                      for icon in "$src"/assets/linux/icons/hicolor/*/apps/sonora.png; do
+                      install -Dm444 "$src/packaging/linux/io.github.xnexuu.tafla.desktop" \
+                        "$out/share/applications/io.github.xnexuu.tafla.desktop"
+                      install -Dm444 "$src/assets/windows/sonora.svg" \
+                        "$out/share/icons/hicolor/scalable/apps/io.github.xnexuu.tafla.svg"
+                      for icon in "$src"/packaging/linux/icons/hicolor/*/apps/io.github.xnexuu.tafla.png; do
                         size="$(basename "$(dirname "$(dirname "$icon")")")"
                         install -Dm444 "$icon" \
-                          "$out/share/icons/hicolor/$size/apps/sonora.png"
+                          "$out/share/icons/hicolor/$size/apps/io.github.xnexuu.tafla.png"
                       done
 
-                      LICENSE_DIR="$out/share/licenses/sonora"
+                      LICENSE_DIR="$out/share/licenses/tafla"
                     ''
                 }
                 bash "$src/scripts/install-licenses.sh" "$LICENSE_DIR"
 
                 ${lib.optionalString (pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
-                  installShellCompletion --cmd sonora \
-                    --bash <("$out/bin/sonora" completions bash) \
-                    --zsh <("$out/bin/sonora" completions zsh) \
-                    --fish <("$out/bin/sonora" completions fish)
+                  installShellCompletion --cmd tafla \
+                    --bash <("$out/bin/tafla" completions bash) \
+                    --zsh <("$out/bin/tafla" completions zsh) \
+                    --fish <("$out/bin/tafla" completions fish)
                 ''}
                 runHook postInstall
               '';
@@ -339,8 +331,8 @@
           );
 
           meta = {
-            description = "A native, familiar music streaming client";
-            mainProgram = "sonora";
+            description = "An unofficial music player for your streaming account and local files";
+            mainProgram = "tafla";
             license = with lib.licenses; [
               gpl3Plus
               ofl
@@ -350,11 +342,9 @@
           };
 
         in
-        # The flake ref picks the channel: `github:sonorahq/sonora/stable` is the latest release,
-        # `github:sonorahq/sonora/nightly` the nightly and `github:sonorahq/sonora` main.
         {
-          inherit sonora;
-          default = sonora;
+          inherit tafla;
+          default = tafla;
         }
       );
 
@@ -460,7 +450,7 @@
       );
 
       overlays.default = final: _prev: {
-        sonora = self.packages.${final.stdenv.hostPlatform.system}.default;
+        tafla = self.packages.${final.stdenv.hostPlatform.system}.default;
       };
 
       homeManagerModules = {
@@ -468,9 +458,9 @@
           { pkgs, lib, ... }:
           {
             imports = [ ./packaging/nix/home-manager.nix ];
-            programs.sonora.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            programs.tafla.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           };
-        sonora = self.homeManagerModules.default;
+        tafla = self.homeManagerModules.default;
       };
 
       homeModules = self.homeManagerModules;
@@ -480,9 +470,9 @@
           { pkgs, lib, ... }:
           {
             imports = [ ./packaging/nix/nixos.nix ];
-            programs.sonora.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            programs.tafla.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.default;
           };
-        sonora = self.nixosModules.default;
+        tafla = self.nixosModules.default;
       };
     };
 }

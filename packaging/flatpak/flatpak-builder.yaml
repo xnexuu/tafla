@@ -1,11 +1,11 @@
-id: io.github.nolight132.sonora
+id: io.github.xnexuu.tafla
 branch: stable
 
 runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
 
-command: sonora
+command: tafla
 finish-args:
   - --socket=wayland # Permission needed to show the window
   - --socket=fallback-x11 # Permission needed to show the window on legacy windowing systems
@@ -38,15 +38,15 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
 
   # MPRIS media controls
-  - --own-name=org.mpris.MediaPlayer2.sonora
+  - --own-name=org.mpris.MediaPlayer2.tafla
 
 modules:
-  - name: sonora
+  - name: tafla
     buildsystem: simple
     build-options:
-      append-path: /run/build/sonora/rust/bin
+      append-path: /run/build/tafla/rust/bin
       env:
-        CARGO_HOME: /run/build/sonora/cargo
+        CARGO_HOME: /run/build/tafla/cargo
         CARGO_NET_OFFLINE: 'true'
     sources:
       # The toolchain rust-toolchain.toml pins, since Flathub's rust-stable extension lags behind
@@ -64,8 +64,8 @@ modules:
 
       # Use source from GitHub:
       #- type: git
-      #  url: https://github.com/sonorahq/sonora.git
-      #  tag: v0.28.0
+      #  url: https://github.com/xnexuu/tafla.git
+      #  tag: v1.14.4
 
       # Use source from this machine:
       - type: dir
@@ -95,16 +95,16 @@ modules:
 
       # Collect info as suggested by: https://v2.tauri.app/distribute/flatpak/
       # Install binary to /app/bin
-      - install -Dm755 "target/release/sonora" /app/bin/sonora
+      - install -Dm755 "target/release/tafla" /app/bin/tafla
 
       # Install desktop icons
-      - for icon in assets/linux/icons/hicolor/*/apps/sonora.png; do install -Dm644 "$icon" "/app/share/icons/hicolor/$(basename "$(dirname "$(dirname "$icon")")")/apps/io.github.nolight132.sonora.png"; done
-      - install -Dm644 assets/linux/sonora.svg /app/share/icons/hicolor/scalable/apps/io.github.nolight132.sonora.svg
+      - for icon in packaging/linux/icons/hicolor/*/apps/io.github.xnexuu.tafla.png; do install -Dm644 "$icon" "/app/share/icons/hicolor/$(basename "$(dirname "$(dirname "$icon")")")/apps/io.github.xnexuu.tafla.png"; done
+      - install -Dm644 assets/windows/sonora.svg /app/share/icons/hicolor/scalable/apps/io.github.xnexuu.tafla.svg
 
       # Install Desktop File and AppData Metainfo
-      - install -d /app/share/applications /app/share/metainfo
-      - sed -e 's/^Icon=sonora$/Icon=io.github.nolight132.sonora/' -e 's/^StartupWMClass=sonora$/StartupWMClass=io.github.nolight132.sonora/' assets/linux/sonora.desktop > /app/share/applications/io.github.nolight132.sonora.desktop
-      - sed -e "s/@VERSION@/$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)/" -e "s/@DATE@/$(date -I)/" packaging/flatpak/io.github.nolight132.sonora.metainfo.xml > /app/share/metainfo/io.github.nolight132.sonora.metainfo.xml
+      - install -Dm644 packaging/linux/io.github.xnexuu.tafla.desktop /app/share/applications/io.github.xnexuu.tafla.desktop
+      - install -d /app/share/metainfo
+      - sed -e "s/@VERSION@/$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)/" -e "s/@DATE@/$(date -I)/" packaging/linux/io.github.xnexuu.tafla.appdata.xml > /app/share/metainfo/io.github.xnexuu.tafla.appdata.xml
 
       # Install licenses
-      - bash scripts/install-licenses.sh /app/share/licenses/io.github.nolight132.sonora
+      - bash scripts/install-licenses.sh /app/share/licenses/io.github.xnexuu.tafla

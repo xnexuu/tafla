@@ -28,11 +28,11 @@ let
   );
   warnings =
     lib.optional (renamed != [ ]) ''
-      programs.sonora.settings uses the key names of the settings.json an older Sonora kept.
+      programs.tafla.settings uses the key names of the settings.json an older Sonora kept.
       They are applied under their new names for now, but rename them in your configuration:
       ${lib.concatMapStringsSep "\n" (from: "  ${from} -> ${moved.${from}}") renamed}''
     ++ lib.optional (dropped != [ ]) ''
-      programs.sonora.settings holds keys settings.toml no longer has, so they are left out:
+      programs.tafla.settings holds keys settings.toml no longer has, so they are left out:
       ${lib.concatStringsSep ", " dropped}'';
 
   without =
@@ -55,22 +55,22 @@ let
     lib.foldl' (acc: from: without (split from) acc) settings renamed
   );
   # A key already spelt the new way wins over its old spelling.
-  generated = toml.generate "sonora-settings.toml" (lib.recursiveUpdate fromOld rest);
+  generated = toml.generate "tafla-settings.toml" (lib.recursiveUpdate fromOld rest);
 
   apply = pkgs.writeShellApplication {
-    name = "sonora-apply-settings";
+    name = "tafla-apply-settings";
     runtimeInputs = [
       pkgs.jq
       pkgs.yj
     ];
     text = ''
       generated=$1
-      dir="''${XDG_CONFIG_HOME:-$HOME/.config}/sonora"
+      dir="''${XDG_CONFIG_HOME:-$HOME/.config}/tafla"
       dest="$dir/settings.toml"
       mkdir -p "$dir"
       if [[ -f "$dest" ]]; then
         if ! current=$(yj -tj < "$dest" | jq -S .); then
-          echo "sonora: $dest is not valid TOML, so the Nix settings were not applied" >&2
+          echo "tafla: $dest is not valid TOML, so the Nix settings were not applied" >&2
           exit 0
         fi
         merged=$(jq -S -s '.[0] * .[1]' <(printf '%s' "$current") <(yj -tj < "$generated"))
@@ -88,7 +88,7 @@ let
   };
   merge = "${lib.getExe apply} ${generated}";
   alsaPluginDir = pkgs.symlinkJoin {
-    name = "sonora-alsa-plugins";
+    name = "tafla-alsa-plugins";
     paths = [
       "${pkgs.pipewire}/lib/alsa-lib"
       "${pkgs.alsa-plugins}/lib/alsa-lib"
@@ -96,12 +96,12 @@ let
   };
   # The wrapper runs under `bash -e`, so a settings merge that fails still lets Sonora start.
   wrapped = pkgs.symlinkJoin {
-    name = "sonora";
+    name = "tafla";
     paths = [ package ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
-      rm -f $out/bin/sonora
-      makeWrapper ${lib.getExe package} $out/bin/sonora \
+      rm -f $out/bin/tafla
+      makeWrapper ${lib.getExe package} $out/bin/tafla \
         ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "--set ALSA_PLUGIN_DIR ${alsaPluginDir}"} \
         ${lib.optionalString (settings != { }) "--run ${lib.escapeShellArg "${merge} || true"}"}
     '';
