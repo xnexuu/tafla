@@ -79,6 +79,7 @@ sidebar-library = Biblioteka
 nav-settings = Ustawienia
 account-view = Zobacz konto
 account-manage = Zarządzaj kontami
+account-all-services = Wszystkie serwisy w jednym
 account-spotify-web = Zarządzaj kontem Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Utwory

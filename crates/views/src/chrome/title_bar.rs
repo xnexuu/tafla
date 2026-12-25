@@ -613,6 +613,17 @@ impl TitleBar {
             .filter(|info| info.spare)
             .map(|info| (info.kind, info.slug))
             .collect();
+        let together = (groups.len() > 1).then(|| {
+            let settings = self.settings.clone();
+            let on = settings.read(cx).all_services();
+            MenuItem::new("account-all-services", t!("account-all-services"))
+                .icon("icons/list-music.svg")
+                .checked(on)
+                .stays_open()
+                .on_click(move |_, _, cx| {
+                    settings.update(cx, |settings, cx| settings.set_all_services(!on, cx));
+                })
+        });
         // A provider with accounts on several servers opens a submenu of them, each under the
         // name that tells it apart, and a way to add another. A sign-in that reaches several
         // accounts or channels lists those. One with a single account switches at once, like
@@ -710,6 +721,7 @@ impl TitleBar {
                 .item(MenuItem::separator("account-view-rule"))
                 .items(services)
                 .item(MenuItem::separator("account-services"))
+                .items(together)
                 .item(
                     MenuItem::new("account-manage", t!("account-manage"))
                         .icon("icons/user-round.svg")
