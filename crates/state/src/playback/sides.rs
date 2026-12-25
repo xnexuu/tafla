@@ -1,18 +1,23 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{App, Context, Task};
-use logic::queue::{Waiting, collected};
-use music::connect::{Command, Repeat};
+use logic::queue::{Order, Waiting, collected};
+use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
 use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId};
 
-use super::{Intent, Origin, Playback, PlaybackEvent, PlaybackState, Start, retire, song_target};
+use super::{
+    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Start, Station, retire, song_target,
+};
 use crate::queue::{CLOSED, Queue};
 use crate::session::sides::SideStatus;
 use crate::side_songs;
-use crate::{Elsewhere, Network, Outcome, QueuePlacement, SessionState, Toast, Toasts};
+use crate::{
+    Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, Toast, Toasts,
+};
 
 pub(super) const WAKE_PATIENCE: Duration = Duration::from_secs(20);
 pub(super) const BARRED: Duration = Duration::from_secs(60);
@@ -114,6 +119,12 @@ pub(super) struct Sides {
     allowed: bool,
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
+}
+
+pub(crate) struct Left {
+    order: Order<Origin>,
+    at: Duration,
+    repeat: Repeat,
 }
 
 impl Sides {
@@ -402,6 +413,125 @@ impl Playback {
                 }
             }
             _ => {}
+        }
+    }
+
+    pub(super) fn called_back(
+        &mut self,
+        event: &BackendEvent,
+        from: &Service,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let BackendEvent::Playing { id: Some(id), at } = event else {
+            return false;
+        };
+        let now = cx.background_executor().now();
+        let settled = self
+            .sides
+            .yielded
+            .is_some_and(|at| now.saturating_duration_since(at) >= COMMAND_GRACE);
+        if *from != Service::Main || !self.on_side() || !settled {
+            return false;
+        }
+        let queue = self.queue.read(cx);
+        let ours = |track: &Track| track.id.as_ref() == Some(id);
+        let last = queue.past().len();
+        let behind = queue
+            .past()
+            .enumerate()
+            .filter(|(_, track)| ours(track))
+            .last()
+            .map(|(index, _)| (last - index, QueuePosition::Past(index)));
+        let ahead = queue
+            .upcoming()
+            .position(ours)
+            .map(|index| (index + 1, QueuePosition::Upcoming(index)));
+        let place = behind
+            .into_iter()
+            .chain(ahead)
+            .min_by_key(|(distance, _)| *distance);
+        log::info!("playback: the main engine was asked to play, leaving the other service");
+        let Some((_, place)) = place else {
+            let state = Snapshot {
+                track: Some(QueuedTrack::new(id.to_string(), false)),
+                position: *at,
+                playing: true,
+                stamp: Some(SystemTime::now()),
+                ..Snapshot::default()
+            };
+            let start = Command::Start(connect::Start {
+                state: Arc::new(state),
+                restart: true,
+                ..connect::Start::default()
+            });
+            self.on_backend_event(BackendEvent::Commanded(start), from, cx);
+            return true;
+        };
+        if let Some(engine) = self.active_engine() {
+            engine.pause();
+        }
+        self.clear_track(cx);
+        self.fetch = None;
+        self.preloaded = None;
+        self.joining = None;
+        self.track = self.queue.update(cx, |queue, cx| queue.select(place, cx));
+        self.sides.loads(Service::Main);
+        self.sides.settled();
+        self.take_over(cx);
+        self.intent = Intent::Play;
+        self.state = PlaybackState::Loading;
+        false
+    }
+
+    pub(crate) fn leaves_sides(&self, cx: &App) -> Option<Left> {
+        let queue = self.queue.read(cx);
+        queue.holds_sides().then(|| Left {
+            order: queue.order(),
+            at: self.live_position(),
+            repeat: self.repeat,
+        })
+    }
+
+    pub(crate) fn offer_back(&self, left: Left, cx: &mut Context<Self>) {
+        let playback = cx.entity().downgrade();
+        let left = RefCell::new(Some(left));
+        let toast = Toast::new(Outcome::Info, "side-queue-replaced").undo(move |cx| {
+            let Some(left) = left.borrow_mut().take() else {
+                return;
+            };
+            playback
+                .update(cx, |playback, cx| playback.go_back(left, cx))
+                .ok();
+        });
+        Toasts::post(toast.lasting(), cx);
+    }
+
+    fn go_back(&mut self, left: Left, cx: &mut Context<Self>) {
+        let plays = self.wants_playing();
+        let was = left.order.current_uid().map(str::to_owned);
+        self.fetch = None;
+        self.leave_station(cx);
+        self.set_repeat(left.repeat, cx);
+        let track = self
+            .queue
+            .update(cx, |queue, cx| queue.go_back(left.order, cx));
+        let queue = self.queue.read(cx);
+        self.station = queue.following().and_then(Station::lasting);
+        let at = match was.as_deref() == queue.current_uid() {
+            true => left.at,
+            false => Duration::ZERO,
+        };
+        let Some(track) = track else {
+            return;
+        };
+        match plays {
+            true => self.load_from(&track, at, Start::Pick, cx),
+            false => {
+                self.clear_track(cx);
+                self.track = Some(track);
+                self.hold(at, cx);
+                self.remember(true, cx);
+            }
         }
     }
 
@@ -1049,11 +1179,10 @@ pub(crate) mod tests {
     use music::link::Linked;
     use music::{
         InputSource, MusicProvider, PromptSink, ProviderSession, SignIn, Transition, Unplayable,
-        UserProfile, connect,
+        UserProfile,
     };
 
     use super::*;
-    use crate::QueuePosition;
     use crate::playback::tests::{Deck, Gains, Maker, Voice};
     use crate::playback::{Refusal, Sleep};
     use crate::transition::TransitionKind;
@@ -2162,6 +2291,42 @@ pub(crate) mod tests {
         rig.deck.cx.run_until_parked();
         assert_eq!(rig.queue(), ["a", "b"]);
         assert_eq!(rig.toasts(), ["toast-queue-removed-tracks"]);
+    }
+
+    #[gpui::test]
+    fn a_late_play_from_the_main_engine_takes_over(cx: &mut TestAppContext) {
+        let plays = |rig: &mut Rig, id: &str| {
+            rig.main_says(BackendEvent::Playing {
+                id: Some(id.into()),
+                at: Duration::from_secs(40),
+            });
+            rig.wait(SECOND);
+        };
+        let mut rig = Rig::new(&["a", S1, "b"], SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck.act(|playback, cx| playback.next(cx));
+        rig.wait(Duration::from_secs(2));
+        rig.side_plays(0);
+        rig.deck.calls();
+        plays(&mut rig, "a");
+        assert_eq!(rig.deck.calls(), ["give way"]);
+        assert_eq!(rig.shows().0, S1);
+
+        rig.wait(COMMAND_GRACE);
+        plays(&mut rig, "a");
+        assert_eq!(rig.deck.calls(), ["side pause"]);
+        assert_eq!(rig.shows(), ("a".to_owned(), PlaybackState::Playing, 40));
+        assert_eq!(rig.queue(), ["a", S1, "b"]);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some(S1.into()));
+        rig.side_plays(0);
+
+        rig.wait(COMMAND_GRACE);
+        rig.deck.calls();
+        plays(&mut rig, "elsewhere");
+        assert_eq!(rig.deck.calls(), ["side pause"]);
+        assert_eq!(rig.shows().1, PlaybackState::Paused);
     }
 
     #[test]

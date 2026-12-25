@@ -346,6 +346,36 @@ impl Queue {
             })
     }
 
+    pub(crate) fn order(&self) -> Order<Origin> {
+        self.order.clone()
+    }
+
+    pub(crate) fn go_back(
+        &mut self,
+        mut earlier: Order<Origin>,
+        cx: &mut Context<Self>,
+    ) -> Option<Track> {
+        let closed: Vec<Arc<str>> = earlier
+            .tracks()
+            .filter(|track| !self.open(track, cx))
+            .filter_map(|track| Some(track.id.as_ref()?.side()?.slot.clone()))
+            .collect();
+        if !closed.is_empty() {
+            Toasts::show(Outcome::Info, CLOSED, cx);
+            earlier.take_sides(|slot| closed.iter().any(|closed| &**closed == slot));
+        }
+        if earlier.current().is_none() && earlier.advance().is_none() {
+            earlier.previous()?;
+        }
+        let shuffle = earlier.shuffle_mode();
+        if self.order.shuffle_mode() != shuffle {
+            self.settings
+                .update(cx, |settings, cx| settings.set_shuffle(shuffle, cx));
+        }
+        self.edit(cx, |order| order.go_back(earlier));
+        self.order.current().cloned()
+    }
+
     pub fn reset(&mut self, cx: &mut Context<Self>) -> Option<Track> {
         self.edit(cx, Order::reset)
     }

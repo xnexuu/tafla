@@ -5271,6 +5271,9 @@ impl Playback {
             return;
         }
         self.tend_company(cx);
+        if self.called_back(&event, from, cx) {
+            return;
+        }
         self.overhear(&event, from);
         if self.service().unwrap_or(Service::Main) != *from || self.sides.awaits() {
             return;

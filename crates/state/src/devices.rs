@@ -1739,6 +1739,7 @@ impl Devices {
                             this.claimed = true;
                             let queue = this.queue.clone();
                             this.here(cx, |playback, cx| {
+                                let left = playback.leaves_sides(cx);
                                 if let Some(shuffle) = state.shuffle {
                                     queue.update(cx, |queue, cx| {
                                         queue.set_shuffle_mode(shuffle, cx);
@@ -1750,6 +1751,9 @@ impl Devices {
                                 playback.start_at(tracks, index, origin, state.live_position(), cx);
                                 if !state.playing {
                                     playback.pause(cx);
+                                }
+                                if let Some(left) = left {
+                                    playback.offer_back(left, cx);
                                 }
                             });
                         }

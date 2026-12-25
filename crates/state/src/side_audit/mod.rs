@@ -694,12 +694,8 @@ struct Stage<'a> {
     playback: Entity<crate::Playback>,
     control: Entity<Control>,
     links: Entity<Links>,
-    _others: (
-        Entity<Comments>,
-        Entity<SponsorBlock>,
-        Entity<AiFilter>,
-        Entity<Devices>,
-    ),
+    devices: Entity<Devices>,
+    _others: (Entity<Comments>, Entity<SponsorBlock>, Entity<AiFilter>),
     _root: tempfile::TempDir,
 }
 
@@ -897,7 +893,8 @@ impl<'a> Stage<'a> {
             playback,
             control,
             links,
-            _others: (comments, sponsorblock, ai_filter, devices),
+            devices,
+            _others: (comments, sponsorblock, ai_filter),
             _root: root,
         };
         stage.settle();
@@ -1514,6 +1511,70 @@ fn a_side_result_is_not_kept_in_the_search_history(cx: &mut TestAppContext) {
         let main = Hit::Song(Box::new(song("a")));
         assert_eq!(main.kept_under(session), Some(MAIN));
     });
+}
+
+fn toast(stage: &mut Stage, key: &str) -> Option<crate::Toast> {
+    let toasts = stage.deck.cx.update(crate::Toasts::entity);
+    stage.deck.cx.read_entity(&toasts, |toasts, _| {
+        let shown = toasts.shown().iter();
+        shown.rev().find(|toast| toast.key == key).cloned()
+    })
+}
+
+fn presses(stage: &mut Stage, key: &str) {
+    let action = toast(stage, key).unwrap().action.unwrap();
+    stage.act(|_, cx| action.run(cx));
+}
+
+#[gpui::test]
+fn a_song_started_from_the_phone_gives_the_mixed_queue_back(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    stage.starts(vec![other("before"), side(), other("after")]);
+    stage.plays();
+    stage.says(|id| PlaybackEvent::Ended { id });
+    stage.plays();
+    stage.deck.wait(Duration::from_secs(6));
+    stage.says(|id| PlaybackEvent::Seeked {
+        id,
+        at: Duration::from_secs(70),
+    });
+    stage.forget();
+    let state = music::connect::Snapshot {
+        track: Some(music::connect::QueuedTrack::new("before".into(), false)),
+        playing: true,
+        ..Default::default()
+    };
+    let start = music::connect::Command::Start(music::connect::Start {
+        state: Arc::new(state),
+        restart: true,
+        ..Default::default()
+    });
+    let commanded = |stage: &mut Stage, start: &music::connect::Command| {
+        let start = start.clone();
+        stage.act(|stage, cx| stage.devices.update(cx, |it, cx| it.run(start, cx)));
+        stage.until(|stage| stage.queued() == ["before"]);
+        assert_eq!(stage.queued(), ["before"]);
+        stage.plays();
+    };
+    commanded(&mut stage, &start);
+    presses(&mut stage, "side-queue-replaced");
+    let song = id(&side()).to_string();
+    assert_eq!(stage.queued(), ["before", &song, "after"]);
+    stage.settle();
+    let loads = stage.deck.calls();
+    let load = format!("side load {NATIVE} 70");
+    assert!(loads.contains(&load), "{loads:?}");
+
+    let (_, settings) = stage.deck.owners();
+    commanded(&mut stage, &start);
+    settings.update(stage.deck.cx, |settings, cx| {
+        settings.set_all_services(false, cx)
+    });
+    stage.settle();
+    presses(&mut stage, "side-queue-replaced");
+    assert_eq!(stage.queued(), ["before", "after"]);
+    assert!(toast(&mut stage, "side-refused-closed").is_some());
 }
 
 #[test]
