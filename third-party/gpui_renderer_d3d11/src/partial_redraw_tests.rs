@@ -1314,6 +1314,16 @@ fn glyphs_are_dropped_while_the_window_rests() -> Result<()> {
         renderer.draw(&scene, opaque)?;
         assert_eq!(presents(renderer)?, shown);
         assert!(renderer.atlas.glyph_bytes() < before / 2);
+
+        renew_glyphs();
+        assert!(renderer.sprite_atlas().take_glyphs_invalidated());
+        text(renderer, &[3, 140, 290], 0);
+        let both = renderer.atlas.glyph_bytes();
+        renderer.release_idle_targets();
+        assert_eq!(renderer.atlas.glyph_bytes(), both);
+        std::thread::sleep(RETIRED_FOR);
+        renderer.release_idle_targets();
+        assert!(renderer.atlas.glyph_bytes() < both);
         Ok(())
     })
 }

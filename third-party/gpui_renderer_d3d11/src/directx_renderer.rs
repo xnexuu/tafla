@@ -1731,7 +1731,9 @@ impl D3D11Renderer {
     /// Frees offscreen targets that no frame has drawn through for `IDLE_RELEASE`. Every frame
     /// checks this itself, so a caller only needs it for a window that has stopped drawing.
     pub fn release_idle_targets(&mut self) {
-        self.release_targets_idle_at(Instant::now());
+        let now = Instant::now();
+        self.release_targets_idle_at(now);
+        self.atlas.drop_retired_glyphs(now);
     }
 
     /// Drops every offscreen target that no frame has drawn through within `IDLE_RELEASE` of
