@@ -3,6 +3,7 @@
 //! The desktop app wraps these types in GPUI entities, and the Android app calls them through
 //! its native library, so both follow the same rules. Nothing here draws, spawns or notifies.
 
+pub mod discography;
 pub mod headphones;
 pub mod live;
 pub mod lyrics;
