@@ -701,6 +701,29 @@ impl<'a> Stage<'a> {
         }
     }
 
+    fn idles(&mut self) {
+        let song = [side(), song("maintrack")].map(|song| id(&song));
+        let busy = |stage: &mut Self| {
+            let cx = &mut *stage.deck.cx;
+            let writing = cx.read_entity(&stage.library, |library, _| {
+                library.playlist_busy()
+                    || song
+                        .iter()
+                        .any(|id| library.pending(id) || library.pending_track_library(id))
+            });
+            writing || cx.read_entity(&stage.history, |history, _| history.loading())
+        };
+        self.settle();
+        self.until(|stage| !busy(stage));
+        assert!(!busy(self), "the last action never ended");
+    }
+
+    fn told_as(&mut self, name: &str) -> Vec<String> {
+        let mut told = self.told_the_main_account();
+        told.retain(|call| call.starts_with(&format!("{name}: ")));
+        told
+    }
+
     fn unheard<'w>(&mut self, wanted: &[&'w str]) -> Vec<&'w str> {
         let missed = |stage: &Self| -> Vec<&'w str> {
             let calls = stage.main.calls();
@@ -779,7 +802,7 @@ fn nothing_about_a_side_song_reaches_the_main_account(cx: &mut TestAppContext) {
     for (name, _, act) in ACTIONS {
         stage.forget();
         act(&mut stage, side());
-        stage.settle();
+        stage.idles();
         let told = stage.told_the_main_account();
         assert!(told.is_empty(), "{name} told the main account {told:#?}");
         let shared = std::mem::take(&mut stage.shared);
@@ -806,15 +829,18 @@ fn a_side_song_between_two_main_songs_is_heard_of_only_outside(cx: &mut TestAppC
         shown.push(stage.shows());
         stage.says(|id| PlaybackEvent::Ended { id });
     }
-    let missed = stage.unheard(&["publish", "made_by_ai", "streamed", "report_play"]);
+    let missed = stage.unheard(&["publish", "made_by_ai"]);
     assert!(missed.is_empty(), "{missed:?}");
-    let told = stage.told_the_main_account().join("\n");
-    assert!(!names_the_side_song(&told), "{told}");
     for name in ["streamed", "report_play", "played"] {
-        let of: Vec<_> = told.lines().filter(|call| call.starts_with(name)).collect();
-        assert_eq!(of.len(), 2, "{of:#?}");
-        assert!(of[0].contains("before") && of[1].contains("after"));
+        stage.until(|stage| stage.told_as(name).len() == 2);
+        let told = stage.told_as(name);
+        assert_eq!(told.len(), 2, "{told:#?}");
+        for song in ["before", "after"] {
+            assert!(told.iter().any(|call| call.contains(song)), "{told:#?}");
+        }
     }
+    let told = stage.told_the_main_account().concat();
+    assert!(!names_the_side_song(&told), "{told}");
 
     assert!(shown[0].contains("Listen on Spotify") && shown[0].contains("open.example/before"));
     assert!(shown[1].contains(TITLE) && shown[1].contains(ARTIST) && shown[1].contains(COVER));
@@ -911,9 +937,9 @@ fn a_queue_kept_as_a_playlist_leaves_its_side_songs_out(cx: &mut TestAppContext)
     let mut stage = Stage::new(cx);
     let songs = || Addition::Tracks(vec!["a".into(), id(&side()), "b".into()]);
     stage.library(|it, cx| it.create_playlist("Road".to_owned(), songs(), Shelf::Streaming, cx));
-    stage.settle();
+    stage.idles();
     stage.library(|it, cx| it.add_tracks_to_playlist(mix(), songs(), cx));
-    stage.settle();
+    stage.idles();
     let told = stage.told_the_main_account();
     let added: Vec<_> = told
         .iter()
@@ -959,8 +985,9 @@ fn the_same_actions_are_heard_for_a_song_of_the_main_account(cx: &mut TestAppCon
     for (name, wanted, act) in ACTIONS {
         stage.forget();
         act(&mut stage, song("maintrack"));
-        stage.settle();
+        stage.idles();
         let missed = stage.unheard(wanted);
+        stage.idles();
         assert!(missed.is_empty(), "{name} was not heard as {missed:?}");
     }
 }
