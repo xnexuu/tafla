@@ -84,6 +84,10 @@ side-back-jam = { $count ->
     [one] The Jam is over. { $count } song from another service is back in the queue
    *[other] The Jam is over. { $count } songs from another service are back in the queue
 }
+side-back = { $count ->
+    [one] { $count } song from another service is back in the queue
+   *[other] { $count } songs from another service are back in the queue
+}
 side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue

@@ -94,6 +94,12 @@ side-back-jam = { $count ->
     [many] Jam się skończył. { $count } utworów z innego serwisu wróciło do kolejki
    *[other] Jam się skończył. { $count } utworów z innego serwisu wróciło do kolejki
 }
+side-back = { $count ->
+    [one] { $count } utwór z innego serwisu wrócił do kolejki
+    [few] { $count } utwory z innego serwisu wróciły do kolejki
+    [many] { $count } utworów z innego serwisu wróciło do kolejki
+   *[other] { $count } utworów z innego serwisu wróciło do kolejki
+}
 side-from = Z { $name }
 side-likes-reading = Wczytywanie polubionych z { $name }…
 side-likes-queued = Polubione z { $name } są już w kolejce

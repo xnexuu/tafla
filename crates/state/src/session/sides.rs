@@ -151,6 +151,12 @@ impl Session {
         self.side_accounts.contains(&slot)
     }
 
+    pub(crate) fn side_gone(&self, slot: &str) -> bool {
+        self.position(slot)
+            .is_some_and(|index| admitted(self.providers[index].kind()))
+            && !self.side_stored(slot)
+    }
+
     pub fn offers_sides(&self) -> bool {
         let main = self.provider_slug().filter(|_| !self.local_only);
         main.is_some_and(|main| self.side_accounts.iter().any(|slot| *slot != main))
@@ -338,6 +344,11 @@ impl Session {
         {
             side.state = SideState::Live(Arc::new(Live::seated(api, live.playback.clone())));
         }
+    }
+
+    pub(crate) fn lose_side(&mut self, slot: &str, cx: &mut Context<Self>) {
+        self.side_accounts.retain(|stored| *stored != slot);
+        self.unseat_side(slot, cx);
     }
 
     pub(crate) fn unseat_side(&mut self, slot: &str, cx: &mut Context<Self>) {

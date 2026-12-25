@@ -1034,10 +1034,7 @@ impl Playback {
                 };
                 this.rebind(playback, cx);
             }
-            SessionEvent::SignedOut => {
-                this.sides.forget_waiting();
-                this.teardown(cx)
-            }
+            SessionEvent::SignedOut => this.teardown(cx),
             // The online engine gives way to the one that plays downloads, picking the current
             // track up where it was. A provider with none stops streaming altogether.
             SessionEvent::WentOffline => match session.read(cx).playback() {
@@ -3751,7 +3748,8 @@ impl Playback {
 
     /// Restores the last session's track and queue from settings, paused where it stopped.
     /// Only when nothing is playing or queued, and only for the provider that saved it. One that
-    /// holds songs of another service is left alone while services do not share the queue.
+    /// holds songs of another service comes back without them while services do not share the
+    /// queue.
     fn adopt(&mut self, cx: &mut Context<Self>) {
         if self.track.is_some() || !self.queue.read(cx).is_empty() {
             return;
@@ -3760,21 +3758,28 @@ impl Playback {
         let Some(slug) = session.playback_slug() else {
             return;
         };
-        let Some(resume) = self
-            .settings
-            .read(cx)
+        let settings = self.settings.read(cx);
+        let Some(resume) = settings
             .resume()
-            .filter(|resume| match resume.read_scope(slug) {
-                Some(holds_sides) => !holds_sides || self.settings.read(cx).all_services(),
-                None => false,
-            })
+            .filter(|resume| resume.read_scope(slug).is_some())
             .cloned()
         else {
             return;
         };
+        let mut resume = match settings.all_services() {
+            true => resume,
+            false => resume.without_sides(slug),
+        };
 
         let at = Duration::from_secs_f32(resume.position.max(0.));
-        let Some(track) = self.queue.update(cx, |queue, cx| queue.revive(resume, cx)) else {
+        let waiting = std::mem::take(&mut resume.waiting);
+        let revived = self.queue.update(cx, |queue, cx| queue.revive(resume, cx));
+        self.take_up_waiting(waiting, cx);
+        let track = revived.or_else(|| match self.queue.read(cx).holds_sides() {
+            true => self.queue.update(cx, |queue, cx| queue.next(cx)),
+            false => None,
+        });
+        let Some(track) = track else {
             return;
         };
         // The saved queue keeps no continuation, but a provider's station needs none to go on.

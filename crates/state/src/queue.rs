@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use gpui::{App, Context, Entity};
-use logic::queue::{Order, Removed};
+use logic::queue::{Order, Removed, Waiting};
 use music::connect::{QueuedTrack, Shuffle};
 use music::{Track, TrackId};
 
@@ -25,6 +26,8 @@ pub(crate) type Taken = Removed<Origin>;
 type Snapshot<T> = Rc<RefCell<Option<T>>>;
 
 pub(crate) type Regain = Rc<dyn Fn(&mut App)>;
+
+pub(crate) const CLOSED: &str = "side-refused-closed";
 
 /// A toast the queue posted with an Undo, and a weak handle on what that Undo puts back.
 struct Reported<T> {
@@ -54,6 +57,7 @@ pub struct Queue {
     order: Order<Origin>,
     /// The toast counting tracks removed one by one while it may still be up.
     removed: Option<Reported<Vec<Taken>>>,
+    waiting: Vec<Taken>,
     session: Entity<Session>,
     settings: Entity<AppSettings>,
 }
@@ -73,7 +77,10 @@ impl Queue {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::SignedOut => this.edit(cx, Order::purge),
+            SessionEvent::SignedOut => {
+                this.forget_waiting(|_| true, cx);
+                this.edit(cx, Order::purge)
+            }
             SessionEvent::LocalChanged => this.refresh_local(cx),
             SessionEvent::SignedIn | SessionEvent::Reconnected | SessionEvent::WentOffline => {}
         })
@@ -84,6 +91,7 @@ impl Queue {
         Self {
             order: Order::new(shuffle),
             removed: None,
+            waiting: Vec::new(),
             session,
             settings,
         }
@@ -117,7 +125,7 @@ impl Queue {
             .session
             .read(cx)
             .playback_slug()
-            .and_then(|slug| self.order.record(slug));
+            .and_then(|slug| self.order.record_with(slug, &self.waiting));
         self.settings
             .update(cx, |settings, cx| settings.set_resume(resume, cx));
     }
@@ -219,20 +227,75 @@ impl Queue {
         Toasts::post(toast, cx);
     }
 
-    pub(crate) fn take_sides(&mut self, cx: &mut Context<Self>) -> Vec<Taken> {
-        self.edit(cx, |order| order.take_sides(|_| true))
+    pub(crate) fn waits(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
-    pub(crate) fn return_sides(
+    pub(crate) fn side_slots(&self) -> Vec<Arc<str>> {
+        let waiting = self.waiting.iter().map(Removed::track);
+        let mut slots: Vec<Arc<str>> = Vec::new();
+        for track in self.order.tracks().chain(waiting) {
+            if let Some(side) = track.id.as_ref().and_then(TrackId::side)
+                && !slots.contains(&side.slot)
+            {
+                slots.push(side.slot.clone());
+            }
+        }
+        slots
+    }
+
+    pub(crate) fn set_aside(&mut self, cx: &mut Context<Self>) -> usize {
+        let taken = self.order.take_sides(|_| true);
+        if taken.is_empty() {
+            return 0;
+        }
+        let ahead = to_come(&taken).count();
+        self.waiting.extend(taken);
+        self.remember(cx);
+        cx.notify();
+        ahead
+    }
+
+    pub(crate) fn wait_again(&mut self, waiting: Vec<Waiting>, cx: &mut Context<Self>) {
+        if !waiting.is_empty() {
+            self.waiting = self.order.wait_again(waiting);
+            self.remember(cx);
+        }
+    }
+
+    pub(crate) fn forget_waiting(
         &mut self,
-        waiting: Vec<Taken>,
-        key: &'static str,
+        leaves: impl Fn(&str) -> bool,
         cx: &mut Context<Self>,
-    ) {
+    ) -> usize {
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|taken| {
+                let side = taken.track().id.as_ref().and_then(TrackId::side);
+                side.is_none_or(|side| leaves(&side.slot))
+            });
+        self.waiting = kept;
+        if !gone.is_empty() {
+            self.remember(cx);
+        }
+        to_come(&gone).count()
+    }
+
+    pub(crate) fn return_sides(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let mut waiting = std::mem::take(&mut self.waiting);
+        if waiting.is_empty() {
+            return;
+        }
+        waiting.retain(|taken| self.open(taken.track(), cx));
+        let ahead = to_come(&waiting).count();
         let uids: Vec<String> = waiting.iter().map(|taken| taken.uid().to_owned()).collect();
         self.put_back(waiting, cx);
+        self.remember(cx);
+        if ahead == 0 {
+            return;
+        }
         let queue = cx.entity().downgrade();
-        let toast = Toast::new(Outcome::Info, key).count(uids.len());
+        let toast = Toast::new(Outcome::Info, key).count(ahead);
         let toast = toast.undo(move |cx| {
             queue
                 .update(cx, |queue, cx| {
@@ -243,14 +306,44 @@ impl Queue {
         Toasts::post(toast, cx);
     }
 
-    pub(crate) fn drop_sides(&mut self, leaves: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
+    pub(crate) fn drop_sides(
+        &mut self,
+        leaves: impl Fn(&str) -> bool,
+        switched_off: bool,
+        cx: &mut Context<Self>,
+    ) {
         let removed = self.edit(cx, |order| order.take_sides(leaves));
-        if removed.is_empty() {
+        let ahead: Vec<&Taken> = to_come(&removed).collect();
+        if ahead.is_empty() {
             return;
         }
-        let snapshot = Rc::new(RefCell::new(Some(removed)));
-        let toast = Self::removal_toast(snapshot, cx);
+        let toast = Self::removed_of(&ahead);
+        let queue = cx.entity().downgrade();
+        let settings = self.settings.clone();
+        let removed = RefCell::new(Some(removed));
+        let toast = toast.undo(move |cx| {
+            let Some(removed) = removed.borrow_mut().take() else {
+                return;
+            };
+            if switched_off {
+                settings.update(cx, |settings, cx| settings.set_all_services(true, cx));
+            }
+            queue
+                .update(cx, |queue, cx| queue.put_back(removed, cx))
+                .ok();
+        });
         Toasts::post(toast, cx);
+    }
+
+    fn open(&self, track: &Track, cx: &App) -> bool {
+        track
+            .id
+            .as_ref()
+            .and_then(TrackId::side)
+            .is_none_or(|side| {
+                self.settings.read(cx).all_services()
+                    && self.session.read(cx).side_stored(&side.slot)
+            })
     }
 
     pub fn reset(&mut self, cx: &mut Context<Self>) -> Option<Track> {
@@ -367,14 +460,22 @@ impl Queue {
     /// The toast for tracks removed one by one, naming one and counting several. Its Undo hands
     /// `snapshot` back to the queue once.
     fn removal_toast(snapshot: Snapshot<Vec<Taken>>, cx: &mut Context<Self>) -> Toast {
-        let toast = match snapshot.borrow().as_deref() {
-            Some([only]) => {
-                Toast::new(Outcome::Plain, "toast-queue-removed-track").name(only.name().to_owned())
-            }
-            removed => Toast::new(Outcome::Plain, "toast-queue-removed-tracks")
-                .count(removed.map_or(0, <[Taken]>::len)),
+        let toast = {
+            let removed = snapshot.borrow();
+            Self::removed_of(&removed.iter().flatten().collect::<Vec<_>>())
         };
         Self::undo_toast(toast, snapshot, None, cx)
+    }
+
+    fn removed_of(removed: &[&Taken]) -> Toast {
+        match removed {
+            [only] => {
+                Toast::new(Outcome::Plain, "toast-queue-removed-track").name(only.name().to_owned())
+            }
+            removed => {
+                Toast::new(Outcome::Plain, "toast-queue-removed-tracks").count(removed.len())
+            }
+        }
     }
 
     /// Builds the same one-shot Undo for clearing a queue and removing individual songs.
@@ -400,8 +501,15 @@ impl Queue {
 
     /// Restores removals newest first, clamping positions to today's queue. Occurrences already
     /// played and recommendations from a replaced batch are not restored.
-    fn put_back(&mut self, removed: Vec<Taken>, cx: &mut Context<Self>) {
-        self.edit(cx, |order| order.put_back(removed));
+    fn put_back(&mut self, mut removed: Vec<Taken>, cx: &mut Context<Self>) {
+        let asked = removed.len();
+        removed.retain(|taken| self.open(taken.track(), cx));
+        if removed.len() < asked {
+            Toasts::show(Outcome::Info, CLOSED, cx);
+        }
+        if !removed.is_empty() {
+            self.edit(cx, |order| order.put_back(removed));
+        }
     }
 
     pub fn next(&mut self, cx: &mut Context<Self>) -> Option<Track> {
@@ -428,4 +536,8 @@ impl Queue {
     pub fn select(&mut self, position: QueuePosition, cx: &mut Context<Self>) -> Option<Track> {
         self.edit(cx, |order| order.select(position))
     }
+}
+
+fn to_come(taken: &[Taken]) -> impl Iterator<Item = &Taken> {
+    taken.iter().filter(|taken| !taken.played())
 }
