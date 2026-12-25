@@ -632,6 +632,13 @@ impl Discord {
     }
 }
 
+#[cfg(test)]
+impl Discord {
+    pub(crate) fn shows(&self) -> String {
+        format!("{:?}", *self.sender.borrow())
+    }
+}
+
 /// Why a presence did not land. A refused payload is permanent; an unreachable socket is
 /// worth trying again.
 enum Failure {

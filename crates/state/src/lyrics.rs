@@ -1199,6 +1199,13 @@ impl Lyrics {
     }
 }
 
+#[cfg(test)]
+impl Lyrics {
+    pub(crate) fn kept_as(&self, id: &TrackId, track: &Track, cx: &App) -> String {
+        self.key(id, track, cx)
+    }
+}
+
 fn keep_displayed_first(hits: &mut Vec<LyricsHit>, displayed: Option<&LyricsHit>) -> bool {
     let Some(index) =
         displayed.and_then(|displayed| hits.iter().position(|hit| same(hit, displayed)))

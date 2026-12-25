@@ -58,6 +58,8 @@ mod search;
 mod session;
 mod settings;
 mod sheets;
+#[cfg(test)]
+mod side_audit;
 mod signal;
 mod smart;
 mod snapshot;

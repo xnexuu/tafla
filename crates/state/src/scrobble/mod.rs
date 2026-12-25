@@ -842,6 +842,15 @@ impl Scrobbling {
     }
 }
 
+#[cfg(test)]
+impl Scrobbling {
+    pub(crate) fn hears_out(&mut self, played: Duration, cx: &mut Context<Self>) {
+        self.listened.before += played;
+        self.told = self.told.checked_sub(BEAT).unwrap_or(self.told);
+        self.tick(cx);
+    }
+}
+
 /// Tells the entity whether a service took the key, from the answer to one submission. Any other
 /// failure says nothing about the key, so it sends nothing.
 fn judge(
