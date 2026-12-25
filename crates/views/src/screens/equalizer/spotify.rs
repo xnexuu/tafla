@@ -4,8 +4,9 @@ use i18n::t;
 use music::Quality;
 use music::takeover::{self, Standing};
 use state::Sonora;
-use ui::{Button, Notice, Switch};
+use ui::{ActiveTheme as _, Button, Notice, Switch};
 
+use super::links::INDENT;
 use super::{EqualizerView, Reach};
 use crate::screens::settings::Row;
 
@@ -89,8 +90,8 @@ impl EqualizerView {
             div()
                 .flex()
                 .flex_col()
-                .items_start()
                 .gap_2()
+                .py_2()
                 .child(
                     Row::switch(t!("equalizer-spotify"), switch)
                         .icon("icons/volume-2.svg")
@@ -101,7 +102,7 @@ impl EqualizerView {
                         ))
                         .into_any_element(),
                 )
-                .children(leave)
+                .children(leave.map(|leave| leave.self_start().ml(cx.theme().metrics.pad * INDENT)))
                 .into_any_element(),
         )
     }

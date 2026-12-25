@@ -8,7 +8,7 @@ use ui::{ActiveTheme as _, Button};
 use super::{EqualizerView, effect_name, surface};
 use crate::shared::row_button::RowButton as _;
 
-const INDENT: f32 = 3.5;
+pub(super) const INDENT: f32 = 3.5;
 
 impl EqualizerView {
     pub(super) fn links(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -49,8 +49,8 @@ impl EqualizerView {
                     .child(headphones)
                     .children(offer)
                     .child(effects)
-                    .child(rules)
-                    .children(self.spotify_row(cx)),
+                    .children(self.spotify_row(cx))
+                    .child(rules),
             )
             .into_any_element()
     }
