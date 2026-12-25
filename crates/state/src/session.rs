@@ -843,7 +843,7 @@ impl Session {
         match id {
             TrackId::Local(_) => Some(self.local_provider.as_ref()),
             TrackId::Provider(_) => self.active.map(|index| self.providers[index].as_ref()),
-            TrackId::Station(_) => None,
+            TrackId::Station(_) | TrackId::Side(_) => None,
         }
     }
 

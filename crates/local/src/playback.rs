@@ -71,7 +71,9 @@ impl Fetch for Local {
                     decoder: Arc::default(),
                 });
             }
-            TrackId::Provider(_) => bail!("the local engine plays only files and stations"),
+            TrackId::Provider(_) | TrackId::Side(_) => {
+                bail!("the local engine plays only files and stations")
+            }
         };
         tokio::task::spawn_blocking(move || {
             let decoder = decode(&path)?;

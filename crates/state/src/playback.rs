@@ -2098,7 +2098,7 @@ impl Playback {
                         added_by: None,
                     },
                 ),
-                Some(TrackId::Local(_) | TrackId::Station(_)) => kept = true,
+                Some(TrackId::Local(_) | TrackId::Station(_) | TrackId::Side(_)) => kept = true,
                 None => {}
             }
         }

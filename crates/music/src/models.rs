@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, MediaKind, ReleaseDate, TrackId};
+use crate::{ItemId, MediaKind, ReleaseDate, SideId, TrackId};
 
 /// A size of the same cover that a provider can name without fetching anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -498,9 +498,33 @@ impl<'de> Deserialize<'de> for Meta {
 }
 
 impl Track {
-    /// The id the signed-in provider knows the song by, or `None` for a file or a station.
+    /// The id the signed-in provider knows the song by, or `None` for a file, a station or a song
+    /// of another service.
     pub fn provider_id(&self) -> Option<&str> {
         self.id.as_ref().and_then(TrackId::provider)
+    }
+
+    pub fn into_side(mut self, slot: &str) -> Self {
+        self.id = self.id.map(|id| match id {
+            TrackId::Provider(id) => TrackId::Side(Arc::new(SideId {
+                slot: slot.into(),
+                id,
+            })),
+            id @ (TrackId::Local(_) | TrackId::Station(_) | TrackId::Side(_)) => id,
+        });
+        self.album_id = None;
+        if self.artist_refs.iter().any(|artist| artist.id.is_some()) {
+            self.artist_refs = self
+                .artist_refs
+                .iter()
+                .map(|artist| ArtistRef {
+                    id: None,
+                    ..artist.clone()
+                })
+                .collect();
+        }
+        self.meta.edit(|meta| meta.added_by = None);
+        self
     }
 
     /// Whether the track's id is `id` in its text form, as a provider call or a stored row
@@ -1591,6 +1615,45 @@ async fn handed<T: Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_song_keeps_its_names_and_none_of_the_services_ids() {
+        let mut track = Track {
+            id: Some("123".into()),
+            name: "Song".to_owned(),
+            artists: "A, B".into(),
+            artist_refs: ["A", "B"]
+                .map(|name| ArtistRef {
+                    name: name.to_owned(),
+                    id: Some(ItemId::provider(name)),
+                    channel: true,
+                })
+                .into(),
+            album_id: Some(ItemId::provider("album")),
+            cover: Some("https://cover".into()),
+            ..Track::default()
+        };
+        track.meta.edit(|meta| {
+            meta.added_by = Some(Arc::new(Contributor::unnamed("me")));
+            meta.isrc = Some("PLA010000001".to_owned());
+        });
+
+        let side = track.into_side("soundcloud");
+        assert_eq!(side.id, Some("side:soundcloud:123".into()));
+        assert_eq!(side.provider_id(), None);
+        assert_eq!(side.album_id, None);
+        assert!(side.artist_refs.iter().all(|artist| artist.id.is_none()));
+        assert_eq!(side.meta.added_by, None);
+        let names: Vec<_> = side
+            .artist_refs
+            .iter()
+            .map(|artist| &*artist.name)
+            .collect();
+        assert_eq!(names, ["A", "B"]);
+        assert_eq!(side.meta.isrc.as_deref(), Some("PLA010000001"));
+        assert_eq!(side.cover.as_deref(), Some("https://cover"));
+        assert_eq!(side.clone().into_side("tidal").id, side.id);
+    }
 
     fn labelled(label: &str, copyrights: &[&str]) -> Album {
         Album {

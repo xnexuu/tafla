@@ -29,7 +29,7 @@ pub mod stations;
 pub mod tls;
 pub use item_id::ItemId;
 mod track_id;
-pub use track_id::TrackId;
+pub use track_id::{Route, SideId, TrackId};
 pub mod trouble;
 pub mod universal;
 pub mod vault;
@@ -85,6 +85,7 @@ pub const LOCAL_GENRE_PREFIX: &str = "local-genre:";
 /// plays from. The address is the whole of the rest, so a queued station plays without asking
 /// anyone where it lives.
 pub const STATION_PREFIX: &str = "station:";
+pub const SIDE_TRACK_PREFIX: &str = "side:";
 
 /// The most recommendations a provider hands one list of an album or artist page, so a
 /// rail never asks for or draws more than this many releases or artists.
@@ -998,6 +999,46 @@ impl PlaybackEvent {
             _ => None,
         }
     }
+
+    pub fn retagged(self, retag: impl Fn(TrackId) -> TrackId) -> Self {
+        let named = |id: Option<TrackId>| id.map(&retag);
+        match self {
+            Self::Loading { id, at } => Self::Loading { id: named(id), at },
+            Self::Playing { id, at } => Self::Playing { id: named(id), at },
+            Self::Paused { id, at } => Self::Paused { id: named(id), at },
+            Self::Stalled { id, at } => Self::Stalled { id: named(id), at },
+            Self::Position { id, at } => Self::Position { id: named(id), at },
+            Self::Seeked { id, at } => Self::Seeked { id: named(id), at },
+            Self::Length { id, duration } => Self::Length {
+                id: named(id),
+                duration,
+            },
+            Self::Downloaded { id } => Self::Downloaded { id: named(id) },
+            Self::Titled { id, title } => Self::Titled {
+                id: named(id),
+                title,
+            },
+            Self::Ended { id } => Self::Ended { id: named(id) },
+            Self::SteppedBack { id } => Self::SteppedBack { id: named(id) },
+            Self::Unavailable { id, cause } => Self::Unavailable {
+                id: named(id),
+                cause,
+            },
+            Self::Throttled { id } => Self::Throttled { id: named(id) },
+            Self::OutputChanged { heard } => Self::OutputChanged {
+                heard: heard.map(|(id, at)| (retag(id), at)),
+            },
+            Self::Signal { id, track } => Self::Signal {
+                id: retag(id),
+                track,
+            },
+            Self::Commanded(command) => Self::Commanded(command),
+            Self::Refused => Self::Refused,
+            Self::Gated => Self::Gated,
+            Self::Unsubscribed { upgrade } => Self::Unsubscribed { upgrade },
+            Self::Blocked => Self::Blocked,
+        }
+    }
 }
 
 /// Transport control of one engine. Every call is fire-and-forget: the outcome arrives as a
@@ -1794,6 +1835,25 @@ fn remaster_note(note: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_engine_event_names_its_track_under_the_new_id() {
+        let old = TrackId::from("123");
+        let new = TrackId::from("side:soundcloud:123");
+        let retag = |event: PlaybackEvent| event.retagged(|_| new.clone());
+        let at = Duration::from_secs(3);
+
+        let ended = PlaybackEvent::Ended {
+            id: Some(old.clone()),
+        };
+        assert_eq!(retag(ended).id(), Some(&new));
+        assert_eq!(retag(PlaybackEvent::Ended { id: None }).id(), None);
+        let lost = PlaybackEvent::OutputChanged {
+            heard: Some((old, at)),
+        };
+        let heard = Some((new.clone(), at));
+        assert_eq!(retag(lost), PlaybackEvent::OutputChanged { heard });
+    }
 
     #[test]
     fn iso_8601_to_epoch_parses_correctly() {
