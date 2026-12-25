@@ -25,6 +25,10 @@ that revision.
   callback nothing is dropped.
 - `src/directx_renderer.rs` does not present a frame that is already on the screen. GPUI asks for
   that on every refresh of the display while input changes the window and for a second after.
+- `src/directx_devices.rs` asks the driver of a graphics card not to start threads of its own. NVIDIA's
+  driver otherwise hands every frame to a worker that spins between frames, which took a fifth of the
+  app's processor time while a page scrolled and drew nothing sooner. A software adapter keeps its
+  threads, since it draws with them.
 - `src/partial_redraw_tests.rs` (new) checks that such frames match frames drawn whole.
 - `Cargo.toml` states what upstream inherits from its workspace.
 - `src/backdrop_test_fixture.rs` is a copy of `crates/gpui/src/backdrop_test_fixture.rs`, and

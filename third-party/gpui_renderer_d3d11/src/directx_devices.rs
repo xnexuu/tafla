@@ -9,13 +9,14 @@ use windows::Win32::{
             D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
         },
         Direct3D11::{
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_DEBUG,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_FLAG,
+            D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
             D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS, D3D11_FEATURE_DATA_D3D10_X_HARDWARE_OPTIONS,
             D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
         },
         Dxgi::{
-            CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
-            IDXGIAdapter1, IDXGIFactory6,
+            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_DEBUG,
+            DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIFactory6,
         },
     },
 };
@@ -114,7 +115,9 @@ fn get_adapter(
 )> {
     for adapter_index in 0.. {
         let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(adapter_index)?.cast()? };
+        let mut software = false;
         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
+            software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
             let gpu_name = String::from_utf16_lossy(&desc.Description)
                 .trim_matches(char::from(0))
                 .to_string();
@@ -128,7 +131,7 @@ fn get_adapter(
             &adapter,
             Some(&mut context),
             Some(&mut feature_level),
-            debug_layer_available,
+            device_flags(debug_layer_available, software),
         )
         .log_err()
         {
@@ -139,19 +142,25 @@ fn get_adapter(
     unreachable!()
 }
 
+fn device_flags(debug_layer_available: bool, software: bool) -> D3D11_CREATE_DEVICE_FLAG {
+    let mut flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    if debug_layer_available {
+        flags |= D3D11_CREATE_DEVICE_DEBUG;
+    }
+    if !software {
+        flags |= D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+    }
+    flags
+}
+
 #[inline]
 fn get_device(
     adapter: &IDXGIAdapter1,
     context: Option<*mut Option<ID3D11DeviceContext>>,
     feature_level: Option<*mut D3D_FEATURE_LEVEL>,
-    debug_layer_available: bool,
+    device_flags: D3D11_CREATE_DEVICE_FLAG,
 ) -> Result<ID3D11Device> {
     let mut device: Option<ID3D11Device> = None;
-    let device_flags = if debug_layer_available {
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG
-    } else {
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT
-    };
     unsafe {
         D3D11CreateDevice(
             adapter,
@@ -190,5 +199,29 @@ fn get_device(
         Err(anyhow::anyhow!(
             "Required feature StructuredBuffer is not supported by GPU/driver"
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_graphics_card_draws_without_threads_of_the_driver() {
+        let threadless = D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+
+        assert!(device_flags(false, false).contains(threadless));
+        assert!(!device_flags(false, true).contains(threadless));
+    }
+
+    #[test]
+    fn the_device_is_created_with_the_flags_asked_for() -> Result<()> {
+        let devices = DirectXDevices::new()?;
+        let software =
+            unsafe { devices.adapter.GetDesc1()? }.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+        let flags = D3D11_CREATE_DEVICE_FLAG(unsafe { devices.device.GetCreationFlags() });
+
+        assert!(flags.contains(device_flags(false, software)));
+        Ok(())
     }
 }
