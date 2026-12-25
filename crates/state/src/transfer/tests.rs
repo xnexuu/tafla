@@ -189,6 +189,14 @@ impl Bench {
     }
 
     fn restart(&mut self, cx: &mut TestAppContext) {
+        let gate = self.transfer.update(cx, |transfer, _| {
+            transfer.task = None;
+            transfer.gate.clone()
+        });
+        while gate.try_lock().is_err() {
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(1));
+        }
         self.transfer = Self::fresh(&self.session, &self.library, &self.database, &self.io, cx);
     }
 
