@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 pub use address::PhoneNetwork;
+pub(crate) use address::Pick;
 use covers::Fit;
 use library::{Books, Visitor};
 use server::{Event, Limits, Place, Server};
@@ -46,8 +47,10 @@ pub enum PhoneStatus {
     On,
 }
 
+type Find = Arc<dyn Fn() -> Result<Vec<PhoneNetwork>> + Send + Sync>;
+
 struct Setup {
-    find: fn() -> Vec<PhoneNetwork>,
+    find: Find,
     ports: Vec<u16>,
     tokens: TokenFile,
     limits: Limits,
@@ -56,7 +59,7 @@ struct Setup {
 impl Setup {
     fn standard() -> Self {
         Self {
-            find: address::find,
+            find: Arc::new(address::find),
             ports: (PORT..PORT + PORTS).collect(),
             tokens: TokenFile::standard(),
             limits: Limits::default(),
@@ -250,10 +253,11 @@ impl Phone {
         cx.notify();
     }
 
-    pub fn use_network(&mut self, name: &str, cx: &mut Context<Self>) {
+    pub fn use_network(&mut self, network: &PhoneNetwork, cx: &mut Context<Self>) {
+        let pick = Pick::of(network);
         self.sources
             .settings
-            .update(cx, |settings, cx| settings.set_phone_network(name, cx));
+            .update(cx, |settings, cx| settings.set_phone_network(pick, cx));
         if self.on(cx) {
             self.start(cx);
         }
@@ -284,10 +288,17 @@ impl Phone {
         if self.server.is_none() {
             self.status = PhoneStatus::Starting;
         }
-        let (io, find) = (self.io.clone(), self.setup.find);
+        let (io, find) = (self.io.clone(), self.setup.find.clone());
         self.running = Some(cx.spawn(async move |this, cx| {
             loop {
-                let networks = io.spawn_blocking(find).await.unwrap_or_default();
+                let find = find.clone();
+                let networks = match Work(io.spawn_blocking(move || find())).finish().await {
+                    Ok(networks) => networks,
+                    Err(error) => {
+                        log::warn!("phone: {error:#}");
+                        Vec::new()
+                    }
+                };
                 let Ok(opening) = this.update(cx, |this, cx| this.settle(networks, cx)) else {
                     return;
                 };
@@ -318,8 +329,8 @@ impl Phone {
             .filter(|server| server.serving())
             .map(|server| *server.address().ip());
         let settings = self.sources.settings.read(cx);
-        let wanted = settings.phone_network();
-        let Some(chosen) = address::choose(&self.networks, wanted, current) else {
+        let picked = settings.phone_network();
+        let Some(chosen) = address::choose(&self.networks, picked, current) else {
             self.shut();
             self.show(PhoneStatus::NoNetwork, cx);
             return None;

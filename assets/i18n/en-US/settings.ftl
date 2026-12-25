@@ -629,6 +629,7 @@ settings-phone-remote-connected = { $count ->
 settings-phone-remote-disconnect = Disconnect all phones
 settings-phone-remote-disconnect-detail = Every phone paired so far will have to scan a new code.
 settings-phone-remote-network = Network for the phone
+settings-phone-remote-network-none = Choose a network
 settings-phone-remote-network-detail = Pick the one your phone is on. After a change, scan the code again.
 settings-adaptive-menu = Adaptive context menu
 settings-adaptive-menu-detail = Leaves out entries the row already shows, such as the album or the artist

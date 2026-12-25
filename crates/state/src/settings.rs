@@ -46,6 +46,7 @@ pub(crate) use self::equalizer::{read_correction, write_correction};
 use crate::equalizer::{DeviceRule, Worn};
 use crate::layouts::{Arrangement, Layouts, SavedLayout};
 use crate::panels::{Item, Panels, StoredPanels};
+use crate::phone::Pick;
 use crate::pins::PinSort;
 use crate::queue::{Resume, gap_target};
 use crate::transition::{CROSSFADE_SECONDS, TransitionKind};
@@ -1332,7 +1333,7 @@ struct StateValues {
     keep_tag_dates: bool,
     phone_remote: bool,
     phone_port: Option<u16>,
-    phone_network: Option<String>,
+    phone_pick: Option<Pick>,
 }
 
 impl Default for StateValues {
@@ -1376,7 +1377,7 @@ impl Default for StateValues {
             keep_tag_dates: false,
             phone_remote: false,
             phone_port: None,
-            phone_network: None,
+            phone_pick: None,
         }
     }
 }
@@ -3484,12 +3485,12 @@ impl AppSettings {
         self.save_state_quietly(cx);
     }
 
-    pub(crate) fn phone_network(&self) -> Option<&str> {
-        self.state.phone_network.as_deref()
+    pub(crate) fn phone_network(&self) -> Option<&Pick> {
+        self.state.phone_pick.as_ref()
     }
 
-    pub(crate) fn set_phone_network(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.state.phone_network = Some(name.to_owned());
+    pub(crate) fn set_phone_network(&mut self, pick: Pick, cx: &mut Context<Self>) {
+        self.state.phone_pick = Some(pick);
         self.schedule_state_save(cx);
     }
 

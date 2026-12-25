@@ -637,6 +637,7 @@ settings-phone-remote-connected = { $count ->
 settings-phone-remote-disconnect = Rozłącz wszystkie telefony
 settings-phone-remote-disconnect-detail = Każdy sparowany dotąd telefon będzie musiał zeskanować nowy kod.
 settings-phone-remote-network = Sieć dla telefonu
+settings-phone-remote-network-none = Wybierz sieć
 settings-phone-remote-network-detail = Wybierz tę, z którą łączy się telefon. Po zmianie zeskanuj kod jeszcze raz.
 settings-adaptive-menu = Adaptacyjne menu kontekstowe
 settings-adaptive-menu-detail = Pomija pozycje, które wiersz już pokazuje, na przykład album lub wykonawcę

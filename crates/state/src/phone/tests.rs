@@ -1,5 +1,5 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::{SinkExt as _, StreamExt as _};
@@ -18,7 +18,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use super::server::{Event, Limits, Place, Server};
 use super::token::{Token, TokenFile};
 use super::wire::{Can, Command, Moment, Shown};
-use super::{Phone, PhoneNetwork, PhoneStatus, Setup, Sources, covers::Picture};
+use super::{LOOK_AGAIN, Phone, PhoneNetwork, PhoneStatus, Setup, Sources, covers::Picture};
 use crate::playback::tests::Deck;
 use crate::{Cover, Io, Library, Listening, Origin, PlaybackState, Session, Shelf};
 
@@ -426,12 +426,22 @@ async fn files_and_covers_carry_their_headers() {
     assert!(missing.starts_with("HTTP/1.1 404 "));
 }
 
+fn network(name: &str, home: bool) -> PhoneNetwork {
+    PhoneNetwork {
+        name: name.to_owned(),
+        address: Ipv4Addr::LOCALHOST,
+        home,
+        rank: 0,
+    }
+}
+
 struct Room<'a> {
     deck: Deck<'a>,
     phone: Entity<Phone>,
     session: Entity<Session>,
     library: Entity<Library>,
     shop: Arc<Shop>,
+    networks: Arc<Mutex<Vec<PhoneNetwork>>>,
     _root: tempfile::TempDir,
     runtime: tokio::runtime::Runtime,
 }
@@ -459,7 +469,9 @@ impl<'a> Room<'a> {
             let (session, io) = (session.clone(), deck.cx.update(|cx| Io::global(cx)));
             deck.cx.new(|cx| Library::new(session, io, cache, cx))
         };
+        let networks = Arc::new(Mutex::new(vec![network("test", true)]));
         let (held, shelves) = (session.clone(), library.clone());
+        let seen = networks.clone();
         let phone = deck.cx.update(|cx| {
             let io = Io::global(cx);
             let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));
@@ -483,11 +495,9 @@ impl<'a> Room<'a> {
                 library,
             };
             let setup = Setup {
-                find: || {
-                    vec![PhoneNetwork {
-                        name: "test".to_owned(),
-                        address: Ipv4Addr::LOCALHOST,
-                    }]
+                find: {
+                    let networks = networks.clone();
+                    Arc::new(move || Ok(networks.lock().unwrap().clone()))
                 },
                 ports: vec![0],
                 tokens: TokenFile::none(),
@@ -501,6 +511,7 @@ impl<'a> Room<'a> {
             session: held,
             library: shelves,
             shop,
+            networks: seen,
             _root: root,
             runtime: tokio::runtime::Runtime::new().unwrap(),
         }
@@ -747,4 +758,24 @@ fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
     });
     let line = room.say(line, json!({"type": "play_list", "id": mix}));
     room.message(line, "list", |list| list["failed"] == true);
+}
+
+#[gpui::test]
+fn a_lost_network_never_moves_the_remote_to_a_virtual_one(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let real = room.networks.lock().unwrap().clone();
+    room.ask(|phone, cx| phone.set_on(true, cx));
+    room.until("it turns on", |phone| phone.status() == PhoneStatus::On);
+    let link = room.ask(|phone, _| phone.link());
+
+    *room.networks.lock().unwrap() = vec![network("vEthernet (WSL)", false)];
+    room.deck.wait(LOOK_AGAIN);
+    room.until("the network goes", |phone| {
+        phone.status() == PhoneStatus::NoNetwork && phone.link().is_none()
+    });
+
+    *room.networks.lock().unwrap() = real;
+    room.deck.wait(LOOK_AGAIN);
+    room.until("it comes back", |phone| phone.status() == PhoneStatus::On);
+    assert_eq!(room.ask(|phone, _| phone.link()), link);
 }

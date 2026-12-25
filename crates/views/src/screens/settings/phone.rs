@@ -19,7 +19,8 @@ impl SettingsView {
         if phone.status() == PhoneStatus::On {
             slots.extend([Slot::PhoneRemotePair, Slot::PhoneRemotePhones]);
         }
-        if phone.networks().len() > 1 {
+        let stuck = phone.status() == PhoneStatus::NoNetwork && !phone.networks().is_empty();
+        if phone.networks().len() > 1 || stuck {
             slots.push(Slot::PhoneRemoteNetwork);
         }
         Group::new("settings-group-phone-remote").rows(slots)
@@ -70,7 +71,9 @@ impl SettingsView {
         let picker = Picker::new(
             NETWORK,
             &self.popovers,
-            chosen.as_ref().map(named).unwrap_or_default(),
+            chosen
+                .as_ref()
+                .map_or_else(|| t!("settings-phone-remote-network-none"), named),
         )
         .width(Picker::WIDE)
         .items(
@@ -81,11 +84,11 @@ impl SettingsView {
                 .enumerate()
                 .map(|(index, network)| {
                     let phone = phone.clone();
-                    let name = network.name.clone();
+                    let picked = network.clone();
                     MenuItem::new(("phone-remote-network", index), named(network))
                         .selected(chosen.as_ref() == Some(network))
                         .on_click(cx.listener(move |_, _, _, cx| {
-                            phone.update(cx, |phone, cx| phone.use_network(&name, cx));
+                            phone.update(cx, |phone, cx| phone.use_network(&picked, cx));
                             cx.notify();
                         }))
                 }),

@@ -1,7 +1,10 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 
+use anyhow::{Context as _, Result};
 use if_addrs::{IfAddr, IfOperStatus};
+use serde::{Deserialize, Serialize};
 
+const SWITCH: &str = "vethernet";
 const PROBE: (Ipv4Addr, u16) = (Ipv4Addr::new(192, 0, 2, 1), 9);
 const VIRTUAL: [&str; 22] = [
     "vethernet",
@@ -34,39 +37,61 @@ const HOME_START: [&str; 6] = ["wi-fi", "wifi", "wl", "ethernet", "en", "eth"];
 pub struct PhoneNetwork {
     pub name: String,
     pub address: Ipv4Addr,
+    pub(super) home: bool,
+    pub(super) rank: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Pick {
+    name: String,
+    address: Ipv4Addr,
+}
+
+impl Pick {
+    pub(super) fn of(network: &PhoneNetwork) -> Self {
+        Self {
+            name: network.name.clone(),
+            address: network.address,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 struct Found {
-    network: PhoneNetwork,
+    name: String,
+    address: Ipv4Addr,
     direct: bool,
     routed: bool,
 }
 
 impl Found {
-    fn score(&self) -> i32 {
-        let name = self.network.name.to_lowercase();
-        let address = self.network.address;
+    fn network(self) -> PhoneNetwork {
+        let name = self.name.to_lowercase();
+        let address = self.address;
         let starts = |list: &[&str]| list.iter().any(|start| name.starts_with(start));
-        let made = VIRTUAL.iter().any(|part| name.contains(part)) || starts(&VIRTUAL_START);
-        let mut score = match address.octets() {
+        let bridged = name.starts_with(SWITCH) && self.routed;
+        let made =
+            !bridged && (VIRTUAL.iter().any(|part| name.contains(part)) || starts(&VIRTUAL_START));
+        let mut rank = match address.octets() {
             [192, 168, ..] => 20,
             [10, ..] => 10,
             [169, 254, ..] => -50,
             _ => 0,
         };
         if made {
-            score -= 100;
+            rank -= 100;
         } else if starts(&HOME_START) {
-            score += 10;
+            rank += 10;
         }
         if self.direct {
-            score -= 50;
+            rank -= 50;
         }
-        if self.routed {
-            score += 5;
+        PhoneNetwork {
+            home: !made && !self.direct && !address.is_link_local(),
+            name: self.name,
+            address,
+            rank,
         }
-        score
     }
 }
 
@@ -74,14 +99,8 @@ pub(super) fn is_near(address: Ipv4Addr) -> bool {
     address.is_private() || address.is_link_local() || address.is_loopback()
 }
 
-pub(super) fn find() -> Vec<PhoneNetwork> {
-    let interfaces = match if_addrs::get_if_addrs() {
-        Ok(interfaces) => interfaces,
-        Err(error) => {
-            log::warn!("phone: cannot list the networks: {error}");
-            return Vec::new();
-        }
-    };
+pub(super) fn find() -> Result<Vec<PhoneNetwork>> {
+    let interfaces = if_addrs::get_if_addrs().context("cannot list the networks")?;
     let routed = routed();
     let found = interfaces.into_iter().filter_map(|interface| {
         let IfAddr::V4(address) = &interface.addr else {
@@ -93,21 +112,21 @@ pub(super) fn find() -> Vec<PhoneNetwork> {
         );
         let address = address.ip;
         (up && is_near(address) && !address.is_loopback()).then(|| Found {
-            network: PhoneNetwork {
-                name: interface.name.clone(),
-                address,
-            },
+            name: interface.name.clone(),
+            address,
             direct: interface.is_p2p,
             routed: routed == Some(address),
         })
     });
-    ranked(found.collect())
+    Ok(ranked(found.collect()))
 }
 
 fn ranked(mut found: Vec<Found>) -> Vec<PhoneNetwork> {
-    found.sort_by_key(|found| std::cmp::Reverse(found.score()));
+    found.sort_by_key(|found| std::cmp::Reverse(found.routed));
+    let mut found: Vec<PhoneNetwork> = found.into_iter().map(Found::network).collect();
+    found.sort_by_key(|network| std::cmp::Reverse((network.home, network.rank)));
     let mut networks: Vec<PhoneNetwork> = Vec::new();
-    for Found { network, .. } in found {
+    for network in found {
         if networks.iter().all(|kept| kept.address != network.address) {
             networks.push(network);
         }
@@ -117,17 +136,22 @@ fn ranked(mut found: Vec<Found>) -> Vec<PhoneNetwork> {
 
 pub(super) fn choose<'a>(
     networks: &'a [PhoneNetwork],
-    wanted: Option<&str>,
+    picked: Option<&Pick>,
     current: Option<Ipv4Addr>,
 ) -> Option<&'a PhoneNetwork> {
-    let named = wanted.and_then(|name| networks.iter().find(|network| network.name == name));
-    named
-        .or_else(|| {
-            networks
-                .iter()
-                .find(|network| Some(network.address) == current)
-        })
-        .or_else(|| networks.first())
+    let named = |network: &&PhoneNetwork| picked.is_some_and(|pick| network.name == pick.name);
+    let exact = networks
+        .iter()
+        .filter(named)
+        .find(|network| picked.is_some_and(|pick| network.address == pick.address));
+    if let Some(network) = exact.or_else(|| networks.iter().find(named)) {
+        return Some(network);
+    }
+    let best = networks.iter().find(|network| network.home)?;
+    let kept = networks.iter().find(|network| {
+        network.home && network.rank >= best.rank && Some(network.address) == current
+    });
+    Some(kept.unwrap_or(best))
 }
 
 fn routed() -> Option<Ipv4Addr> {
@@ -146,10 +170,8 @@ mod tests {
 
     fn found(name: &str, address: [u8; 4]) -> Found {
         Found {
-            network: PhoneNetwork {
-                name: name.to_owned(),
-                address: address.into(),
-            },
+            name: name.to_owned(),
+            address: address.into(),
             direct: false,
             routed: false,
         }
@@ -187,22 +209,77 @@ mod tests {
     }
 
     #[test]
-    fn a_picked_network_wins_and_the_one_in_use_stays() {
+    fn the_pick_wins_down_to_its_address() {
         let networks = ranked(vec![
             found("Wi-Fi", [192, 168, 1, 20]),
             found("Ethernet", [192, 168, 2, 20]),
-            found("Work", [10, 8, 0, 2]),
+            found("Ethernet", [192, 168, 2, 21]),
+            found("vEthernet (WSL)", [172, 28, 80, 1]),
         ]);
-        let chosen = |wanted, current: Option<[u8; 4]>| {
-            choose(&networks, wanted, current.map(Ipv4Addr::from)).map(|one| one.name.as_str())
+        let chosen = |name: &str, address: [u8; 4]| {
+            let pick = Pick {
+                name: name.to_owned(),
+                address: address.into(),
+            };
+            let current = Some([192, 168, 1, 20].into());
+            choose(&networks, Some(&pick), current)
+                .unwrap()
+                .address
+                .octets()
         };
 
-        assert_eq!(chosen(None, None), Some("Wi-Fi"));
-        assert_eq!(chosen(Some("Work"), Some([192, 168, 2, 20])), Some("Work"));
-        assert_eq!(chosen(Some("Gone"), None), Some("Wi-Fi"));
-        assert_eq!(chosen(None, Some([192, 168, 2, 20])), Some("Ethernet"));
-        assert_eq!(chosen(None, Some([192, 168, 3, 20])), Some("Wi-Fi"));
-        assert_eq!(choose(&[], Some("Wi-Fi"), None), None);
+        assert_eq!(chosen("Ethernet", [192, 168, 2, 21]), [192, 168, 2, 21]);
+        assert_eq!(chosen("Ethernet", [192, 168, 2, 99]), [192, 168, 2, 20]);
+        assert_eq!(
+            chosen("vEthernet (WSL)", [172, 28, 80, 1]),
+            [172, 28, 80, 1]
+        );
+        assert_eq!(chosen("Gone", [192, 168, 2, 21]), [192, 168, 1, 20]);
+    }
+
+    #[test]
+    fn a_network_that_goes_and_comes_back_is_taken_up_again() {
+        let wifi = found("Wi-Fi", [192, 168, 1, 20]);
+        let work = found("Work", [10, 8, 0, 2]);
+        let others = [
+            found("vEthernet (WSL)", [172, 28, 80, 1]),
+            found("docker0", [172, 17, 0, 1]),
+            found("Ethernet", [169, 254, 7, 7]),
+            Found {
+                direct: true,
+                ..found("Office", [192, 168, 90, 2])
+            },
+        ];
+        let mut current = None;
+        let mut step = |real: &[&Found]| {
+            let mut all = others.to_vec();
+            all.extend(real.iter().map(|found| (*found).clone()));
+            let networks = ranked(all);
+            let chosen = choose(&networks, None, current).map(|network| network.name.clone());
+            current = choose(&networks, None, current).map(|network| network.address);
+            chosen
+        };
+
+        assert_eq!(step(&[&wifi]).as_deref(), Some("Wi-Fi"));
+        assert_eq!(step(&[]), None);
+        assert_eq!(step(&[&wifi]).as_deref(), Some("Wi-Fi"));
+        assert_eq!(step(&[&work]).as_deref(), Some("Work"));
+        assert_eq!(step(&[&work, &wifi]).as_deref(), Some("Wi-Fi"));
+    }
+
+    #[test]
+    fn two_equal_networks_do_not_take_turns() {
+        let wifi = found("Wi-Fi", [192, 168, 1, 20]);
+        let cable = found("Ethernet", [192, 168, 1, 21]);
+        let routed = |found: &Found| Found {
+            routed: true,
+            ..found.clone()
+        };
+        let first = ranked(vec![cable.clone(), routed(&wifi)]);
+        assert_eq!(first[0].name, "Wi-Fi");
+        let current = Some(first[0].address);
+        let after = ranked(vec![routed(&cable), wifi]);
+        assert_eq!(choose(&after, None, current).unwrap().name, "Wi-Fi");
     }
 
     #[test]
