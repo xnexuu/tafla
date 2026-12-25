@@ -377,9 +377,7 @@ impl Playback {
     }
 
     pub(super) fn rebuild_side(&mut self, slot: &str, cx: &mut Context<Self>) {
-        let side = self.sides.entry(slot);
-        side.task = None;
-        retire(side.player.take());
+        self.sides.entry(slot).drop_player();
         self.raise_side(slot, cx);
         if self.service() == Some(Service::Side(slot.into())) {
             self.prepare_resume(cx);
@@ -1444,6 +1442,30 @@ mod tests {
         rig.deck.act(|playback, _| playback.blocked_until = None);
         rig.wait(SECOND);
         assert_eq!(rig.now(), Some(S1.into()));
+    }
+
+    #[gpui::test]
+    fn an_engine_that_takes_no_song_hands_on_to_the_other(cx: &mut TestAppContext) {
+        let dead = "side:soundcloud:dead";
+        let mut rig = Rig::new(&["a", dead, S1, "dead", "b", S2], SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert!(matches!(rig.shows().1, PlaybackState::Loading));
+        assert_eq!(rig.now(), Some(S2.into()));
+    }
+
+    #[gpui::test]
+    fn a_refused_song_picked_over_a_side_song_leaves_silence(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1], SideStatus::Live, cx);
+        rig.main_says(BackendEvent::Gated);
+        rig.wait(SECOND);
+        rig.side_plays(0);
+        rig.deck.calls();
+        rig.deck.act(|playback, cx| playback.play(&song("b"), cx));
+        rig.wait(Duration::from_secs(3));
+        assert_eq!(rig.deck.calls(), ["side pause"]);
+        assert_eq!(rig.now(), None);
     }
 
     #[gpui::test]

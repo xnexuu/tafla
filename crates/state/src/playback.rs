@@ -1611,10 +1611,12 @@ impl Playback {
         if id.of_main()
             && let Some(refusal) = self.refused
         {
-            if self.on_side()
-                && let Some(engine) = self.active_engine()
-            {
-                engine.pause();
+            if self.on_side() {
+                self.load = None;
+                self.unsent = None;
+                if let Some(engine) = self.active_engine() {
+                    engine.pause();
+                }
             }
             match refusal {
                 Refusal::Keys => self.refuse(cx),
@@ -1723,6 +1725,7 @@ impl Playback {
                     let reason = crate::blamed(&error, cx);
                     this.note_failure(&id, cx);
                     this.failed(reason, cx);
+                    this.leave_service(cx);
                 }
             })
             .ok();
@@ -5955,6 +5958,7 @@ pub(crate) mod tests {
 
     impl Player for Remote {
         fn load(&self, id: &TrackId, at: Duration, seamless: bool) -> Result<()> {
+            anyhow::ensure!(*id != *"dead", "the engine has stopped");
             self.joins.lock().unwrap().push(seamless);
             self.note(format!("load {id} {}", at.as_secs()));
             Ok(())
