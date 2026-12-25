@@ -29,6 +29,7 @@ use music::{
     SignInFailure, SignInProblem, SignInPrompt, WebSignIn,
 };
 
+use auth::Account;
 pub use auth::CLIENT_ID_ENV;
 pub use client::{Challenged, SoundCloudClient};
 
@@ -42,16 +43,20 @@ const COOKIE_DOMAIN: &str = "soundcloud.com";
 const SIGN_IN_STYLE: &str = include_str!("signin.css");
 const PLAYLIST_BATCH: usize = 500;
 
-pub struct SoundCloudProvider;
+pub struct SoundCloudProvider {
+    account: Arc<Account>,
+}
 
 impl SoundCloudProvider {
     pub fn new() -> Self {
-        Self
+        Self {
+            account: Account::standard(),
+        }
     }
 
     /// Signs in with pasted or captured cookies and keeps them for the next launch.
-    async fn connect(input: &str) -> Result<ProviderSession> {
-        let since = auth::sign_outs();
+    async fn connect(&self, input: &str) -> Result<ProviderSession> {
+        let since = self.account.sign_outs();
         let cookies = auth::cookies(input)?;
         let credentials = auth::Credentials {
             cookies,
@@ -63,18 +68,18 @@ impl SoundCloudProvider {
             credentials.renewable(),
             credentials.cookies.contains_key(auth::DATADOME),
         );
-        let (client, me) = SoundCloudClient::connect(credentials, since)
+        let (client, me) = SoundCloudClient::connect(self.account.clone(), credentials, since)
             .await
             .context("cannot reach soundcloud with that session")?;
         Ok(session(client, wire::profile(&me)))
     }
 
-    async fn restore_stored() -> Result<Option<ProviderSession>> {
-        let since = auth::sign_outs();
-        let Some(credentials) = auth::load() else {
+    async fn restore_stored(&self) -> Result<Option<ProviderSession>> {
+        let since = self.account.sign_outs();
+        let Some(credentials) = self.account.load() else {
             return Ok(None);
         };
-        match SoundCloudClient::connect(credentials, since).await {
+        match SoundCloudClient::connect(self.account.clone(), credentials, since).await {
             Ok((client, me)) => Ok(Some(session(client, wire::profile(&me)))),
             Err(error) if music::trouble::offline(&format!("{error:#}")) => Err(error),
             // a refused account ends the session rather than being waited on to come back
@@ -154,7 +159,7 @@ impl MusicProvider for SoundCloudProvider {
     }
 
     fn stored(&self) -> bool {
-        auth::load().is_some()
+        self.account.load().is_some()
     }
 
     fn public_art(&self) -> bool {
@@ -169,7 +174,7 @@ impl MusicProvider for SoundCloudProvider {
     }
 
     async fn restore(&self) -> Result<Option<ProviderSession>> {
-        Self::restore_stored().await
+        self.restore_stored().await
     }
 
     async fn sign_in(
@@ -182,7 +187,7 @@ impl MusicProvider for SoundCloudProvider {
             SignIn::Secret | SignIn::Default => {
                 prompt(SignInPrompt::Secret);
                 let cookies = input.recv().await.context("sign-in was cancelled")?;
-                Self::connect(&cookies).await
+                self.connect(&cookies).await
             }
             SignIn::Anonymous => anyhow::bail!("soundcloud has no anonymous sign-in"),
             SignIn::Path(_) => anyhow::bail!("soundcloud does not sign in with a folder path"),
@@ -193,7 +198,7 @@ impl MusicProvider for SoundCloudProvider {
     }
 
     fn sign_out(&self) {
-        auth::forget();
+        self.account.forget();
     }
 
     fn web_sign_in(&self) -> Option<WebSignIn> {

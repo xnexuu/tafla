@@ -23,16 +23,16 @@ use reqwest::{Method, StatusCode, header};
 use serde_json::Value;
 use tokio::sync::{Mutex, RwLock};
 
-use crate::auth::{self, Credentials};
+use crate::auth::{self, Account, Credentials};
 
 /// Where api-v2 lives.
 pub(crate) const API: &str = "https://api-v2.soundcloud.com";
 
 /// The site's own token refresh, which reads the refresh cookie and answers with new cookies.
-const REFRESH: &str = "https://soundcloud.com/n/api/refresh-token";
+pub(crate) const REFRESH: &str = "https://soundcloud.com/n/api/refresh-token";
 
 /// The same refresh behind api-v2, tried when the site's one fails.
-const REFRESH_V2: &str = "https://api-v2.soundcloud.com/-/refresh-token";
+pub(crate) const REFRESH_V2: &str = "https://api-v2.soundcloud.com/-/refresh-token";
 
 /// The origin the web player calls from. api-v2 checks it on writes.
 const ORIGIN: &str = "https://soundcloud.com";
@@ -103,6 +103,7 @@ struct Inner {
     /// Every request goes through this one: api-v2, the token refresh, media, licenses and the
     /// bundle scrape.
     http: reqwest::Client,
+    account: Arc<Account>,
     credentials: RwLock<Credentials>,
     /// The sign-outs that came before this client connected, which its writes of the session
     /// carry so none lands after the listener signed out. None until SoundCloud named the
@@ -127,14 +128,19 @@ struct Inner {
 
 impl SoundCloudClient {
     /// Signs in with the cookies the sign-in window or the user handed over, and answers the
-    /// client with the account it belongs to. `since` is the [`auth::sign_outs`] taken before the
+    /// client with the account it belongs to. `since` is the [`Account::sign_outs`] taken before the
     /// cookies were read, so a sign-out meanwhile keeps them off the disk.
-    pub(crate) async fn connect(credentials: Credentials, since: u64) -> Result<(Self, Value)> {
+    pub(crate) async fn connect(
+        account: Arc<Account>,
+        credentials: Credentials,
+        since: u64,
+    ) -> Result<(Self, Value)> {
         let http = http()?;
-        let client_id = auth::client_id(&http, false).await?;
+        let client_id = account.client_id(&http, false).await?;
         let mut client = Self {
             inner: Arc::new(Inner {
                 http,
+                account,
                 credentials: RwLock::new(credentials),
                 since: None,
                 client_id: RwLock::new(client_id),
@@ -156,7 +162,7 @@ impl SoundCloudClient {
         inner.user = user.clone();
         inner.since = Some(since);
         inner.credentials.get_mut().user = Some(user);
-        auth::store(&*client.inner.credentials.read().await, since)?;
+        inner.account.store(inner.credentials.get_mut(), since)?;
         Ok((client, me))
     }
 
@@ -459,7 +465,8 @@ impl SoundCloudClient {
                 }
                 if !reread_id {
                     reread_id = true;
-                    let id = auth::client_id(&self.inner.http, true).await?;
+                    let account = &self.inner.account;
+                    let id = account.client_id(&self.inner.http, true).await?;
                     *self.inner.client_id.write().await = id;
                     continue;
                 }
@@ -491,12 +498,14 @@ impl SoundCloudClient {
     /// domain, since the session's cookies go along with it.
     async fn url(&self, path: &str, query: &[(&str, &str)]) -> Result<String> {
         let client_id = self.inner.client_id.read().await.clone();
+        let api = &self.inner.account.sites.api;
         let mut url = match path.starts_with("https://") {
             true => reqwest::Url::parse(path),
-            false => reqwest::Url::parse(&format!("{API}/{}", path.trim_start_matches('/'))),
+            false => reqwest::Url::parse(&format!("{api}/{}", path.trim_start_matches('/'))),
         }
         .with_context(|| format!("cannot build a soundcloud url for {}", shown(path)))?;
-        if !on_site(&url) {
+        let own = reqwest::Url::parse(api).is_ok_and(|api| api.origin() == url.origin());
+        if !own && !on_site(&url) {
             return Err(anyhow!(
                 "soundcloud pointed off its own domain, at {}",
                 url.host_str().unwrap_or_default()
@@ -556,7 +565,7 @@ impl SoundCloudClient {
         let Some(since) = self.inner.since else {
             return;
         };
-        if let Err(error) = auth::store(credentials, since) {
+        if let Err(error) = self.inner.account.store(credentials, since) {
             log::warn!("soundcloud: {error:#}");
         }
     }
@@ -634,7 +643,7 @@ impl SoundCloudClient {
             (credentials.header(), credentials.datadome())
         };
         let mut last = anyhow!("soundcloud renewed nothing");
-        for url in [REFRESH, REFRESH_V2] {
+        for url in &self.inner.account.sites.refresh {
             let mut request = self
                 .inner
                 .http

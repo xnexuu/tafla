@@ -6,8 +6,8 @@
 //! the reason it is isolated here. The cookies are the account, and they are never logged.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
@@ -16,6 +16,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use music::credentials;
 use reqwest::header::HeaderName;
 use serde::{Deserialize, Serialize};
+
+use crate::client;
 
 /// The cookie that proves a signed-in session. Its value is the bearer token every api-v2 call
 /// sends as `Authorization: OAuth …`.
@@ -66,13 +68,10 @@ pub(crate) static LANGUAGE: LazyLock<String> = LazyLock::new(|| {
     }
 });
 
-/// How many times the listener signed out in this process. Every write of the stored session
-/// holds it, so a client of an account signed out of, still finishing a call, never writes that
-/// session back.
-static SIGN_OUTS: Mutex<u64> = Mutex::new(0);
-
 /// The page whose script bundles carry the web player's `client_id`.
 const SITE: &str = "https://soundcloud.com/";
+
+const ASSETS: &str = "https://a-v2.sndcdn.com/assets/";
 
 /// The file beside the account's that keeps the last `client_id` read off the site.
 const KEPT: &str = "client.json";
@@ -83,6 +82,43 @@ const KEEP_FOR: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
 /// How long the page or a script bundle may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+static ACCOUNT: LazyLock<Arc<Account>> = LazyLock::new(|| {
+    Arc::new(Account {
+        folder: OnceLock::new(),
+        sites: Sites::default(),
+        write: credentials::write,
+        sign_outs: Mutex::new(0),
+    })
+});
+
+pub(crate) struct Sites {
+    pub site: String,
+    pub assets: String,
+    pub api: String,
+    pub refresh: [String; 2],
+}
+
+impl Default for Sites {
+    fn default() -> Self {
+        Self {
+            site: SITE.to_owned(),
+            assets: ASSETS.to_owned(),
+            api: client::API.to_owned(),
+            refresh: [client::REFRESH.to_owned(), client::REFRESH_V2.to_owned()],
+        }
+    }
+}
+
+pub(crate) struct Account {
+    folder: OnceLock<PathBuf>,
+    pub sites: Sites,
+    write: fn(&Path, &[u8]) -> Result<()>,
+    /// How many times the listener signed out in this process. Every write of the stored session
+    /// holds it, so a client of an account signed out of, still finishing a call, never writes
+    /// that session back.
+    sign_outs: Mutex<u64>,
+}
 
 /// A signed-in account as it is kept on disk: every cookie the sign-in window handed over, by
 /// name, and the user id the session belongs to.
@@ -183,41 +219,6 @@ pub(crate) fn expiry(token: &str) -> Option<SystemTime> {
     UNIX_EPOCH.checked_add(Duration::from_secs(claims.get("exp")?.as_u64()?))
 }
 
-fn path() -> PathBuf {
-    credentials::dir("soundcloud").join(credentials::FILE)
-}
-
-pub(crate) fn load() -> Option<Credentials> {
-    let bytes = std::fs::read(path()).ok()?;
-    let credentials: Credentials = serde_json::from_slice(&bytes).ok()?;
-    credentials.token().is_some().then_some(credentials)
-}
-
-/// The sign-outs so far, which a client takes when it connects and hands to every [`store`].
-pub(crate) fn sign_outs() -> u64 {
-    *SIGN_OUTS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Writes the session to disk, unless the listener signed out since the client holding it
-/// connected, `since` being the [`sign_outs`] it took then.
-pub(crate) fn store(credentials: &Credentials, since: u64) -> Result<()> {
-    let sign_outs = SIGN_OUTS.lock().unwrap_or_else(PoisonError::into_inner);
-    if *sign_outs != since {
-        return Ok(());
-    }
-    let bytes = serde_json::to_vec_pretty(credentials)
-        .context("cannot serialize soundcloud credentials")?;
-    credentials::write(&path(), &bytes).context("cannot store soundcloud credentials")
-}
-
-/// Deletes the stored session, and keeps every client connected before from writing it back.
-pub(crate) fn forget() {
-    let mut sign_outs = SIGN_OUTS.lock().unwrap_or_else(PoisonError::into_inner);
-    *sign_outs += 1;
-    credentials::remove(&path());
-    credentials::remove(&credentials::dir("soundcloud").join(KEPT));
-}
-
 /// The `client_id` as it is kept on disk, with when it was read.
 #[derive(Deserialize, Serialize)]
 struct KeptClient {
@@ -225,56 +226,108 @@ struct KeptClient {
     read_at: u64,
 }
 
-/// The web player's `client_id`: the environment's, the one the last launch kept while it is
-/// younger than `KEEP_FOR`, or one read off the site now. `fresh` skips the kept one, for when
-/// SoundCloud just refused it.
-pub(crate) async fn client_id(http: &reqwest::Client, fresh: bool) -> Result<String> {
-    if let Some(id) = std::env::var(CLIENT_ID_ENV)
-        .ok()
-        .filter(|it| !it.is_empty())
-    {
-        return Ok(id);
+impl Account {
+    pub fn standard() -> Arc<Self> {
+        ACCOUNT.clone()
     }
-    if !fresh && let Some(id) = kept() {
-        return Ok(id);
+
+    fn folder(&self) -> &Path {
+        self.folder.get_or_init(|| credentials::dir("soundcloud"))
     }
-    let id = read_client_id(http).await?;
-    log::debug!("soundcloud: read a client id off the site");
-    keep(&id);
-    Ok(id)
-}
 
-fn kept() -> Option<String> {
-    let body = std::fs::read(credentials::dir("soundcloud").join(KEPT)).ok()?;
-    let kept: KeptClient = serde_json::from_slice(&body).ok()?;
-    let read_at = UNIX_EPOCH + Duration::from_secs(kept.read_at);
-    let age = SystemTime::now().duration_since(read_at).ok()?;
-    (age < KEEP_FOR && valid_id(&kept.id)).then_some(kept.id)
-}
+    fn path(&self) -> PathBuf {
+        self.folder().join(credentials::FILE)
+    }
 
-fn keep(id: &str) {
-    let read_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |it| it.as_secs());
-    let body = match serde_json::to_vec(&KeptClient {
-        id: id.to_owned(),
-        read_at,
-    }) {
-        Ok(body) => body,
-        Err(error) => return log::warn!("soundcloud: cannot encode the client id: {error}"),
-    };
-    if let Err(error) = credentials::write(&credentials::dir("soundcloud").join(KEPT), &body) {
-        log::warn!("soundcloud: cannot keep the client id: {error:#}");
+    pub fn load(&self) -> Option<Credentials> {
+        let bytes = std::fs::read(self.path()).ok()?;
+        let credentials: Credentials = serde_json::from_slice(&bytes).ok()?;
+        credentials.token().is_some().then_some(credentials)
+    }
+
+    /// The sign-outs so far, which a client takes when it connects and hands to every
+    /// [`store`](Self::store).
+    pub fn sign_outs(&self) -> u64 {
+        *self.held()
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, u64> {
+        self.sign_outs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Writes the session to disk, unless the listener signed out since the client holding it
+    /// connected, `since` being the [`sign_outs`](Self::sign_outs) it took then.
+    pub fn store(&self, credentials: &Credentials, since: u64) -> Result<()> {
+        let sign_outs = self.held();
+        if *sign_outs != since {
+            return Ok(());
+        }
+        let bytes = serde_json::to_vec_pretty(credentials)
+            .context("cannot serialize soundcloud credentials")?;
+        (self.write)(&self.path(), &bytes).context("cannot store soundcloud credentials")
+    }
+
+    /// Deletes the stored session, and keeps every client connected before from writing it back.
+    pub fn forget(&self) {
+        let mut sign_outs = self.held();
+        *sign_outs += 1;
+        credentials::remove(&self.path());
+        credentials::remove(&self.folder().join(KEPT));
+    }
+
+    /// The web player's `client_id`: the environment's, the one the last launch kept while it is
+    /// younger than `KEEP_FOR`, or one read off the site now. `fresh` skips the kept one, for
+    /// when SoundCloud just refused it.
+    pub async fn client_id(&self, http: &reqwest::Client, fresh: bool) -> Result<String> {
+        if let Some(id) = std::env::var(CLIENT_ID_ENV)
+            .ok()
+            .filter(|it| !it.is_empty())
+        {
+            return Ok(id);
+        }
+        if !fresh && let Some(id) = self.kept() {
+            return Ok(id);
+        }
+        let id = read_client_id(http, &self.sites).await?;
+        log::debug!("soundcloud: read a client id off the site");
+        self.keep(&id);
+        Ok(id)
+    }
+
+    fn kept(&self) -> Option<String> {
+        let body = std::fs::read(self.folder().join(KEPT)).ok()?;
+        let kept: KeptClient = serde_json::from_slice(&body).ok()?;
+        let read_at = UNIX_EPOCH + Duration::from_secs(kept.read_at);
+        let age = SystemTime::now().duration_since(read_at).ok()?;
+        (age < KEEP_FOR && valid_id(&kept.id)).then_some(kept.id)
+    }
+
+    fn keep(&self, id: &str) {
+        let read_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |it| it.as_secs());
+        let body = match serde_json::to_vec(&KeptClient {
+            id: id.to_owned(),
+            read_at,
+        }) {
+            Ok(body) => body,
+            Err(error) => return log::warn!("soundcloud: cannot encode the client id: {error}"),
+        };
+        if let Err(error) = (self.write)(&self.folder().join(KEPT), &body) {
+            log::warn!("soundcloud: cannot keep the client id: {error:#}");
+        }
     }
 }
 
 /// Reads the `client_id` out of the script bundles soundcloud.com names. The one carrying it
 /// has always been among the last few, so they are read from the end.
-async fn read_client_id(http: &reqwest::Client) -> Result<String> {
-    let html = fetch(http, SITE)
+async fn read_client_id(http: &reqwest::Client, sites: &Sites) -> Result<String> {
+    let html = fetch(http, &sites.site)
         .await
         .context("cannot reach soundcloud.com")?;
-    let bundles = bundles(&html);
+    let bundles = bundles(&html, &sites.assets);
     if bundles.is_empty() {
         bail!("soundcloud.com names no script bundle");
     }
@@ -306,19 +359,18 @@ async fn fetch(http: &reqwest::Client, url: &str) -> Result<String> {
 }
 
 /// Every script bundle url the page names, in page order.
-fn bundles(html: &str) -> Vec<String> {
-    const HOST: &str = "https://a-v2.sndcdn.com/assets/";
+fn bundles(html: &str, host: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(at) = html[from..].find(HOST) {
+    while let Some(at) = html[from..].find(host) {
         let start = from + at;
         let rest = &html[start..];
         let Some(end) = rest.find(".js") else { break };
         let url = &rest[..end + ".js".len()];
-        if !url[HOST.len()..].contains(['/', '"', '\'', ' ']) && !found.iter().any(|it| it == url) {
+        if !url[host.len()..].contains(['/', '"', '\'', ' ']) && !found.iter().any(|it| it == url) {
             found.push(url.to_owned());
         }
-        from = start + HOST.len();
+        from = start + host.len();
     }
     found
 }
