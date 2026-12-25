@@ -401,8 +401,34 @@ impl SettingsTab {
     }
 
     pub fn destination(self) -> Destination {
-        self.lead()
-            .map_or(Destination::Equalizer, Destination::Settings)
+        self.lead().map_or(
+            Destination::Equalizer(EqualizerPage::Sound),
+            Destination::Settings,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EqualizerPage {
+    #[default]
+    Sound,
+    Headphones,
+    Effects,
+    Rules,
+}
+
+impl EqualizerPage {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Sound => "settings-equalizer",
+            Self::Headphones => "equalizer-headphones",
+            Self::Effects => "equalizer-effects",
+            Self::Rules => "equalizer-rules",
+        }
+    }
+
+    pub fn parent(self) -> Option<Self> {
+        (self != Self::Sound).then_some(Self::Sound)
     }
 }
 
@@ -430,7 +456,7 @@ pub enum Destination {
     Radio,
     Search,
     Settings(SettingsPage),
-    Equalizer,
+    Equalizer(EqualizerPage),
     Fullscreen,
     /// The page that arranges the title bar, the sidebar and the player bar. The bars stand
     /// ready to take and give up items for as long as it shows.
@@ -463,20 +489,21 @@ impl Destination {
 
     /// Whether this destination is a settings page, the equalizer included.
     pub fn in_settings(&self) -> bool {
-        matches!(self, Destination::Settings(_) | Destination::Equalizer)
+        matches!(self, Destination::Settings(_) | Destination::Equalizer(_))
     }
 
     /// The settings page a drill-in's back button returns to. Only drill-ins have one.
     pub fn parent(&self) -> Option<Destination> {
         match self {
             Destination::Settings(page) => page.parent().map(Destination::Settings),
+            Destination::Equalizer(page) => page.parent().map(Destination::Equalizer),
             _ => None,
         }
     }
 
     pub fn settings_tab(&self) -> Option<SettingsTab> {
         match self {
-            Destination::Equalizer => Some(SettingsTab::Equalizer),
+            Destination::Equalizer(_) => Some(SettingsTab::Equalizer),
             Destination::Settings(page) => Some(page.tab()),
             _ => None,
         }
@@ -489,7 +516,7 @@ impl Destination {
             self,
             Destination::Search
                 | Destination::Settings(_)
-                | Destination::Equalizer
+                | Destination::Equalizer(_)
                 | Destination::Fullscreen
                 | Destination::Customize
         )

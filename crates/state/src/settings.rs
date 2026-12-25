@@ -12,7 +12,7 @@ mod file;
 mod legacy;
 mod themes;
 
-pub use self::equalizer::equalizer_profile_label;
+pub use self::equalizer::{SoundView, equalizer_profile_label};
 pub use self::themes::{ThemeDraft, ThemeFamily, ThemeOffer, ThemeVariant};
 pub(crate) use self::themes::{is_own_link, read_link as read_theme_link};
 
@@ -1325,7 +1325,7 @@ struct StateValues {
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
     closed_announcements: Vec<String>,
-    equalizer_folded: bool,
+    equalizer_view: Option<SoundView>,
     /// The unnamed equalizer profile presets load into, while there is one.
     equalizer_scratch: Option<Profile>,
     /// Whether the tag editor puts back the dates of the files it rewrites, as the listener
@@ -1372,7 +1372,7 @@ impl Default for StateValues {
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
             closed_announcements: Vec::new(),
-            equalizer_folded: false,
+            equalizer_view: None,
             equalizer_scratch: None,
             keep_tag_dates: false,
             phone_remote: false,

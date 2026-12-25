@@ -1,13 +1,17 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ClickEvent, Context, Div, Pixels, SharedString, div, px, relative};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Div, Pixels, SharedString, Window, div, px, relative,
+    transparent_black,
+};
 use i18n::t;
-use music::equalizer::{Curve, PREAMP_RANGE, Preamp, Preset, TONE_RANGE, Tone};
+use music::equalizer::{Curve, PREAMP_RANGE, Preamp, TONE_RANGE, Tone};
+use state::SoundView;
 use ui::{ActiveTheme as _, Button, Label, Notice, Scrubber, ScrubberState, Text, tabular};
 
 use super::bands::{Bands, Region, detented, fraction, frequencies};
 use super::rows::figure;
-use super::{EqualizerView, graph, heading};
+use super::{EqualizerView, graph};
 
 const NAME: f32 = 0.6;
 const VALUE: f32 = 0.6;
@@ -16,7 +20,6 @@ const TRACK: f32 = 1.5;
 const THUMB: f32 = 1.3;
 pub(super) const TICK: Pixels = px(1.);
 const TICK_INK: f32 = 0.5;
-const UNFIT_INK: f32 = 0.2;
 
 pub(super) struct Sliders {
     regions: [ScrubberState; Region::ALL.len()],
@@ -47,39 +50,32 @@ impl Default for Sliders {
 }
 
 impl EqualizerView {
-    pub(super) fn sliders(&self, cx: &mut Context<Self>) -> AnyElement {
-        let curve = self.equalizer.read(cx).curve();
-        let banded = Bands::of(curve);
-        let fits = banded.is_some();
-        let bands = banded.unwrap_or_else(|| Bands::fitting(curve, graph::rate(&self.outputs, cx)));
-        let sliders = div()
+    pub(super) fn simple(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let Some(bands) = Bands::of(self.equalizer.read(cx).curve()) else {
+            return self.unfit(cx);
+        };
+        div()
             .flex()
             .flex_col()
-            .gap(cx.theme().metrics.inset)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .children(Region::ALL.map(|region| self.region_row(region, &bands, cx))),
-            )
-            .child(self.band_group(&bands, cx));
-        if fits {
-            return sliders.into_any_element();
-        }
-        div()
-            .relative()
-            .child(sliders.opacity(UNFIT_INK))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(self.unfit(cx)),
-            )
+            .children(Region::ALL.map(|region| self.region_row(region, &bands, cx)))
+            .when(!bands.is_even(), |sliders| {
+                sliders.child(
+                    Label::new(t!("equalizer-simple-uneven"))
+                        .spoken("equalizer-simple-uneven")
+                        .mt_2()
+                        .text_size(theme.text(Text::Small))
+                        .text_color(theme.muted_foreground),
+                )
+            })
             .into_any_element()
+    }
+
+    pub(super) fn bands(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match Bands::of(self.equalizer.read(cx).curve()) {
+            Some(bands) => self.band_group(&bands, cx),
+            None => self.unfit(cx),
+        }
     }
 
     fn region_row(&self, region: Region, bands: &Bands, cx: &mut Context<Self>) -> Div {
@@ -149,15 +145,6 @@ impl EqualizerView {
         let auto = curve.preamp() == Preamp::Auto;
         let preamp = self.equalizer.read(cx).own_preamp_db();
         let height = theme.metrics.cover * TALL;
-        let reset = Button::new("equalizer-bands-reset")
-            .ghost()
-            .small()
-            .icon("icons/undo-2.svg")
-            .label(t!("equalizer-bands-reset"))
-            .disabled(bands.is_flat() && auto)
-            .on_click(cx.listener(|this, _, _, cx| this.apply(Preset::Flat.curve(), cx)))
-            .into_any_element();
-
         let columns = bands
             .gains()
             .iter()
@@ -233,14 +220,11 @@ impl EqualizerView {
         div()
             .flex()
             .flex_col()
-            .child(heading(
-                "equalizer-bands",
-                super::SOUND_ICON,
-                Some(reset),
-                cx,
-            ))
             .child(
                 div()
+                    .id("equalizer-bands")
+                    .role(Role::Group)
+                    .aria_label(t!("equalizer-bands"))
                     .flex()
                     .children(columns)
                     .child(div().flex_none().w(TICK).mx_1().bg(theme.border))
@@ -261,10 +245,20 @@ impl EqualizerView {
             Notice::new(t!("equalizer-unfit-title"), t!("equalizer-unfit-detail"))
                 .icon("icons/funnel.svg")
                 .spoken("equalizer-unfit"),
-            Button::new("equalizer-convert")
-                .label(t!("equalizer-convert"))
-                .on_click(cx.listener(|this, _, _, cx| this.convert(cx))),
-            cx,
+            [
+                Button::new("equalizer-unfit-open")
+                    .small()
+                    .outline()
+                    .label(t!("equalizer-unfit-open"))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.show_view(SoundView::Advanced, cx)),
+                    ),
+                Button::new("equalizer-convert")
+                    .small()
+                    .outline()
+                    .label(t!("equalizer-convert"))
+                    .on_click(cx.listener(|this, _, _, cx| this.convert(cx))),
+            ],
         )
         .into_any_element()
     }
@@ -394,21 +388,16 @@ impl EqualizerView {
     }
 }
 
-fn unfit_card(notice: Notice, convert: Button, cx: &App) -> Div {
-    let theme = cx.theme();
+fn unfit_card(notice: Notice, actions: [Button; 2]) -> Div {
     div()
         .min_w_0()
         .max_w_full()
-        .p(theme.metrics.pad * 1.5)
-        .rounded(theme.radius)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.popover)
         .flex()
         .flex_col()
+        .items_start()
         .gap_3()
-        .child(notice)
-        .child(convert.self_start())
+        .child(notice.p_0().border_0().bg(transparent_black()))
+        .child(div().flex().flex_wrap().gap_2().children(actions))
 }
 
 fn column(
@@ -508,21 +497,24 @@ fn spoken(frequency: f64) -> SharedString {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Context, TestAppContext, Window, size};
+    use gpui::{Context, TestAppContext, size};
 
     use super::*;
 
     struct Overlay;
 
     impl Render for Overlay {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let notice = Notice::new(
                 "This sound has filters of its own",
                 "They do not fit the ten bands, so they are edited below. ".repeat(3),
             );
             div().flex().justify_center().size_full().child(
-                unfit_card(notice, Button::new("convert").label("Convert"), cx)
-                    .debug_selector(|| "unfit".into()),
+                unfit_card(
+                    notice,
+                    ["open", "convert"].map(|id| Button::new(id).label("Convert")),
+                )
+                .debug_selector(|| "unfit".into()),
             )
         }
     }

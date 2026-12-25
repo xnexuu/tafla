@@ -57,7 +57,7 @@ impl Part {
             | Destination::Song(_)
             | Destination::User(_)
             | Destination::Settings(_)
-            | Destination::Equalizer
+            | Destination::Equalizer(_)
             | Destination::Customize => None,
         }
     }

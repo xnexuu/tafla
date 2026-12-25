@@ -1,26 +1,25 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, SharedString, div};
+use gpui::{AnyElement, App, Context, SharedString, Window, div};
 use i18n::t;
 use music::output::{self, DeviceOption, OutputId, Sink};
 use state::{DeviceRule, RuleDevice};
-use ui::{ActiveTheme as _, Button, MenuItem, Picker, Text};
+use ui::{ActiveTheme as _, Button, Label, MenuItem, Picker, Text};
 
-use super::{EqualizerView, heading};
+use super::EqualizerView;
 use crate::shared::device_menu::device_rows;
 use crate::shared::equalizer::{SOUND_MENU_HEIGHT, sketch, sound_curve, sound_items, sound_label};
 
 const DEVICE: &str = "equalizer-rule-device";
 const SOUND: &str = "equalizer-rule-sound";
-/// The icon before the group's heading.
-const ICON: &str = "icons/headphones.svg";
 /// How wide a rule's sound column is, in cover sizes, so the sounds line up under each other.
 const SOUND_COLUMN: f32 = 1.4;
 
 impl EqualizerView {
     /// The device rules' group: a row for each rule with a remove button, then a row that adds
     /// one. A rule says which sound plays once the sound moves to its device.
-    pub(super) fn rules(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn rules(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
         let playing = self.playing_output(cx);
         let listed = self.listed_outputs(cx);
         let settings = self.settings.read(cx);
@@ -53,7 +52,13 @@ impl EqualizerView {
         div()
             .flex()
             .flex_col()
-            .child(heading("equalizer-rules", ICON, None, cx))
+            .child(
+                Label::new(t!("equalizer-rules-detail"))
+                    .spoken("equalizer-rules-detail")
+                    .mb_3()
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.muted_foreground),
+            )
             .when(!rows.is_empty(), |group| {
                 group.child(
                     div()

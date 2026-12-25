@@ -224,7 +224,7 @@ mod tests {
             .expect("moved over");
         assert!(!imported.values.playback.gapless);
         assert_eq!(imported.values.equalizer.profile, "Warm");
-        assert!(!state.equalizer_folded);
+        assert!(state.equalizer_view.is_none());
         assert_eq!(state.silenced_requirements, ["web-engine"]);
         assert!(state.equalizer_scratch.is_some());
         assert!(profiles.join("Warm.json").exists());

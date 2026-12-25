@@ -3,6 +3,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, SharedString, Window, div};
 use i18n::t;
 use music::equalizer::{Curve, Preamp};
+use router::{Destination, EqualizerPage, navigate};
 use state::{Fetch, HeadphoneModel, Headphones, Worn};
 use ui::{ActiveTheme as _, Button, Menu, MenuItem, MenuSearch, Picker, Scrollbar, Switch, Text};
 
@@ -39,7 +40,7 @@ pub(super) fn preload(cx: &App) {
 
 impl EqualizerView {
     pub(super) fn headphones_card(
-        &self,
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -65,6 +66,18 @@ impl EqualizerView {
                     .text_size(theme.text(Text::Small)),
             )
             .into_any_element()
+    }
+
+    pub(super) fn offer(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if let Some(pick) = self.pick_line(cx) {
+            return Some(pick);
+        }
+        let equalizer = self.equalizer.read(cx);
+        if equalizer.headphones(cx).is_some() {
+            return None;
+        }
+        let suggested = equalizer.suggested(cx);
+        self.suggestion(&suggested, cx)
     }
 
     fn bare_card(&self, cx: &mut Context<Self>) -> Div {
@@ -177,6 +190,10 @@ impl EqualizerView {
                 .small()
                 .label(t!("equalizer-headphones-search-all"))
                 .on_click(cx.listener(|this, _, _, cx| {
+                    if this.page != EqualizerPage::Headphones {
+                        navigate(Destination::Equalizer(EqualizerPage::Headphones), cx);
+                        return;
+                    }
                     this.shelf.search.reset();
                     this.popovers.open(MODEL);
                     cx.notify();

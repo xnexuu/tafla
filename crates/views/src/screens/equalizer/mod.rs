@@ -3,36 +3,31 @@ use std::time::Duration;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, StyleRefinement, Task,
-    Window, div,
+    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, Pixels, Point, Render,
+    ScrollHandle, SharedString, Task, Window, div,
 };
 use i18n::t;
-use music::Quality;
 use music::effects::Doses;
 use music::equalizer::{Curve, MAX_FILTERS, PREAMP_RANGE, Preamp, Preset, Tone};
 use music::output::{DeviceOption, OutputId, Port};
 use music::speed::Tempo;
-use music::takeover::{self, Standing};
-use router::Destination;
+use music::takeover;
+use router::{Destination, EqualizerPage};
 use state::{
     AppSettings, Audition, Effects, Equalizer, Fetch, Outputs, PaceBound, RuleDevice, Signal,
-    Soloist, Sonora, Sound, Worn, equalizer_profile_label,
+    Soloist, Sonora, Sound, SoundView, Worn, equalizer_profile_label,
 };
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Field, Form, Input, Lazy, Menu, MenuItem,
-    Modal, ModalFocus, Notice, Picker, Popovers, Popup, Room, Scrollbar, Submit, Switch, Text,
+    Modal, ModalFocus, Picker, Popovers, Popup, Room, Scrollbar, Submit, Switch,
 };
 
 use crate::screens::settings::{self, Row};
 use crate::shared::confirm::{self, Confirm};
 use crate::shared::device_menu::DeviceMenu;
-use crate::shared::equalizer::{OwnSound, preset_key, sound_chips, sound_picker};
+use crate::shared::equalizer::{OwnSound, preset_key};
 use crate::shared::part::Part;
 
-use bands::Bands;
-pub(crate) use category::Category;
-use category::Landing;
 use effects::Strengths;
 pub(crate) use effects::{effect_name, effects_text};
 use graph::{EqualizerGraph, EqualizerSpectrum};
@@ -47,22 +42,27 @@ use turntable::Turntable;
 
 mod actions;
 mod bands;
-mod category;
 mod console;
 mod effects;
 mod graph;
 mod headphones;
 mod knob;
+mod links;
 mod matching;
+mod menu;
 mod meter;
+mod page;
 mod platter;
 mod rows;
 mod rules;
 mod sliders;
+mod sounds;
+mod spotify;
 mod tempo;
 mod toolbar;
 mod transfer;
 mod turntable;
+mod view;
 
 const SOUND: &str = "equalizer-sound";
 const PREAMP: &str = "equalizer-preamp";
@@ -73,16 +73,12 @@ const DIALOG: f32 = 2.8;
 /// How wide the sound picker and its menu are in a wide room, in cover sizes. A narrower room
 /// lets the picker fill its row instead.
 const SOUND_WIDTH: f32 = 2.2;
-/// The icons before the sound group's heading and the filter group's.
-const SOUND_ICON: &str = "icons/sliders-horizontal.svg";
 const FILTERS_ICON: &str = "icons/funnel.svg";
 const REACH_CHECK: Duration = Duration::from_millis(250);
 const IDLE_CHECK: Duration = Duration::from_secs(3);
-/// The equalizer's tab of settings. From the top it holds the presets and saved profiles as chips,
-/// three sliders for bass, mids and treble, a slider for every band and the preamp, and the output
-/// meter. The full editor folds out under those: the profiles, the response graph, the preamp, the
-/// limiter and a group each for the filters, the device rules and Equalizer APO text in and out.
-/// It stays open for a sound whose filters the sliders cannot show.
+/// The equalizer's tab of settings. From the top it holds a card with the playing sound in the view
+/// chosen for it, the saved and built-in sounds as chips, and rows that open the headphones, the
+/// effects and the device rules on pages of their own.
 pub(crate) struct EqualizerView {
     equalizer: Entity<Equalizer>,
     effects: Entity<Effects>,
@@ -91,7 +87,7 @@ pub(crate) struct EqualizerView {
     keyed: bool,
     matching: bool,
     match_focus: ModalFocus,
-    category: Category,
+    page: EqualizerPage,
     strengths: Strengths,
     tempo: TempoSliders,
     knob: Entity<DjKnob>,
@@ -101,6 +97,7 @@ pub(crate) struct EqualizerView {
     outputs: Entity<Outputs>,
     popovers: Popovers,
     scrollbar: Entity<Scrollbar>,
+    inner_scrollbar: Entity<Scrollbar>,
     preamp: Entity<Input>,
     rows: Vec<Fields>,
     sliders: Sliders,
@@ -189,11 +186,15 @@ enum Reach {
 /// The parts of the page that are views of their own.
 #[derive(Clone)]
 struct Parts {
+    head: Entity<Part<EqualizerView>>,
     simple: Entity<Part<EqualizerView>>,
-    fold: Entity<Part<EqualizerView>>,
-    controls: Entity<Part<EqualizerView>>,
-    below: Entity<Part<EqualizerView>>,
-    advanced: Entity<Part<EqualizerView>>,
+    bands: Entity<Part<EqualizerView>>,
+    levels: Entity<Part<EqualizerView>>,
+    filters: Entity<Part<EqualizerView>>,
+    sounds: Entity<Part<EqualizerView>>,
+    links: Entity<Part<EqualizerView>>,
+    headphones: Entity<Part<EqualizerView>>,
+    rules: Entity<Part<EqualizerView>>,
     effects: Entity<Part<EqualizerView>>,
     filter: Entity<Part<EqualizerView>>,
 }
@@ -244,13 +245,11 @@ impl EqualizerView {
         .detach();
         let playback = Sonora::global(cx).playback.clone();
         cx.observe(&playback, |this, _, cx| {
-            if this.matching || this.scratching() || this.category == Category::Effects {
+            if this.matching || this.scratching() || this.page == EqualizerPage::Effects {
                 this.redraw(cx);
             }
         })
         .detach();
-        cx.observe_global::<Landing>(|this, cx| this.land(cx))
-            .detach();
         cx.observe(&outputs, |this, _, cx| this.redraw(cx)).detach();
         cx.subscribe(&graph, |_, _, _: &graph::Selected, cx| cx.notify())
             .detach();
@@ -272,7 +271,7 @@ impl EqualizerView {
             match_focus: ModalFocus::new(cx),
             knob,
             turntable,
-            category: Category::default(),
+            page: EqualizerPage::default(),
             strengths: Strengths::default(),
             tempo: TempoSliders::default(),
             settings,
@@ -280,6 +279,7 @@ impl EqualizerView {
             outputs,
             popovers: Popovers::default(),
             scrollbar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id)),
+            inner_scrollbar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id)),
             preamp,
             rows,
             sliders: Sliders::default(),
@@ -332,11 +332,15 @@ impl EqualizerView {
         let page = cx.entity();
         self.parts
             .get_or_insert_with(|| Parts {
+                head: cx.new(|cx| Part::new(&page, Self::head, cx)),
                 simple: cx.new(|cx| Part::new(&page, Self::simple, cx)),
-                fold: cx.new(|cx| Part::new(&page, Self::fold, cx)),
-                controls: cx.new(|cx| Part::new(&page, Self::controls, cx)),
-                below: cx.new(|cx| Part::new(&page, Self::below, cx)),
-                advanced: cx.new(|cx| Part::new(&page, Self::advanced, cx)),
+                bands: cx.new(|cx| Part::new(&page, Self::bands, cx)),
+                levels: cx.new(|cx| Part::new(&page, Self::levels, cx)),
+                filters: cx.new(|cx| Part::new(&page, Self::filter_list, cx)),
+                sounds: cx.new(|cx| Part::new(&page, Self::sounds, cx)),
+                links: cx.new(|cx| Part::new(&page, Self::links, cx)),
+                headphones: cx.new(|cx| Part::new(&page, Self::headphones_card, cx)),
+                rules: cx.new(|cx| Part::new(&page, Self::rules, cx)),
                 effects: cx.new(|cx| Part::new(&page, Self::effects, cx)),
                 filter: cx.new(|cx| Part::new(&page, Self::filter, cx)),
             })
@@ -394,7 +398,7 @@ impl EqualizerView {
 
     /// Reads the output meter, the signal path and the spectrum while the screen is the one
     /// shown, and the outputs the device rules offer once it comes into view.
-    pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+    fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if visible != self.watch.is_some() {
             self.watch = visible.then(|| self.signal.update(cx, |signal, cx| signal.watch(cx)));
             self.reach_watch = (visible && takeover::SUPPORTED).then(|| self.watch_reach(cx));
@@ -405,7 +409,6 @@ impl EqualizerView {
                 self.close_match(cx);
                 self.match_focus.clear();
             }
-            self.stand_by(cx);
             self.spectrum
                 .update(cx, |spectrum, _| spectrum.set_on_screen(false));
             if visible {
@@ -641,289 +644,7 @@ impl EqualizerView {
         );
     }
 
-    fn switches(&self, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.equalizer.read(cx).enabled();
-        let (undo, redo) = match self.category {
-            Category::Sound => self.equalizer.read(cx).history(),
-            Category::Effects => (false, false),
-        };
-        let action = |id: &'static str, icon: &'static str, tooltip: &'static str| {
-            Button::new(id).ghost().icon(icon).tooltip(tooltip)
-        };
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .child(
-                action("equalizer-undo", "icons/undo-2.svg", "common-undo")
-                    .disabled(!undo)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.equalizer
-                            .update(cx, |equalizer, cx| equalizer.undo(cx))
-                    })),
-            )
-            .child(
-                action("equalizer-redo", "icons/redo-2.svg", "common-redo")
-                    .disabled(!redo)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.equalizer
-                            .update(cx, |equalizer, cx| equalizer.redo(cx))
-                    })),
-            )
-            .child(
-                div().ml_2().child(
-                    Switch::new("equalizer-enabled", on)
-                        .name(t!("settings-equalizer"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.equalizer
-                                .update(cx, |equalizer, cx| equalizer.set_enabled(!on, cx))
-                        })),
-                ),
-            )
-            .into_any_element()
-    }
-
-    fn reach(&self, cx: &App) -> Option<Reach> {
-        let soloist = self.soloist.read(cx);
-        if !soloist.plays(cx) {
-            return None;
-        }
-        Some(match takeover::standing() {
-            _ if !takeover::SUPPORTED => Reach::Unsupported,
-            _ if !soloist.equalized(cx) => Reach::Off,
-            _ if !self.comparable(cx) && self.audition.read(cx).trial().is_none() => {
-                Reach::EqualizerOff
-            }
-            _ if self.outputs.read(cx).direct_chosen() => Reach::Direct,
-            Standing::Idle => Reach::Waiting,
-            Standing::Active => Reach::Active,
-            Standing::Failed => Reach::Failed,
-        })
-    }
-
-    fn soloist_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let reach = self.reach(cx)?;
-        let notice = match reach {
-            Reach::Unsupported => Some(
-                Notice::new(
-                    t!("equalizer-soloist-title"),
-                    t!("equalizer-soloist-detail"),
-                )
-                .failed()
-                .spoken("equalizer-soloist"),
-            ),
-            Reach::Failed => Some(
-                Notice::new(
-                    t!("equalizer-spotify-failed-title"),
-                    t!("equalizer-spotify-failed-detail"),
-                )
-                .failed()
-                .spoken("equalizer-spotify-failed"),
-            ),
-            _ => None,
-        };
-        let unheard = matches!(
-            reach,
-            Reach::Unsupported | Reach::Off | Reach::Direct | Reach::Failed
-        );
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap_3()
-                .children((reach != Reach::Unsupported).then(|| self.spotify_card(reach, cx)))
-                .children(notice)
-                .children((unheard && !soloist::wanted()).then(|| {
-                    Button::new("equalizer-soloist-switch")
-                        .label(t!("equalizer-soloist-switch"))
-                        .on_click(cx.listener(|this, _, _, cx| this.leave_soloist(cx)))
-                }))
-                .into_any_element(),
-        )
-    }
-
-    fn spotify_card(&self, reach: Reach, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let on = reach != Reach::Off;
-        let equalized = self.equalizer.read(cx).enabled();
-        let status = match reach {
-            Reach::Off => Some(t!("equalizer-spotify-off")),
-            Reach::EqualizerOff => Some(t!("equalizer-spotify-equalizer-off")),
-            Reach::Direct => Some(t!("equalizer-spotify-direct")),
-            Reach::Waiting => Some(match equalized {
-                true => t!("equalizer-spotify-waiting"),
-                false => t!("equalizer-spotify-waiting-effects"),
-            }),
-            Reach::Active => Some(match equalized {
-                true => t!("equalizer-spotify-active"),
-                false => t!("equalizer-spotify-active-effects"),
-            }),
-            Reach::Unsupported | Reach::Failed => None,
-        };
-        let switch =
-            Switch::new("equalizer-spotify", on).on_click(cx.listener(move |this, _, _, cx| {
-                this.equalizer
-                    .update(cx, |equalizer, cx| equalizer.set_spotify(!on, cx))
-            }));
-        let note = t!("equalizer-spotify-note");
-        surface(cx)
-            .child(
-                Row::switch(t!("equalizer-spotify"), switch)
-                    .when_some(status, |row, status| row.status(status)),
-            )
-            .child(
-                div()
-                    .id("equalizer-spotify-note")
-                    .role(Role::Paragraph)
-                    .aria_label(note.clone())
-                    .text_size(theme.text(Text::Small))
-                    .text_color(theme.muted_foreground)
-                    .child(note),
-            )
-            .into_any_element()
-    }
-
-    fn leave_soloist(&mut self, cx: &mut Context<Self>) {
-        self.soloist
-            .update(cx, |soloist, cx| soloist.set_used(false, cx));
-        let playback = Sonora::global(cx).playback.clone();
-        playback.update(cx, |playback, cx| playback.set_quality(Quality::High, cx));
-    }
-
-    fn simple(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let headphones = self.headphones_card(window, cx);
-        let theme = *cx.theme();
-        let chips = sound_chips(&self.equalizer, &self.settings, cx)
-            .into_iter()
-            .map(|(chip, own)| match own {
-                None => chip.into_any_element(),
-                Some(own) => div()
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            this.sound_menu = Some((own.clone(), event.position));
-                            cx.notify();
-                        }),
-                    )
-                    .child(chip)
-                    .into_any_element(),
-            })
-            .collect::<Vec<_>>();
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.metrics.inset)
-            .child(headphones)
-            .child(self.sound_actions(cx))
-            .child(
-                div()
-                    .id("equalizer-sounds")
-                    .role(Role::Group)
-                    .aria_label(t!("equalizer-sound"))
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .children(chips),
-            )
-            .children(self.leftover_tone(cx))
-            .child(self.sliders(cx))
-            .into_any_element()
-    }
-
-    fn unfolded(&self, cx: &App) -> bool {
-        self.settings.read(cx).equalizer_advanced()
-            || Bands::of(self.equalizer.read(cx).curve()).is_none()
-    }
-
-    fn fold(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.settings.read(cx).equalizer_advanced();
-        let banded = Bands::of(self.equalizer.read(cx).curve()).is_some();
-        let toggle = banded.then(|| {
-            Button::new("equalizer-advanced-toggle")
-                .ghost()
-                .small()
-                .expanded(open)
-                .label(match open {
-                    true => t!("equalizer-advanced-hide"),
-                    false => t!("equalizer-advanced-show"),
-                })
-                .trailing(match open {
-                    true => "icons/chevron-up.svg",
-                    false => "icons/chevron-down.svg",
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.update(cx, |settings, cx| {
-                        settings.set_equalizer_advanced(!open, cx)
-                    })
-                }))
-                .into_any_element()
-        });
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                heading("equalizer-advanced", FILTERS_ICON, toggle, cx)
-                    .h(cx.theme().metrics.control_small),
-            )
-            .into_any_element()
-    }
-
-    fn controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let room = settings::Layout::of(window, cx).room();
-        let theme = *cx.theme();
-        let settings = self.settings.read(cx);
-        let only = settings.equalizer_profiles().count() < 2;
-        let built_in = settings.equalizer_scratch() == Some(settings.equalizer_profile());
-        let width = theme.metrics.cover * SOUND_WIDTH;
-
-        let picker = sound_picker(SOUND, &self.popovers, &self.equalizer, &self.settings, cx)
-            .large()
-            .left()
-            .width(width)
-            .map(|picker| match room {
-                Room::Wide | Room::Vast | Room::Grand => picker.w(width),
-                Room::Roomy => picker.flex_1().min_w_0(),
-                Room::Tight | Room::Snug => picker.w_full(),
-            });
-        let action = |id: &'static str, icon: &'static str, tooltip: &'static str| {
-            Button::new(id).ghost().icon(icon).tooltip(tooltip)
-        };
-        let manage = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .ml_auto()
-            .child(
-                action("equalizer-save-as", "icons/plus.svg", "equalizer-save-as")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_save(window, cx))),
-            )
-            .child(
-                action("equalizer-rename", "icons/pencil.svg", "equalizer-rename")
-                    .disabled(built_in)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_rename(window, cx))),
-            )
-            .child(
-                action("equalizer-delete", "icons/trash-2.svg", "equalizer-delete")
-                    .disabled(only || built_in)
-                    .on_click(cx.listener(|this, _, _, cx| this.delete(cx))),
-            );
-
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x_2()
-            .gap_y_3()
-            .child(picker)
-            .child(manage)
-            .into_any_element()
-    }
-
-    fn below(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn levels(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .flex_col()
@@ -945,25 +666,15 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    /// The groups at the foot of the full editor, the filters, the device rules and Equalizer APO text
-    /// in and out, each built only while it is on screen.
-    fn advanced(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn filter_list(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
-        div()
-            .flex()
-            .flex_col()
-            .gap(settings::GROUPS)
-            .child(card(&view, "equalizer-filters", |this, window, cx| {
-                let row = settings::Layout::of(window, cx).room();
-                let filters = this.filters(row.fits(Room::Roomy), cx);
-                let fields = this.filter_focus(cx);
-                form("equalizer-filters-form", filters, fields, cx).into_any_element()
-            }))
-            .child(card(&view, "equalizer-rules", |this, _, cx| this.rules(cx)))
-            .child(card(&view, "equalizer-transfer", |this, _, cx| {
-                this.transfer(cx)
-            }))
-            .into_any_element()
+        card(&view, "equalizer-filters", |this, window, cx| {
+            let row = settings::Layout::of(window, cx).room();
+            let filters = this.filters(row.fits(Room::Roomy), cx);
+            let fields = this.filter_focus(cx);
+            form("equalizer-filters-form", filters, fields, cx).into_any_element()
+        })
+        .into_any_element()
     }
 
     /// The preamp's row: whether it follows the filters on its own or holds a level, and that
@@ -1078,66 +789,28 @@ impl EqualizerView {
 impl Render for EqualizerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let room = settings::Layout::of(window, cx).room();
-        let unfolded = self.unfolded(cx);
         let parts = self.parts(cx);
-        let theme = *cx.theme();
-        let sound = self.category == Category::Sound;
-        if !(sound && unfolded) {
+        let gap = cx.theme().metrics.inset;
+        let page = self.page;
+        if page != EqualizerPage::Sound || self.view(cx) != SoundView::Advanced {
             self.spectrum
                 .update(cx, |spectrum, _| spectrum.set_on_screen(false));
         }
-        let page = match sound {
-            true => &parts.simple,
-            false => &parts.effects,
+        let body = div().flex().flex_col();
+        let body = match page {
+            EqualizerPage::Sound => body
+                .gap(gap)
+                .children(self.trouble(cx))
+                .child(self.card(&parts, room, cx))
+                .child(Part::shown(&parts.sounds, cx))
+                .child(Part::shown(&parts.links, cx)),
+            EqualizerPage::Headphones => body.child(Part::shown(&parts.headphones, cx)),
+            EqualizerPage::Effects => body
+                .child(self.console(&parts.filter, room, cx))
+                .child(Part::shown(&parts.effects, cx))
+                .child(div().mt_3().child(self.strip(cx))),
+            EqualizerPage::Rules => body.child(Part::shown(&parts.rules, cx)),
         };
-        let page = Part::shown(page, cx);
-        let console = (!sound).then(|| self.console(&parts.filter, room, cx));
-        let simple = div().flex().flex_col().children(console).child(page).child(
-            self.meter.clone().cached(
-                StyleRefinement::default()
-                    .w_full()
-                    .h(theme.metrics.control_small)
-                    .mt_3(),
-            ),
-        );
-        let editor = div()
-            .flex()
-            .flex_col()
-            .child(Part::shown(&parts.fold, cx))
-            .when(unfolded, |this| {
-                this.child(Part::shown(&parts.controls, cx))
-                    .child(graph::live(
-                        &self.spectrum,
-                        self.graph.clone().into(),
-                        graph::height(room, cx),
-                    ))
-                    .child(Part::shown(&parts.below, cx))
-            });
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(settings::GROUPS)
-            .children(self.soloist_notice(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.metrics.inset)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(self.categories(cx))
-                            .child(div().flex_none().ml_auto().child(self.compare_button(cx))),
-                    )
-                    .child(simple),
-            )
-            .when(sound, |this| this.child(editor))
-            .when(sound && unfolded, |this| {
-                this.child(Part::shown(&parts.advanced, cx))
-            });
 
         div()
             .relative()
@@ -1145,11 +818,16 @@ impl Render for EqualizerView {
             .on_mouse_move(cx.listener(|this, event, _, cx| this.let_go(event, cx)))
             .child(
                 settings::SettingsFrame::new(
-                    "equalizer-page",
-                    &self.scrollbar,
-                    Destination::Equalizer,
+                    match page.parent() {
+                        None => "equalizer-page",
+                        Some(_) => "equalizer-inner-page",
+                    },
+                    self.scrollbar(),
+                    Destination::Equalizer(page),
                 )
-                .trailing(self.switches(cx))
+                .when_some(self.trailing(window, cx), |frame, trailing| {
+                    frame.trailing(trailing)
+                })
                 .child(body),
             )
             .children(self.sound_popup(cx))

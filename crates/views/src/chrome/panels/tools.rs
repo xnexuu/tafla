@@ -10,13 +10,14 @@ use input::{
     OpenMiniPlayer, OpenSearch, ToggleComments, ToggleFriends, ToggleFullscreen, ToggleLyrics,
     ToggleMembers, ToggleNowPlaying, TogglePowerbar, ToggleQueue,
 };
-use router::{Destination, LibraryTab, NavEntry, SettingsPage, navigate, open_settings};
+use router::{
+    Destination, EqualizerPage, LibraryTab, NavEntry, SettingsPage, navigate, open_settings,
+};
 use state::{Item, SideTab, Sleep as SleepTimer, Slot, Sonora, TransitionKind};
 use ui::{ActiveTheme as _, Menu, MenuItem};
 
 use super::shade;
 use crate::chrome::SidebarRight;
-use crate::screens::equalizer::Category;
 use crate::shared::nav::{any_stations, entry_offered};
 use crate::shared::transition;
 
@@ -372,7 +373,7 @@ impl Tool for Equalizer {
     }
 
     fn route(&self) -> Option<Destination> {
-        Some(Destination::Equalizer)
+        Some(Destination::Equalizer(EqualizerPage::Sound))
     }
 
     fn present(&self, _window: &Window, cx: &App) -> bool {
@@ -381,7 +382,10 @@ impl Tool for Equalizer {
 
     /// Lit on the equalizer alone, since it counts as part of Settings for every other item.
     fn on(&self, cx: &App) -> Option<bool> {
-        Some(router::trail(cx).read(cx).current() == Destination::Equalizer)
+        Some(matches!(
+            router::trail(cx).read(cx).current(),
+            Destination::Equalizer(_)
+        ))
     }
 }
 
@@ -656,12 +660,12 @@ impl Tool for Effects {
     }
 
     fn on(&self, cx: &App) -> Option<bool> {
-        let open = router::trail(cx).read(cx).current() == Destination::Equalizer;
-        Some(open && Category::shown(cx) == Category::Effects)
+        let current = router::trail(cx).read(cx).current();
+        Some(current == Destination::Equalizer(EqualizerPage::Effects))
     }
 
     fn press(&self, _window: &mut Window, cx: &mut App) {
-        Category::Effects.open(cx);
+        navigate(Destination::Equalizer(EqualizerPage::Effects), cx);
     }
 }
 

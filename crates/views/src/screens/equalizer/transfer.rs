@@ -2,24 +2,19 @@ use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::Path;
 
-use gpui::prelude::*;
-use gpui::{AnyElement, ClipboardItem, Context, PathPromptOptions, SharedString, div};
+use gpui::{AppContext as _, ClipboardItem, Context, PathPromptOptions, SharedString};
 use i18n::t;
 use music::equalizer::MAX_FILTERS;
 use music::equalizer::apo::{self, Reason, Refused, Skipped};
 use state::{Outcome, Toast, Toasts, equalizer_profile_label};
-use ui::Button;
 
+use super::EqualizerView;
 use super::rows::invalid_text;
-use super::{EqualizerView, heading};
-use crate::screens::settings::Row;
 
 /// How many skipped lines an import toast spells out.
 const REASONS: usize = 3;
 /// What AutoEQ appends to a file name, which a profile named after the file leaves out.
 const AUTOEQ_SUFFIX: &str = " ParametricEQ";
-/// The icon before the group's heading.
-const ICON: &str = "icons/arrow-up-down.svg";
 
 impl EqualizerView {
     /// Makes a new profile from an Equalizer APO text and says what came of it, with the
@@ -54,7 +49,7 @@ impl EqualizerView {
         Toasts::post(toast, cx);
     }
 
-    fn paste(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             Toasts::show(Outcome::Failed, "equalizer-paste-empty", cx);
             return;
@@ -62,7 +57,7 @@ impl EqualizerView {
         self.import(&t!("equalizer-profile-pasted"), &text, cx);
     }
 
-    fn import_file(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn import_file(&mut self, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -114,13 +109,13 @@ impl EqualizerView {
         }));
     }
 
-    fn copy(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy(&mut self, cx: &mut Context<Self>) {
         let text = self.equalizer.read(cx).export();
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         Toasts::show(Outcome::Done, "equalizer-copied", cx);
     }
 
-    fn export_file(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn export_file(&mut self, cx: &mut Context<Self>) {
         let text = self.equalizer.read(cx).export();
         let name = equalizer_profile_label(self.settings.read(cx).equalizer_profile_name())
             .replace(['/', '\\', ':'], "-");
@@ -159,42 +154,6 @@ impl EqualizerView {
                 }
             });
         }));
-    }
-
-    /// The import and export group: a row that reads Equalizer APO text in from a file or the
-    /// clipboard, and a row that writes the playing profile out to either.
-    pub(super) fn transfer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let button =
-            |id: &'static str, label: SharedString| Button::new(id).small().outline().label(label);
-        let pair = |first: Button, second: Button| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(first)
-                .child(second)
-                .into_any_element()
-        };
-        let import = pair(
-            button("equalizer-paste", t!("common-paste"))
-                .on_click(cx.listener(|this, _, _, cx| this.paste(cx))),
-            button("equalizer-import-file", t!("equalizer-import-file"))
-                .on_click(cx.listener(|this, _, _, cx| this.import_file(cx))),
-        );
-        let export = pair(
-            button("equalizer-copy", t!("common-copy"))
-                .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
-            button("equalizer-export-file", t!("equalizer-export-file"))
-                .on_click(cx.listener(|this, _, _, cx| this.export_file(cx))),
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .child(heading("equalizer-transfer", ICON, None, cx))
-            .child(Row::new(t!("equalizer-import"), import))
-            .child(Row::new(t!("equalizer-export"), export))
-            .into_any_element()
     }
 }
 

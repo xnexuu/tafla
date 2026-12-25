@@ -7,7 +7,7 @@ use input::{
     VolumeUp, ZoomWindow,
 };
 use music::ItemId;
-use router::Destination;
+use router::{Destination, EqualizerPage};
 use state::{AppSettings, Equalizer, Shelf, Sonora};
 use ui::{ActiveTheme as _, Copy, Cut, Look, Paste, SelectAll, Theme};
 
@@ -253,7 +253,7 @@ fn skip(cx: &mut App, forward: bool) {
 
 /// Runs `edit` on the equalizer while its screen is the one shown, the only place undo applies.
 fn edit_equalizer(cx: &mut App, edit: fn(&mut Equalizer, &mut Context<Equalizer>)) {
-    if router::trail(cx).read(cx).current() == Destination::Equalizer {
+    if router::trail(cx).read(cx).current() == Destination::Equalizer(EqualizerPage::Sound) {
         let equalizer = Sonora::global(cx).equalizer.clone();
         equalizer.update(cx, edit);
     }

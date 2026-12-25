@@ -26,6 +26,14 @@ const OTHER_OUTPUTS: &str = "other";
 pub(super) const PROFILES_DIRECTORY: &str = "equalizer";
 const PROFILE_EXTENSION: &str = "json";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SoundView {
+    Simple,
+    Bands,
+    Advanced,
+}
+
 /// One stored equalizer curve, in plain numbers and strings, so a hand-edited mistake drops one
 /// filter instead of making the file unreadable. The name is empty for the profile Sonora made.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -568,8 +576,12 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
-    pub fn set_equalizer_advanced(&mut self, advanced: bool, cx: &mut Context<Self>) {
-        self.state.equalizer_folded = !advanced;
+    pub fn equalizer_view(&self) -> Option<SoundView> {
+        self.state.equalizer_view
+    }
+
+    pub fn set_equalizer_view(&mut self, view: SoundView, cx: &mut Context<Self>) {
+        self.state.equalizer_view = Some(view);
         self.schedule_state_save(cx);
     }
 
@@ -584,10 +596,6 @@ impl AppSettings {
             .iter()
             .position(|profile| profile.name == self.values.equalizer.profile)
             .unwrap_or(0)
-    }
-
-    pub fn equalizer_advanced(&self) -> bool {
-        !self.state.equalizer_folded
     }
 
     /// The bass and treble laid over whichever sound plays.
@@ -1282,14 +1290,14 @@ headphones = [
     }
 
     #[test]
-    fn the_editor_is_open_until_it_is_hidden_whatever_an_older_tafla_stored() {
-        for stored in ["{}", r#"{"equalizer_advanced": false}"#] {
+    fn no_view_is_chosen_until_one_is_whatever_an_older_tafla_stored() {
+        for stored in ["{}", r#"{"equalizer_folded": true}"#] {
             let mut state: super::super::StateValues = serde_json::from_str(stored).unwrap();
-            assert!(!state.equalizer_folded, "{stored}");
-            state.equalizer_folded = true;
+            assert_eq!(state.equalizer_view, None, "{stored}");
+            state.equalizer_view = Some(SoundView::Bands);
             let kept = serde_json::to_string(&state).unwrap();
             let state: super::super::StateValues = serde_json::from_str(&kept).unwrap();
-            assert!(state.equalizer_folded);
+            assert_eq!(state.equalizer_view, Some(SoundView::Bands));
         }
     }
 }

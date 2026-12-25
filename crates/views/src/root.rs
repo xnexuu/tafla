@@ -803,7 +803,7 @@ impl Root {
             return;
         }
         match current {
-            Destination::Equalizer | Destination::Settings(_) => {
+            Destination::Equalizer(_) | Destination::Settings(_) => {
                 self.screens.settings.update(cx, |view, cx| view.escape(cx));
             }
             Destination::Artist(_) => {
@@ -947,7 +947,7 @@ impl Root {
             }
             Destination::Search
             | Destination::Settings(_)
-            | Destination::Equalizer
+            | Destination::Equalizer(_)
             | Destination::Fullscreen
             | Destination::Customize => return None,
         })
@@ -1019,7 +1019,7 @@ impl Root {
             }),
             Destination::Search
             | Destination::Settings(_)
-            | Destination::Equalizer
+            | Destination::Equalizer(_)
             | Destination::Fullscreen
             | Destination::Customize => {}
         }
@@ -1246,7 +1246,9 @@ impl Root {
 
         let mut toolbar = None;
         let content: AnyView = match page {
-            Destination::Fullscreen | Destination::Equalizer | Destination::Settings(_) => return,
+            Destination::Fullscreen | Destination::Equalizer(_) | Destination::Settings(_) => {
+                return;
+            }
             Destination::Home => self.screens.home.clone().into(),
             Destination::History => {
                 let history = self.screens.history.clone();

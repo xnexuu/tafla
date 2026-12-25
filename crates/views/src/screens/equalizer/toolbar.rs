@@ -4,9 +4,10 @@ use gpui::{
 };
 use i18n::t;
 use input::HOLD_CONTEXT;
-use ui::{ActiveTheme as _, Button};
+use ui::{ActiveTheme as _, Button, Room};
 
 use super::EqualizerView;
+use crate::screens::settings;
 
 pub(super) fn holds(key: &str) -> bool {
     matches!(key, "space" | "enter")
@@ -42,16 +43,20 @@ impl EqualizerView {
         .detach();
     }
 
-    pub(super) fn compare_button(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn compare_button(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
+        let roomy = settings::Layout::of(window, cx).room().fits(Room::Roomy);
         let held = self.audition.read(cx).comparing();
         let labels = [t!("equalizer-compare"), t!("equalizer-comparing")];
         let button = Button::new("equalizer-compare")
             .small()
             .outline()
             .icon("icons/volume-2.svg")
-            .label(labels[usize::from(held)].clone())
-            .reserve(labels.clone())
+            .when(roomy, |button| {
+                button
+                    .label(labels[usize::from(held)].clone())
+                    .reserve(labels.clone())
+            })
             .name(labels[0].clone())
             .toggled(held)
             .selected(held);
