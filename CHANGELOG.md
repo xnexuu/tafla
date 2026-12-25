@@ -70,6 +70,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The account button shows your profile picture.
 - Every language and connected service now calls it Tafla.
 - The log file is now named tafla.log.
 - The transitions button opens cards with pictures and a slider for the length.
