@@ -39,13 +39,16 @@ impl List {
         match origin.whence {
             Whence::Playlist => Some(Self::Playlist(origin.id.clone())),
             Whence::Saved => Some(Self::Liked { local: false }),
+            Whence::Local if origin.name.is_some() => Some(Self::Liked { local: true }),
             _ => None,
         }
     }
 
     fn origin(&self, cx: &Context<Phone>, phone: &Phone) -> Origin {
         match self {
-            Self::Liked { local: true } => Origin::local(),
+            Self::Liked { local: true } => {
+                Origin::local().named(i18n::lookup("library-liked-songs", None))
+            }
             Self::Liked { local: false } => Origin::saved(),
             Self::Playlist(id) => {
                 let origin = Origin::playlist(id.clone());
@@ -581,14 +584,17 @@ impl Phone {
             List::Liked { local: true } => self.at_hand(&list, cx),
             _ => None,
         };
-        self.sources
-            .playback
-            .update(cx, |playback, cx| match (supplied, shuffle) {
+        self.sources.playback.update(cx, |playback, cx| {
+            if !shuffle {
+                playback.stop_shuffling(cx);
+            }
+            match (supplied, shuffle) {
                 (Some(songs), true) => playback.shuffle_any(songs.to_vec(), Some(origin), cx),
                 (Some(songs), false) => playback.start_any(songs.to_vec(), Some(origin), cx),
                 (None, true) => playback.shuffle_origin(origin, cx),
                 (None, false) => playback.play_origin(origin, cx),
-            });
+            }
+        });
     }
 
     fn play_from(&mut self, phone: u64, handle: &str, item: &str, cx: &mut Context<Self>) {
@@ -649,4 +655,16 @@ fn counted(playlist: &Playlist) -> Option<usize> {
 
 fn plays(playback: &Playback, song: &Track, cx: &App) -> bool {
     song.playable && playback.unreachable_reason(song, cx).is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_favorites_started_here_are_told_from_plain_local_files() {
+        let favorites = Origin::local().named("Favorites");
+        assert_eq!(List::played(&favorites), Some(List::Liked { local: true }));
+        assert_eq!(List::played(&Origin::local()), None);
+    }
 }
