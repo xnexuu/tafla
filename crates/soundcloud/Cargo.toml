@@ -22,5 +22,9 @@ sys-locale.workspace = true
 tokio.workspace = true
 widevine.workspace = true
 
+[dev-dependencies]
+rustls.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true
