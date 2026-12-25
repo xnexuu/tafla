@@ -87,6 +87,12 @@ When Spotify's player is paired with an account, it announces itself on the loca
 
 While YouTube Music is the current service, Tafla looks for Google Cast devices on the local network and asks each one it finds whether it can play YouTube. Casting to a device gives that device and YouTube a random identifier that Tafla keeps on the device. This is controlled by the same setting as Spotify Connect and is on by default.
 
+## Phone remote
+
+The phone remote is off by default. While it is on, Tafla serves a page on the local network, straight from your computer to your phone, and nothing about it goes through a server of Tafla's or anyone else's. Only a phone that scanned the code gets anything: the playing song with its cover, the queue, the volume, and the names, covers and songs of your playlists and favorites. It can control playback but cannot change a playlist.
+
+The connection is not encrypted, so someone who can watch the traffic of the same network could read it. It is best left off on public Wi-Fi. The code holds a random key, which Tafla keeps in its accounts folder and the phone keeps in its browser. "Disconnect all phones" in the settings makes a new key, and the old one stops working.
+
 ## Sonora Sessions
 
 Sonora Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings.
