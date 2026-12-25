@@ -80,6 +80,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - gapless playback, a crossfade between songs or a DJ mix on the beat, even loudness, and output straight to the hardware at the song's own sample rate
 
 **Everyday things**
+- your phone as a remote: scan a code and control the music, the queue and your playlists from its browser, over your own Wi-Fi
 - Discord status, media keys, your own keyboard shortcuts and quick search from anywhere in Windows
 - a sleep timer that fades the music out, starting hidden in the tray, and control from the command line
 - automatic updates, on Windows also while Tafla rests in the tray, and a small card when something important happens, such as an outage of a service

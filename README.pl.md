@@ -80,6 +80,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - granie bez przerw, płynne przejścia między piosenkami albo miks DJ-a w rytm, wyrównana głośność i dźwięk prosto do sprzętu z częstotliwością danego utworu
 
 **Na co dzień**
+- telefon jako pilot: skanujesz kod i sterujesz muzyką, kolejką i playlistami w jego przeglądarce, przez własne Wi-Fi
 - status na Discordzie, klawisze multimedialne, własne skróty i szybkie wyszukiwanie z każdego miejsca w Windows
 - wyłącznik czasowy, który powoli wycisza muzykę, start w zasobniku i sterowanie z wiersza poleceń
 - automatyczne aktualizacje, w Windows także wtedy, gdy Tafla siedzi w zasobniku, i mała karta, gdy dzieje się coś ważnego, na przykład awaria serwisu
