@@ -2,10 +2,129 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#121316">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
 <title>Tafla</title>
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
 </head>
-<body></body>
+<body data-conn="connecting">
+<div id="backdrop" aria-hidden="true">
+<img class="wash" alt="">
+<img class="wash" alt="">
+<div class="veil"></div>
+</div>
+
+<header>
+<h1>Tafla</h1>
+<p class="status">
+<span id="status" role="status">Connecting…</span>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M2.5 9a14 14 0 0 1 19 0M6 12.8a9 9 0 0 1 12 0M9.3 16.4a4.2 4.2 0 0 1 5.4 0"/><circle cx="12" cy="20" r="1.4"/><path class="line slash" d="M4 3l16 18"/></svg>
+</p>
+</header>
+
+<div id="banner" hidden>
+<button id="retry" type="button">Try again</button>
+</div>
+
+<main id="player" role="tabpanel" aria-labelledby="tab-now">
+<div class="stage glass">
+<div class="art">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5v11.1a3.5 3.5 0 1 0 1.6 2.9V8.2l8-1.8v7.2a3.5 3.5 0 1 0 1.6 2.9V2z"/></svg>
+<img id="cover" alt="" hidden>
+</div>
+
+<div class="panel">
+<div class="meta">
+<h2 id="title" dir="auto"></h2>
+<p id="artists" dir="auto"></p>
+</div>
+
+<div class="seek">
+<input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Position" disabled>
+<div class="times" aria-hidden="true">
+<span id="elapsed"></span>
+<span class="end">
+<svg id="live" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="2.6"/><path class="line" d="M7.4 7.4a6.5 6.5 0 0 0 0 9.2M16.6 7.4a6.5 6.5 0 0 1 0 9.2M4.2 4.2a11 11 0 0 0 0 15.6M19.8 4.2a11 11 0 0 1 0 15.6"/></svg>
+<span id="total"></span>
+</span>
+</div>
+</div>
+
+<div class="transport">
+<button id="previous" type="button" aria-label="Previous" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.4v14H5zM19.5 5.6v12.8a.8.8 0 0 1-1.25.66l-9.2-6.4a.8.8 0 0 1 0-1.32l9.2-6.4a.8.8 0 0 1 1.25.66z"/></svg></button>
+<button id="play" type="button" aria-label="Play" disabled><svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.9.9 0 0 0 1.37.77l10.8-6.8a.9.9 0 0 0 0-1.54L9.37 4.43A.9.9 0 0 0 8 5.2z"/></svg><svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6.5 4.5h3.8v15H6.5zM13.7 4.5h3.8v15h-3.8z"/></svg></button>
+<button id="next" type="button" aria-label="Next" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.6 5H19v14h-2.4zM4.5 5.6v12.8a.8.8 0 0 0 1.25.66l9.2-6.4a.8.8 0 0 0 0-1.32l-9.2-6.4a.8.8 0 0 0-1.25.66z"/></svg></button>
+</div>
+
+<div class="volume">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4.5v15L7 15H3z"/><path class="line" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18.2 6a8.5 8.5 0 0 1 0 12"/></svg>
+<input id="volume" type="range" min="0" max="100" step="1" value="0" aria-label="Volume" disabled>
+<span id="percent" aria-hidden="true"></span>
+</div>
+</div>
+</div>
+
+<section class="queue sheet" aria-labelledby="queue-title">
+<h2 id="queue-title">Queue</h2>
+<ol id="queue"></ol>
+<p id="queue-note" class="note" hidden></p>
+</section>
+</main>
+
+<div id="browse" role="tabpanel" aria-labelledby="tab-library" hidden>
+<section id="library-view" class="sheet" aria-labelledby="library-title">
+<h2 id="library-title" tabindex="-1">Library</h2>
+<ul id="lists"></ul>
+<p id="library-state" class="note" role="status"></p>
+<button id="library-retry" type="button" class="pill" hidden>Try again</button>
+</section>
+
+<section id="list-view" class="sheet" aria-labelledby="list-title" hidden>
+<button id="back" type="button" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M15 5l-7 7 7 7"/></svg></button>
+<div class="head">
+<div class="tile" id="list-tile">
+<svg viewBox="0 0 24 24" aria-hidden="true"></svg>
+<img id="list-cover" alt="" hidden>
+</div>
+<h2 id="list-title" dir="auto" tabindex="-1"></h2>
+<p id="list-count"></p>
+<div class="actions">
+<button id="play-all" type="button" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.9.9 0 0 0 1.37.77l10.8-6.8a.9.9 0 0 0 0-1.54L9.37 4.43A.9.9 0 0 0 8 5.2z"/></svg></button>
+<button id="shuffle" type="button" aria-label="Shuffle"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4.1-3M13.4 10c1.1-1.700 2.3-3 4.1-3H21M18.500 4.500L21 7l-2.500 2.500M18.500 14.500L21 17l-2.500 2.500"/></svg></button>
+</div>
+</div>
+<ul id="songs"></ul>
+<p id="list-state" class="note" role="status"></p>
+<button id="list-retry" type="button" class="pill" hidden>Try again</button>
+</section>
+</div>
+
+<section id="unpaired" class="sheet" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><path d="M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h1.5v1.5H13zM14.5 14.5H16V16h-1.5z"/></svg>
+<h2 id="unpaired-title"></h2>
+<p id="unpaired-detail"></p>
+</section>
+
+<p id="toast" class="bar" role="status" hidden></p>
+
+<nav id="dock">
+<div id="mini" class="bar" hidden>
+<button id="mini-open" type="button">
+<span class="tile"><img id="mini-cover" alt="" hidden></span>
+<span class="words"><span id="mini-title" class="t" dir="auto"></span><span id="mini-artists" class="a" dir="auto"></span></span>
+</button>
+<button id="mini-play" type="button" aria-label="Play"><svg id="mini-icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.9.9 0 0 0 1.37.77l10.8-6.8a.9.9 0 0 0 0-1.54L9.37 4.43A.9.9 0 0 0 8 5.2z"/></svg><svg id="mini-icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M6.5 4.5h3.8v15H6.5zM13.7 4.5h3.8v15h-3.8z"/></svg></button>
+</div>
+<div class="tabs bar" role="tablist">
+<button id="tab-now" type="button" role="tab" aria-selected="true" aria-controls="player"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.400"/><path class="line" d="M7.400 7.400a6.500 6.500 0 0 0 0 9.200M16.600 7.400a6.500 6.500 0 0 1 0 9.200M4.200 4.200a11 11 0 0 0 0 15.600M19.800 4.200a11 11 0 0 1 0 15.600"/></svg><span id="tab-now-text">Now playing</span></button>
+<button id="tab-library" type="button" role="tab" aria-selected="false" aria-controls="browse" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="line" d="M9 17.500V5.500l11-2v12"/><circle class="line" cx="6.500" cy="17.500" r="2.500"/><circle class="line" cx="17.500" cy="15.500" r="2.500"/></svg><span id="tab-library-text">Library</span></button>
+</div>
+</nav>
+
+<p id="announce" class="sr" aria-live="polite"></p>
+</body>
 </html>
