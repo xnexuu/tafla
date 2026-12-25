@@ -64,8 +64,11 @@ pub(crate) fn attach(
     devices: Entity<Devices>,
     cx: &mut App,
 ) {
-    let discord =
-        cx.new(|cx| Discord::new(playback, settings, session, cover, portraits, devices, cx));
+    let discord = cx.new(|cx| {
+        let mut discord = Discord::new(playback, settings, session, cover, portraits, devices, cx);
+        discord.connect(cx);
+        discord
+    });
     cx.set_global(Attached { _discord: discord });
 }
 
@@ -146,7 +149,7 @@ impl Timing {
 }
 
 /// Watches playback and settings, and hands each new presence to the worker.
-struct Discord {
+pub(crate) struct Discord {
     playback: Entity<Playback>,
     settings: Entity<AppSettings>,
     session: Entity<Session>,
@@ -178,7 +181,7 @@ struct Discord {
     /// published.
     portrait: Option<ItemId>,
     lookup: Option<Task<()>>,
-    _worker: Task<()>,
+    worker: Option<Task<()>>,
 }
 
 /// What `look_up` is to fetch: a cover found by name, or failing that the provider's own one
@@ -200,7 +203,7 @@ struct Upload {
 }
 
 impl Discord {
-    fn new(
+    pub(crate) fn new(
         playback: Entity<Playback>,
         settings: Entity<AppSettings>,
         session: Entity<Session>,
@@ -210,13 +213,7 @@ impl Discord {
         cx: &mut Context<Self>,
     ) -> Self {
         let io = Io::global(cx);
-        let (sender, receiver) = watch::channel(Shown::Off);
-        let worker = io.spawn(run(receiver));
-        let _worker = cx.spawn(async move |_, _| {
-            if let Err(error) = worker.await {
-                log::warn!("discord: the presence worker stopped: {error}");
-            }
-        });
+        let (sender, _) = watch::channel(Shown::Off);
 
         cx.observe(&playback, |this, _, cx| this.publish(cx))
             .detach();
@@ -266,8 +263,17 @@ impl Discord {
             asked: None,
             portrait: None,
             lookup: None,
-            _worker,
+            worker: None,
         }
+    }
+
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        let worker = self.io.spawn(run(self.sender.subscribe()));
+        self.worker = Some(cx.spawn(async move |_, _| {
+            if let Err(error) = worker.await {
+                log::warn!("discord: the presence worker stopped: {error}");
+            }
+        }));
     }
 
     /// Lets go of the covers found and uploaded, and of any lookup under way, as signing out

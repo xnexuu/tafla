@@ -89,6 +89,32 @@ impl Lyrics {
         io: Io,
         cx: &mut Context<Self>,
     ) -> Self {
+        let store = Sheets::new(storage::Cache::standard());
+        let moving = store.clone();
+        let mut lyrics = Self::over(
+            (playback, queue),
+            session,
+            settings,
+            providers,
+            store,
+            io,
+            cx,
+        );
+        lyrics._migration = cx
+            .background_executor()
+            .spawn(async move { moving.migrate() });
+        lyrics
+    }
+
+    pub(crate) fn over(
+        (playback, queue): (Entity<Playback>, Entity<Queue>),
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        providers: Vec<Arc<dyn LyricsProvider>>,
+        store: Sheets,
+        io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&playback, |this, _, cx| {
             this.follow(cx);
             this.prefetch(cx);
@@ -157,11 +183,6 @@ impl Lyrics {
         let priority = settings.read(cx).lyrics_provider_priority();
         let worded_first = settings.read(cx).lyrics_word_synced_first();
         let scripts = scripts_of(settings.read(cx));
-        let store = Sheets::new(storage::Cache::standard());
-        let moving = store.clone();
-        let migration = cx
-            .background_executor()
-            .spawn(async move { moving.migrate() });
         Self {
             state: LyricsState::Idle,
             hits: Vec::new(),
@@ -195,7 +216,7 @@ impl Lyrics {
             romanizing: None,
             stamp: 0,
             save: None,
-            _migration: migration,
+            _migration: Task::ready(()),
         }
     }
 
