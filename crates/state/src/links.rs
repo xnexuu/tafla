@@ -9,7 +9,7 @@ use gpui::{App, ClipboardItem, Context, Entity, EventEmitter, Task};
 use music::features::ServerShares;
 use music::link::{self, Linked};
 use music::universal::{self, Lookup};
-use music::{MediaKind, SongRef};
+use music::{MediaKind, SongRef, TrackId};
 
 use crate::settings::{is_own_link, read_theme_link};
 use crate::{AppSettings, Devices, Io, Outcome, Session, SessionState, Shelf, ThemeOffer, Toasts};
@@ -142,11 +142,13 @@ impl Links {
     /// request replaces one still running, and a failure shows as a toast.
     pub fn share(&mut self, kind: MediaKind, id: String, cx: &mut Context<Self>) {
         self.copying = None;
+        let beside = TrackId::from(id.as_str()).side().is_some();
         let shares = self
             .session
             .read(cx)
             .features_of(Shelf::Streaming)
-            .get::<dyn ServerShares>();
+            .get::<dyn ServerShares>()
+            .filter(|_| !beside);
         let Some(shares) = shares else {
             return Toasts::show(Outcome::Failed, "toast-share-failed", cx);
         };
