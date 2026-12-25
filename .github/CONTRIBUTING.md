@@ -1,6 +1,6 @@
-# Contributing to Sonora
+# Contributing to Tafla
 
-Before you build a feature, read the [vision](https://sonorahq.org/docs/vision). When
+Before you build a feature, read Sonora's [vision](https://sonorahq.org/docs/vision). When
 unsure, please open an issue first.
 We hate closing pull requests for changes that don't align with the vision as much as
 you do.
@@ -19,7 +19,7 @@ C++ compiler, `cmake`, `pkg-config` and the development packages for ALSA, D-Bus
 fontconfig, libxkbcommon, libxcb, libX11 and SQLite. Running it also needs a Vulkan driver. Install
 those from your package manager.
 
-For hot reload, start Sonora through `dx` from the dev shell instead of `cargo run`:
+For hot reload, start Tafla through `dx` from the dev shell instead of `cargo run`:
 
 ```sh
 dx serve --hot-patch --package sonora --features hot-reload
@@ -55,7 +55,7 @@ English no longer has, grouped by file.
 
 ## Accessibility
 
-Sonora must stay usable with screen readers. Every interactive element needs a stable id, an
+Tafla must stay usable with screen readers. Every interactive element needs a stable id, an
 AccessKit role, and an accessible name resolved from Fluent in `render`; icon-only buttons take
 their name from their tooltip, and list rows expose position and size of set. Run
 `cargo test -p ui --test a11y_tree` and extend it when you add a primitive: it runs in CI on
@@ -71,4 +71,4 @@ without comment.
 
 ## License
 
-Sonora is GPL-3.0-or-later, and your contributions are licensed under the same terms.
+Tafla is GPL-3.0-or-later, and your contributions are licensed under the same terms.

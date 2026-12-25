@@ -87,9 +87,9 @@ When Spotify's player is paired with an account, it announces itself on the loca
 
 While YouTube Music is the current service, Tafla looks for Google Cast devices on the local network and asks each one it finds whether it can play YouTube. Casting to a device gives that device and YouTube a random identifier that Tafla keeps on the device. This is controlled by the same setting as Spotify Connect and is on by default.
 
-## Sonora Sessions
+## Tafla Sessions
 
-Sonora Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings.
+Tafla Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings.
 
 While in a session, Tafla sends the server and every other member:
 
