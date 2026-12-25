@@ -1864,7 +1864,7 @@ impl<O: Clone + PartialEq> Order<O> {
         let at = found(&seat.after)
             .map(|at| at + 1)
             .or_else(|| found(&seat.before))
-            .or(alone.then_some(0));
+            .or_else(|| alone.then_some(0));
         if let Some(at) = at
             && self.source.iter().all(|held| held.uid != entry.uid)
         {

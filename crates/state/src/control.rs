@@ -631,7 +631,7 @@ impl Control {
                 let found = side_songs::find(session.clone(), slot, link.clone(), linked, cx).await;
                 match found {
                     Ok(found) => {
-                        cut = cut.or(found.cut().then_some(slot));
+                        cut = cut.or_else(|| found.cut().then_some(slot));
                         ready.push(Source::Tracks(found.into_tracks()));
                     }
                     Err(miss) => {
