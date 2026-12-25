@@ -507,7 +507,7 @@ impl ItemMenu {
             .read(cx)
             .features_of(shelf)
             .has::<dyn Radio>();
-        let radio = (!many && stations).then(|| {
+        let radio = (!many && stations && shared).then(|| {
             let track = track.clone();
             MenuItem::new("song-radio", t!("menu-start-radio"))
                 .icon("icons/radio.svg")
@@ -525,6 +525,7 @@ impl ItemMenu {
                 )
         });
         let album = (!many
+            && shared
             && !columns.album
             && (track.album_id.is_none() || track.album_id.as_ref() != current_album))
             .then(|| {
@@ -546,7 +547,7 @@ impl ItemMenu {
                 Some((artist.name.clone(), id))
             })
             .collect::<Vec<_>>();
-        let artist = (!many && !columns.artists).then(|| {
+        let artist = (!many && shared && !columns.artists).then(|| {
             let item =
                 MenuItem::new("go-to-artist", t!("menu-go-to-artist")).icon("icons/guitar.svg");
             match artists.len() {
@@ -571,7 +572,7 @@ impl ItemMenu {
             }
         });
 
-        let details = (!many).then(|| {
+        let details = (!many && shared).then(|| {
             MenuItem::new("view-details", t!("menu-view-details"))
                 .icon("icons/info.svg")
                 .map(|item| match track.id.clone() {
@@ -582,7 +583,7 @@ impl ItemMenu {
                 })
         });
 
-        let pinnable = (!many).then(|| track.pin()).flatten();
+        let pinnable = (!many && shared).then(|| track.pin()).flatten();
         let edit = (!many && imported).then(|| {
             let track = track.clone();
             MenuItem::new("edit-tags", t!("tags-edit-title"))
@@ -926,6 +927,14 @@ fn track_tiles(
     pin: Option<Pin>,
     cx: &App,
 ) -> Vec<Tile> {
+    let tracks: Vec<Track> = tracks
+        .iter()
+        .filter(|track| track.id.as_ref().is_none_or(|id| id.side().is_none()))
+        .cloned()
+        .collect();
+    if tracks.is_empty() {
+        return pin.map(|pin| pin_tile(pin, cx)).into_iter().collect();
+    }
     let sonora = Sonora::global(cx);
     let library = sonora.library.clone();
     let editable = sonora.session.read(cx).shape_of(shelf).editable();
@@ -991,7 +1000,7 @@ fn track_tiles(
     });
 
     let download = (!ids.is_empty() && !imported)
-        .then(|| track_download_tile(tracks, ids, cx))
+        .then(|| track_download_tile(&tracks, ids, cx))
         .flatten();
 
     [heart]
