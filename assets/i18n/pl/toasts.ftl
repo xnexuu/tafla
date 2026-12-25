@@ -101,6 +101,9 @@ side-back = { $count ->
    *[other] { $count } utworów z innego serwisu wróciło do kolejki
 }
 side-queue-replaced = Odtwarzanie z innej aplikacji lub urządzenia zastąpiło kolejkę
+side-link-beside = Ten link przełączy Taflę na { $name } i opróżni kolejkę. Aby zagrać go w tej kolejce, wklej go w wyszukiwarkę
+side-link-switches = Ten link przełączy Taflę na { $name } i opróżni kolejkę
+side-link-switch = Przełącz
 side-from = Z { $name }
 side-likes-reading = Wczytywanie polubionych z { $name }…
 side-likes-queued = Polubione z { $name } są już w kolejce

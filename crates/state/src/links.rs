@@ -12,7 +12,10 @@ use music::universal::{self, Lookup};
 use music::{MediaKind, SongRef, TrackId};
 
 use crate::settings::{is_own_link, read_theme_link};
-use crate::{AppSettings, Devices, Io, Outcome, Session, SessionState, Shelf, ThemeOffer, Toasts};
+use crate::{
+    AppSettings, Devices, Io, Outcome, Session, SessionState, Shelf, ThemeOffer, Toast, Toasts,
+    side_songs,
+};
 
 /// A page a link asked for, for the app to navigate to. It never carries a Jam or a short link.
 pub struct Opened(pub Linked);
@@ -24,10 +27,12 @@ struct Waiting {
     /// Whether the session was already asked to switch to the provider, so a switch that ends
     /// somewhere else drops the link instead of asking again.
     switched: bool,
+    agreed: bool,
 }
 
 /// Opens links to any provider's pages and Jams. A link to a provider other than the current
 /// one switches to it when it has an account stored, and opens once that provider is signed in.
+/// While services share the queue, a switch that would empty it is asked about on a toast first.
 /// A page comes out as an `Opened` event and a Jam goes to `Devices` to be asked about. A theme
 /// link waits in `theme_offer` until the user installs it or turns it down.
 pub struct Links {
@@ -44,6 +49,7 @@ pub struct Links {
     /// The universal link a click is waiting for, copied once it arrives.
     copying: Option<String>,
     theme: Option<ThemeOffer>,
+    asked: Option<usize>,
 }
 
 /// A sono.rs link asked for.
@@ -80,6 +86,7 @@ impl Links {
             universal: HashMap::new(),
             copying: None,
             theme: None,
+            asked: None,
         }
     }
 
@@ -101,6 +108,9 @@ impl Links {
         }
         self.following = None;
         self.waiting = None;
+        if let Some(asked) = self.asked.take() {
+            Toasts::close(asked, cx);
+        }
         if let Some(address) = link::address(text).filter(|address| {
             address.scheme() == "sonora"
                 && address
@@ -133,7 +143,7 @@ impl Links {
         };
         match linked {
             Linked::Short => self.follow(slug, text.trim().to_owned(), cx),
-            linked => self.arrive(slug, linked, cx),
+            linked => self.arrive(slug, linked, false, cx),
         }
         true
     }
@@ -282,7 +292,7 @@ impl Links {
                         })
                 });
                 match found {
-                    Some(linked) => this.arrive(slug, linked, cx),
+                    Some(linked) => this.arrive(slug, linked, false, cx),
                     None => Toasts::show(Outcome::Failed, "toast-link-unreadable", cx),
                 }
             })
@@ -290,13 +300,47 @@ impl Links {
         }));
     }
 
-    fn arrive(&mut self, slug: &'static str, linked: Linked, cx: &mut Context<Self>) {
+    fn arrive(&mut self, slug: &'static str, linked: Linked, agreed: bool, cx: &mut Context<Self>) {
         self.waiting = Some(Waiting {
             slug,
             linked,
             switched: false,
+            agreed,
         });
         self.advance(cx);
+    }
+
+    fn would_lose_queue(&self, cx: &App) -> bool {
+        let settings = self.settings.read(cx);
+        let slug = self.session.read(cx).playback_slug();
+        settings.all_services()
+            && slug
+                .zip(settings.resume())
+                .filter(|(slug, resume)| resume.read_scope(slug).is_some())
+                .is_some_and(|(_, resume)| {
+                    resume.current.is_some()
+                        || !resume.upcoming.is_empty()
+                        || !resume.waiting.is_empty()
+                })
+    }
+
+    fn ask_to_switch(&mut self, name: &'static str, waiting: Waiting, cx: &mut Context<Self>) {
+        let Waiting { slug, linked, .. } = waiting;
+        let beside = side_songs::takes(&linked) && self.session.read(cx).side_eligible(slug);
+        let key = match beside {
+            true => "side-link-beside",
+            false => "side-link-switches",
+        };
+        let links = cx.entity().downgrade();
+        let toast = Toast::new(Outcome::Warning, key)
+            .name(name)
+            .action("side-link-switch", move |cx| {
+                links
+                    .update(cx, |links, cx| links.arrive(slug, linked.clone(), true, cx))
+                    .ok();
+            })
+            .lasting();
+        self.asked = Some(Toasts::post(toast, cx));
     }
 
     /// Opens the waiting link once its provider is signed in, asks the session to switch to that
@@ -324,8 +368,13 @@ impl Links {
             self.waiting = None;
             return;
         }
-        let slug = waiting.slug;
+        let (slug, agreed) = (waiting.slug, waiting.agreed);
         match session.account(slug) {
+            Some((name, true)) if !agreed && self.would_lose_queue(cx) => {
+                if let Some(waiting) = self.waiting.take() {
+                    self.ask_to_switch(name, waiting, cx);
+                }
+            }
             Some((_, true)) => {
                 if let Some(waiting) = &mut self.waiting {
                     waiting.switched = true;

@@ -342,7 +342,9 @@ impl SearchView {
             .read(cx)
             .recognizes(&self.typed, cx)
         {
-            offers.push(Offer::Link(self.typed.trim().to_owned()));
+            if suggestions.offers_link(&self.typed, cx) {
+                offers.push(Offer::Link(self.typed.trim().to_owned()));
+            }
             offers.extend(suggestions.side_note().cloned().map(Offer::Beside));
             if suggestions.linked_query().is_none() {
                 return offers;

@@ -1577,6 +1577,62 @@ fn a_song_started_from_the_phone_gives_the_mixed_queue_back(cx: &mut TestAppCont
     assert!(toast(&mut stage, "side-refused-closed").is_some());
 }
 
+#[gpui::test]
+fn a_link_from_outside_asks_before_it_empties_the_queue(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let (session, _) = stage.deck.owners();
+    let main = |stage: &mut Stage| {
+        let session = session.clone();
+        stage
+            .deck
+            .cx
+            .read_entity(&session, |session, _| session.provider_slug())
+    };
+    let opens = |stage: &mut Stage, link: &str| {
+        let link = link.to_owned();
+        stage.act(|stage, cx| {
+            stage
+                .links
+                .update(cx, |links, cx| assert!(links.open(&link, cx)))
+        });
+    };
+    stage.starts(vec![other("before"), side()]);
+    let queued = stage.queued();
+    opens(&mut stage, "soundcloud:artist:5");
+    assert!(toast(&mut stage, "side-link-switches").is_some());
+    opens(&mut stage, "soundcloud:track:5");
+    assert!(toast(&mut stage, "side-link-switches").is_none());
+    assert_eq!(
+        toast(&mut stage, "side-link-beside").unwrap().name.unwrap(),
+        "SoundCloud"
+    );
+    assert_eq!((main(&mut stage), stage.queued()), (Some(MAIN), queued));
+
+    presses(&mut stage, "side-link-beside");
+    assert_eq!(main(&mut stage), Some(SLOT));
+    assert!(stage.queued().is_empty());
+
+    let mut stage = Stage::new(stage.deck.cx);
+    stage.leaves();
+    let (off, _) = stage.deck.owners();
+    let (_, settings) = stage.deck.owners();
+    settings.update(stage.deck.cx, |settings, cx| {
+        settings.set_all_services(false, cx)
+    });
+    stage.starts(vec![other("before")]);
+    opens(&mut stage, "soundcloud:track:5");
+    let slug = stage
+        .deck
+        .cx
+        .read_entity(&off, |session, _| session.provider_slug());
+    assert_eq!(
+        slug,
+        Some(SLOT),
+        "with the switch off a link opens as it did"
+    );
+}
+
 #[test]
 fn every_action_that_takes_a_song_is_tried() {
     let tried = |name: &str| {

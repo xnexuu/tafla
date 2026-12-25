@@ -518,6 +518,16 @@ impl Search {
         self.linked.as_ref().is_some_and(Hit::is_side)
     }
 
+    pub fn offers_link(&self, text: &str, cx: &App) -> bool {
+        let named = text.trim();
+        let elsewhere = self.linked.is_none()
+            && self.side.is_none()
+            && self.served.as_deref() == Some(named)
+            && self.query == named
+            && !self.loading;
+        elsewhere || !self.session.read(cx).plays_beside(named)
+    }
+
     pub fn side_note(&self) -> Option<&SideNote> {
         self.side.as_ref()
     }

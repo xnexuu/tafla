@@ -634,6 +634,26 @@ mod tests {
         assert_eq!(desk.main_calls(), 0);
     }
 
+    #[gpui::test]
+    fn a_link_that_plays_beside_is_not_offered_to_open(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(3, SideStatus::Live, cx);
+        let offered = |desk: &mut Desk, link: &str| {
+            desk.rig
+                .deck
+                .cx
+                .read_entity(&desk.search, |search, cx| search.offers_link(link, cx))
+        };
+        let song = "cloud:track:1";
+        assert!(!offered(&mut desk, song));
+        desk.ask(song);
+        assert!(!offered(&mut desk, song));
+        assert_eq!(desk.found().len(), 1);
+        assert!(!offered(&mut desk, song));
+        assert!(offered(&mut desk, "cloud:artist:1"));
+        desk.allow(false);
+        assert!(offered(&mut desk, song));
+    }
+
     #[test]
     fn a_list_is_cut_by_the_songs_that_play() {
         let all = songs(400);

@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use music::connect::{self, Connect, Pairing};
 use music::features::{self, Feature, Features, PublicService, ServiceIds};
+use music::link::Linked;
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Canvas, Comment,
     CoverSize, Credit, Departure, Engagement, Fans, Filed, Follow, FriendActivity, Genre,
@@ -550,6 +551,17 @@ impl MusicProvider for Service {
 
     fn public_art(&self) -> bool {
         true
+    }
+
+    fn link(&self, link: &str) -> Option<Linked> {
+        let (kind, id) = link
+            .strip_prefix(self.slug)?
+            .strip_prefix(':')?
+            .split_once(':')?;
+        match kind {
+            "track" => Some(Linked::Track(id.to_owned())),
+            _ => Some(Linked::Artist(id.to_owned())),
+        }
     }
 
     fn sign_in_options(&self) -> Vec<SignIn> {

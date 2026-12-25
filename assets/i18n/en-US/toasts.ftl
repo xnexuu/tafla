@@ -89,6 +89,9 @@ side-back = { $count ->
    *[other] { $count } songs from another service are back in the queue
 }
 side-queue-replaced = Playback from another app or device replaced your queue
+side-link-beside = This link switches Tafla to { $name } and empties the queue. To play it in this queue, paste it into search instead
+side-link-switches = This link switches Tafla to { $name } and empties the queue
+side-link-switch = Switch
 side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue
