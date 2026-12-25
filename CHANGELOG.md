@@ -153,6 +153,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Graphics memory no longer grows on Windows while lyrics are on screen.
 - Tafla no longer looks for lyrics in an endless loop when the same local file is queued twice in a
   row and lyrics for local files are off.
+- A song with a broken file header plays instead of stopping the music.
 
 ## [0.55.1] - 2026-12-20
 
