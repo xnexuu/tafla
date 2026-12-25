@@ -1,0 +1,620 @@
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::{SinkExt as _, StreamExt as _};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use music::TrackId;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+use tokio_tungstenite::tungstenite::{Message, http::HeaderValue};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+use super::server::{Event, Limits, Place, Server};
+use super::token::{Token, TokenFile};
+use super::wire::{Can, Command, Moment, Shown};
+use super::{Phone, PhoneNetwork, PhoneStatus, Setup, Sources, covers::Picture};
+use crate::playback::tests::Deck;
+use crate::{Cover, Io, Listening, PlaybackState};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+type Line = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+struct Desk {
+    server: Server,
+    token: Token,
+    asked: mpsc::UnboundedReceiver<Command>,
+    lease: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Desk {
+    async fn open(limits: Limits) -> Self {
+        let token = Token::fresh().unwrap();
+        let lease = Arc::default();
+        let (server, mut heard) = Server::open(place(0, limits), token.clone(), Arc::clone(&lease))
+            .await
+            .unwrap();
+        let (commands, asked) = mpsc::unbounded_channel();
+        let hub = server.hub.clone();
+        tokio::spawn(async move {
+            while let Some(event) = heard.recv().await {
+                match event {
+                    Event::Joined(reply) => {
+                        hub.state.send_replace(Some(moment()));
+                        hub.queue.send_replace(r#"{"type":"queue"}"#.into());
+                        reply.send(r#"{"type":"welcome"}"#.into()).ok();
+                    }
+                    Event::Asked(command) => {
+                        commands.send(command).ok();
+                    }
+                }
+            }
+        });
+        Self {
+            server,
+            token,
+            asked,
+            lease,
+        }
+    }
+
+    async fn paired(&self) -> Line {
+        let mut line = dial(self.server.address()).await;
+        greet(&mut line, self.token.text()).await;
+        assert_eq!(kind(&mut line).await, "welcome");
+        line
+    }
+}
+
+fn moment() -> Moment {
+    let shown = Shown {
+        playing: true,
+        loading: false,
+        track: None,
+        duration_ms: 180_000,
+        volume: 1.,
+        can: Can {
+            play: true,
+            seek: true,
+            volume: true,
+            next: true,
+            previous: true,
+        },
+    };
+    Moment {
+        shown: Arc::new(shown),
+        at: Duration::from_secs(5),
+        stamp: Instant::now().checked_sub(Duration::from_secs(60)).unwrap(),
+    }
+}
+
+fn place(port: u16, limits: Limits) -> Place {
+    Place {
+        address: Ipv4Addr::LOCALHOST,
+        ports: vec![port],
+        limits,
+    }
+}
+
+async fn dial(address: SocketAddrV4) -> Line {
+    try_dial(address, &format!("http://{address}"))
+        .await
+        .unwrap()
+}
+
+async fn try_dial(
+    address: SocketAddrV4,
+    origin: &str,
+) -> Result<Line, tokio_tungstenite::tungstenite::Error> {
+    let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("Origin", HeaderValue::from_str(origin).unwrap());
+    Ok(tokio_tungstenite::connect_async(request).await?.0)
+}
+
+async fn say(line: &mut Line, message: Value) {
+    line.send(Message::Text(message.to_string().into()))
+        .await
+        .unwrap();
+}
+
+async fn greet(line: &mut Line, token: &str) {
+    say(line, json!({"type": "hello", "version": 1, "token": token})).await;
+}
+
+async fn next(line: &mut Line) -> Message {
+    timeout(PATIENCE, line.next())
+        .await
+        .expect("nothing came")
+        .expect("the connection ended")
+        .expect("the connection broke")
+}
+
+async fn read(line: &mut Line) -> Value {
+    loop {
+        match next(line).await {
+            Message::Text(text) => return serde_json::from_str(&text).unwrap(),
+            Message::Ping(_) => {}
+            other => panic!("{other:?} came instead of a message"),
+        }
+    }
+}
+
+async fn kind(line: &mut Line) -> String {
+    read(line).await["type"].as_str().unwrap().to_owned()
+}
+
+async fn closed(line: &mut Line) -> u16 {
+    loop {
+        match next(line).await {
+            Message::Close(Some(frame)) => return frame.code.into(),
+            Message::Close(None) => panic!("closed without a code"),
+            _ => {}
+        }
+    }
+}
+
+async fn fetch(address: SocketAddrV4, target: &str) -> String {
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    stream
+        .write_all(format!("GET {target} HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut answer = Vec::new();
+    timeout(PATIENCE, stream.read_to_end(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[tokio::test]
+async fn a_phone_gets_nothing_before_the_right_token() {
+    let desk = Desk::open(Limits::default()).await;
+    let address = desk.server.address();
+
+    for (hello, code) in [
+        (
+            json!({"type": "hello", "version": 1, "token": "wrong"}),
+            4401,
+        ),
+        (json!({"type": "hello", "version": 1}), 4401),
+        (
+            json!({"type": "hello", "version": 2, "token": desk.token.text()}),
+            4426,
+        ),
+        (json!({"type": "play"}), 1008),
+        (json!("hello"), 1008),
+    ] {
+        let mut line = dial(address).await;
+        say(&mut line, hello.clone()).await;
+        match next(&mut line).await {
+            Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), code, "{hello}"),
+            other => panic!("{hello} was answered with {other:?}"),
+        }
+    }
+    assert!(try_dial(address, "http://evil.example").await.is_err());
+    assert_eq!(*desk.server.hub.phones().borrow(), 0);
+}
+
+#[tokio::test]
+async fn a_silent_phone_is_dropped() {
+    let desk = Desk::open(Limits {
+        hello: Duration::from_millis(50),
+        request: Duration::from_millis(50),
+        ..Limits::default()
+    })
+    .await;
+
+    let mut line = dial(desk.server.address()).await;
+    assert_eq!(closed(&mut line).await, 4408);
+
+    let mut idle = TcpStream::connect(desk.server.address()).await.unwrap();
+    let read = timeout(PATIENCE, idle.read(&mut [0; 8])).await.unwrap();
+    assert!(matches!(read, Ok(0) | Err(_)));
+}
+
+#[tokio::test]
+async fn a_paired_phone_hears_news_and_is_obeyed() {
+    let mut desk = Desk::open(Limits::default()).await;
+    let mut line = desk.paired().await;
+    let state = read(&mut line).await;
+    assert_eq!(state["type"], "state");
+    let position = state["position_ms"].as_u64().unwrap();
+    assert!((65_000..75_000).contains(&position), "{position}");
+    assert_eq!(kind(&mut line).await, "queue");
+
+    say(&mut line, json!({"type": "ping"})).await;
+    assert_eq!(kind(&mut line).await, "pong");
+
+    say(&mut line, json!({"type": "volume", "level": 0.5})).await;
+    say(&mut line, json!({"type": "next"})).await;
+    let asked = [desk.asked.recv().await, desk.asked.recv().await];
+    assert_eq!(asked, [Some(Command::Volume(0.5)), Some(Command::Next)]);
+
+    desk.server
+        .hub
+        .theme
+        .send_replace(r#"{"type":"theme"}"#.into());
+    assert_eq!(kind(&mut line).await, "theme");
+
+    say(&mut line, json!({"type": "volume", "level": 7})).await;
+    assert_eq!(closed(&mut line).await, 1008);
+}
+
+#[tokio::test]
+async fn too_much_from_a_phone_closes_its_connection() {
+    let desk = Desk::open(Limits {
+        burst: 5.,
+        per_second: 0.,
+        phones: 2,
+        ..Limits::default()
+    })
+    .await;
+
+    let mut flood = desk.paired().await;
+    for _ in 0..6 {
+        say(&mut flood, json!({"type": "play"})).await;
+    }
+    assert_eq!(closed(&mut flood).await, 4429);
+
+    let mut large = desk.paired().await;
+    say(&mut large, json!({"type": "jump", "id": "a".repeat(5000)})).await;
+    assert_eq!(closed(&mut large).await, 1009);
+
+    drop((flood, large));
+    let mut phones = desk.server.hub.phones();
+    timeout(PATIENCE, phones.wait_for(|phones| *phones == 0))
+        .await
+        .unwrap()
+        .unwrap();
+    let _seated = (desk.paired().await, desk.paired().await);
+    let mut third = dial(desk.server.address()).await;
+    greet(&mut third, desk.token.text()).await;
+    assert_eq!(closed(&mut third).await, 4429);
+}
+
+#[tokio::test]
+async fn strangers_cannot_take_every_seat() {
+    let desk = Desk::open(Limits {
+        guests: 2,
+        ..Limits::default()
+    })
+    .await;
+    let address = desk.server.address();
+    let phone = desk.paired().await;
+    let mut waiting = Vec::new();
+    for _ in 0..2 {
+        waiting.push(dial(address).await);
+    }
+
+    assert!(
+        try_dial(address, &format!("http://{address}"))
+            .await
+            .is_err()
+    );
+    assert_eq!(*desk.server.hub.phones().borrow(), 1);
+
+    drop(waiting);
+    let mut phones = desk.server.hub.phones();
+    drop(phone);
+    timeout(PATIENCE, phones.wait_for(|phones| *phones == 0))
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn revoking_closes_every_phone_and_only_the_new_token_opens() {
+    let desk = Desk::open(Limits::default()).await;
+    let mut paired = desk.paired().await;
+    let mut waiting = dial(desk.server.address()).await;
+    let fresh = Token::fresh().unwrap();
+    desk.server.hub.revoke(fresh.clone());
+
+    assert_eq!(closed(&mut paired).await, 4401);
+    assert_eq!(closed(&mut waiting).await, 4401);
+
+    let mut old = dial(desk.server.address()).await;
+    greet(&mut old, desk.token.text()).await;
+    assert_eq!(closed(&mut old).await, 4401);
+    let mut new = dial(desk.server.address()).await;
+    greet(&mut new, fresh.text()).await;
+    assert_eq!(kind(&mut new).await, "welcome");
+}
+
+#[tokio::test]
+async fn closing_frees_the_port_and_tells_the_phones() {
+    let desk = Desk::open(Limits::default()).await;
+    let address = desk.server.address();
+    let mut line = desk.paired().await;
+    let Desk {
+        server,
+        token,
+        lease,
+        ..
+    } = desk;
+    let ending = server.close().unwrap();
+
+    assert_eq!(closed(&mut line).await, 1001);
+    ending.await.unwrap();
+    assert!(TcpStream::connect(address).await.is_err());
+
+    let (again, _) = Server::open(place(address.port(), Limits::default()), token, lease)
+        .await
+        .unwrap();
+    assert_eq!(again.address(), address);
+}
+
+#[tokio::test]
+async fn a_taken_port_gives_way_to_the_next() {
+    let taken = Desk::open(Limits::default()).await;
+    let port = taken.server.address().port();
+    let mut place = place(port, Limits::default());
+    place.ports.push(0);
+    let (server, _) = Server::open(place, taken.token.clone(), Arc::default())
+        .await
+        .unwrap();
+    assert_ne!(server.address().port(), port);
+}
+
+#[tokio::test]
+async fn files_and_covers_carry_their_headers() {
+    let desk = Desk::open(Limits::default()).await;
+    let address = desk.server.address();
+
+    let page = fetch(address, "/").await;
+    assert!(page.starts_with("HTTP/1.1 200 OK\r\n"));
+    for header in [
+        &format!("connect-src 'self' ws://{address};"),
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';",
+        "X-Content-Type-Options: nosniff\r\n",
+        "Referrer-Policy: no-referrer\r\n",
+        "Cache-Control: no-store\r\n",
+    ] {
+        assert!(page.contains(header), "{header}");
+    }
+    assert!(!page.contains(desk.token.text()));
+
+    let picture = Picture {
+        kind: "image/png",
+        bytes: b"picture"[..].into(),
+    };
+    let key = desk
+        .server
+        .hub
+        .covers()
+        .keep("source".into(), picture)
+        .unwrap();
+    let cover = fetch(address, &format!("/cover/{key}")).await;
+    assert!(cover.contains("Content-Type: image/png\r\n"));
+    assert!(cover.contains("Cache-Control: private, max-age=31536000, immutable\r\n"));
+    assert!(cover.ends_with("\r\n\r\npicture"));
+    assert!(
+        fetch(address, "/favicon.ico")
+            .await
+            .starts_with("HTTP/1.1 204 ")
+    );
+    let missing = fetch(address, "/cover/source").await;
+    assert!(missing.starts_with("HTTP/1.1 404 "));
+}
+
+struct Room<'a> {
+    deck: Deck<'a>,
+    phone: Entity<Phone>,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl<'a> Room<'a> {
+    fn new(songs: &[&str], cx: &'a mut TestAppContext) -> Self {
+        cx.executor().allow_parking();
+        let mut deck = Deck::new(false, songs, cx);
+        let (session, settings) = deck.owners();
+        let playback = deck.playback.clone();
+        let queue = deck.queue();
+        let phone = deck.cx.update(|cx| {
+            let io = Io::global(cx);
+            let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));
+            let listening = cx.new(|cx| {
+                Listening::new(
+                    playback.clone(),
+                    queue.clone(),
+                    session,
+                    settings.clone(),
+                    io.clone(),
+                    cx,
+                )
+            });
+            let sources = Sources {
+                playback,
+                queue,
+                cover,
+                listening,
+                settings,
+            };
+            let setup = Setup {
+                find: || {
+                    vec![PhoneNetwork {
+                        name: "test".to_owned(),
+                        address: Ipv4Addr::LOCALHOST,
+                    }]
+                },
+                ports: vec![0],
+                tokens: TokenFile::none(),
+                limits: Limits::default(),
+            };
+            cx.new(|cx| Phone::over(sources, setup, io, cx))
+        });
+        Self {
+            deck,
+            phone,
+            runtime: tokio::runtime::Runtime::new().unwrap(),
+        }
+    }
+
+    fn ask<T>(&mut self, ask: impl FnOnce(&mut Phone, &mut gpui::Context<Phone>) -> T) -> T {
+        self.phone.update(self.deck.cx, ask)
+    }
+
+    fn until(&mut self, what: &str, met: impl Fn(&Phone) -> bool) {
+        for _ in 0..1000 {
+            self.deck.cx.run_until_parked();
+            if self.deck.cx.read_entity(&self.phone, |phone, _| met(phone)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("it never happened: {what}");
+    }
+
+    fn run<T: Send + 'static>(&mut self, work: impl Future<Output = T> + Send + 'static) -> T {
+        let work = self.runtime.spawn(work);
+        for _ in 0..2000 {
+            if work.is_finished() {
+                return self.runtime.block_on(work).unwrap();
+            }
+            self.deck.cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the phone never got its answer");
+    }
+
+    fn say(&mut self, mut line: Line, message: Value) -> Line {
+        self.run(async move {
+            say(&mut line, message).await;
+            line
+        })
+    }
+
+    fn state(&mut self, mut line: Line, met: fn(&Value) -> bool) -> (Line, Value) {
+        self.run(async move {
+            loop {
+                let message = read(&mut line).await;
+                if message["type"] == "state" && met(&message) {
+                    return (line, message);
+                }
+            }
+        })
+    }
+
+    fn pair(&mut self) -> (Line, Vec<Value>) {
+        self.ask(|phone, cx| phone.set_on(true, cx));
+        self.until("the remote turns on", |phone| {
+            phone.status() == PhoneStatus::On
+        });
+        let link = self.ask(|phone, _| phone.link()).unwrap();
+        let (page, token) = link.split_once("/#").unwrap();
+        let address: SocketAddrV4 = page.strip_prefix("http://").unwrap().parse().unwrap();
+        let token = token.to_owned();
+        self.run(async move {
+            let mut line = dial(address).await;
+            greet(&mut line, &token).await;
+            let mut told = Vec::new();
+            while told.len() < 3 {
+                told.push(read(&mut line).await);
+            }
+            (line, told)
+        })
+    }
+}
+
+#[gpui::test]
+fn a_phone_sees_and_steers_what_plays(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one", "two", "three", "four"], cx);
+    room.deck.plays(3);
+    let (line, told) = room.pair();
+    let [welcome, state, queue] = &told[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!(welcome["type"], "welcome");
+    assert_eq!(welcome["labels"].as_object().unwrap().len(), 19);
+    assert_eq!(state["track"]["title"], "one");
+    assert_eq!(state["playing"], true);
+    assert_eq!(state["duration_ms"], 180_000);
+    assert_eq!(state["can"]["seek"], true);
+    assert_eq!(state["can"]["play"], true);
+    let titles: Vec<_> = queue["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["two", "three", "four"]);
+    assert_eq!(queue["more"], 0);
+    room.until("a phone is counted", |phone| phone.phones() == 1);
+
+    let line = room.say(line, json!({"type": "pause"}));
+    let (line, _) = room.state(line, |state| state["playing"] == false);
+
+    let line = room.say(line, json!({"type": "seek", "position_ms": 999_000}));
+    let (line, _) = room.state(line, |state| state["position_ms"] == 180_000);
+
+    let id = queue["items"][1]["id"].clone();
+    let line = room.say(line, json!({"type": "jump", "id": id}));
+    let (line, _) = room.state(line, |state| state["track"]["title"] == "three");
+    let line = room.say(line, json!({"type": "jump", "id": id}));
+    let (line, state) = room.state(line, |_| true);
+    assert_eq!(
+        (&state["track"]["title"], &state["playing"]),
+        (&json!("three"), &json!(true))
+    );
+
+    let line = room.say(line, json!({"type": "volume", "level": 0.25}));
+    let (_line, _) = room.state(line, |state| state["volume"] == 0.25);
+    room.deck.wait(Duration::from_secs(1));
+    let kept = room.deck.cx.read_entity(&room.phone, |phone, cx| {
+        phone.sources.settings.read(cx).volume()
+    });
+    assert_eq!(kept, 0.25);
+}
+
+#[gpui::test]
+fn nothing_is_worked_out_while_no_phone_is_connected(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one", "two"], cx);
+    let (line, _) = room.pair();
+    drop(line);
+    room.until("the phone is gone", |phone| phone.phones() == 0);
+    room.deck
+        .shows(TrackId::Provider("two".into()), PlaybackState::Playing);
+    room.deck.wait(Duration::from_secs(1));
+    room.ask(|phone, _| {
+        assert!(phone.sent.is_none() && phone.listed.is_none() && phone.due.is_none());
+    });
+}
+
+#[gpui::test]
+fn disconnecting_makes_a_new_code_and_off_closes_the_port(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    assert_eq!(
+        room.ask(|phone, _| (phone.status(), phone.link())),
+        (PhoneStatus::Off, None)
+    );
+
+    let (mut line, _) = room.pair();
+    let before = room.ask(|phone, _| phone.link()).unwrap();
+    room.ask(|phone, cx| phone.disconnect_all(cx));
+    assert_eq!(room.run(async move { closed(&mut line).await }), 4401);
+    room.until("no phone is left", |phone| phone.phones() == 0);
+    let after = room.ask(|phone, _| phone.link()).unwrap();
+    assert_ne!(before, after);
+    assert_eq!(
+        before.split_once('#').unwrap().0,
+        after.split_once('#').unwrap().0
+    );
+
+    let (mut line, _) = room.pair();
+    let address = room.ask(|phone, _| phone.server.as_ref().unwrap().address());
+    room.ask(|phone, cx| phone.set_on(false, cx));
+    assert_eq!(room.run(async move { closed(&mut line).await }), 1001);
+    assert!(room.run(async move { TcpStream::connect(address).await.is_err() }));
+    assert_eq!(
+        room.ask(|phone, _| (phone.status(), phone.link())),
+        (PhoneStatus::Off, None)
+    );
+}

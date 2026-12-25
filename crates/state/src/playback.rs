@@ -5951,6 +5951,11 @@ pub(crate) mod tests {
             })
         }
 
+        pub(crate) fn queue(&mut self) -> Entity<Queue> {
+            self.cx
+                .read_entity(&self.playback, |playback, _| playback.queue.clone())
+        }
+
         pub(crate) fn shows(&mut self, id: TrackId, state: PlaybackState) {
             self.act(|playback, cx| {
                 playback.track = Some(Track {

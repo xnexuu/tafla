@@ -37,6 +37,7 @@ mod outline;
 mod outputs;
 mod overload;
 mod panels;
+mod phone;
 mod pins;
 mod playback;
 mod playlist_members;
@@ -125,6 +126,7 @@ pub use outline::{Filed, Folder, Outline};
 pub use outputs::Outputs;
 pub use overload::OutputLevel;
 pub use panels::{Item, Panels, Slot, Variant};
+pub use phone::{Phone, PhoneNetwork, PhoneStatus};
 pub use pins::{PinSort, Pins, pinned_item, pinned_track, station_pin};
 #[cfg(windows)]
 pub use playback::{AppleCommand, AppleNow};
@@ -366,6 +368,7 @@ pub struct Sonora {
     pub lyrics: Entity<Lyrics>,
     pub network: Entity<Network>,
     pub outputs: Entity<Outputs>,
+    pub phone: Entity<Phone>,
     pub pins: Entity<Pins>,
     pub playback: Entity<Playback>,
     pub playlist_members: Entity<PlaylistMembers>,
@@ -636,6 +639,17 @@ pub fn init(
             cx,
         )
     });
+    let phone = cx.new(|cx| {
+        Phone::new(
+            playback.clone(),
+            queue.clone(),
+            cover.clone(),
+            listening.clone(),
+            settings.clone(),
+            io.clone(),
+            cx,
+        )
+    });
     // Soloist is the account's device on this computer while it plays, so the app only observes
     // the others then, and the track moves to whichever engine plays now.
     cx.subscribe(&soloist, {
@@ -698,6 +712,7 @@ pub fn init(
         lyrics,
         network,
         outputs,
+        phone,
         pins,
         playback,
         playlist_members,

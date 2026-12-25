@@ -1,0 +1,713 @@
+mod address;
+mod covers;
+mod http;
+mod server;
+#[cfg(test)]
+mod tests;
+mod token;
+mod wire;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use gpui::{App, Context, Entity, Task};
+use music::{Track, TrackId};
+use sha2::{Digest as _, Sha256};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+pub use address::PhoneNetwork;
+use server::{Event, Limits, Place, Server};
+use token::{Token, TokenFile};
+use wire::{Can, Command, Item, Moment, Palette, Shown, Song};
+
+use crate::playback::PlaybackEvent;
+use crate::{AppSettings, Cover, Io, Listening, Playback, Queue, QueuePosition, QueueView};
+
+const PORT: u16 = 24870;
+const PORTS: u16 = 10;
+const LOOK_AGAIN: Duration = Duration::from_secs(10);
+const COALESCE: Duration = Duration::from_millis(250);
+const VOLUME_REST: Duration = Duration::from_millis(300);
+const SLACK: Duration = Duration::from_millis(1500);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhoneStatus {
+    Off,
+    Starting,
+    NoNetwork,
+    Blocked,
+    On,
+}
+
+struct Setup {
+    find: fn() -> Vec<PhoneNetwork>,
+    ports: Vec<u16>,
+    tokens: TokenFile,
+    limits: Limits,
+}
+
+impl Setup {
+    fn standard() -> Self {
+        Self {
+            find: address::find,
+            ports: (PORT..PORT + PORTS).collect(),
+            tokens: TokenFile::standard(),
+            limits: Limits::default(),
+        }
+    }
+}
+
+struct Sources {
+    playback: Entity<Playback>,
+    queue: Entity<Queue>,
+    cover: Entity<Cover>,
+    listening: Entity<Listening>,
+    settings: Entity<AppSettings>,
+}
+
+struct Art {
+    song: (Option<TrackId>, String),
+    source: String,
+    key: Option<String>,
+}
+
+struct Work<T>(JoinHandle<Result<T>>);
+
+impl<T> Work<T> {
+    async fn finish(mut self) -> Result<T> {
+        (&mut self.0).await?
+    }
+}
+
+impl<T> Drop for Work<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+type Open = (Server, mpsc::Receiver<Event>, Token);
+
+pub struct Phone {
+    sources: Sources,
+    io: Io,
+    setup: Setup,
+    status: PhoneStatus,
+    networks: Vec<PhoneNetwork>,
+    token: Option<Token>,
+    server: Option<Server>,
+    lease: Arc<tokio::sync::Mutex<()>>,
+    phones: usize,
+    sent: Option<Moment>,
+    listed: Option<(bool, u64)>,
+    queue: String,
+    palette: Option<Palette>,
+    art: Option<Art>,
+    running: Option<Task<()>>,
+    hearing: Option<Task<()>>,
+    counting: Option<Task<()>>,
+    drawing: Option<Task<()>>,
+    due: Option<Task<()>>,
+    resting: Option<Task<()>>,
+}
+
+impl Phone {
+    pub fn new(
+        playback: Entity<Playback>,
+        queue: Entity<Queue>,
+        cover: Entity<Cover>,
+        listening: Entity<Listening>,
+        settings: Entity<AppSettings>,
+        io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let sources = Sources {
+            playback,
+            queue,
+            cover,
+            listening,
+            settings,
+        };
+        Self::over(sources, Setup::standard(), io, cx)
+    }
+
+    fn over(sources: Sources, setup: Setup, io: Io, cx: &mut Context<Self>) -> Self {
+        cx.observe(&sources.playback, |this, _, cx| {
+            this.refresh(false, cx);
+            this.list_soon(cx);
+        })
+        .detach();
+        let ticks = sources.playback.read(cx).ticks().clone();
+        cx.observe(&ticks, |this, _, cx| this.refresh(false, cx))
+            .detach();
+        cx.subscribe(&sources.playback, |this, _, event, cx| {
+            if let PlaybackEvent::Seeked = event {
+                this.refresh(true, cx);
+            }
+        })
+        .detach();
+        cx.observe(&sources.queue, |this, _, cx| {
+            this.refresh(false, cx);
+            this.list_soon(cx);
+        })
+        .detach();
+        cx.observe(&sources.cover, |this, _, cx| this.refresh(false, cx))
+            .detach();
+        cx.observe(&sources.listening, |this, _, cx| this.refresh(false, cx))
+            .detach();
+        cx.observe_global::<ui::Theme>(|this, cx| this.list_soon(cx))
+            .detach();
+        cx.on_app_quit(|this, _| {
+            let closing = this.server.take().and_then(Server::close);
+            async move {
+                if let Some(closing) = closing {
+                    closing.await.ok();
+                }
+            }
+        })
+        .detach();
+
+        let mut this = Self {
+            sources,
+            io,
+            setup,
+            status: PhoneStatus::Off,
+            networks: Vec::new(),
+            token: None,
+            server: None,
+            lease: Arc::default(),
+            phones: 0,
+            sent: None,
+            listed: None,
+            queue: String::new(),
+            palette: None,
+            art: None,
+            running: None,
+            hearing: None,
+            counting: None,
+            drawing: None,
+            due: None,
+            resting: None,
+        };
+        if this.on(cx) {
+            this.start(cx);
+        }
+        this
+    }
+
+    pub fn on(&self, cx: &App) -> bool {
+        self.sources.settings.read(cx).phone_remote()
+    }
+
+    pub fn status(&self) -> PhoneStatus {
+        self.status
+    }
+
+    pub fn phones(&self) -> usize {
+        self.phones
+    }
+
+    pub fn networks(&self) -> &[PhoneNetwork] {
+        &self.networks
+    }
+
+    pub fn network(&self) -> Option<&PhoneNetwork> {
+        let address = *self.server.as_ref()?.address().ip();
+        self.networks
+            .iter()
+            .find(|network| network.address == address)
+    }
+
+    pub fn link(&self) -> Option<String> {
+        let address = self.server.as_ref()?.address();
+        let token = self.token.as_ref()?;
+        Some(format!("http://{address}/#{}", token.text()))
+    }
+
+    pub fn set_on(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on == self.on(cx) {
+            return;
+        }
+        self.sources
+            .settings
+            .update(cx, |settings, cx| settings.set_phone_remote(on, cx));
+        match on {
+            true => self.start(cx),
+            false => {
+                self.running = None;
+                self.shut();
+                self.networks.clear();
+                self.status = PhoneStatus::Off;
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn use_network(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.sources
+            .settings
+            .update(cx, |settings, cx| settings.set_phone_network(name, cx));
+        if self.on(cx) {
+            self.start(cx);
+        }
+    }
+
+    pub fn disconnect_all(&mut self, cx: &mut Context<Self>) {
+        match Token::fresh() {
+            Ok(token) => {
+                self.setup.tokens.save(&token);
+                if let Some(server) = &self.server {
+                    server.hub.revoke(token.clone());
+                }
+                self.token = Some(token);
+                self.art = None;
+                self.drawing = None;
+                log::info!("phone: disconnected every phone");
+            }
+            Err(error) => {
+                log::error!("phone: cannot make a new pairing: {error:#}");
+                self.shut();
+                self.status = PhoneStatus::Blocked;
+            }
+        }
+        cx.notify();
+    }
+
+    fn start(&mut self, cx: &mut Context<Self>) {
+        if self.server.is_none() {
+            self.status = PhoneStatus::Starting;
+        }
+        let (io, find) = (self.io.clone(), self.setup.find);
+        self.running = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let networks = io.spawn_blocking(find).await.unwrap_or_default();
+                let Ok(opening) = this.update(cx, |this, cx| this.settle(networks, cx)) else {
+                    return;
+                };
+                if let Some(opening) = opening {
+                    let opened = opening.finish().await;
+                    if this.update(cx, |this, cx| this.opened(opened, cx)).is_err() {
+                        return;
+                    }
+                }
+                cx.background_executor().timer(LOOK_AGAIN).await;
+            }
+        }));
+        cx.notify();
+    }
+
+    fn settle(
+        &mut self,
+        networks: Vec<PhoneNetwork>,
+        cx: &mut Context<Self>,
+    ) -> Option<Work<Open>> {
+        if self.networks != networks {
+            self.networks = networks;
+            cx.notify();
+        }
+        let current = self
+            .server
+            .as_ref()
+            .filter(|server| server.serving())
+            .map(|server| *server.address().ip());
+        let settings = self.sources.settings.read(cx);
+        let wanted = settings.phone_network();
+        let Some(chosen) = address::choose(&self.networks, wanted, current) else {
+            self.shut();
+            self.show(PhoneStatus::NoNetwork, cx);
+            return None;
+        };
+        if current == Some(chosen.address) {
+            return None;
+        }
+
+        let known = settings.phone_port();
+        let place = Place {
+            address: chosen.address,
+            ports: known
+                .into_iter()
+                .chain(self.setup.ports.iter().copied())
+                .collect(),
+            limits: self.setup.limits,
+        };
+        self.shut();
+        if self.status == PhoneStatus::On {
+            self.show(PhoneStatus::Starting, cx);
+        }
+        let (lease, tokens, token) = (
+            self.lease.clone(),
+            self.setup.tokens.clone(),
+            self.token.clone(),
+        );
+        Some(Work(self.io.spawn(async move {
+            let token = match token {
+                Some(token) => token,
+                None => tokio::task::spawn_blocking(move || tokens.load()).await??,
+            };
+            let (server, heard) = Server::open(place, token.clone(), lease).await?;
+            Ok((server, heard, token))
+        })))
+    }
+
+    fn opened(&mut self, opened: Result<Open>, cx: &mut Context<Self>) {
+        let (server, mut heard, token) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                log::warn!("phone: cannot open the remote: {error:#}");
+                return self.show(PhoneStatus::Blocked, cx);
+            }
+        };
+        match &self.token {
+            Some(newer) if !newer.matches(token.text()) => server.hub.revoke(newer.clone()),
+            _ => self.token = Some(token),
+        }
+        let port = server.address().port();
+        self.sources
+            .settings
+            .update(cx, |settings, cx| settings.set_phone_port(port, cx));
+        let mut phones = server.hub.phones();
+        self.server = Some(server);
+        self.hearing = Some(cx.spawn(async move |this, cx| {
+            while let Some(event) = heard.recv().await {
+                if this.update(cx, |this, cx| this.hear(event, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+        self.counting = Some(cx.spawn(async move |this, cx| {
+            while phones.changed().await.is_ok() {
+                let count = *phones.borrow_and_update();
+                if this.update(cx, |this, cx| this.count(count, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+        log::info!("phone: the remote is on");
+        self.show(PhoneStatus::On, cx);
+    }
+
+    fn show(&mut self, status: PhoneStatus, cx: &mut Context<Self>) {
+        if self.status != status {
+            self.status = status;
+            cx.notify();
+        }
+    }
+
+    fn shut(&mut self) {
+        if self.server.take().is_some() {
+            log::info!("phone: the remote is closed");
+        }
+        self.hearing = None;
+        self.counting = None;
+        self.phones = 0;
+        self.forget();
+    }
+
+    fn forget(&mut self) {
+        self.sent = None;
+        self.listed = None;
+        self.queue.clear();
+        self.palette = None;
+        self.art = None;
+        self.drawing = None;
+        self.due = None;
+    }
+
+    fn count(&mut self, phones: usize, cx: &mut Context<Self>) {
+        if phones == 0 {
+            self.forget();
+            if let Some(server) = &self.server {
+                server.hub.covers().clear();
+            }
+        }
+        if self.phones != phones {
+            self.phones = phones;
+            cx.notify();
+        }
+    }
+
+    fn hear(&mut self, event: Event, cx: &mut Context<Self>) {
+        match event {
+            Event::Joined(reply) => {
+                let phones = self
+                    .server
+                    .as_ref()
+                    .map_or(0, |server| *server.hub.phones().borrow());
+                self.count(phones, cx);
+                if phones == 0 {
+                    return;
+                }
+                let palette = palette(cx);
+                let welcome = wire::welcome(&palette);
+                self.palette = Some(palette);
+                self.listed = None;
+                self.refresh(true, cx);
+                self.list(cx);
+                reply.send(welcome.into()).ok();
+            }
+            Event::Asked(command) => {
+                self.act(command, cx);
+                self.refresh(true, cx);
+            }
+        }
+    }
+
+    fn act(&mut self, command: Command, cx: &mut Context<Self>) {
+        let slides = matches!(command, Command::Volume(_));
+        let can = self.can(cx);
+        let playing = self.playing(cx);
+        let playback = self.sources.playback.clone();
+        playback.update(cx, |playback, cx| match command {
+            Command::Play if can.play && !playing => playback.resume(cx),
+            Command::Pause if can.play && playing => playback.pause(cx),
+            Command::Next if can.next => playback.next(cx),
+            Command::Previous if can.previous => playback.previous(cx),
+            Command::Seek(at) if can.seek => {
+                let (_, total) = playback.shown_time(cx);
+                playback.seek(at.min(total), cx);
+            }
+            Command::Volume(level) => playback.slide_volume(level, cx),
+            Command::Jump(id) => jump(playback, &id, cx),
+            _ => {}
+        });
+        if slides {
+            self.rest_volume(cx);
+        }
+    }
+
+    fn rest_volume(&mut self, cx: &mut Context<Self>) {
+        self.resting = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(VOLUME_REST).await;
+            this.update(cx, |this, cx| {
+                this.sources
+                    .playback
+                    .update(cx, |playback, cx| playback.end_volume_slide(cx));
+            })
+            .ok();
+        }));
+    }
+
+    fn playing(&self, cx: &App) -> bool {
+        let playback = self.sources.playback.read(cx);
+        match playback.steered(cx) {
+            Some(steered) => steered.state.playing,
+            None => playback.wants_playing(),
+        }
+    }
+
+    fn can(&self, cx: &App) -> Can {
+        let playback = self.sources.playback.read(cx);
+        let listening = self.sources.listening.read(cx);
+        let stays = listening.held_from_moving_on();
+        let (_, total) = playback.shown_time(cx);
+        let idle = !playback.has_shown_track(cx)
+            && playback.steered(cx).is_none()
+            && !playback.can_restart_queue(cx);
+        Can {
+            play: !idle && listening.held().is_none(),
+            seek: playback.has_shown_track(cx)
+                && !playback.shown_listen_mode(cx).live()
+                && listening.held().is_none()
+                && !total.is_zero(),
+            volume: true,
+            next: playback.can_next(cx) && !stays,
+            previous: playback.can_previous(cx) && !stays,
+        }
+    }
+
+    fn refresh(&mut self, force: bool, cx: &mut Context<Self>) {
+        if self.phones == 0 {
+            return;
+        }
+        let track = self.sources.playback.read(cx).shown_track(cx);
+        let cover = track.as_ref().and_then(|track| self.cover(track, cx));
+        let playback = self.sources.playback.read(cx);
+        let steered = playback.steered(cx).is_some();
+        let live = playback.shown_listen_mode(cx).live();
+        let (at, total) = match (live, steered) {
+            (true, _) => (Duration::ZERO, Duration::ZERO),
+            (false, true) => playback.shown_time(cx),
+            (false, false) => (playback.live_position(), playback.shown_time(cx).1),
+        };
+        let shown = Shown {
+            playing: self.playing(cx),
+            loading: !steered && playback.is_loading(),
+            track: track.map(|track| Song {
+                title: wire::clipped(&track.name),
+                artists: wire::clipped(&track.artists),
+                cover,
+            }),
+            duration_ms: wire::millis(total),
+            volume: playback.shown_volume(cx).clamp(0., 1.),
+            can: self.can(cx),
+        };
+        let same = self
+            .sent
+            .as_ref()
+            .is_some_and(|sent| *sent.shown == shown && sent.position().abs_diff(at) <= SLACK);
+        if same && !force {
+            return;
+        }
+        let Some(server) = &self.server else {
+            return;
+        };
+        let moment = Moment {
+            shown: Arc::new(shown),
+            at,
+            stamp: Instant::now(),
+        };
+        server.hub.state.send_replace(Some(moment.clone()));
+        self.sent = Some(moment);
+    }
+
+    fn cover(&mut self, track: &Track, cx: &mut Context<Self>) -> Option<String> {
+        let source = track
+            .album_id
+            .as_ref()
+            .and_then(|album| self.sources.cover.read(cx).large_for(album))
+            .or(track.cover.as_deref());
+        let Some(source) = source else {
+            self.art = None;
+            self.drawing = None;
+            return None;
+        };
+        if let Some(art) = &self.art
+            && art.source == source
+        {
+            return art.key.clone();
+        }
+
+        let source = source.to_owned();
+        let song = (track.id.clone(), track.name.clone());
+        let server = self.server.as_ref()?;
+        let ready = server.hub.covers().key_of(&source);
+        self.drawing = ready.is_none().then(|| self.draw(source.clone(), cx));
+        let before = self.art.take().filter(|art| art.song == song);
+        let key = ready.or_else(|| before.and_then(|art| art.key));
+        self.art = Some(Art {
+            song,
+            source,
+            key: key.clone(),
+        });
+        key
+    }
+
+    fn draw(&self, source: String, cx: &Context<Self>) -> Task<()> {
+        let loading = Work(self.io.spawn(covers::load(source.clone())));
+        cx.spawn(async move |this, cx| {
+            let picture = match loading.finish().await {
+                Ok(picture) => picture,
+                Err(error) => return log::debug!("phone: cannot prepare the cover: {error:#}"),
+            };
+            this.update(cx, |this, cx| {
+                let (Some(server), Some(art)) = (&this.server, &mut this.art) else {
+                    return;
+                };
+                if art.source != source {
+                    return;
+                }
+                match server.hub.covers().keep(source, picture) {
+                    Ok(key) => art.key = Some(key),
+                    Err(error) => return log::warn!("phone: cannot keep the cover: {error:#}"),
+                }
+                this.refresh(false, cx);
+            })
+            .ok();
+        })
+    }
+
+    fn list_soon(&mut self, cx: &mut Context<Self>) {
+        if self.phones == 0 || self.due.is_some() {
+            return;
+        }
+        self.due = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COALESCE).await;
+            this.update(cx, |this, cx| {
+                this.due = None;
+                this.list(cx);
+                this.paint(cx);
+            })
+            .ok();
+        }));
+    }
+
+    fn list(&mut self, cx: &mut Context<Self>) {
+        let Some(server) = &self.server else {
+            return;
+        };
+        let view = self.sources.playback.read(cx).shown_queue(cx);
+        let edition = (view.editable(), view.revision(cx));
+        if view.editable() && self.listed == Some(edition) {
+            return;
+        }
+        let upcoming = view.sections.upcoming;
+        let items: Vec<Item> = (0..upcoming.min(wire::QUEUE))
+            .filter_map(|index| {
+                let track = view.track(QueuePosition::Upcoming(index), cx)?;
+                Some(Item {
+                    id: item_id(&view, index, &track, cx),
+                    title: wire::clipped(&track.name),
+                    artists: wire::clipped(&track.artists),
+                    duration_ms: wire::millis(track.duration),
+                })
+            })
+            .collect();
+        let text = wire::queue(&items, upcoming - items.len());
+        let fresh = self.listed.is_none() || self.queue != text;
+        self.listed = Some(edition);
+        if fresh {
+            server.hub.queue.send_replace(text.as_str().into());
+            self.queue = text;
+        }
+    }
+
+    fn paint(&mut self, cx: &mut Context<Self>) {
+        let palette = palette(cx);
+        if self.palette.as_ref() == Some(&palette) {
+            return;
+        }
+        if let Some(server) = &self.server {
+            server.hub.theme.send_replace(wire::theme(&palette).into());
+        }
+        self.palette = Some(palette);
+    }
+}
+
+fn palette(cx: &App) -> Palette {
+    match cx.try_global::<ui::Theme>() {
+        Some(theme) => Palette::of(theme),
+        None => Palette::of(&ui::Theme::dark()),
+    }
+}
+
+fn item_id(view: &QueueView, index: usize, track: &Track, cx: &App) -> String {
+    let uid = view.uid(QueuePosition::Upcoming(index), cx);
+    uid.filter(|uid| !uid.is_empty() && uid.len() <= wire::MAX_ID)
+        .unwrap_or_else(|| {
+            let digest = Sha256::digest(format!("{index} {} {}", track.name, track.artists));
+            format!("row-{}", token::hex(&digest))
+        })
+}
+
+fn jump(playback: &mut Playback, id: &str, cx: &mut Context<Playback>) {
+    let view = playback.shown_queue(cx);
+    let position = (0..view.sections.upcoming.min(wire::QUEUE))
+        .find(|index| {
+            view.track(QueuePosition::Upcoming(*index), cx)
+                .is_some_and(|track| item_id(&view, *index, &track, cx) == id)
+        })
+        .map(QueuePosition::Upcoming);
+    let Some(position) = position else {
+        return;
+    };
+    match view.remote_pick(position, cx) {
+        Some(pick) => playback.jump_remote_queue(&pick, cx),
+        None if view.editable() => {
+            if let Some(uid) = view.uid(position, cx) {
+                playback.play_queue(&uid, cx);
+            }
+        }
+        None => {}
+    }
+}

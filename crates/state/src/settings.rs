@@ -1330,6 +1330,9 @@ struct StateValues {
     /// Whether the tag editor puts back the dates of the files it rewrites, as the listener
     /// last left its checkbox.
     keep_tag_dates: bool,
+    phone_remote: bool,
+    phone_port: Option<u16>,
+    phone_network: Option<String>,
 }
 
 impl Default for StateValues {
@@ -1371,6 +1374,9 @@ impl Default for StateValues {
             equalizer_folded: false,
             equalizer_scratch: None,
             keep_tag_dates: false,
+            phone_remote: false,
+            phone_port: None,
+            phone_network: None,
         }
     }
 }
@@ -3454,6 +3460,36 @@ impl AppSettings {
 
     pub fn set_keep_tag_dates(&mut self, keep: bool, cx: &mut Context<Self>) {
         self.state.keep_tag_dates = keep;
+        self.schedule_state_save(cx);
+    }
+
+    pub fn phone_remote(&self) -> bool {
+        self.state.phone_remote
+    }
+
+    pub(crate) fn set_phone_remote(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.state.phone_remote = on;
+        self.schedule_state_save(cx);
+    }
+
+    pub(crate) fn phone_port(&self) -> Option<u16> {
+        self.state.phone_port
+    }
+
+    pub(crate) fn set_phone_port(&mut self, port: u16, cx: &mut Context<Self>) {
+        if self.state.phone_port == Some(port) {
+            return;
+        }
+        self.state.phone_port = Some(port);
+        self.save_state_quietly(cx);
+    }
+
+    pub(crate) fn phone_network(&self) -> Option<&str> {
+        self.state.phone_network.as_deref()
+    }
+
+    pub(crate) fn set_phone_network(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.state.phone_network = Some(name.to_owned());
         self.schedule_state_save(cx);
     }
 
