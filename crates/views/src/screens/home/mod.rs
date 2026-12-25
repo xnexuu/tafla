@@ -21,6 +21,7 @@ use ui::{ActiveTheme as _, Lazy, Popup, Scrollbar, Steady};
 use self::quick::{QuickPicks, Tiling};
 use self::showcase::Showcase;
 use crate::shared::page::Page;
+use crate::shared::part::Part;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 use crate::shared::trouble;
 
@@ -30,6 +31,9 @@ pub(crate) struct HomeView {
     playback_status: PlaybackStatus,
     width: Steady,
     quick_picks: Pager,
+    picks: Option<Entity<Part<Self>>>,
+    rails: Vec<Entity<Part<Self>>>,
+    geometry: Option<(Pixels, Pixels, Pixels, bool)>,
     scrollbar: Entity<Scrollbar>,
     /// The submenu state of a track's context menu.
     menus: ItemMenu,
@@ -89,6 +93,9 @@ impl HomeView {
             playback_status: current_playback,
             width: Steady::default(),
             quick_picks: Pager::default(),
+            picks: None,
+            rails: Vec::new(),
+            geometry: None,
             scrollbar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
             menus,
             context_menu: None,
@@ -147,6 +154,35 @@ impl HomeView {
         Showcase::new(items, self.playback.clone(), width)
             .loading(home.is_loading(cx))
             .into_any_element()
+    }
+
+    fn picks(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let width = self.width.get();
+        match Chrome::flush(cx) {
+            true => self.showcase(width, cx),
+            false => self.quick_picks(width, cx),
+        }
+    }
+
+    fn parts(&mut self, rails: usize, cx: &mut Context<Self>) -> Entity<Part<Self>> {
+        let page = cx.entity();
+        self.rails.truncate(rails);
+        for place in self.rails.len()..rails {
+            let rail = move |home: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                let sections = home.home.read(cx).sections();
+                rails::rail(place, sections, home.playback.clone(), home.width.get())
+            };
+            self.rails.push(cx.new(|cx| Part::new(&page, rail, cx)));
+        }
+        self.picks
+            .get_or_insert_with(|| cx.new(|cx| Part::new(&page, Self::picks, cx)))
+            .clone()
+    }
+
+    fn unsettle(&self, cx: &mut Context<Self>) {
+        for part in self.rails.iter().chain(&self.picks) {
+            part.update(cx, |part, _| part.unsettle());
+        }
     }
 
     /// The page home shows in place of its shelves: the No connection state the moment the
@@ -213,20 +249,20 @@ impl Render for HomeView {
         });
 
         let flush = Chrome::flush(cx);
-        let view = cx.entity();
-        let picks = Lazy::new("home-quick-picks", move |_, cx| {
-            view.update(cx, |this, cx| match flush {
-                true => this.showcase(available, cx),
-                false => this.quick_picks(available, cx),
-            })
-        })
-        .revision(u64::from(flush));
+        let width = self.width.get();
+        let theme = cx.theme();
+        let geometry = (width, theme.font_size, theme.radius, flush);
+        if self.geometry.replace(geometry) != Some(geometry) {
+            self.unsettle(cx);
+        }
         let sections = self.home.read(cx).sections();
         let feeding = self.home.read(cx).is_feeding();
-        let width = self.width.get();
+        let part = self.parts(sections.len(), cx);
+        let picks = Lazy::new("home-quick-picks", move |_, cx| Part::scrolled(&part, cx))
+            .revision(u64::from(flush));
         let shelves = match sections.is_empty() && feeding {
             true => rails::pending(width, window, cx),
-            false => rails::rails(sections, &self.playback, width, cx),
+            false => rails::rails(&self.rails, width, cx),
         };
         let leading = match flush {
             true => {

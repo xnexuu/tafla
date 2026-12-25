@@ -2,7 +2,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Entity, Pixels, Render, StyleRefinement, WeakEntity, Window, div,
+    AnyElement, App, Context, Entity, Pixels, Render, StyleRefinement, ViewElement, WeakEntity,
+    Window, div,
 };
 
 /// What a part draws, from its page's own state.
@@ -33,8 +34,10 @@ impl<V: 'static> Part<V> {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(page, |part, _, cx| {
-            part.fresh = true;
-            cx.notify();
+            if !ui::scrolling(cx) {
+                part.fresh = true;
+                cx.notify();
+            }
         })
         .detach();
         Self {
@@ -55,14 +58,25 @@ impl<V: 'static> Part<V> {
     /// `part` as its page places it: cached at the height it measured, or inline while that
     /// height is not known to hold.
     pub(crate) fn shown(part: &Entity<Self>, cx: &App) -> AnyElement {
-        let state = part.read(cx);
-        match state.held && !state.fresh {
-            true => part
-                .clone()
-                .cached(StyleRefinement::default().w_full().h(state.height))
-                .into_any_element(),
-            false => part.clone().into_any_element(),
+        match Self::settled(part, cx) {
+            Some(cached) => cached.into_any_element(),
+            None => part.clone().into_any_element(),
         }
+    }
+
+    pub(crate) fn scrolled(part: &Entity<Self>, cx: &App) -> AnyElement {
+        match Self::settled(part, cx) {
+            Some(cached) => cached.movable().into_any_element(),
+            None => part.clone().into_any_element(),
+        }
+    }
+
+    fn settled(part: &Entity<Self>, cx: &App) -> Option<ViewElement<Entity<Self>>> {
+        let state = part.read(cx);
+        (state.held && !state.fresh).then(|| {
+            part.clone()
+                .cached(StyleRefinement::default().w_full().h(state.height))
+        })
     }
 }
 
@@ -97,5 +111,89 @@ impl<V: 'static> Render for Part<V> {
                     });
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use gpui::{
+        ScrollDelta, ScrollEvent, ScrollHandle, TestAppContext, VisualTestContext, point, px,
+    };
+    use ui::{Scrollbar, Scroller};
+
+    use super::*;
+
+    struct Page {
+        bar: Entity<Scrollbar>,
+        part: Option<Entity<Part<Self>>>,
+        drawn: usize,
+        built: usize,
+    }
+
+    impl Page {
+        fn build(&mut self, _: &mut Window, _: &mut Context<Self>) -> AnyElement {
+            self.built += 1;
+            div().w_full().h(px(300.)).into_any_element()
+        }
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.drawn += 1;
+            let page = cx.entity();
+            let part = self
+                .part
+                .get_or_insert_with(|| cx.new(|cx| Part::new(&page, Self::build, cx)))
+                .clone();
+            Scroller::new("page", &self.bar)
+                .child(div().h(px(100.)))
+                .child(Part::scrolled(&part, cx))
+                .child(div().flex_none().h(px(5_000.)))
+        }
+    }
+
+    #[gpui::test]
+    fn a_part_is_built_for_its_page_and_not_for_a_scroll(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(ui::Theme::dark()));
+        let (page, cx) = cx.add_window_view(|_, cx| {
+            let me = cx.entity_id();
+            Page {
+                bar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
+                part: None,
+                drawn: 0,
+                built: 0,
+            }
+        });
+        let frames = |cx: &mut VisualTestContext| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(2));
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+                cx.run_until_parked();
+            }
+        };
+        let scroll = |cx: &mut VisualTestContext| {
+            cx.simulate_event(ScrollEvent {
+                position: point(px(50.), px(50.)),
+                delta: ScrollDelta::Lines(point(0., -1.)),
+                ..Default::default()
+            });
+            frames(cx);
+            page.read_with(cx, |page, cx| {
+                (page.drawn, page.built, page.bar.read(cx).offset())
+            })
+        };
+        frames(cx);
+        let (drawn, built, from) = scroll(cx);
+        let (scrolled, still, to) = scroll(cx);
+
+        assert!(to > from, "stayed at {to:?}");
+        assert!(scrolled > drawn + 5, "drew {} frames", scrolled - drawn);
+        assert_eq!(still, built);
+
+        page.update(cx, |_, cx| cx.notify());
+        frames(cx);
+        assert!(page.read_with(cx, |page, _| page.built) > built);
     }
 }

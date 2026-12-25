@@ -7,9 +7,11 @@ use router::Destination;
 use state::Playback;
 use ui::{ActiveTheme as _, Card, Lazy, Skeleton, Text};
 
+use super::HomeView;
 use crate::chrome::softened;
 use crate::shared::album_grid::CardGrid;
 use crate::shared::cards;
+use crate::shared::part::Part;
 use crate::shared::shelves::CardRail;
 
 const COVER_RADIUS: Pixels = px(28.);
@@ -17,27 +19,22 @@ const PENDING: usize = 3;
 const HEADING: Pixels = px(140.);
 const GAP: Pixels = px(16.);
 
-pub(super) fn rails(
-    sections: Rc<Vec<GenreSection>>,
-    playback: &Entity<Playback>,
-    width: Pixels,
-    cx: &App,
-) -> Vec<AnyElement> {
+pub(super) fn rails(parts: &[Entity<Part<HomeView>>], width: Pixels, cx: &App) -> Vec<AnyElement> {
     let inset = cx.theme().metrics.inset;
 
-    (0..sections.len())
-        .map(|place| {
-            let (sections, playback) = (sections.clone(), playback.clone());
-            let rail = Lazy::new(("home-rail", place), move |_, _| {
-                rail(place, sections, playback, width)
-            })
-            .revision(u64::from((width / px(1.)).to_bits()));
+    parts
+        .iter()
+        .enumerate()
+        .map(|(place, part)| {
+            let part = part.clone();
+            let rail = Lazy::new(("home-rail", place), move |_, cx| Part::scrolled(&part, cx))
+                .revision(u64::from((width / px(1.)).to_bits()));
             ui::held(("home-row", place), div().mx(-inset).child(rail)).into_any_element()
         })
         .collect()
 }
 
-fn rail(
+pub(super) fn rail(
     place: usize,
     sections: Rc<Vec<GenreSection>>,
     playback: Entity<Playback>,
