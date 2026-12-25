@@ -1706,6 +1706,61 @@ mod tests {
         assert!(softening.start(&key).is_some());
     }
 
+    struct Covers {
+        urls: Vec<String>,
+        drawn: usize,
+    }
+
+    impl gpui::Render for Covers {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            self.drawn += 1;
+            div().children(
+                self.urls
+                    .iter()
+                    .map(|url| Artwork::new(Some(url.clone())).size(px(32.))),
+            )
+        }
+    }
+
+    struct Shelves(Entity<Covers>, Entity<Covers>);
+
+    impl gpui::Render for Shelves {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let shelf = |covers: &Entity<Covers>| {
+                covers
+                    .clone()
+                    .cached(StyleRefinement::default().w(px(400.)).h(px(40.)))
+            };
+            div().child(shelf(&self.0)).child(shelf(&self.1))
+        }
+    }
+
+    #[gpui::test]
+    fn a_cover_without_a_load_slot_is_drawn_once_one_frees(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(crate::Theme::dark());
+            cx.set_reduce_motion(true);
+        });
+        let urls = |from: usize, count: usize| -> Vec<String> {
+            (from..from + count)
+                .map(|cover| format!("file:///no-such-cover-{cover}.png"))
+                .collect()
+        };
+        let (shelves, cx) = cx.add_window_view(|_, cx| {
+            let mut shelf = |urls| cx.new(|_| Covers { urls, drawn: 0 });
+            Shelves(shelf(urls(0, MAX_PENDING)), shelf(urls(MAX_PENDING, 1)))
+        });
+        cx.run_until_parked();
+
+        let last = resource(urls(MAX_PENDING, 1).remove(0));
+        cx.update(|_, cx| {
+            let cache = ArtworkCache::entity(cx).read(cx);
+            assert!(cache.held.items.keys().any(|(held, _)| *held == last));
+        });
+        let drawn = shelves.read_with(cx, |shelves, cx| shelves.1.read(cx).drawn);
+        assert!(drawn <= MAX_PENDING + 2, "drew {drawn} times");
+    }
+
     #[test]
     fn artwork_loader_targets_the_requested_edge() {
         let image = RgbaImage::from_pixel(240, 120, Rgba([20, 40, 60, 255]));
