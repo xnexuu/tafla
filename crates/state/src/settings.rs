@@ -518,6 +518,7 @@ struct General {
     start_in_tray: bool,
     close_to_tray: bool,
     tray_icon: bool,
+    all_services: bool,
 }
 
 /// The `[updates]` table: how new releases are found and installed.
@@ -1047,6 +1048,7 @@ impl Default for General {
             start_in_tray: false,
             close_to_tray: true,
             tray_icon: true,
+            all_services: false,
         }
     }
 }
@@ -2034,6 +2036,10 @@ impl AppSettings {
 
     pub fn launch_at_login(&self) -> bool {
         self.values.general.launch_at_login
+    }
+
+    pub fn all_services(&self) -> bool {
+        self.values.general.all_services
     }
 
     /// Whether the values come from a `settings.toml` Sonora can save to. It is false while the
@@ -3034,6 +3040,11 @@ impl AppSettings {
 
     pub fn set_launch_at_login(&mut self, launch_at_login: bool, cx: &mut Context<Self>) {
         self.values.general.launch_at_login = launch_at_login;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_all_services(&mut self, all_services: bool, cx: &mut Context<Self>) {
+        self.values.general.all_services = all_services;
         self.schedule_save(cx);
     }
 
@@ -4885,6 +4896,29 @@ mod tests {
             file::write(&fresh.values, file::HEADER).unwrap(),
             file::HEADER
         );
+    }
+
+    #[test]
+    fn all_services_is_off_and_written_only_while_on() {
+        let fresh = loaded("");
+        assert!(!fresh.all_services());
+        assert_eq!(
+            file::write(&fresh.values, file::HEADER).unwrap(),
+            file::HEADER
+        );
+
+        let old = format!("{}\n[general]\nclose_to_tray = false\n", file::HEADER);
+        let mut settings = loaded(&old);
+        assert!(!settings.all_services());
+        assert_eq!(file::write(&settings.values, &old).unwrap(), old);
+
+        settings.values.general.all_services = true;
+        let on = file::write(&settings.values, &old).unwrap();
+        assert!(on.contains("all_services = true"));
+        assert!(loaded(&on).all_services());
+
+        settings.values.general.all_services = false;
+        assert_eq!(file::write(&settings.values, &on).unwrap(), old);
     }
 
     #[test]
