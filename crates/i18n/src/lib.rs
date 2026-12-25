@@ -322,6 +322,34 @@ mod tests {
     }
 
     #[test]
+    fn a_service_name_is_declined_only_where_polish_knows_how() {
+        for (language, name, text) in [
+            (
+                Language::English,
+                "SoundCloud",
+                "Add SoundCloud likes to the queue",
+            ),
+            (
+                Language::Polish,
+                "SoundCloud",
+                "Dodaj polubione z SoundClouda do kolejki",
+            ),
+            (
+                Language::Polish,
+                "Tidal",
+                "Dodaj polubione z Tidal do kolejki",
+            ),
+        ] {
+            let mut args = FluentArgs::new();
+            args.set("name", name);
+            assert_eq!(
+                format(language, "account-side-likes", Some(&args)).unwrap(),
+                text
+            );
+        }
+    }
+
+    #[test]
     fn translate_resolves_known_key_or_preserves_literal() {
         assert_eq!(translate("home-quick-picks"), "Quick picks");
         assert_eq!(translate("home-recently-added"), "Recently added");

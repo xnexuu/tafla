@@ -80,6 +80,10 @@ nav-settings = Ustawienia
 account-view = Zobacz konto
 account-manage = Zarządzaj kontami
 account-all-services = Wszystkie serwisy w jednym
+account-side-likes = Dodaj polubione z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+} do kolejki
 account-spotify-web = Zarządzaj kontem Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Utwory

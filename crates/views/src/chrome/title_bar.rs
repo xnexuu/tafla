@@ -624,6 +624,25 @@ impl TitleBar {
                     settings.update(cx, |settings, cx| settings.set_all_services(!on, cx));
                 })
         });
+        let likes: Vec<MenuItem> = stored
+            .iter()
+            .filter(|info| session.read(cx).side_eligible(info.slug))
+            .map(|info| {
+                let slot = info.slug;
+                let playback = Sonora::global(cx).playback.clone();
+                let item = MenuItem::new(
+                    SharedString::from(format!("account-side-likes-{slot}")),
+                    t!("account-side-likes", name = info.name),
+                )
+                .icon("icons/heart.svg");
+                match playback.read(cx).adding_side_likes() {
+                    true => item.disabled(),
+                    false => item.on_click(move |_, _, cx| {
+                        playback.update(cx, |playback, cx| playback.enqueue_side_likes(slot, cx));
+                    }),
+                }
+            })
+            .collect();
         // A provider with accounts on several servers opens a submenu of them, each under the
         // name that tells it apart, and a way to add another. A sign-in that reaches several
         // accounts or channels lists those. One with a single account switches at once, like
@@ -722,6 +741,7 @@ impl TitleBar {
                 .items(services)
                 .item(MenuItem::separator("account-services"))
                 .items(together)
+                .items(likes)
                 .item(
                     MenuItem::new("account-manage", t!("account-manage"))
                         .icon("icons/user-round.svg")
