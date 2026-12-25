@@ -5,6 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Error;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 use gpui::{Context, Entity, EventEmitter, Task};
 use i18n::t;
 use music::features::{AccountPages, Downloads, Qualities};
@@ -20,6 +22,12 @@ use tokio::task::AbortHandle;
 use crate::catalog::CatalogSource;
 use crate::settings::AppSettings;
 use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
+use clients::Clients;
+
+mod clients;
+pub(crate) mod sides;
+
+pub use clients::Live;
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How often the sign-in window is asked whether the user is through.
@@ -151,7 +159,8 @@ pub enum Source {
 }
 
 pub(crate) enum Opening {
-    Live(Arc<dyn MusicApi>, Features),
+    Live(Arc<dyn MusicApi>, Features, Option<Arc<Live>>),
+    Shared(BoxFuture<'static, anyhow::Result<Option<Arc<Live>>>>),
     Stored(Arc<dyn MusicProvider>),
 }
 
@@ -212,6 +221,8 @@ pub struct Session {
     /// while a read is under way or when none was asked for.
     libraries: Option<Result<Libraries, String>>,
     libraries_task: Option<Task<()>>,
+    clients: Clients,
+    lease: Option<Arc<Live>>,
 }
 
 impl EventEmitter<SessionEvent> for Session {}
@@ -293,6 +304,8 @@ impl Session {
             attempt: 0,
             libraries: None,
             libraries_task: None,
+            clients: Clients::default(),
+            lease: None,
         };
         session.keep_spares();
         session.restore_local(cx);
@@ -433,18 +446,27 @@ impl Session {
     pub(crate) fn opening(&self, slug: &str) -> Option<Opening> {
         if slug == self.local_slug() {
             let api = self.local_client.clone()?;
-            return Some(Opening::Live(api, self.local_features.clone()));
+            return Some(Opening::Live(api, self.local_features.clone(), None));
         }
         if self.provider_slug() == Some(slug)
             && self.authenticated
             && let Some(api) = &self.client
         {
-            return Some(Opening::Live(api.clone(), self.features.clone()));
+            return Some(Opening::Live(
+                api.clone(),
+                self.features.clone(),
+                self.lease.clone(),
+            ));
         }
-        self.providers
+        let index = self
+            .providers
             .iter()
-            .find(|provider| provider.slug() == slug && provider.stored())
-            .map(|provider| Opening::Stored(provider.clone()))
+            .position(|provider| provider.slug() == slug && provider.stored())?;
+        let provider = &self.providers[index];
+        Some(match Clients::shares(&**provider) {
+            true => Opening::Shared(self.open(index).boxed()),
+            false => Opening::Stored(provider.clone()),
+        })
     }
 
     /// What a shelf's library is made of. The local shelf is always a fixed catalog.
@@ -684,6 +706,7 @@ impl Session {
         if self.awaiting == Some(index) {
             self.cancel_sign_in(cx);
         }
+        self.clients.forget(&*self.providers[index]);
         self.providers[index].sign_out();
         cx.notify();
     }
@@ -765,7 +788,7 @@ impl Session {
     }
 
     /// Builds the active provider's reachability check for execution on tokio.
-    pub fn network_probe(&self) -> Option<futures::future::BoxFuture<'static, bool>> {
+    pub fn network_probe(&self) -> Option<BoxFuture<'static, bool>> {
         self.providers.get(self.active?)?.network_probe()
     }
 
@@ -925,6 +948,9 @@ impl Session {
         if matches!(self.state, SessionState::Authorizing(_)) || self.active.is_none() {
             return;
         }
+        if let Some(index) = self.active {
+            self.clients.forget(&*self.providers[index]);
+        }
         self.release(cx);
         self.restore(cx);
     }
@@ -1044,10 +1070,10 @@ impl Session {
         self.state = SessionState::Restoring;
         cx.notify();
 
-        let provider = self.providers[index].clone();
+        let opening = self.open(index);
         let io = self.io.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
-            let restored = join(io.spawn(async move { provider.restore().await })).await;
+            let restored = join(io.spawn(opening)).await;
 
             this.update(cx, |this, cx| match restored {
                 Ok(Some(session)) => this.signed_in(session, index, cx),
@@ -1228,9 +1254,10 @@ impl Session {
         });
 
         let provider = self.providers[index].clone();
-        let request = self
-            .io
-            .spawn(async move { provider.sign_in(method, prompt, input_rx).await });
+        let signing = self.clients.sign_in(&*self.providers[index], async move {
+            provider.sign_in(method, prompt, input_rx).await
+        });
+        let request = self.io.spawn(signing);
         let abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
         self.task = Some(cx.spawn(async move |this, cx| {
             let _abort = abort;
@@ -1448,6 +1475,7 @@ impl Session {
             self.providers[awaiting].abandon();
         }
         if let Some(index) = target {
+            self.clients.forget(&*self.providers[index]);
             self.providers[index].sign_out();
         }
         self.release(cx);
@@ -1490,6 +1518,7 @@ impl Session {
         self.reconnecting = false;
         self.attempt = 0;
         self.client = None;
+        self.lease = None;
         self.catalog = None;
         self.shape = Shape::Saved;
         self.authenticated = false;
@@ -1506,6 +1535,14 @@ impl Session {
         }
     }
 
+    fn open(
+        &self,
+        index: usize,
+    ) -> impl Future<Output = anyhow::Result<Option<Arc<Live>>>> + Send + use<> {
+        self.clients
+            .open(self.providers[index].clone(), Duration::ZERO)
+    }
+
     fn release(&mut self, cx: &mut Context<Self>) {
         self.task = None;
         self.watch = None;
@@ -1519,6 +1556,7 @@ impl Session {
         self.awaiting = None;
         self.resume = None;
         self.client = None;
+        self.lease = None;
         self.catalog = None;
         self.playback = None;
         self.shape = Shape::Saved;
@@ -1530,7 +1568,7 @@ impl Session {
         cx.emit(SessionEvent::SignedOut);
     }
 
-    fn signed_in(&mut self, session: ProviderSession, index: usize, cx: &mut Context<Self>) {
+    fn signed_in(&mut self, session: Arc<Live>, index: usize, cx: &mut Context<Self>) {
         let local = self.local_only;
         self.local_only = false;
         let location = self.providers[index].location();
@@ -1556,20 +1594,26 @@ impl Session {
             settings.set_provider(Some(slug), cx);
         });
         self.catalog = Some(self.streaming_catalog(session.api.clone(), &session.features));
-        self.client = Some(session.api);
-        self.playback = Some(session.playback);
-        self.shape = session.shape;
-        self.authenticated = session.authenticated;
-        self.features = session.features;
-        self.state = SessionState::SignedIn(session.profile);
+        self.take_up(&session);
+        self.state = SessionState::SignedIn(session.profile.clone());
+        self.lease = Some(session);
         self.attempt = 0;
         self.start_heartbeat(cx);
         cx.notify();
         cx.emit(SessionEvent::SignedIn);
     }
 
+    fn take_up(&mut self, session: &Live) {
+        self.client = Some(session.api.clone());
+        self.playback = Some(session.playback.clone());
+        self.shape = session.shape;
+        self.authenticated = session.authenticated;
+        self.features = session.features.clone();
+    }
+
     fn drop_previous_session(&mut self, cx: &mut Context<Self>) {
         self.client = None;
+        self.lease = None;
         self.catalog = None;
         self.playback = None;
         self.shape = Shape::Saved;
@@ -1621,11 +1665,13 @@ impl Session {
             self.providers[active].name(),
             wait.as_secs()
         );
-        let provider = self.providers[active].clone();
         let io = self.io.clone();
         self.reconnect = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let restored = join(io.spawn(async move { provider.restore().await })).await;
+            let Ok(opening) = this.update(cx, |this, _| this.open(active)) else {
+                return;
+            };
+            let restored = join(io.spawn(opening)).await;
             this.update(cx, |this, cx| {
                 this.reconnecting = false;
                 // A sign-in started meanwhile owns the session now, so a late answer about the
@@ -1667,14 +1713,11 @@ impl Session {
         })
     }
 
-    fn reconnected(&mut self, session: ProviderSession, cx: &mut Context<Self>) {
+    fn reconnected(&mut self, session: Arc<Live>, cx: &mut Context<Self>) {
         self.attempt = 0;
         self.catalog = Some(self.streaming_catalog(session.api.clone(), &session.features));
-        self.client = Some(session.api);
-        self.playback = Some(session.playback);
-        self.shape = session.shape;
-        self.authenticated = session.authenticated;
-        self.features = session.features;
+        self.take_up(&session);
+        self.lease = Some(session);
         log::debug!("session: reconnected");
         cx.notify();
         cx.emit(SessionEvent::Reconnected);
