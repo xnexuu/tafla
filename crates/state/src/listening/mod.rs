@@ -571,6 +571,7 @@ impl Listening {
                 members,
                 state,
             } => {
+                let state = state.map(Shared::without_sides);
                 let first = self.room.is_none();
                 self.asking = false;
                 self.retries = 0;
@@ -609,6 +610,7 @@ impl Listening {
                 let Some(room) = &self.room else {
                     return;
                 };
+                let state = state.without_sides();
                 if by == room.you {
                     self.echoed = self.echoed.max(seq);
                     self.shared = Some(state);
@@ -1670,7 +1672,7 @@ impl Listening {
             track: queue
                 .current()
                 .and_then(|track| track.id.clone())
-                .filter(|id| !id.is_local()),
+                .filter(wire::travels),
             playing: self.playback.read(cx).wants_playing(),
             upcoming: upcoming_ids(queue),
         }
@@ -1891,7 +1893,7 @@ fn asked_for(needs: &[String]) -> Vec<Capability> {
 }
 
 fn shareable(track: &Track) -> bool {
-    track.id.as_ref().is_some_and(|id| !id.is_local())
+    track.id.as_ref().is_some_and(wire::travels)
 }
 
 /// What the session is told of `track`: the fields that let the other members find and show it,
