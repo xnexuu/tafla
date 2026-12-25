@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
@@ -12,13 +12,31 @@ use super::token::{hex, random};
 
 const KEPT: usize = 6;
 const MAX_SOURCE: usize = 24 * 1024 * 1024;
-const MAX_PLAIN: usize = 400 * 1024;
-const MAX_SIDE: u32 = 1200;
 const MAX_DECODED: u64 = 256 * 1024 * 1024;
-const SIDE: u32 = 900;
 const QUALITY: u8 = 85;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const KEY: usize = 16;
+const LISTED: usize = 64;
+
+#[derive(Clone, Copy)]
+pub(super) struct Fit {
+    plain: usize,
+    most: u32,
+    side: u32,
+}
+
+impl Fit {
+    pub(super) const PLAYING: Self = Self {
+        plain: 400 * 1024,
+        most: 1200,
+        side: 900,
+    };
+    pub(super) const LISTED: Self = Self {
+        plain: 120 * 1024,
+        most: 640,
+        side: 480,
+    };
+}
 
 #[derive(Clone)]
 pub(super) struct Picture {
@@ -33,30 +51,51 @@ struct Kept {
 }
 
 #[derive(Default)]
-pub(super) struct Covers(VecDeque<Kept>);
+pub(super) struct Covers {
+    playing: VecDeque<Kept>,
+    keys: HashMap<String, String>,
+    sources: HashMap<String, String>,
+    listed: VecDeque<(String, Picture)>,
+}
+
+pub(super) enum Found {
+    Ready(Picture),
+    Promised(String),
+}
 
 impl Covers {
     pub(super) fn key_of(&self, source: &str) -> Option<String> {
-        self.0
+        self.playing
             .iter()
             .find(|kept| kept.source == source)
             .map(|kept| kept.key.clone())
     }
 
-    pub(super) fn picture(&self, key: &str) -> Option<Picture> {
-        self.0
+    pub(super) fn find(&self, key: &str) -> Option<Found> {
+        let playing = self
+            .playing
             .iter()
             .find(|kept| kept.key == key)
-            .map(|kept| kept.picture.clone())
+            .map(|kept| &kept.picture);
+        let listed = || {
+            self.listed
+                .iter()
+                .find(|(listed, _)| listed == key)
+                .map(|(_, picture)| picture)
+        };
+        match playing.or_else(listed) {
+            Some(picture) => Some(Found::Ready(picture.clone())),
+            None => self.sources.get(key).cloned().map(Found::Promised),
+        }
     }
 
     pub(super) fn keep(&mut self, source: String, picture: Picture) -> Result<String> {
         let key = hex(&random::<KEY>()?);
-        self.0.retain(|kept| kept.source != source);
-        while self.0.len() >= KEPT {
-            self.0.pop_front();
+        self.playing.retain(|kept| kept.source != source);
+        while self.playing.len() >= KEPT {
+            self.playing.pop_front();
         }
-        self.0.push_back(Kept {
+        self.playing.push_back(Kept {
             key: key.clone(),
             source,
             picture,
@@ -64,12 +103,39 @@ impl Covers {
         Ok(key)
     }
 
+    pub(super) fn promise(&mut self, source: &str) -> Option<String> {
+        if let Some(key) = self.keys.get(source) {
+            return Some(key.clone());
+        }
+        let key = hex(&random::<KEY>().ok()?);
+        self.keys.insert(source.to_owned(), key.clone());
+        self.sources.insert(key.clone(), source.to_owned());
+        Some(key)
+    }
+
+    pub(super) fn keep_promised(&mut self, wanted: impl Fn(&str) -> bool) {
+        self.keys.retain(|source, _| wanted(source));
+        self.sources.retain(|_, source| wanted(source));
+        self.listed
+            .retain(|(key, _)| self.sources.contains_key(key));
+    }
+
+    pub(super) fn fulfil(&mut self, key: &str, picture: Picture) {
+        if !self.sources.contains_key(key) || self.listed.iter().any(|(listed, _)| listed == key) {
+            return;
+        }
+        while self.listed.len() >= LISTED {
+            self.listed.pop_front();
+        }
+        self.listed.push_back((key.to_owned(), picture));
+    }
+
     pub(super) fn clear(&mut self) {
-        self.0.clear();
+        *self = Self::default();
     }
 }
 
-pub(super) async fn load(source: String) -> Result<Picture> {
+pub(super) async fn load(source: String, fit: Fit) -> Result<Picture> {
     let bytes = match source.strip_prefix("file://") {
         Some(path) => from_disk(Path::new(path)).await?,
         None if source.starts_with("https://") || source.starts_with("http://") => {
@@ -80,7 +146,7 @@ pub(super) async fn load(source: String) -> Result<Picture> {
         }
         None => bail!("the cover is neither a file nor a web address"),
     };
-    tokio::task::spawn_blocking(move || prepared(bytes)).await?
+    tokio::task::spawn_blocking(move || prepared(bytes, fit)).await?
 }
 
 enum Fetch {
@@ -123,7 +189,7 @@ async fn from_disk(path: &Path) -> Result<Vec<u8>> {
         .context("cannot read the cover file")
 }
 
-fn prepared(bytes: Vec<u8>) -> Result<Picture> {
+fn prepared(bytes: Vec<u8>, fit: Fit) -> Result<Picture> {
     let format = image::guess_format(&bytes).context("cannot tell the cover format")?;
     let kind = match format {
         ImageFormat::Jpeg => "image/jpeg",
@@ -134,7 +200,7 @@ fn prepared(bytes: Vec<u8>) -> Result<Picture> {
     let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format)
         .into_dimensions()
         .context("cannot read the cover size")?;
-    if bytes.len() <= MAX_PLAIN && width.max(height) <= MAX_SIDE {
+    if bytes.len() <= fit.plain && width.max(height) <= fit.most {
         return Ok(Picture {
             kind,
             bytes: bytes.into(),
@@ -148,7 +214,7 @@ fn prepared(bytes: Vec<u8>) -> Result<Picture> {
     let small = reader
         .decode()
         .context("cannot decode the cover")?
-        .thumbnail(SIDE, SIDE)
+        .thumbnail(fit.side, fit.side)
         .to_rgb8();
     let mut encoded = Vec::new();
     small
@@ -179,16 +245,16 @@ mod tests {
         let source = format!("file://{}", path.display());
 
         std::fs::write(&path, png(64)).unwrap();
-        let small = load(source.clone()).await.unwrap();
+        let small = load(source.clone(), Fit::PLAYING).await.unwrap();
         assert_eq!(small.kind, "image/png");
         assert_eq!(small.bytes[..], png(64));
 
         std::fs::write(&path, png(2000)).unwrap();
-        let large = load(source).await.unwrap();
+        let large = load(source, Fit::LISTED).await.unwrap();
         let size = ImageReader::with_format(Cursor::new(&large.bytes), ImageFormat::Jpeg)
             .into_dimensions()
             .unwrap();
-        assert_eq!((large.kind, size), ("image/jpeg", (SIDE, SIDE)));
+        assert_eq!((large.kind, size), ("image/jpeg", (480, 480)));
     }
 
     #[tokio::test]
@@ -197,14 +263,18 @@ mod tests {
         let path = root.path().join("secret.txt");
         std::fs::write(&path, "password").unwrap();
         for path in [path, root.path().join("gone.png")] {
-            let error = load(format!("file://{}", path.display()))
+            let error = load(format!("file://{}", path.display()), Fit::PLAYING)
                 .await
                 .err()
                 .unwrap();
             let told = format!("{error:#}");
             assert!(!told.contains(&*root.path().to_string_lossy()), "{told}");
         }
-        assert!(load("data:image/png;base64,AA".into()).await.is_err());
+        assert!(
+            load("data:image/png;base64,AA".into(), Fit::PLAYING)
+                .await
+                .is_err()
+        );
     }
 
     #[test]
@@ -219,10 +289,30 @@ mod tests {
             .collect();
 
         assert!(keys.iter().all(|key| key.len() == KEY * 2));
-        assert!(covers.picture(&keys[0]).is_none());
-        assert!(covers.picture(&keys[KEPT + 1]).is_some());
-        assert!(covers.picture("0").is_none());
+        assert!(covers.find(&keys[0]).is_none());
+        assert!(matches!(
+            covers.find(&keys[KEPT + 1]),
+            Some(Found::Ready(_))
+        ));
+        assert!(covers.find("0").is_none());
         assert_eq!(covers.key_of("7").as_ref(), Some(&keys[7]));
-        assert_eq!(covers.0.len(), KEPT);
+        assert_eq!(covers.playing.len(), KEPT);
+
+        let promised: Vec<String> = (0..LISTED + 1)
+            .map(|at| covers.promise(&at.to_string()).unwrap())
+            .collect();
+        assert_eq!(covers.promise("1").as_ref(), Some(&promised[1]));
+        assert!(
+            matches!(covers.find(&promised[1]), Some(Found::Promised(source)) if source == "1")
+        );
+        for key in &promised {
+            covers.fulfil(key, picture.clone());
+        }
+        assert_eq!(covers.listed.len(), LISTED);
+        covers.keep_promised(|source| source == "5");
+        assert!(matches!(covers.find(&promised[5]), Some(Found::Ready(_))));
+        assert!(covers.find(&promised[6]).is_none());
+        covers.fulfil(&promised[6], picture);
+        assert_eq!(covers.listed.len(), 1);
     }
 }

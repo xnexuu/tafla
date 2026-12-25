@@ -246,8 +246,15 @@ impl MusicApi for Shop {
     async fn album_catalogue(&self, _: &str, _: Option<&str>) -> Result<AlbumCatalogue> {
         no()
     }
-    async fn playlist(&self, _: &str) -> Result<PlaylistDetail> {
-        no()
+    async fn playlist(&self, id: &str) -> Result<PlaylistDetail> {
+        let tracks = self.playlist_tracks(id).await?;
+        let playlist = self.playlists().await?;
+        let playlist = playlist.into_iter().find(|listed| listed.id.as_str() == id);
+        Ok(PlaylistDetail {
+            playlist: playlist.unwrap_or_default(),
+            tracks,
+            continuation: None,
+        })
     }
     async fn playlist_tracks(&self, playlist: &str) -> Result<Vec<Track>> {
         self.ask("read", playlist).await?;

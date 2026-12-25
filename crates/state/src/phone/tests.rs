@@ -4,14 +4,15 @@ use std::time::{Duration, Instant};
 
 use futures::{SinkExt as _, StreamExt as _};
 use gpui::{AppContext as _, Entity, TestAppContext};
-use music::TrackId;
+use logic::transfer::shop::{Shop, numbered};
+use music::{Features, ItemId, TrackId};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::{Message, http::HeaderValue};
+use tokio_tungstenite::tungstenite::{Message, Utf8Bytes, http::HeaderValue};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::server::{Event, Limits, Place, Server};
@@ -19,7 +20,7 @@ use super::token::{Token, TokenFile};
 use super::wire::{Can, Command, Moment, Shown};
 use super::{Phone, PhoneNetwork, PhoneStatus, Setup, Sources, covers::Picture};
 use crate::playback::tests::Deck;
-use crate::{Cover, Io, Listening, PlaybackState};
+use crate::{Cover, Io, Library, Listening, Origin, PlaybackState, Session, Shelf};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -29,6 +30,7 @@ struct Desk {
     server: Server,
     token: Token,
     asked: mpsc::UnboundedReceiver<Command>,
+    joined: mpsc::UnboundedReceiver<mpsc::Sender<Utf8Bytes>>,
     lease: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -40,16 +42,18 @@ impl Desk {
             .await
             .unwrap();
         let (commands, asked) = mpsc::unbounded_channel();
+        let (lines, joined) = mpsc::unbounded_channel();
         let hub = server.hub.clone();
         tokio::spawn(async move {
             while let Some(event) = heard.recv().await {
                 match event {
-                    Event::Joined(reply) => {
+                    Event::Joined { reply, news, .. } => {
+                        lines.send(news).ok();
                         hub.state.send_replace(Some(moment()));
                         hub.queue.send_replace(r#"{"type":"queue"}"#.into());
                         reply.send(r#"{"type":"welcome"}"#.into()).ok();
                     }
-                    Event::Asked(command) => {
+                    Event::Asked { command, .. } => {
                         commands.send(command).ok();
                     }
                 }
@@ -59,6 +63,7 @@ impl Desk {
             server,
             token,
             asked,
+            joined,
             lease,
         }
     }
@@ -85,6 +90,7 @@ fn moment() -> Moment {
             next: true,
             previous: true,
         },
+        list: None,
     };
     Moment {
         shown: Arc::new(shown),
@@ -249,6 +255,21 @@ async fn a_paired_phone_hears_news_and_is_obeyed() {
 }
 
 #[tokio::test]
+async fn a_phone_that_falls_behind_on_its_own_news_is_let_go() {
+    let mut desk = Desk::open(Limits::default()).await;
+    let mut line = desk.paired().await;
+    let mut other = desk.paired().await;
+    let news = desk.joined.recv().await.unwrap();
+    news.send(r#"{"type":"library"}"#.into()).await.unwrap();
+    while kind(&mut line).await != "library" {}
+
+    drop(news);
+    assert_eq!(closed(&mut line).await, 4429);
+    say(&mut other, json!({"type": "ping"})).await;
+    while kind(&mut other).await != "pong" {}
+}
+
+#[tokio::test]
 async fn too_much_from_a_phone_closes_its_connection() {
     let desk = Desk::open(Limits {
         burst: 5.,
@@ -394,7 +415,7 @@ async fn files_and_covers_carry_their_headers() {
         .unwrap();
     let cover = fetch(address, &format!("/cover/{key}")).await;
     assert!(cover.contains("Content-Type: image/png\r\n"));
-    assert!(cover.contains("Cache-Control: private, max-age=31536000, immutable\r\n"));
+    assert!(cover.contains("Cache-Control: private, max-age=86400\r\n"));
     assert!(cover.ends_with("\r\n\r\npicture"));
     assert!(
         fetch(address, "/favicon.ico")
@@ -408,6 +429,10 @@ async fn files_and_covers_carry_their_headers() {
 struct Room<'a> {
     deck: Deck<'a>,
     phone: Entity<Phone>,
+    session: Entity<Session>,
+    library: Entity<Library>,
+    shop: Arc<Shop>,
+    _root: tempfile::TempDir,
     runtime: tokio::runtime::Runtime,
 }
 
@@ -418,6 +443,23 @@ impl<'a> Room<'a> {
         let (session, settings) = deck.owners();
         let playback = deck.playback.clone();
         let queue = deck.queue();
+        let shop = Arc::new(Shop {
+            listed: numbered("s", 250),
+            ..Shop::default()
+        });
+        shop.shelves.lock().unwrap().playlists = ["mix", "other"]
+            .map(|id| (id.to_owned(), format!("The {id}"), Vec::new()))
+            .into();
+        session.update(deck.cx, |session, _| {
+            session.serve("shop", shop.clone(), Features::default())
+        });
+        let root = tempfile::tempdir().unwrap();
+        let cache = storage::Cache::at(root.path().join("cache.sqlite"));
+        let library = {
+            let (session, io) = (session.clone(), deck.cx.update(|cx| Io::global(cx)));
+            deck.cx.new(|cx| Library::new(session, io, cache, cx))
+        };
+        let (held, shelves) = (session.clone(), library.clone());
         let phone = deck.cx.update(|cx| {
             let io = Io::global(cx);
             let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));
@@ -425,7 +467,7 @@ impl<'a> Room<'a> {
                 Listening::new(
                     playback.clone(),
                     queue.clone(),
-                    session,
+                    session.clone(),
                     settings.clone(),
                     io.clone(),
                     cx,
@@ -437,6 +479,8 @@ impl<'a> Room<'a> {
                 cover,
                 listening,
                 settings,
+                session,
+                library,
             };
             let setup = Setup {
                 find: || {
@@ -454,6 +498,10 @@ impl<'a> Room<'a> {
         Self {
             deck,
             phone,
+            session: held,
+            library: shelves,
+            shop,
+            _root: root,
             runtime: tokio::runtime::Runtime::new().unwrap(),
         }
     }
@@ -479,7 +527,7 @@ impl<'a> Room<'a> {
             if work.is_finished() {
                 return self.runtime.block_on(work).unwrap();
             }
-            self.deck.cx.run_until_parked();
+            self.deck.wait(Duration::from_millis(10));
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("the phone never got its answer");
@@ -492,11 +540,20 @@ impl<'a> Room<'a> {
         })
     }
 
-    fn state(&mut self, mut line: Line, met: fn(&Value) -> bool) -> (Line, Value) {
+    fn state(&mut self, line: Line, met: fn(&Value) -> bool) -> (Line, Value) {
+        self.message(line, "state", met)
+    }
+
+    fn message(
+        &mut self,
+        mut line: Line,
+        kind: &'static str,
+        met: fn(&Value) -> bool,
+    ) -> (Line, Value) {
         self.run(async move {
             loop {
                 let message = read(&mut line).await;
-                if message["type"] == "state" && met(&message) {
+                if message["type"] == kind && met(&message) {
                     return (line, message);
                 }
             }
@@ -533,7 +590,7 @@ fn a_phone_sees_and_steers_what_plays(cx: &mut TestAppContext) {
         panic!("{told:?}");
     };
     assert_eq!(welcome["type"], "welcome");
-    assert_eq!(welcome["labels"].as_object().unwrap().len(), 19);
+    assert_eq!(welcome["labels"].as_object().unwrap().len(), 34);
     assert_eq!(state["track"]["title"], "one");
     assert_eq!(state["playing"], true);
     assert_eq!(state["duration_ms"], 180_000);
@@ -585,6 +642,7 @@ fn nothing_is_worked_out_while_no_phone_is_connected(cx: &mut TestAppContext) {
     room.deck.wait(Duration::from_secs(1));
     room.ask(|phone, _| {
         assert!(phone.sent.is_none() && phone.listed.is_none() && phone.due.is_none());
+        assert!(phone.books.idle());
     });
 }
 
@@ -617,4 +675,76 @@ fn disconnecting_makes_a_new_code_and_off_closes_the_port(cx: &mut TestAppContex
         room.ask(|phone, _| (phone.status(), phone.link())),
         (PhoneStatus::Off, None)
     );
+}
+
+#[gpui::test]
+fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one", "two"], cx);
+    let library = room.library.clone();
+    library.update(room.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    let (line, _) = room.pair();
+
+    let line = room.say(line, json!({"type": "library"}));
+    let (line, library) = room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().len() == 3
+    });
+    let items = library["items"].as_array().unwrap();
+    assert_eq!(items[0]["kind"], "liked");
+    assert_eq!(
+        (&items[1]["kind"], &items[1]["title"]),
+        (&json!("playlist"), &json!("The mix"))
+    );
+    assert!(!items[1]["id"].as_str().unwrap().contains("mix"));
+
+    let mix = items[1]["id"].clone();
+    let line = room.say(line, json!({"type": "open", "id": mix, "offset": 0}));
+    let (line, loading) = room.message(line, "list", |_| true);
+    assert_eq!((&loading["id"], &loading["loading"]), (&mix, &json!(true)));
+    let (line, page) = room.message(line, "list", |_| true);
+    assert_eq!(
+        (&page["loading"], &page["total"], &page["more"]),
+        (&json!(false), &json!(250), &json!(true))
+    );
+    assert_eq!(page["items"].as_array().unwrap().len(), 100);
+    let read = room.shop.count("read mix");
+    let line = room.say(line, json!({"type": "open", "id": mix, "offset": 200}));
+    let (line, end) = room.message(line, "list", |_| true);
+    assert_eq!((&end["offset"], &end["more"]), (&json!(200), &json!(false)));
+    assert_eq!(end["items"].as_array().unwrap().len(), 50);
+    assert_eq!(room.shop.count("read mix"), read);
+
+    let item = page["items"][3]["id"].clone();
+    let line = room.say(line, json!({"type": "play_from", "id": mix, "item": item}));
+    let (line, state) = room.state(line, |state| state["track"]["title"] == "Song number3");
+    assert_eq!(state["list"], mix);
+    room.deck
+        .cx
+        .read_entity(&room.deck.playback, |playback, cx| {
+            assert_eq!(playback.shown_queue(cx).sections.upcoming, 246);
+            let origin = playback.shown_origin(cx).unwrap();
+            assert_eq!(origin, Origin::playlist(ItemId::provider("mix")));
+            assert_eq!(origin.name.unwrap().as_ref(), "The mix");
+        });
+
+    let line = room.say(
+        line,
+        json!({"type": "play_from", "id": mix, "item": "99-0"}),
+    );
+    let (line, _) = room.message(line, "list", |list| list["failed"] == true);
+    let line = room.say(line, json!({"type": "open", "id": "mix"}));
+    let (line, _) = room.message(line, "list", |list| list["failed"] == true);
+    let line = room.say(line, json!({"type": "play_list", "id": mix}));
+    let (line, _) = room.state(line, |state| state["track"]["title"] == "Song number0");
+
+    let session = room.session.clone();
+    session.update(room.deck.cx, |session, cx| session.sign_out(cx));
+    let (line, closed) = room.message(line, "list", |list| list["failed"] == true);
+    assert_eq!(closed["id"], mix);
+    let (line, _) = room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().is_empty()
+    });
+    let line = room.say(line, json!({"type": "play_list", "id": mix}));
+    room.message(line, "list", |list| list["failed"] == true);
 }

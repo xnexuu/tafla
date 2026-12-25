@@ -265,7 +265,7 @@ pub(super) fn file(file: File, address: SocketAddrV4) -> Vec<u8> {
 }
 
 pub(super) fn picture(kind: &str, length: usize) -> Vec<u8> {
-    head(kind, length, "private, max-age=31536000, immutable", "")
+    head(kind, length, "private, max-age=86400", "")
 }
 
 pub(super) fn switching(accept: &str) -> Vec<u8> {

@@ -1,6 +1,7 @@
 mod address;
 mod covers;
 mod http;
+mod library;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -18,12 +19,16 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 pub use address::PhoneNetwork;
+use covers::Fit;
+use library::{Books, Visitor};
 use server::{Event, Limits, Place, Server};
 use token::{Token, TokenFile};
 use wire::{Can, Command, Item, Moment, Palette, Shown, Song};
 
 use crate::playback::PlaybackEvent;
-use crate::{AppSettings, Cover, Io, Listening, Playback, Queue, QueuePosition, QueueView};
+use crate::{
+    AppSettings, Cover, Io, Library, Listening, Playback, Queue, QueuePosition, QueueView, Session,
+};
 
 const PORT: u16 = 24870;
 const PORTS: u16 = 10;
@@ -59,12 +64,14 @@ impl Setup {
     }
 }
 
-struct Sources {
-    playback: Entity<Playback>,
-    queue: Entity<Queue>,
-    cover: Entity<Cover>,
-    listening: Entity<Listening>,
-    settings: Entity<AppSettings>,
+pub(crate) struct Sources {
+    pub(crate) playback: Entity<Playback>,
+    pub(crate) queue: Entity<Queue>,
+    pub(crate) cover: Entity<Cover>,
+    pub(crate) listening: Entity<Listening>,
+    pub(crate) settings: Entity<AppSettings>,
+    pub(crate) session: Entity<Session>,
+    pub(crate) library: Entity<Library>,
 }
 
 struct Art {
@@ -104,6 +111,7 @@ pub struct Phone {
     queue: String,
     palette: Option<Palette>,
     art: Option<Art>,
+    books: Books,
     running: Option<Task<()>>,
     hearing: Option<Task<()>>,
     counting: Option<Task<()>>,
@@ -113,22 +121,7 @@ pub struct Phone {
 }
 
 impl Phone {
-    pub fn new(
-        playback: Entity<Playback>,
-        queue: Entity<Queue>,
-        cover: Entity<Cover>,
-        listening: Entity<Listening>,
-        settings: Entity<AppSettings>,
-        io: Io,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let sources = Sources {
-            playback,
-            queue,
-            cover,
-            listening,
-            settings,
-        };
+    pub(crate) fn new(sources: Sources, io: Io, cx: &mut Context<Self>) -> Self {
         Self::over(sources, Setup::standard(), io, cx)
     }
 
@@ -183,6 +176,7 @@ impl Phone {
             queue: String::new(),
             palette: None,
             art: None,
+            books: Books::default(),
             running: None,
             hearing: None,
             counting: None,
@@ -190,6 +184,7 @@ impl Phone {
             due: None,
             resting: None,
         };
+        this.follow_library(cx);
         if this.on(cx) {
             this.start(cx);
         }
@@ -410,6 +405,7 @@ impl Phone {
         self.queue.clear();
         self.palette = None;
         self.art = None;
+        self.books = Books::default();
         self.drawing = None;
         self.due = None;
     }
@@ -421,6 +417,7 @@ impl Phone {
                 server.hub.covers().clear();
             }
         }
+        self.books.part();
         if self.phones != phones {
             self.phones = phones;
             cx.notify();
@@ -429,7 +426,7 @@ impl Phone {
 
     fn hear(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
-            Event::Joined(reply) => {
+            Event::Joined { phone, news, reply } => {
                 let phones = self
                     .server
                     .as_ref()
@@ -438,6 +435,7 @@ impl Phone {
                 if phones == 0 {
                     return;
                 }
+                self.books.welcome(phone, Visitor::new(news));
                 let palette = palette(cx);
                 let welcome = wire::welcome(&palette);
                 self.palette = Some(palette);
@@ -446,7 +444,11 @@ impl Phone {
                 self.list(cx);
                 reply.send(welcome.into()).ok();
             }
-            Event::Asked(command) => {
+            Event::Asked {
+                phone,
+                command: Command::Browse(asked),
+            } => self.browse(phone, asked, cx),
+            Event::Asked { command, .. } => {
                 self.act(command, cx);
                 self.refresh(true, cx);
             }
@@ -541,6 +543,7 @@ impl Phone {
             duration_ms: wire::millis(total),
             volume: playback.shown_volume(cx).clamp(0., 1.),
             can: self.can(cx),
+            list: self.playing_list(cx),
         };
         let same = self
             .sent
@@ -594,7 +597,7 @@ impl Phone {
     }
 
     fn draw(&self, source: String, cx: &Context<Self>) -> Task<()> {
-        let loading = Work(self.io.spawn(covers::load(source.clone())));
+        let loading = Work(self.io.spawn(covers::load(source.clone(), Fit::PLAYING)));
         cx.spawn(async move |this, cx| {
             let picture = match loading.finish().await {
                 Ok(picture) => picture,

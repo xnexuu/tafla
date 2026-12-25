@@ -640,15 +640,16 @@ pub fn init(
         )
     });
     let phone = cx.new(|cx| {
-        Phone::new(
-            playback.clone(),
-            queue.clone(),
-            cover.clone(),
-            listening.clone(),
-            settings.clone(),
-            io.clone(),
-            cx,
-        )
+        let sources = phone::Sources {
+            playback: playback.clone(),
+            queue: queue.clone(),
+            cover: cover.clone(),
+            listening: listening.clone(),
+            settings: settings.clone(),
+            session: session.clone(),
+            library: library.clone(),
+        };
+        Phone::new(sources, io.clone(), cx)
     });
     // Soloist is the account's device on this computer while it plays, so the app only observes
     // the others then, and the track moves to whichever engine plays now.

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::Hsla;
+use gpui::{Hsla, SharedString};
 use i18n::t;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ pub(super) const VERSION: u32 = 1;
 pub(super) const QUEUE: usize = 100;
 pub(super) const MAX_ID: usize = 128;
 const MAX_TEXT: usize = 300;
+const COUNT: &str = "{count}";
 const MAX_POSITION: f64 = 7. * 24. * 3600. * 1000.;
 
 pub(super) mod close {
@@ -34,6 +35,15 @@ pub(super) enum Command {
     Seek(Duration),
     Volume(f32),
     Jump(String),
+    Browse(Browse),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Browse {
+    Library,
+    Open { id: String, offset: usize },
+    PlayList { id: String, shuffle: bool },
+    PlayFrom { id: String, item: String },
 }
 
 #[derive(Debug, PartialEq)]
@@ -50,9 +60,32 @@ enum Asked {
     Pause {},
     Next {},
     Previous {},
-    Seek { position_ms: f64 },
-    Volume { level: f64 },
-    Jump { id: String },
+    Seek {
+        position_ms: f64,
+    },
+    Volume {
+        level: f64,
+    },
+    Jump {
+        id: String,
+    },
+    Library {},
+    Open {
+        id: String,
+        #[serde(default)]
+        offset: u32,
+    },
+    #[serde(rename = "play_list")]
+    PlayList {
+        id: String,
+        #[serde(default)]
+        shuffle: bool,
+    },
+    #[serde(rename = "play_from")]
+    PlayFrom {
+        id: String,
+        item: String,
+    },
 }
 
 impl Heard {
@@ -67,7 +100,18 @@ impl Heard {
                 Command::Seek(Duration::from_millis(position_ms as u64))
             }
             Asked::Volume { level } if (0. ..=1.).contains(&level) => Command::Volume(level as f32),
-            Asked::Jump { id } if !id.is_empty() && id.len() <= MAX_ID => Command::Jump(id),
+            Asked::Jump { id } if named(&id) => Command::Jump(id),
+            Asked::Library {} => Command::Browse(Browse::Library),
+            Asked::Open { id, offset } if named(&id) => Command::Browse(Browse::Open {
+                id,
+                offset: offset as usize,
+            }),
+            Asked::PlayList { id, shuffle } if named(&id) => {
+                Command::Browse(Browse::PlayList { id, shuffle })
+            }
+            Asked::PlayFrom { id, item } if named(&id) && named(&item) => {
+                Command::Browse(Browse::PlayFrom { id, item })
+            }
             _ => return None,
         }))
     }
@@ -110,6 +154,12 @@ enum Said<'a> {
         theme: &'a Palette,
     },
     Pong,
+    Library {
+        loading: bool,
+        items: &'a [Listed],
+        more: usize,
+    },
+    List(&'a Page<'a>),
 }
 
 impl Said<'_> {
@@ -138,6 +188,70 @@ pub(super) fn queue(items: &[Item], more: usize) -> String {
 
 pub(super) fn theme(theme: &Palette) -> String {
     Said::Theme { theme }.text()
+}
+
+pub(super) fn library(loading: bool, items: &[Listed], more: usize) -> String {
+    Said::Library {
+        loading,
+        items,
+        more,
+    }
+    .text()
+}
+
+pub(super) fn list_failed(id: &str, offset: usize) -> String {
+    Page {
+        id,
+        offset,
+        loading: false,
+        failed: true,
+        total: None,
+        more: false,
+        items: &[],
+    }
+    .text()
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Kind {
+    Liked,
+    Playlist,
+}
+
+#[derive(Serialize)]
+pub(super) struct Listed {
+    pub(super) id: String,
+    pub(super) kind: Kind,
+    pub(super) title: String,
+    pub(super) count: Option<usize>,
+    pub(super) cover: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct Page<'a> {
+    pub(super) id: &'a str,
+    pub(super) offset: usize,
+    pub(super) loading: bool,
+    pub(super) failed: bool,
+    pub(super) total: Option<usize>,
+    pub(super) more: bool,
+    pub(super) items: &'a [Entry],
+}
+
+impl Page<'_> {
+    pub(super) fn text(&self) -> String {
+        Said::List(self).text()
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct Entry {
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) artists: String,
+    pub(super) duration_ms: u64,
+    pub(super) playable: bool,
 }
 
 #[derive(Clone)]
@@ -174,6 +288,7 @@ pub(super) struct Shown {
     pub(super) duration_ms: u64,
     pub(super) volume: f32,
     pub(super) can: Can,
+    pub(super) list: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -248,6 +363,16 @@ pub(super) fn clipped(text: &str) -> String {
     text.chars().take(MAX_TEXT).collect()
 }
 
+fn named(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_ID
+}
+
+fn songs(count: u32) -> SharedString {
+    t!("count-songs", count = count)
+        .replace(&count.to_string(), COUNT)
+        .into()
+}
+
 fn labels() -> BTreeMap<&'static str, String> {
     [
         ("connected", t!("phone-connected")),
@@ -265,10 +390,25 @@ fn labels() -> BTreeMap<&'static str, String> {
         ("position", t!("phone-position")),
         ("queue", t!("phone-queue")),
         ("queue_empty", t!("phone-queue-empty")),
-        ("queue_more", t!("phone-queue-more", count = "{count}")),
+        ("queue_more", t!("phone-queue-more", count = COUNT)),
         ("busy", t!("phone-busy")),
         ("outdated", t!("phone-outdated")),
         ("live", t!("phone-live")),
+        ("now_playing", t!("phone-now-playing")),
+        ("library", t!("phone-library")),
+        ("liked", t!("library-liked-songs")),
+        ("back", t!("phone-back")),
+        ("play_all", t!("phone-play-all")),
+        ("shuffle", t!("phone-shuffle")),
+        ("loading", t!("phone-loading")),
+        ("failed", t!("phone-failed")),
+        ("library_empty", t!("phone-library-empty")),
+        ("list_empty", t!("phone-list-empty")),
+        ("songs", t!("count-songs", count = COUNT)),
+        ("songs_one", songs(1)),
+        ("songs_few", songs(3)),
+        ("songs_many", songs(5)),
+        ("songs_other", t!("count-songs", count = COUNT)),
     ]
     .into_iter()
     .map(|(name, text)| (name, text.to_string()))
@@ -306,6 +446,11 @@ mod tests {
             r#"{"type":"volume"}"#,
             r#"{"type":"jump","id":""}"#,
             r#"{"type":"hello","version":1,"token":""}"#,
+            r#"{"type":"open","id":"a","offset":-1}"#,
+            r#"{"type":"open","id":"a","offset":1.5}"#,
+            r#"{"type":"open","offset":0}"#,
+            r#"{"type":"play_list","id":""}"#,
+            r#"{"type":"play_from","id":"a"}"#,
             r#"{"type":"quit"}"#,
             r#"["play"]"#,
             "play",
@@ -342,6 +487,9 @@ mod tests {
 
     #[test]
     fn the_page_gets_the_place_for_the_count_to_fill_in() {
-        assert!(labels()["queue_more"].contains("{count}"));
+        let labels = labels();
+        assert!(labels["queue_more"].contains("{count}"));
+        assert_eq!(labels["songs_one"], "{count} song");
+        assert_eq!(labels["songs_other"], "{count} songs");
     }
 }

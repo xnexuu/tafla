@@ -310,6 +310,7 @@ impl Session {
             .providers
             .iter()
             .position(|provider| provider.slug() == slug);
+        self.catalog = Some(Arc::new(CatalogSource::new(api.clone(), &features)));
         self.client = Some(api);
         self.features = features;
         self.authenticated = true;

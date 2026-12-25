@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use futures::{SinkExt as _, StreamExt as _};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedMutexGuard, mpsc, oneshot, watch};
+use tokio::sync::{OwnedMutexGuard, Semaphore, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig
 use tokio_tungstenite::tungstenite::{Error, Message, Utf8Bytes};
 
 use super::address::is_near;
-use super::covers::{Covers, Picture};
+use super::covers::{self, Covers, Fit, Found, Picture};
 use super::http::{self, Request, Route};
 use super::token::Token;
 use super::wire::{self, Command, Heard, Hello, Moment, close};
@@ -24,6 +24,8 @@ const MAX_MESSAGE: usize = 4 * 1024;
 const READ_BUFFER: usize = 4 * 1024;
 const MAX_WRITE: usize = 2 * 1024 * 1024;
 const EVENTS: usize = 64;
+const NEWS: usize = 8;
+const COVERS_AT_ONCE: usize = 4;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const FAREWELL: Duration = Duration::from_millis(300);
 const WIND_DOWN: Duration = Duration::from_secs(1);
@@ -57,7 +59,7 @@ impl Default for Limits {
             ping: Duration::from_secs(20),
             silence: Duration::from_secs(50),
             phones: 8,
-            guests: 24,
+            guests: 48,
             per_peer: 12,
             burst: 60.,
             per_second: 30.,
@@ -66,8 +68,15 @@ impl Default for Limits {
 }
 
 pub(super) enum Event {
-    Joined(oneshot::Sender<Utf8Bytes>),
-    Asked(Command),
+    Joined {
+        phone: u64,
+        news: mpsc::Sender<Utf8Bytes>,
+        reply: oneshot::Sender<Utf8Bytes>,
+    },
+    Asked {
+        phone: u64,
+        command: Command,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +89,7 @@ struct Signal {
 struct Seats {
     phones: usize,
     guests: usize,
+    paired: u64,
     peers: HashMap<Ipv4Addr, usize>,
 }
 
@@ -92,6 +102,7 @@ pub(super) struct Hub {
     pub(super) queue: watch::Sender<Utf8Bytes>,
     pub(super) theme: watch::Sender<Utf8Bytes>,
     pub(super) covers: Mutex<Covers>,
+    drawing: Semaphore,
     events: mpsc::Sender<Event>,
     seats: Mutex<Seats>,
     limits: Limits,
@@ -104,6 +115,28 @@ impl Hub {
 
     pub(super) fn phones(&self) -> watch::Receiver<usize> {
         self.phones.subscribe()
+    }
+
+    async fn picture(&self, key: &str) -> Option<Picture> {
+        let find = || self.covers().find(key);
+        if let Found::Ready(picture) = find()? {
+            return Some(picture);
+        }
+        let _turn = self.drawing.acquire().await.ok()?;
+        let source = match find()? {
+            Found::Ready(picture) => return Some(picture),
+            Found::Promised(source) => source,
+        };
+        match covers::load(source, Fit::LISTED).await {
+            Ok(picture) => {
+                self.covers().fulfil(key, picture.clone());
+                Some(picture)
+            }
+            Err(error) => {
+                log::debug!("phone: cannot prepare a list's cover: {error:#}");
+                None
+            }
+        }
     }
 
     pub(super) fn revoke(&self, token: Token) {
@@ -148,6 +181,7 @@ impl Server {
             queue: watch::Sender::default(),
             theme: watch::Sender::default(),
             covers: Mutex::default(),
+            drawing: Semaphore::new(COVERS_AT_ONCE),
             events,
             seats: Mutex::default(),
             limits: place.limits,
@@ -253,16 +287,17 @@ impl Seat {
         })
     }
 
-    fn pair(&mut self) -> bool {
+    fn pair(&mut self) -> Option<u64> {
         let mut seats = locked(&self.hub.seats);
         if seats.phones >= self.hub.limits.phones {
-            return false;
+            return None;
         }
         seats.guests -= 1;
         seats.phones += 1;
+        seats.paired += 1;
         self.phone = true;
         self.hub.phones.send_replace(seats.phones);
-        true
+        Some(seats.paired)
     }
 }
 
@@ -308,7 +343,7 @@ async fn answer(stream: &mut TcpStream, hub: &Hub) -> Option<String> {
         Ok(Route::Socket { accept }) => return Some(accept),
         Ok(Route::File(file)) => (http::file(file, hub.address), None),
         Ok(Route::Icon) => (http::nothing(), None),
-        Ok(Route::Cover(key)) => match hub.covers().picture(&key) {
+        Ok(Route::Cover(key)) => match hub.picture(&key).await {
             Some(picture) => (
                 http::picture(picture.kind, picture.bytes.len()),
                 Some(picture),
@@ -405,16 +440,18 @@ async fn talk(socket: &mut Socket, seat: &mut Seat) -> Option<u16> {
     if !locked(&hub.token).matches(&hello.token) {
         return Some(close::UNPAIRED);
     }
-    if !seat.pair() {
+    let Some(phone) = seat.pair() else {
         return Some(close::TOO_MANY);
-    }
+    };
 
     let mut state = hub.state.subscribe();
     let mut queue = hub.queue.subscribe();
     let mut theme = hub.theme.subscribe();
     let (reply, welcome) = oneshot::channel();
+    let (news, mut mine) = mpsc::channel(NEWS);
     let welcome = timeout(limits.hello, async {
-        hub.events.send(Event::Joined(reply)).await.ok()?;
+        let joined = Event::Joined { phone, news, reply };
+        hub.events.send(joined).await.ok()?;
         welcome.await.ok()
     })
     .await;
@@ -452,7 +489,7 @@ async fn talk(socket: &mut Socket, seat: &mut Seat) -> Option<u16> {
         match Heard::read(&text) {
                                     Some(Heard::Ping) => Message::Text(wire::pong().into()),
                                     Some(Heard::Command(command)) => {
-                                        if hub.events.try_send(Event::Asked(command)).is_err() {
+                                        if hub.events.try_send(Event::Asked { phone, command }).is_err() {
                                             log::debug!("phone: a command was dropped, the app is busy");
                                         }
                                         continue;
@@ -467,7 +504,11 @@ async fn talk(socket: &mut Socket, seat: &mut Seat) -> Option<u16> {
                     Ok(()) = state.changed() => moment(&mut state),
                     Ok(()) = queue.changed() => latest(&mut queue),
                     Ok(()) = theme.changed() => latest(&mut theme),
-                    _ = ping.tick() => {
+                    own = mine.recv() => match own {
+                Some(text) => Message::Text(text),
+                None => return Some(close::TOO_MANY),
+            },
+            _ = ping.tick() => {
                         if heard.elapsed() > limits.silence {
                             return None;
                         }
