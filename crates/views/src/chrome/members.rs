@@ -193,8 +193,8 @@ impl Render for Members {
                     let service = Sonora::global(cx)
                         .session
                         .read(cx)
-                        .account(slug)
-                        .map_or(slug, |(name, _)| name);
+                        .service_name(slug)
+                        .unwrap_or(slug);
                     t!(
                         "members-listens-on",
                         name = shown.as_ref(),

@@ -166,8 +166,8 @@ impl Render for SessionCode {
         let provider = self
             .session
             .read(cx)
-            .account(&provider)
-            .map_or(provider, |(name, _)| name.to_owned());
+            .service_name(&provider)
+            .map_or(provider, str::to_owned);
         let detail = match any {
             true => t!("devices-session-code-detail-any"),
             false => t!("devices-session-code-detail", provider = provider),

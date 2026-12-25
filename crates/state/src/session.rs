@@ -847,6 +847,13 @@ impl Session {
             .map(|provider| (provider.name(), provider.stored()))
     }
 
+    pub fn service_name(&self, slug: &str) -> Option<&'static str> {
+        self.providers
+            .iter()
+            .find(|provider| provider.slug() == slug)
+            .map(|provider| provider.name())
+    }
+
     pub fn local_slug(&self) -> &'static str {
         self.local_provider.slug()
     }
