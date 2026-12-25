@@ -275,10 +275,8 @@ impl Session {
             SideStatus::Waking => Some(SideState::Waking),
             SideStatus::Failed => Some(SideState::Failed(Failure::new(&anyhow!("refused")))),
             SideStatus::Live => playback.map(|playback| {
-                SideState::Live(Arc::new(Live::seated(
-                    logic::transfer::shop::Shop::new(Vec::new()),
-                    playback,
-                )))
+                let shop = logic::transfer::shop::Shop::new(Vec::new());
+                SideState::Live(Arc::new(Live::seated(shop, playback)))
             }),
         };
         if let Some(state) = state {
@@ -291,6 +289,16 @@ impl Session {
             });
         }
         cx.notify();
+    }
+
+    pub(crate) fn serve_side(&mut self, slot: &str, api: Arc<dyn music::MusicApi>) {
+        let index = self.position(slot);
+        let side = self.sides.iter_mut().find(|side| Some(side.index) == index);
+        if let Some(side) = side
+            && let SideState::Live(live) = &side.state
+        {
+            side.state = SideState::Live(Arc::new(Live::seated(api, live.playback.clone())));
+        }
     }
 
     pub(crate) fn unseat_side(&mut self, slot: &str, cx: &mut Context<Self>) {

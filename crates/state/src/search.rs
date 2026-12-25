@@ -15,8 +15,11 @@ use music::{
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
+use crate::session::sides::SideStatus;
+use crate::side_songs::{self, Miss, SideFound};
 use crate::{
-    Io, Library, Network, Peek, RadioStations, Session, SessionEvent, Shelf, Sonora, join,
+    Io, Library, Network, Peek, RadioStations, Session, SessionEvent, Shelf, SideSet, SideTrouble,
+    Sonora, join,
 };
 
 const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -97,6 +100,8 @@ pub enum Hit {
     /// A station of the provider's own, which only a link to it finds.
     #[serde(rename = "ProviderStation")]
     Station(Box<Station>),
+    #[serde(skip)]
+    Set(Arc<SideSet>),
 }
 
 impl Hit {
@@ -106,7 +111,7 @@ impl Hit {
             Hit::Artist(artist) => artist.id.clone().map(Peek::Artist),
             Hit::Album(album) => Some(Peek::Album(album.id.clone())),
             Hit::Playlist(list) => Some(Peek::Playlist(list.id.clone(), 0)),
-            Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) => None,
+            Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => None,
         }
     }
 
@@ -115,7 +120,7 @@ impl Hit {
             Hit::Song(_) => Kind::Song,
             Hit::Artist(_) => Kind::Artist,
             Hit::Album(_) => Kind::Album,
-            Hit::Playlist(_) => Kind::Playlist,
+            Hit::Playlist(_) | Hit::Set(_) => Kind::Playlist,
             Hit::Radio(_) => Kind::Radio,
             Hit::Station(_) => Kind::Station,
         }
@@ -131,7 +136,18 @@ impl Hit {
             Hit::Album(album) => Some(Cow::Borrowed(album.id.as_str())),
             Hit::Playlist(list) => Some(Cow::Borrowed(list.id.as_str())),
             Hit::Station(station) => Some(Cow::Borrowed(station.id.as_str())),
+            Hit::Set(set) => Some(Cow::Borrowed(&set.id)),
             Hit::Radio(_) => None,
+        }
+    }
+
+    pub fn is_side(&self) -> bool {
+        match self {
+            Hit::Song(track) => track.id.as_ref().is_some_and(|id| id.side().is_some()),
+            Hit::Set(_) => true,
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) => {
+                false
+            }
         }
     }
 
@@ -142,7 +158,7 @@ impl Hit {
             Hit::Artist(artist) => artist.id.as_ref().is_some_and(ItemId::is_local),
             Hit::Album(album) => album.id.is_local(),
             Hit::Playlist(list) => list.id.is_local(),
-            Hit::Radio(_) | Hit::Station(_) => false,
+            Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => false,
         }
     }
 
@@ -168,7 +184,7 @@ impl Hit {
                 playlists.iter().any(|mine| mine.id == list.id)
             }
             Hit::Radio(_) => true,
-            Hit::Station(_) => false,
+            Hit::Station(_) | Hit::Set(_) => false,
         }
     }
 
@@ -188,6 +204,7 @@ impl Hit {
             Hit::Album(album) => ("album", &album.name),
             Hit::Playlist(list) => ("playlist", &list.name),
             Hit::Station(station) => ("provider-station", &station.name),
+            Hit::Set(set) => return format!("side:{}:{}", set.slot, set.id),
         };
         format!("{kind}:{}", self.id().unwrap_or(Cow::Borrowed(name)))
     }
@@ -198,12 +215,16 @@ impl Hit {
         let sonora = Sonora::global(cx);
         let session = sonora.session.read(cx);
         let slug = match self {
-            Hit::Song(track) => track.id.as_ref().and_then(|id| session.track_slug(id)),
+            Hit::Song(track) => track
+                .id
+                .as_ref()
+                .filter(|id| id.side().is_none())
+                .and_then(|id| session.track_slug(id)),
             Hit::Artist(artist) => artist.id.as_ref().and_then(|id| session.slug_for(id)),
             Hit::Album(album) => session.slug_for(&album.id),
             Hit::Playlist(list) => session.slug_for(&list.id),
             Hit::Station(station) => session.slug_for(&station.id),
-            Hit::Radio(_) => None,
+            Hit::Radio(_) | Hit::Set(_) => None,
         };
         let Some(slug) = slug else {
             return;
@@ -382,6 +403,18 @@ struct SearchRows<'a> {
     playlists: &'a [&'a [Playlist]],
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SideNote {
+    pub service: &'static str,
+    pub trouble: Option<SideTrouble>,
+}
+
+impl SideNote {
+    pub fn key(&self) -> &'static str {
+        self.trouble.map_or("side-waking", SideTrouble::key)
+    }
+}
+
 /// A search against the provider and the library, ranked into hits as the answers land. The
 /// search page holds two: one for the results of a submitted query and one that suggests hits
 /// while the query is typed.
@@ -392,6 +425,7 @@ pub struct Search {
     matching: String,
     /// The resolved item kept ahead of ordinary matches for the same name.
     linked: Option<Hit>,
+    side: Option<SideNote>,
     catalog: Catalog,
     portraits: Portraits,
     hits: Vec<Hit>,
@@ -445,6 +479,7 @@ impl Search {
             served: None,
             matching: String::new(),
             linked: None,
+            side: None,
             catalog: Catalog::default(),
             portraits: Portraits::default(),
             hits: Vec::new(),
@@ -475,6 +510,14 @@ impl Search {
     /// The resolved item name used to search for matches to a pasted link.
     pub fn linked_query(&self) -> Option<&str> {
         self.linked.as_ref().map(|_| self.matching.as_str())
+    }
+
+    pub fn linked_beside(&self) -> bool {
+        self.linked.as_ref().is_some_and(Hit::is_side)
+    }
+
+    pub fn side_note(&self) -> Option<&SideNote> {
+        self.side.as_ref()
     }
 
     pub fn hits(&self) -> &[Hit] {
@@ -515,6 +558,7 @@ impl Search {
         self.served = None;
         self.matching.clear();
         self.linked = None;
+        self.side = None;
         self.catalog.clear();
         self.portraits.clear();
         self.hits.clear();
@@ -547,6 +591,7 @@ impl Search {
         self.preview_hits = None;
         self.matching = query.clone();
         self.linked = None;
+        self.side = None;
         self.error = None;
         self.task = None;
         let linked = self.session.read(cx).read_link(&query);
@@ -581,9 +626,12 @@ impl Search {
             .features_of(Shelf::Streaming)
             .get::<dyn Stations>();
 
-        if let Some((slug, _)) = &linked
+        if let Some((slug, linked)) = &linked
             && self.session.read(cx).provider_slug() != Some(*slug)
         {
+            if side_songs::takes(linked) && self.session.read(cx).side_eligible(slug) {
+                return self.ask_beside(query, slug, linked.clone(), cx);
+            }
             self.loading = false;
             cx.notify();
             return;
@@ -728,6 +776,66 @@ impl Search {
         }));
     }
 
+    fn ask_beside(
+        &mut self,
+        query: String,
+        slot: &'static str,
+        linked: Linked,
+        cx: &mut Context<Self>,
+    ) {
+        self.loading = true;
+        cx.notify();
+        let session = self.session.clone();
+        self.task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            let noted = this.update(cx, |this, cx| {
+                let status = this
+                    .session
+                    .update(cx, |session, cx| session.wake_side(slot, cx));
+                let session = this.session.read(cx);
+                let service = session.account(slot).map_or(slot, |(name, _)| name);
+                this.side = (status == SideStatus::Waking).then_some(SideNote {
+                    service,
+                    trouble: None,
+                });
+                cx.notify();
+                service
+            });
+            let Ok(service) = noted else {
+                return;
+            };
+            let found = side_songs::find(session, slot, query.clone(), linked, cx).await;
+            this.update(cx, |this, cx| {
+                if this.query != query {
+                    return;
+                }
+                this.loading = false;
+                this.side = None;
+                match found {
+                    Ok(found) => {
+                        let hit = match found {
+                            SideFound::Song(track) => Hit::Song(track),
+                            SideFound::Set(set) => Hit::Set(Arc::new(set)),
+                        };
+                        this.matching = hit_name(&hit).to_owned();
+                        this.linked = Some(hit);
+                        this.served = Some(query);
+                        this.rank(cx);
+                    }
+                    Err(Miss::Elsewhere) => this.served = Some(query),
+                    Err(Miss::Trouble(trouble)) => {
+                        this.side = Some(SideNote {
+                            service,
+                            trouble: Some(trouble),
+                        });
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     /// Fetches the portraits of the artist hits that have none, each from the client of the
     /// shelf its id belongs to, since a provider refuses a batch holding another's ids.
     fn fetch_portraits(&mut self, cx: &mut Context<Self>) {
@@ -741,7 +849,8 @@ impl Search {
                 | Hit::Album(_)
                 | Hit::Playlist(_)
                 | Hit::Radio(_)
-                | Hit::Station(_) => None,
+                | Hit::Station(_)
+                | Hit::Set(_) => None,
             })
             .filter(|id| !self.portraits.urls.contains_key(id.as_str()))
             .collect();
@@ -799,6 +908,12 @@ impl Search {
         let query = self.matching.trim();
         if query.is_empty() {
             self.hits.clear();
+            cx.notify();
+            return;
+        }
+
+        if let Some(linked) = self.linked.as_ref().filter(|hit| hit.is_side()) {
+            self.hits = vec![linked.clone()];
             cx.notify();
             return;
         }
@@ -898,6 +1013,7 @@ fn hit_name(hit: &Hit) -> &str {
         Hit::Playlist(playlist) => &playlist.name,
         Hit::Radio(station) => &station.name,
         Hit::Station(station) => &station.name,
+        Hit::Set(set) => &set.name,
     }
 }
 
@@ -911,6 +1027,7 @@ fn same_hit(left: &Hit, right: &Hit) -> bool {
         (Hit::Playlist(left), Hit::Playlist(right)) => left.id == right.id,
         (Hit::Radio(left), Hit::Radio(right)) => left.address == right.address,
         (Hit::Station(left), Hit::Station(right)) => left.id == right.id,
+        (Hit::Set(left), Hit::Set(right)) => left.slot == right.slot && left.id == right.id,
         _ => false,
     }
 }

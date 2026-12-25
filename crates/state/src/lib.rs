@@ -58,6 +58,7 @@ mod search;
 mod session;
 mod settings;
 mod sheets;
+mod side_songs;
 mod signal;
 mod smart;
 mod snapshot;
@@ -131,8 +132,8 @@ pub use pins::{PinSort, Pins, pinned_item, pinned_track, station_pin};
 #[cfg(windows)]
 pub use playback::{AppleCommand, AppleNow};
 pub use playback::{
-    Origin, PaceBound, Playback, PlaybackState, PositionTick, Sleep, Unreachable, VOLUME_STEP,
-    Whence,
+    Origin, PaceBound, Playback, PlaybackState, PositionTick, SideRefusal, Sleep, Unreachable,
+    VOLUME_STEP, Whence,
 };
 pub use playlist_members::{LeaveSettled, PlaylistMembers};
 pub use portraits::Portraits;
@@ -151,7 +152,7 @@ pub use reposts::Reposts;
 pub use requirements::{Requirement, Requirements};
 pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
-pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search};
+pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search, SideNote};
 pub use session::{
     Failure, Live, Owner, ProviderInfo, Session, SessionEvent, SessionState, SideStatus, Source,
 };
@@ -162,6 +163,7 @@ pub use settings::{
     ThemeVariant, VisualizerScreens, equalizer_profile_label, mini_player_placement,
     remember_mini_player, remember_window, window_placement,
 };
+pub use side_songs::{SIDE_SONGS, SideSet, SideTrouble};
 pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use smart::SmartShuffle;
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};

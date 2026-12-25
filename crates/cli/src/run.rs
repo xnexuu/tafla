@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use crate::args;
 use crate::commands::{Format, Kind, Local, Repeat, Request};
-use crate::wire::{self, Failure, LyricsStatus, QueueEntryKind, Reply, Value};
+use crate::wire::{self, Company, Failure, LyricsStatus, QueueEntryKind, Reply, Value};
 
 /// The running Sonora refused the command, or the exchange broke.
 const FAILED: u8 = 1;
@@ -350,6 +350,19 @@ fn describe(failure: &Failure) -> String {
             "the provider picks this playlist's tracks, so they cannot be changed".to_owned()
         }
         Failure::UnknownQueueEntry(uid) => format!("no upcoming queue row with id '{uid}'"),
+        Failure::SideSigningIn(name) => {
+            format!("still signing in to {name}; try again in a moment")
+        }
+        Failure::SideUnreachable(name) => format!("{name} cannot be reached right now"),
+        Failure::SideUnplayable(link) => format!("nothing in '{link}' can be played"),
+        Failure::SideRefused(company) => {
+            let during = match company {
+                Company::Device => "while another device has playback",
+                Company::Jam => "during a Jam",
+                Company::Session => "during a Session",
+            };
+            format!("songs from another service cannot be added {during}")
+        }
     }
 }
 

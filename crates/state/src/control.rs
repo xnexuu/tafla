@@ -23,10 +23,11 @@ use music::{
 use tokio::sync::{mpsc, oneshot};
 
 use crate::search::{self, Catalog};
+use crate::side_songs::{self, Miss};
 use crate::{
     Addition, Hit, Io, Library, LibraryPart, LyricsState, Origin, Playback, PlaybackState,
-    QueueKind, QueuePlacement, QueuePosition, Repeat, Session, SessionState, Shelf, Sonora, Whence,
-    join, noted,
+    QueueKind, QueuePlacement, QueuePosition, Repeat, Session, SessionState, Shelf, SideRefusal,
+    SideTrouble, Sonora, Whence, join, noted,
 };
 
 /// What `sonora current` calls the provider of a local file, the slug `sonora providers` gives it.
@@ -88,6 +89,8 @@ enum Source {
     /// The link as typed, or a name for a local match, for the failure that names it, and what
     /// it points at.
     Link(String, Linked),
+    Side(&'static str, String, Linked),
+    Tracks(Vec<Track>),
 }
 
 /// The tracks one item stands for, and the collection they came from.
@@ -582,8 +585,66 @@ impl Control {
                 return;
             }
         };
+        if sources
+            .iter()
+            .any(|source| matches!(source, Source::Side(..)))
+        {
+            return self.enqueue_beside(sources, placement, reply, cx);
+        }
         let client = self.session.read(cx).client();
         self.fetch_into(sources, client, Shelf::Streaming, placement, reply, cx);
+    }
+
+    fn enqueue_beside(
+        &mut self,
+        sources: Vec<Source>,
+        placement: Place,
+        reply: oneshot::Sender<Reply>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(refusal) = self.playback.read(cx).side_refusal(cx) {
+            reply.send(Reply::Failed(refused(refusal))).ok();
+            return;
+        }
+        let session = self.session.clone();
+        let key = self.issued;
+        self.issued += 1;
+        let task = cx.spawn(async move |this, cx| {
+            let mut ready = Vec::new();
+            for source in sources {
+                let Source::Side(slot, link, linked) = source else {
+                    ready.push(source);
+                    continue;
+                };
+                let found = side_songs::find(session.clone(), slot, link.clone(), linked, cx).await;
+                match found {
+                    Ok(found) => ready.push(Source::Tracks(found.into_tracks())),
+                    Err(miss) => {
+                        this.update(cx, |this, cx| {
+                            let failure = missed(this.session.read(cx), slot, link, miss);
+                            reply.send(Reply::Failed(failure)).ok();
+                            this.pending.remove(&key);
+                        })
+                        .ok();
+                        return;
+                    }
+                }
+            }
+            this.update(cx, |this, cx| {
+                match this.playback.read(cx).side_refusal(cx) {
+                    Some(refusal) => {
+                        reply.send(Reply::Failed(refused(refusal))).ok();
+                    }
+                    None => {
+                        let client = this.session.read(cx).client();
+                        this.fetch_into(ready, client, Shelf::Streaming, placement, reply, cx);
+                    }
+                }
+                this.pending.remove(&key);
+            })
+            .ok();
+        });
+        self.pending.insert(key, task);
     }
 
     /// Fetches what `sources` stand for, links through `client` of `shelf`, then places the
@@ -822,6 +883,9 @@ impl Control {
         };
         let current = session.provider_slug().ok_or(Failure::SignedOut)?;
         if slug != current {
+            if side_songs::takes(&linked) && session.side_eligible(slug) {
+                return Ok(Source::Side(slug, link, linked));
+            }
             let name = |slug: &'static str| session.account(slug).map_or(slug, |(name, _)| name);
             return Err(Failure::OtherProvider {
                 link: name(slug).to_owned(),
@@ -857,8 +921,8 @@ impl Control {
         }
         // with nothing playing the tracks start by themselves, so only a queue that already
         // plays is skipped forward into them
-        let playing = self.playback.read(cx).steered(cx).is_some()
-            || Sonora::global(cx).queue.read(cx).current().is_some();
+        let playing =
+            self.playback.read(cx).steered(cx).is_some() || self.playback.read(cx).holds_queue(cx);
         self.playback.update(cx, |playback, cx| match placement {
             Place::Now => {
                 playback.insert_all(tracks, 0, origin, cx);
@@ -981,7 +1045,7 @@ fn typed(ids: Vec<String>) -> Vec<TrackId> {
 /// list a command could queue.
 fn wire_hit(hit: Hit, client: &dyn MusicApi) -> Option<wire::Hit> {
     let (kind, media, id, title, by, duration) = match hit {
-        Hit::Radio(_) | Hit::Station(_) => return None,
+        Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => return None,
         Hit::Song(track) => (
             Kind::Song,
             MediaKind::Track,
@@ -1024,6 +1088,30 @@ fn wire_hit(hit: Hit, client: &dyn MusicApi) -> Option<wire::Hit> {
         duration,
         link,
     })
+}
+
+fn refused(refusal: SideRefusal) -> Failure {
+    Failure::SideRefused(match refusal {
+        SideRefusal::Steered => wire::Company::Device,
+        SideRefusal::Jam => wire::Company::Jam,
+        SideRefusal::Session => wire::Company::Session,
+    })
+}
+
+fn missed(session: &Session, slot: &'static str, link: String, miss: Miss) -> Failure {
+    let name = |slug: &'static str| {
+        let named = session.account(slug).map_or(slug, |(name, _)| name);
+        named.to_owned()
+    };
+    match miss {
+        Miss::Trouble(SideTrouble::SigningIn) => Failure::SideSigningIn(name(slot)),
+        Miss::Trouble(SideTrouble::Unreachable) => Failure::SideUnreachable(name(slot)),
+        Miss::Trouble(SideTrouble::Unplayable) => Failure::SideUnplayable(link),
+        Miss::Elsewhere => Failure::OtherProvider {
+            link: name(slot),
+            current: session.provider_slug().map(name).unwrap_or_default(),
+        },
+    }
 }
 
 /// Whether the session is on `slug` and usable, offline counting since the account is kept.
@@ -1085,7 +1173,12 @@ fn current(playback: &Playback, cx: &App) -> Option<Current> {
     let id = track.id.as_ref();
     let provider = match id.is_some_and(TrackId::is_local) {
         true => Some(LOCAL.to_owned()),
-        false => sonora.session.read(cx).provider_slug().map(str::to_owned),
+        false => {
+            let session = sonora.session.read(cx);
+            let side = id.filter(|id| id.side().is_some());
+            side.map_or_else(|| session.provider_slug(), |id| session.track_slug(id))
+                .map(str::to_owned)
+        }
     };
     Some(Current {
         state,
@@ -1330,7 +1423,7 @@ fn local_source(hit: Hit) -> Option<Source> {
             Linked::Playlist(playlist.id.to_string()),
         )),
         Hit::Radio(station) => Some(Source::Track(Box::new(station.track()))),
-        Hit::Station(_) => None,
+        Hit::Station(_) | Hit::Set(_) => None,
     }
 }
 
@@ -1381,6 +1474,18 @@ async fn fetch(
             return Ok(Batch {
                 tracks: vec![*track],
                 origin: None,
+            });
+        }
+        Source::Tracks(tracks) => {
+            return Ok(Batch {
+                tracks,
+                origin: None,
+            });
+        }
+        Source::Side(_, link, _) => {
+            return Err(Missed {
+                failure: Failure::Unqueueable(link),
+                error: None,
             });
         }
         Source::Link(link, linked) => (link, linked),

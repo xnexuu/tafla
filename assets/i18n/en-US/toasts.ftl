@@ -55,6 +55,19 @@ toast-last-artist = Artist plays last
 toast-queue-failed = That could not be added to the queue
 toast-transfer-failed = Could not play on that device
 toast-queue-local-elsewhere = Local files cannot be queued on another device
+side-waking = Signing in to { $name }…
+side-signing-in = Still signing in to { $name }. Try again in a moment
+side-unreachable = { $name } cannot be reached right now
+side-unplayable = { $name } has nothing here that can be played
+side-refused-steered = Songs from another service play only on this computer, so they cannot be added while another device is playing
+side-refused-jam = Songs from another service cannot be added during a Jam
+side-refused-session = Songs from another service cannot be added during a Session
+side-likes-reading = Reading the songs you liked on { $name }…
+side-likes-queued = The songs you liked on { $name } are already in the queue
+side-set = { $name } · { $count ->
+    [one] { $count } song
+   *[other] { $count } songs
+}
 toast-queued-tracks = { $count ->
     [one] { $count } track added to the queue
    *[other] { $count } tracks added to the queue

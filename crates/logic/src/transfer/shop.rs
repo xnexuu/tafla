@@ -149,13 +149,17 @@ impl MusicApi for Shop {
         no()
     }
     async fn saved_tracks(&self) -> Result<Vec<Track>> {
-        no()
+        self.ask("likes", "").await?;
+        Ok(self.songs.clone())
     }
     async fn set_track_saved(&self, _: &str, _: bool) -> Result<()> {
         no()
     }
-    async fn track(&self, _: &str) -> Result<Track> {
-        no()
+    async fn track(&self, id: &str) -> Result<Track> {
+        self.ask("track", id).await?;
+        let song = self.songs.iter().find(|song| song.has_id(id));
+        song.cloned()
+            .ok_or_else(|| anyhow!("the shop does not sell {id}"))
     }
     async fn credits(&self, _: &str) -> Result<Vec<Credit>> {
         no()

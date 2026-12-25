@@ -382,7 +382,10 @@ pub enum Failure {
     /// The current track has no provider id that can be favorited.
     MissingTrackId,
     /// A link belongs to another provider than the current one. Both are named.
-    OtherProvider { link: String, current: String },
+    OtherProvider {
+        link: String,
+        current: String,
+    },
     /// No provider reads this link, or it points at nothing that can be queued.
     Unqueueable(String),
     /// A file to queue does not read as music.
@@ -409,6 +412,17 @@ pub enum Failure {
     ReadOnlyPlaylist,
     /// No upcoming row in the queue carries this id.
     UnknownQueueEntry(String),
+    SideSigningIn(String),
+    SideUnreachable(String),
+    SideUnplayable(String),
+    SideRefused(Company),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Company {
+    Device,
+    Jam,
+    Session,
 }
 
 /// Why a line could not be read off the socket.

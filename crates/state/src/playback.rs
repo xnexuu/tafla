@@ -1,7 +1,7 @@
 #[cfg(windows)]
 mod apple_remote;
 mod fade;
-mod sides;
+pub(crate) mod sides;
 #[cfg(windows)]
 pub use apple_remote::{AppleCommand, AppleNow};
 
@@ -72,6 +72,7 @@ enum Intent {
     Pause,
 }
 
+pub use self::sides::SideRefusal;
 use self::sides::{Reach, Service, Sides};
 use crate::on_air::OnAir;
 use crate::outage::Outage;
@@ -1234,6 +1235,10 @@ impl Playback {
             .map(|steered| steered.state.playing)
     }
 
+    pub(crate) fn holds_queue(&self, cx: &App) -> bool {
+        self.queue.read(cx).current().is_some()
+    }
+
     /// The active queue for every consumer, selected once from local or remote playback.
     pub fn shown_queue(&self, cx: &App) -> crate::QueueView {
         crate::QueueView::new(
@@ -1845,8 +1850,9 @@ impl Playback {
         if !seed.playable {
             return self.unavailable(seed, cx);
         }
-        // a station has no radio of songs like it, so it plays on its own
-        if ListenMode::of(Some(seed)).live() {
+        // a station has no radio of songs like it, and neither has a song of another service here,
+        // so it plays on its own
+        if ListenMode::of(Some(seed)).live() || id.side().is_some() {
             return self.start(vec![seed.clone()], 0, None, cx);
         }
 
@@ -1938,6 +1944,8 @@ impl Playback {
         placement: QueuePlacement,
         cx: &mut Context<Self>,
     ) {
+        let mut tracks = tracks;
+        self.turn_sides_away(&mut tracks, cx);
         let count = tracks.len();
         let named = match tracks.as_slice() {
             [only] => Some((only.name.clone(), song_target(only))),
@@ -2085,6 +2093,11 @@ impl Playback {
         let playing = self.queue.read(cx).current().is_some();
         if tracks.is_empty() {
             return playing.then_some(placement);
+        }
+        let mut tracks = tracks;
+        self.turn_sides_away(&mut tracks, cx);
+        if tracks.is_empty() {
+            return None;
         }
         // the device that plays keeps its own queue, whatever this one holds
         if let Some(sent) = self.queue_elsewhere(&tracks, cx) {
@@ -2661,6 +2674,17 @@ impl Playback {
         cx: &mut Context<Self>,
     ) -> bool {
         self.starts += 1;
+        let picked = tracks.get(index).and_then(|track| track.id.clone());
+        let before = tracks.len();
+        let mut tracks = tracks;
+        self.turn_sides_away(&mut tracks, cx);
+        let index = match tracks.len() == before {
+            true => index,
+            false => match tracks.iter().position(|track| track.id == picked) {
+                Some(index) => index,
+                None => return false,
+            },
+        };
         if self.hand_over(&tracks, index, origin.as_ref(), cx) {
             return false;
         }
@@ -5802,12 +5826,13 @@ impl Playback {
     }
 }
 
-/// The song page a toast about `track` links to. A radio station has none.
+/// The song page a toast about `track` links to. A radio station has none, and neither has a song
+/// of another service.
 fn song_target(track: &Track) -> Option<Target> {
     track
         .id
         .as_ref()
-        .filter(|id| !id.is_station())
+        .filter(|id| !id.is_station() && id.side().is_none())
         .map(|id| Target::Song(SharedString::from(id.to_string())))
 }
 
@@ -6164,7 +6189,7 @@ pub(crate) mod tests {
         pub(crate) playback: Entity<Playback>,
         pub(crate) joins: Arc<Mutex<Vec<bool>>>,
         pub(crate) log: Calls,
-        jam: Arc<AtomicBool>,
+        pub(crate) jam: Arc<AtomicBool>,
         gains: Gains,
         pub(crate) cx: &'a mut TestAppContext,
         _root: tempfile::TempDir,

@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
@@ -13,7 +14,7 @@ use music::{Album, Playlist, SavedArtist, Station, Track};
 use router::Destination;
 use state::{
     AlbumHit, AppSettings, AppStyle, ArtistHit, Genres, Hit, Kind, Listed, Network, Playback,
-    PlaylistHit, Search, Slot, Sonora,
+    PlaylistHit, QueuePlacement, Search, SideNote, SideSet, Slot, Sonora,
 };
 use ui::ActiveTheme as _;
 use ui::Input;
@@ -27,9 +28,10 @@ use crate::chrome::panels::{self, Look};
 use crate::chrome::{Chrome, Sides};
 use crate::shared::ahead::CardAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside;
 use crate::shared::cards;
 use crate::shared::hits::{HitActions as _, HitCard as _, KindName as _};
-use crate::shared::menus::{Item, ItemMenu};
+use crate::shared::menus::{Item, ItemMenu, TrackColumns};
 use crate::shared::page::Page;
 use crate::shared::pins::Pinned as _;
 use crate::shared::shelves;
@@ -62,6 +64,7 @@ enum HitMenu {
     Artist(ArtistHit),
     Radio(Listed),
     Station(Box<Station>),
+    Set(Arc<SideSet>),
 }
 
 impl HitMenu {
@@ -80,6 +83,7 @@ impl HitMenu {
             Hit::Album(album) => Some(Self::Album(album.clone())),
             Hit::Playlist(list) => Some(Self::Playlist(list.clone())),
             Hit::Artist(artist) if artist.id.is_some() => Some(Self::Artist(artist.clone())),
+            Hit::Set(set) => Some(Self::Set(set.clone())),
             Hit::Artist(_) => None,
         }
     }
@@ -91,6 +95,7 @@ impl HitMenu {
 enum Offer {
     Recent(Box<Hit>),
     Link(String),
+    Beside(SideNote),
     Hit(Box<Hit>),
 }
 
@@ -100,6 +105,7 @@ impl Offer {
         match self {
             Offer::Recent(hit) => format!("recent:{}", hit.key()),
             Offer::Link(query) => format!("link:{query}"),
+            Offer::Beside(note) => format!("side:{}", note.key()),
             Offer::Hit(hit) => hit.key(),
         }
     }
@@ -337,6 +343,7 @@ impl SearchView {
             .recognizes(&self.typed, cx)
         {
             offers.push(Offer::Link(self.typed.trim().to_owned()));
+            offers.extend(suggestions.side_note().cloned().map(Offer::Beside));
             if suggestions.linked_query().is_none() {
                 return offers;
             }
@@ -399,6 +406,7 @@ impl SearchView {
         }
         let suggestions = self.suggestions.read(cx);
         if suggestions.query() == query
+            && !suggestions.linked_beside()
             && let Some(name) = suggestions.linked_query().map(str::to_owned)
         {
             self.search_text(&name, cx);
@@ -447,6 +455,11 @@ impl SearchView {
                     .clone()
                     .update(cx, |links, cx| links.open(&query, cx));
                 self.close_panel(cx);
+            }
+            Offer::Beside(_) => {
+                let query = self.typed.clone();
+                self.suggestions
+                    .update(cx, |suggestions, cx| suggestions.ask(&query, cx));
             }
             Offer::Recent(hit) | Offer::Hit(hit) => {
                 self.open_hit(*hit, cx);
@@ -507,6 +520,23 @@ impl SearchView {
                 return Card::new(SharedString::from(offer.key()), label)
                     .tucked()
                     .fallback("icons/search.svg")
+                    .press(move |_, _, cx| {
+                        cx.stop_propagation();
+                        take.update(cx, |this, cx| this.take(taken.clone(), cx))
+                            .ok();
+                    })
+                    .chosen(chosen)
+                    .aria_position_in_set(at + 1)
+                    .aria_size_of_set(total)
+                    .when(chosen, |card| card.aria_active_descendant())
+                    .into_any_element();
+            }
+            Offer::Beside(note) => {
+                let taken = offer.clone();
+                let take = me.clone();
+                return Card::new(SharedString::from(offer.key()), beside::text(note))
+                    .tucked()
+                    .fallback("icons/info.svg")
                     .press(move |_, _, cx| {
                         cx.stop_propagation();
                         take.update(cx, |this, cx| this.take(taken.clone(), cx))
@@ -821,19 +851,20 @@ impl SearchView {
             .and_then(|at| self.offers(cx).into_iter().nth(at));
         let hit = match picked {
             Some(Offer::Recent(hit) | Offer::Hit(hit)) => Some(*hit),
-            Some(Offer::Link(_)) => None,
+            Some(Offer::Link(_) | Offer::Beside(_)) => None,
             None => self.selected_hit(window, cx),
         };
         let Some(hit) = hit else {
             return;
         };
-        let Hit::Song(track) = &hit else {
+        let tracks = hit.queues();
+        if tracks.is_empty() {
             return;
-        };
-        let track = track.as_ref().clone();
+        }
         hit.remember(cx);
-        self.playback
-            .update(cx, |playback, cx| playback.enqueue(track, cx));
+        self.playback.update(cx, |playback, cx| {
+            playback.enqueue_tracks(tracks, None, QueuePlacement::End, cx)
+        });
         self.close_panel(cx);
     }
 
@@ -842,7 +873,9 @@ impl SearchView {
     /// to the top of the search history.
     fn open_hit(&mut self, hit: Hit, cx: &mut Context<Self>) {
         match hit {
-            Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) => hit.toggle(&self.playback, cx),
+            Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
+                hit.toggle(&self.playback, cx)
+            }
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) => {
                 hit.remember(cx);
                 hit.open_page(cx);
@@ -971,15 +1004,14 @@ impl SearchView {
 
     /// Whether `hit` is the song or station loaded in the player now, playing or paused.
     fn current(&self, hit: &Hit) -> bool {
-        hit.plays()
-            .is_some_and(|id| Some(id) == self.playback_status.0)
+        hit.holds(self.playback_status.0.as_ref())
     }
 
     /// The play button of a hit. Playing from it files the hit in the search history, as opening
     /// it would, and hands the keyboard to the page.
     fn transport(&self, hit: &Hit, me: &WeakEntity<Self>, cx: &App) -> Option<(bool, Play)> {
         let playing = match hit {
-            Hit::Song(_) | Hit::Radio(_) => {
+            Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => {
                 self.current(hit) && self.playback_status.1 == Some(true)
             }
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
@@ -1009,6 +1041,7 @@ impl SearchView {
             Hit::Playlist(list) => (Kind::Playlist, list.name.clone(), &[][..]),
             Hit::Radio(station) => (Kind::Radio, station.name.clone(), &[][..]),
             Hit::Station(station) => (Kind::Station, station.name.clone(), &[][..]),
+            Hit::Set(set) => (Kind::Playlist, set.name.clone(), &[][..]),
         };
 
         let me = cx.entity().downgrade();
@@ -1403,7 +1436,10 @@ fn pressed(
     move |_, window, cx| {
         me.update(cx, |this, cx| {
             hit.enter(&this.playback, cx);
-            if matches!(hit, Hit::Song(_) | Hit::Radio(_) | Hit::Station(_)) {
+            if matches!(
+                hit,
+                Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_)
+            ) {
                 this.leave_field(window, cx);
             }
         })
@@ -1483,6 +1519,7 @@ fn cover(hit: &Hit) -> Option<String> {
         Hit::Playlist(list) => list.cover.clone(),
         Hit::Radio(station) => station.artwork().map(str::to_owned),
         Hit::Station(station) => station.cover.clone(),
+        Hit::Set(set) => set.cover.clone(),
     }
 }
 
@@ -1516,6 +1553,10 @@ impl SearchView {
                     false,
                     cx,
                 ),
+                HitMenu::Set(set) => {
+                    self.track_menu
+                        .for_table_tracks(&set.tracks, TrackColumns::default(), cx)
+                }
                 HitMenu::Radio(listed) => station_menu(listed, cx),
                 HitMenu::Station(station) => Item::Station(station.as_ref().clone()).menu(
                     &self.track_menu,
@@ -1580,7 +1621,15 @@ impl Render for SearchView {
         };
         let settings = Sonora::global(cx).settings.read(cx);
         let in_title_bar = search_in_bar(settings);
-        let results = match self.failure(asked, gutter, cx) {
+        let beside = self.search.read(cx).side_note().map(|note| {
+            div()
+                .flex_1()
+                .min_h_0()
+                .map(|this| gutter.pad(this))
+                .child(beside::note("search-side", note, &self.search, cx))
+                .into_any_element()
+        });
+        let results = match beside.or_else(|| self.failure(asked, gutter, cx)) {
             Some(failure) => failure,
             None => match (asked, stacked) {
                 (false, _) => self.browse(gutter, window, cx),

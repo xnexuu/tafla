@@ -7,13 +7,14 @@ use gpui::{
 };
 use i18n::t;
 use input::{POWERBAR_CONTEXT, PowerbarDetails, PowerbarQueue};
-use state::{Hit, Playback, Search, Sonora};
+use state::{Hit, Playback, QueuePlacement, Search, Sonora};
 use ui::{
     ActiveTheme as _, Button, Card, Cascade, Dismiss, Input, Kbd, Label, Scrollbar, Scroller,
     SelectNext, SelectPrevious, Spinner, Sprung, Submit, Text, Unfold, blurring, corners, effects,
     popover_fill, snapped,
 };
 
+use crate::shared::beside;
 use crate::shared::hits::{HitActions as _, HitCard as _};
 use crate::shared::overlay::Overlay;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
@@ -352,13 +353,14 @@ impl Powerbar {
         let Some(hit) = self.target() else {
             return;
         };
-        let Hit::Song(track) = &hit else {
+        let tracks = hit.queues();
+        if tracks.is_empty() {
             return;
-        };
-        let track = track.as_ref().clone();
+        }
         hit.remember(cx);
-        self.playback
-            .update(cx, |playback, cx| playback.enqueue(track, cx));
+        self.playback.update(cx, |playback, cx| {
+            playback.enqueue_tracks(tracks, None, QueuePlacement::End, cx)
+        });
         self.close(window, cx);
     }
 
@@ -381,7 +383,7 @@ impl Powerbar {
     /// Whether `hit` is what plays right now, which turns its play button into pause.
     fn playing(&self, hit: &Hit, cx: &App) -> bool {
         match hit {
-            Hit::Song(_) | Hit::Radio(_) => {
+            Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => {
                 self.current(hit) && self.playback_status.1 == Some(true)
             }
             _ => hit
@@ -392,8 +394,7 @@ impl Powerbar {
 
     /// Whether `hit` is the song or station loaded in the player now, playing or paused.
     fn current(&self, hit: &Hit) -> bool {
-        hit.plays()
-            .is_some_and(|id| Some(id) == self.playback_status.0)
+        hit.holds(self.playback_status.0.as_ref())
     }
 
     /// The card for one result, marked when the keyboard cursor rests on it and tinted when it
@@ -508,6 +509,9 @@ impl Powerbar {
         if search.query().is_empty() || !self.hits.is_empty() {
             return None;
         }
+        if let Some(note) = search.side_note() {
+            return Some(beside::note("powerbar-side", note, &self.search, cx));
+        }
         if search.is_loading() {
             return Some(
                 div()
@@ -547,9 +551,11 @@ impl Powerbar {
     fn hints(&self, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
         let target = self.target();
-        let song = matches!(target, Some(Hit::Song(_)));
+        let song = matches!(&target, Some(Hit::Song(_)));
+        let page = song && target.as_ref().is_some_and(|hit| !hit.is_side());
+        let queues = song || matches!(&target, Some(Hit::Set(_)));
         let enter = match target {
-            Some(Hit::Song(_) | Hit::Radio(_) | Hit::Station(_)) => t!("common-play"),
+            Some(Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_)) => t!("common-play"),
             Some(_) => t!("powerbar-open"),
             None => t!("search-submit"),
         };
@@ -576,13 +582,15 @@ impl Powerbar {
             .text_size(theme.text(Text::Small))
             .text_color(theme.muted_foreground)
             .child(hint("powerbar-hint-enter", "enter", enter))
-            .when(song, |this| {
+            .when(page, |this| {
                 this.child(hint(
                     "powerbar-hint-details",
                     "secondary-enter",
                     t!("powerbar-song"),
                 ))
-                .child(hint(
+            })
+            .when(queues, |this| {
+                this.child(hint(
                     "powerbar-hint-queue",
                     "shift-enter",
                     t!("powerbar-queue"),

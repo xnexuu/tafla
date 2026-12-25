@@ -1,0 +1,651 @@
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use gpui::{AsyncApp, Entity};
+use music::link::{self, Linked};
+use music::{MusicApi, SignInFailure, Track, trouble};
+
+use crate::session::sides::SideStatus;
+use crate::{Io, Session};
+
+pub const SIDE_SONGS: usize = 200;
+const PATIENCE: Duration = Duration::from_secs(20);
+const LOOK: Duration = Duration::from_millis(100);
+const READING: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SideTrouble {
+    SigningIn,
+    Unreachable,
+    Unplayable,
+}
+
+impl SideTrouble {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::SigningIn => "side-signing-in",
+            Self::Unreachable => "side-unreachable",
+            Self::Unplayable => "side-unplayable",
+        }
+    }
+
+    fn of(error: &anyhow::Error) -> Self {
+        let reason = format!("{error:#}");
+        let unreachable = error.downcast_ref::<SignInFailure>().is_some()
+            || trouble::offline(&reason)
+            || trouble::busy(&reason)
+            || trouble::blocked(&reason);
+        match unreachable {
+            true => Self::Unreachable,
+            false => Self::Unplayable,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SideSet {
+    pub id: String,
+    pub slot: Arc<str>,
+    pub service: String,
+    pub name: String,
+    pub cover: Option<String>,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SideFound {
+    Song(Box<Track>),
+    Set(SideSet),
+}
+
+impl SideFound {
+    pub(crate) fn into_tracks(self) -> Vec<Track> {
+        match self {
+            Self::Song(track) => vec![*track],
+            Self::Set(set) => set.tracks,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Miss {
+    Elsewhere,
+    Trouble(SideTrouble),
+}
+
+pub(crate) fn takes(linked: &Linked) -> bool {
+    match linked {
+        Linked::Track(_) | Linked::Album(_) | Linked::Playlist(_) | Linked::Short => true,
+        Linked::Artist(_) | Linked::Station(_) | Linked::User(_) | Linked::Jam(_) => false,
+    }
+}
+
+pub(crate) async fn find(
+    session: Entity<Session>,
+    slot: &'static str,
+    text: String,
+    linked: Linked,
+    cx: &mut AsyncApp,
+) -> Result<SideFound, Miss> {
+    if !takes(&linked) {
+        return Err(Miss::Elsewhere);
+    }
+    session.update(cx, |session, cx| session.wake_side(slot, cx));
+    let linked = match linked {
+        Linked::Short => {
+            let io = cx.update(|cx| Io::global(cx));
+            let followed = io.spawn(async move { link::follow(&text).await }).await;
+            let Some(followed) = followed.ok().flatten() else {
+                return Err(Miss::Trouble(SideTrouble::Unreachable));
+            };
+            let read = session.read_with(cx, |session, _| {
+                std::iter::once(followed.address.as_str())
+                    .chain(link::addresses(&followed.page))
+                    .find_map(|address| {
+                        let (owner, linked) = session.read_link(address)?;
+                        (owner == slot && linked != Linked::Short).then_some(linked)
+                    })
+            });
+            read.ok_or(Miss::Trouble(SideTrouble::Unplayable))?
+        }
+        linked => linked,
+    };
+    if !takes(&linked) {
+        return Err(Miss::Elsewhere);
+    }
+    let api = client(&session, slot, cx).await.map_err(Miss::Trouble)?;
+    let service = session.read_with(cx, |session, _| {
+        session.account(slot).map_or(slot, |(name, _)| name)
+    });
+    read(cx, async move { read_linked(&*api, linked).await })
+        .await
+        .and_then(|found| found.placed(slot, service))
+        .map_err(Miss::Trouble)
+}
+
+pub(crate) async fn likes(
+    session: Entity<Session>,
+    slot: &str,
+    cx: &mut AsyncApp,
+) -> Result<Vec<Track>, SideTrouble> {
+    let api = client(&session, slot, cx).await?;
+    let tracks = read(cx, async move { liked(&*api).await }).await?;
+    beside(tracks, slot)
+}
+
+async fn client(
+    session: &Entity<Session>,
+    slot: &str,
+    cx: &mut AsyncApp,
+) -> Result<Arc<dyn MusicApi>, SideTrouble> {
+    let mut status = session.update(cx, |session, cx| session.wake_side(slot, cx));
+    let mut waited = Duration::ZERO;
+    while status == SideStatus::Waking {
+        if waited >= PATIENCE {
+            return Err(SideTrouble::SigningIn);
+        }
+        cx.background_executor().timer(LOOK).await;
+        waited += LOOK;
+        status = session.read_with(cx, |session, _| session.side_status(slot));
+    }
+    session
+        .read_with(cx, |session, _| {
+            session.side(slot).map(|live| live.api.clone())
+        })
+        .ok_or(SideTrouble::Unreachable)
+}
+
+async fn read<T: Send + 'static>(
+    cx: &mut AsyncApp,
+    work: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T, SideTrouble> {
+    let io = cx.update(|cx| Io::global(cx));
+    let read = io
+        .spawn(async move { tokio::time::timeout(READING, work).await })
+        .await;
+    match read {
+        Ok(Ok(Ok(found))) => Ok(found),
+        Ok(Ok(Err(error))) => {
+            log::warn!("side songs: cannot read them: {error:#}");
+            Err(SideTrouble::of(&error))
+        }
+        Ok(Err(_)) | Err(_) => Err(SideTrouble::Unreachable),
+    }
+}
+
+struct Listed {
+    id: String,
+    name: String,
+    cover: Option<String>,
+    tracks: Vec<Track>,
+    alone: bool,
+}
+
+impl Listed {
+    fn placed(self, slot: &str, service: &str) -> Result<SideFound, SideTrouble> {
+        let mut tracks = beside(self.tracks, slot)?;
+        if self.alone {
+            return Ok(SideFound::Song(Box::new(tracks.remove(0))));
+        }
+        Ok(SideFound::Set(SideSet {
+            id: self.id,
+            slot: slot.into(),
+            service: service.to_owned(),
+            name: self.name,
+            cover: self.cover.or_else(|| {
+                tracks
+                    .iter()
+                    .find_map(|track| track.cover.as_deref())
+                    .map(str::to_owned)
+            }),
+            tracks,
+        }))
+    }
+}
+
+async fn read_linked(api: &dyn MusicApi, linked: Linked) -> Result<Listed> {
+    match linked {
+        Linked::Track(id) => {
+            let track = api.track(&id).await?;
+            Ok(Listed {
+                id,
+                name: track.name.clone(),
+                cover: None,
+                tracks: vec![track],
+                alone: true,
+            })
+        }
+        Linked::Album(id) => {
+            let found = api.album(&id).await?;
+            Ok(Listed {
+                id,
+                name: found.album.name,
+                cover: found.album.cover,
+                tracks: found.tracks,
+                alone: false,
+            })
+        }
+        Linked::Playlist(id) => {
+            let found = api.playlist(&id).await?;
+            let mut tracks = found.tracks;
+            let mut next = found.continuation;
+            while let Some(from) = next.take().filter(|_| enough(&tracks).is_none()) {
+                let (more, after) = api.playlist_continuation(&from).await?;
+                next = after.filter(|after| *after != from && !more.is_empty());
+                tracks.extend(more);
+            }
+            Ok(Listed {
+                id,
+                name: found.playlist.name,
+                cover: found.playlist.cover,
+                tracks,
+                alone: false,
+            })
+        }
+        Linked::Artist(_)
+        | Linked::Station(_)
+        | Linked::User(_)
+        | Linked::Jam(_)
+        | Linked::Short => anyhow::bail!("the link names no songs"),
+    }
+}
+
+async fn liked(api: &dyn MusicApi) -> Result<Vec<Track>> {
+    let mut pages = api.saved_tracks_paged().await?;
+    let mut tracks = Vec::new();
+    while let Some(page) = pages.recv().await {
+        match page {
+            Ok(page) => tracks.extend(page.items),
+            Err(error) if tracks.is_empty() => return Err(error),
+            Err(error) => {
+                log::warn!("side songs: the likes stopped part way: {error:#}");
+                break;
+            }
+        }
+        if enough(&tracks).is_some() {
+            break;
+        }
+    }
+    Ok(tracks)
+}
+
+fn playable(track: &Track) -> bool {
+    track.playable && track.provider_id().is_some_and(|id| !id.is_empty())
+}
+
+fn enough(tracks: &[Track]) -> Option<usize> {
+    let last = SIDE_SONGS.checked_sub(1)?;
+    tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, track)| playable(track))
+        .nth(last)
+        .map(|(at, _)| at)
+}
+
+fn beside(tracks: Vec<Track>, slot: &str) -> Result<Vec<Track>, SideTrouble> {
+    let tracks: Vec<Track> = tracks
+        .into_iter()
+        .filter(playable)
+        .take(SIDE_SONGS)
+        .map(|track| track.into_side(slot))
+        .collect();
+    match tracks.is_empty() {
+        true => Err(SideTrouble::Unplayable),
+        false => Ok(tracks),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use cli::commands::{Item, QueueCommand, Request};
+    use cli::wire::{Company, Failure, Reply};
+    use gpui::{AppContext as _, TestAppContext};
+    use logic::transfer::shop::{Fault, Shop};
+    use music::TrackId;
+    use storage::{Cache, Database};
+    use tokio::sync::oneshot;
+
+    use super::*;
+    use crate::playback::sides::tests::{Rig, SLOT, song};
+    use crate::playback::tests::Deck;
+    use crate::{Control, Hit, Library, QueuePlacement, RadioStations, Search};
+
+    struct Desk<'a> {
+        rig: Rig<'a>,
+        cloud: Arc<Shop>,
+        main: Arc<Shop>,
+        control: Entity<Control>,
+        search: Entity<Search>,
+        _root: tempfile::TempDir,
+    }
+
+    fn songs(count: usize) -> Vec<Track> {
+        (1..=count)
+            .map(|at| Track {
+                playable: at % 10 != 0,
+                ..song(&at.to_string())
+            })
+            .collect()
+    }
+
+    impl<'a> Desk<'a> {
+        fn new(count: usize, status: SideStatus, cx: &'a mut TestAppContext) -> Self {
+            cx.executor().allow_parking();
+            let mut rig = Rig::new(&["a", "b"], status, cx);
+            rig.deck.plays(0);
+            let cloud = Arc::new(Shop {
+                songs: songs(count),
+                listed: songs(count),
+                ..Shop::default()
+            });
+            cloud.shelves.lock().unwrap().playlists =
+                vec![("9".to_owned(), "Mix".to_owned(), Vec::new())];
+            let main = Shop::new(Vec::new());
+            let (session, _) = rig.deck.owners();
+            let playback = rig.deck.playback.clone();
+            let root = tempfile::tempdir().unwrap();
+            let cache = Cache::at(root.path().join("cache.sqlite"));
+            let database = Database::at(root.path().join("state.sqlite"));
+            session.update(rig.deck.cx, |session, _| {
+                session.serve_side(SLOT, cloud.clone());
+                session.use_provider(Arc::new(Main));
+                session.serve("main", main.clone(), Default::default());
+            });
+            let cx = &mut *rig.deck.cx;
+            let io = cx.update(|cx| Io::global(cx));
+            let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache, cx));
+            let stations =
+                cx.new(|cx| RadioStations::new(session.clone(), database, io.clone(), cx));
+            let search =
+                cx.new(|cx| Search::new(session.clone(), library.clone(), stations, io, cx));
+            let control = cx.new(|cx| Control::new(session, playback, library, cx));
+            Self {
+                rig,
+                cloud,
+                main,
+                control,
+                search,
+                _root: root,
+            }
+        }
+
+        fn until<T>(&mut self, mut look: impl FnMut(&mut Self) -> Option<T>) -> T {
+            for _ in 0..1000 {
+                self.rig.wait(Duration::from_millis(100));
+                if let Some(found) = look(self) {
+                    return found;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            panic!("nothing came of it");
+        }
+
+        fn queue(&mut self, command: QueueCommand) -> Reply {
+            let (reply, mut answer) = oneshot::channel();
+            self.control.update(self.rig.deck.cx, |control, cx| {
+                control.answer(Request::Queue(command), reply, cx)
+            });
+            self.until(|_| answer.try_recv().ok())
+        }
+
+        fn add(&mut self, link: &str) -> Reply {
+            self.queue(QueueCommand::Add(vec![Item::Link(link.to_owned())]))
+        }
+
+        fn ask(&mut self, query: &str) {
+            self.search
+                .update(self.rig.deck.cx, |search, cx| search.ask(query, cx));
+        }
+
+        fn found(&mut self) -> Vec<Hit> {
+            self.until(|desk| {
+                desk.rig.deck.cx.read_entity(&desk.search, |search, _| {
+                    (!search.is_loading()).then(|| search.hits().to_vec())
+                })
+            })
+        }
+
+        fn note(&mut self) -> Option<String> {
+            self.rig.deck.cx.read_entity(&self.search, |search, _| {
+                search.side_note().map(|note| note.key().to_owned())
+            })
+        }
+
+        fn allow(&mut self, on: bool) {
+            let (_, settings) = self.rig.deck.owners();
+            settings.update(self.rig.deck.cx, |settings, cx| {
+                settings.set_all_services(on, cx);
+                cx.notify();
+            });
+            self.rig.deck.cx.run_until_parked();
+        }
+
+        fn likes(&mut self) {
+            self.rig
+                .deck
+                .act(|playback, cx| playback.enqueue_side_likes(SLOT, cx));
+        }
+
+        fn main_calls(&self) -> usize {
+            self.main.count("")
+        }
+    }
+
+    struct Main;
+
+    #[async_trait::async_trait]
+    impl music::MusicProvider for Main {
+        fn name(&self) -> &'static str {
+            "Main"
+        }
+
+        fn slug(&self) -> &'static str {
+            "main"
+        }
+
+        fn sign_in_options(&self) -> Vec<music::SignIn> {
+            Vec::new()
+        }
+
+        fn stored(&self) -> bool {
+            true
+        }
+
+        async fn restore(&self) -> Result<Option<music::ProviderSession>> {
+            Ok(None)
+        }
+
+        async fn sign_in(
+            &self,
+            _: music::SignIn,
+            _: music::PromptSink,
+            _: music::InputSource,
+        ) -> Result<music::ProviderSession> {
+            anyhow::bail!("nothing to sign in to")
+        }
+
+        fn sign_out(&self) {}
+    }
+
+    #[gpui::test]
+    fn a_link_to_a_side_song_is_queued_only_with_the_switch_on(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(3, SideStatus::Live, cx);
+        assert_eq!(desk.add("cloud:track:2"), Reply::Done);
+        assert_eq!(desk.rig.queue(), ["a", "side:soundcloud:2", "b"]);
+        let elsewhere = Reply::Failed(Failure::OtherProvider {
+            link: "SoundCloud".to_owned(),
+            current: "Main".to_owned(),
+        });
+        assert_eq!(desk.add("cloud:artist:2"), elsewhere);
+
+        let wakes = desk.rig.wakes();
+        desk.allow(false);
+        assert_eq!(desk.rig.queue(), ["a", "b"]);
+        assert_eq!(desk.add("cloud:track:2"), elsewhere);
+        desk.ask("cloud:track:2");
+        assert!(desk.found().is_empty());
+        assert_eq!((desk.note(), desk.rig.wakes()), (None, wakes));
+        assert_eq!(desk.rig.queue(), ["a", "b"]);
+        assert_eq!(desk.main_calls(), 0);
+    }
+
+    #[gpui::test]
+    fn a_long_list_is_cut_to_what_can_be_played(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(400, SideStatus::Live, cx);
+        desk.ask("cloud:playlist:9");
+        let hits = desk.found();
+        let [Hit::Set(set)] = hits.as_slice() else {
+            panic!("{hits:?}");
+        };
+        assert_eq!(
+            (set.name.as_str(), set.service.as_str()),
+            ("Mix", "SoundCloud")
+        );
+        assert_eq!(set.tracks.len(), SIDE_SONGS);
+        assert!(
+            set.tracks
+                .iter()
+                .all(|track| track.playable
+                    && track.id.as_ref().is_some_and(|id| id.side().is_some()))
+        );
+        let tracks = set.tracks.clone();
+        desk.rig
+            .deck
+            .act(|playback, cx| playback.start_any(tracks, None, cx));
+        assert_eq!(desk.rig.now(), Some("side:soundcloud:1".into()));
+
+        assert_eq!(
+            desk.queue(QueueCommand::Play(vec![Item::Link("cloud:track:7".into())])),
+            Reply::Done
+        );
+        assert_eq!(desk.rig.now(), Some("side:soundcloud:7".into()));
+        assert_eq!(desk.main_calls(), 0);
+    }
+
+    #[gpui::test]
+    fn a_link_that_cannot_be_read_says_why(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(10, SideStatus::Live, cx);
+        for link in ["cloud:track:10", "cloud:track:77"] {
+            assert_eq!(
+                desk.add(link),
+                Reply::Failed(Failure::SideUnplayable(link.to_owned()))
+            );
+        }
+        desk.ask("cloud:track:10");
+        assert!(desk.found().is_empty());
+        assert_eq!(desk.note().as_deref(), Some("side-unplayable"));
+        desk.cloud.fail("track", [Some(Fault::Offline)]);
+        assert_eq!(
+            desk.add("cloud:track:1"),
+            Reply::Failed(Failure::SideUnreachable("SoundCloud".to_owned()))
+        );
+        desk.rig.seat(SideStatus::Failed);
+        desk.ask("cloud:track:1");
+        assert!(desk.found().is_empty());
+        assert_eq!(desk.note().as_deref(), Some("side-unreachable"));
+        assert_eq!(desk.rig.queue(), ["a", "b"]);
+    }
+
+    #[gpui::test]
+    fn a_link_waits_for_the_sign_in_but_not_for_ever(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(3, SideStatus::Asleep, cx);
+        desk.ask("cloud:track:1");
+        desk.rig.wait(Duration::from_secs(2));
+        assert_eq!(desk.note().as_deref(), Some("side-waking"));
+        assert_eq!(desk.rig.wakes(), 1);
+        desk.rig.wait(PATIENCE);
+        assert_eq!(desk.note().as_deref(), Some("side-signing-in"));
+        assert_eq!(
+            desk.add("cloud:track:1"),
+            Reply::Failed(Failure::SideSigningIn("SoundCloud".to_owned()))
+        );
+
+        desk.ask("cloud:track:1");
+        desk.rig.wait(Duration::from_secs(1));
+        desk.rig.seat(SideStatus::Live);
+        let (session, _) = desk.rig.deck.owners();
+        let cloud = desk.cloud.clone();
+        session.update(desk.rig.deck.cx, |session, _| {
+            session.serve_side(SLOT, cloud)
+        });
+        let hits = desk.found();
+        assert!(matches!(hits.as_slice(), [Hit::Song(_)]), "{hits:?}");
+        assert_eq!(desk.note(), None);
+    }
+
+    #[gpui::test]
+    fn side_songs_are_refused_in_company(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(3, SideStatus::Live, cx);
+        let mixed = || ["side:soundcloud:1", "c"].map(song).to_vec();
+        let company = |deck: &mut Deck, session: bool, jam: bool| {
+            deck.jam.store(jam, Ordering::Relaxed);
+            deck.act(|playback, cx| playback.keep_together(session, cx));
+        };
+        for (session, jam, company_of, text) in [
+            (true, false, Company::Session, "side-refused-session"),
+            (false, true, Company::Jam, "side-refused-jam"),
+        ] {
+            company(&mut desk.rig.deck, session, jam);
+            assert_eq!(
+                desk.add("cloud:track:1"),
+                Reply::Failed(Failure::SideRefused(company_of))
+            );
+            desk.likes();
+            desk.rig.deck.act(|playback, cx| {
+                playback.play_radio(&song("side:soundcloud:1"), cx);
+                playback.enqueue_tracks(mixed(), None, QueuePlacement::End, cx);
+            });
+            assert!(desk.rig.toasts().contains(&text.to_owned()));
+            assert_eq!(desk.rig.now(), Some("a".into()));
+            assert!(desk.rig.queue().iter().all(|id| !id.contains("side:")));
+        }
+        assert_eq!(desk.rig.queue(), ["a", "c", "c", "b"]);
+        assert_eq!(desk.cloud.count(""), 0);
+
+        company(&mut desk.rig.deck, false, false);
+        assert_eq!(desk.add("cloud:track:1"), Reply::Done);
+    }
+
+    #[gpui::test]
+    fn likes_are_added_once_however_often_they_are_asked_for(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(400, SideStatus::Live, cx);
+        desk.likes();
+        desk.likes();
+        let sides = |desk: &mut Desk| {
+            let queue = desk.rig.queue();
+            queue.iter().filter(|id| id.contains("side:")).count()
+        };
+        desk.until(|desk| (sides(desk) > 0).then_some(()));
+        desk.rig.wait(Duration::from_secs(1));
+        assert_eq!(sides(&mut desk), SIDE_SONGS);
+        assert_eq!(desk.cloud.count("likes"), 1);
+
+        desk.likes();
+        desk.until(|desk| {
+            let told = desk.rig.toasts();
+            told.contains(&"side-likes-queued".to_owned()).then_some(())
+        });
+        assert_eq!(sides(&mut desk), SIDE_SONGS);
+        assert_eq!(desk.main_calls(), 0);
+    }
+
+    #[test]
+    fn a_list_is_cut_by_the_songs_that_play() {
+        let all = songs(400);
+        assert_eq!(enough(&all[..100]), None);
+        assert_eq!(enough(&all), Some(221));
+        let kept = beside(all, SLOT).unwrap();
+        assert_eq!(kept.len(), SIDE_SONGS);
+        assert_eq!(
+            kept[9].id,
+            Some(TrackId::from("side:soundcloud:11")),
+            "a song that cannot play takes no place"
+        );
+        assert_eq!(beside(songs(0), SLOT), Err(SideTrouble::Unplayable));
+    }
+}

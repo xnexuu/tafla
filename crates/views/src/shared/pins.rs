@@ -59,9 +59,11 @@ impl Pinned for Station {
 impl Pinned for Hit {
     fn pin(&self) -> Option<Pin> {
         let (kind, id, name, cover) = match self {
+            Self::Song(_) | Self::Set(_) if self.is_side() => return None,
             Self::Song(track) => return track.pin(),
             Self::Radio(station) => return state::station_pin(&station.track()),
             Self::Station(station) => return station.pin(),
+            Self::Set(_) => return None,
             Self::Artist(artist) => (
                 PinKind::Artist,
                 artist.id.clone()?,

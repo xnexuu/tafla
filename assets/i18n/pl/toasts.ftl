@@ -55,6 +55,20 @@ toast-last-artist = Wykonawca zagra na końcu
 toast-queue-failed = Nie udało się dodać do kolejki
 toast-transfer-failed = Nie udało się odtworzyć na tym urządzeniu
 toast-queue-local-elsewhere = Lokalnych plików nie można dodać do kolejki na innym urządzeniu
+side-waking = Trwa logowanie do { $name }…
+side-signing-in = Logowanie do { $name } jeszcze trwa. Spróbuj ponownie za chwilę
+side-unreachable = Nie można teraz połączyć się z { $name }
+side-unplayable = { $name } nie ma tu nic, co da się odtworzyć
+side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, więc nie można ich dodać, gdy odtwarza inne urządzenie
+side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
+side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu
+side-likes-reading = Wczytywanie polubionych z { $name }…
+side-likes-queued = Polubione z { $name } są już w kolejce
+side-set = { $name } · { $count ->
+    [one] { $count } utwór
+    [few] { $count } utwory
+   *[other] { $count } utworów
+}
 toast-queued-tracks = { $count ->
     [one] Dodano { $count } utwór do kolejki
     [few] Dodano { $count } utwory do kolejki

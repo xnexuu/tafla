@@ -5,6 +5,7 @@ pub(crate) mod album_grid;
 pub(crate) mod ambient;
 pub(crate) mod artist_links;
 pub(crate) mod banner;
+pub(crate) mod beside;
 pub(crate) mod blend;
 pub(crate) mod cards;
 pub(crate) mod cells;

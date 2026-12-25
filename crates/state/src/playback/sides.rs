@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +10,8 @@ use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track
 use super::{Intent, Playback, PlaybackEvent, PlaybackState, Start, retire, song_target};
 use crate::queue::Queue;
 use crate::session::sides::SideStatus;
-use crate::{Network, Outcome, SessionState, Toast, Toasts};
+use crate::side_songs;
+use crate::{Elsewhere, Network, Outcome, QueuePlacement, SessionState, Toast, Toasts};
 
 pub(super) const WAKE_PATIENCE: Duration = Duration::from_secs(20);
 pub(super) const BARRED: Duration = Duration::from_secs(60);
@@ -17,6 +19,32 @@ pub(super) const COMMAND_GRACE: Duration = Duration::from_secs(5);
 pub(super) const QUIET_PATIENCE: Duration = Duration::from_millis(1500);
 const QUIET_GLANCE: Duration = Duration::from_millis(20);
 const LEAPS: u8 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SideRefusal {
+    Steered,
+    Jam,
+    Session,
+}
+
+impl SideRefusal {
+    fn of(steered: Option<&Elsewhere>, jam: bool, company: bool) -> Option<Self> {
+        match steered {
+            Some(steered) if !steered.ours => Some(Self::Steered),
+            Some(_) => Some(Self::Jam),
+            None if jam => Some(Self::Jam),
+            None => company.then_some(Self::Session),
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Steered => "side-refused-steered",
+            Self::Jam => "side-refused-jam",
+            Self::Session => "side-refused-session",
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Service {
@@ -83,6 +111,7 @@ pub(super) struct Sides {
     yielded: Option<Instant>,
     leaps: u8,
     allowed: bool,
+    liking: Option<Task<()>>,
 }
 
 impl Sides {
@@ -170,6 +199,69 @@ impl Sides {
 }
 
 impl Playback {
+    pub fn side_refusal(&self, cx: &App) -> Option<SideRefusal> {
+        SideRefusal::of(self.steered(cx).as_ref(), self.in_jam(), self.in_company())
+    }
+
+    pub(super) fn turn_sides_away(&self, tracks: &mut Vec<Track>, cx: &mut Context<Self>) {
+        let side = |track: &Track| track.id.as_ref().is_some_and(|id| id.side().is_some());
+        if !tracks.iter().any(side) {
+            return;
+        }
+        if let Some(refusal) = self.side_refusal(cx) {
+            Toasts::show(Outcome::Info, refusal.key(), cx);
+            tracks.retain(|track| !side(track));
+        }
+    }
+
+    pub fn adding_side_likes(&self) -> bool {
+        self.sides.liking.is_some()
+    }
+
+    pub fn enqueue_side_likes(&mut self, slot: &str, cx: &mut Context<Self>) {
+        if self.adding_side_likes() {
+            return;
+        }
+        if let Some(refusal) = self.side_refusal(cx) {
+            return Toasts::show(Outcome::Info, refusal.key(), cx);
+        }
+        let session = self.session.clone();
+        let named = session.read(cx).account(slot).map(|(name, _)| name);
+        let name = named.unwrap_or("this provider");
+        Toasts::about(Outcome::Info, "side-likes-reading", name, cx);
+        let slot = slot.to_owned();
+        self.sides.liking = Some(cx.spawn(async move |this, cx| {
+            let found = side_songs::likes(session, &slot, cx).await;
+            this.update(cx, |this, cx| {
+                this.sides.liking = None;
+                cx.notify();
+                let mut tracks = match found {
+                    Ok(tracks) => tracks,
+                    Err(trouble) => {
+                        return Toasts::about(Outcome::Failed, trouble.key(), name, cx);
+                    }
+                };
+                if !this.sides.allowed {
+                    return;
+                }
+                let queue = this.queue.read(cx);
+                let held: HashSet<TrackId> = queue
+                    .current()
+                    .into_iter()
+                    .chain(queue.upcoming())
+                    .filter_map(|track| track.id.clone())
+                    .collect();
+                tracks.retain(|track| track.id.as_ref().is_some_and(|id| !held.contains(id)));
+                match tracks.is_empty() {
+                    true => Toasts::about(Outcome::Info, "side-likes-queued", name, cx),
+                    false => this.enqueue_tracks(tracks, None, QueuePlacement::End, cx),
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
     pub(super) fn service(&self) -> Option<Service> {
         self.track.as_ref().and_then(Service::of_track)
     }
@@ -834,8 +926,9 @@ impl Playback {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use gpui::{AppContext as _, TestAppContext};
+    use music::link::Linked;
     use music::{
         InputSource, MusicProvider, PromptSink, ProviderSession, SignIn, Transition, Unplayable,
         UserProfile, connect,
@@ -846,10 +939,10 @@ mod tests {
     use crate::playback::{Refusal, Sleep};
     use crate::transition::TransitionKind;
 
-    const SLOT: &str = "soundcloud";
+    pub(crate) const SLOT: &str = "soundcloud";
     const SECOND: Duration = Duration::from_secs(1);
 
-    struct Cloud;
+    pub(crate) struct Cloud;
 
     #[async_trait::async_trait]
     impl MusicProvider for Cloud {
@@ -859,6 +952,15 @@ mod tests {
 
         fn slug(&self) -> &'static str {
             SLOT
+        }
+
+        fn link(&self, link: &str) -> Option<Linked> {
+            let (kind, id) = link.strip_prefix("cloud:")?.split_once(':')?;
+            match kind {
+                "track" => Some(Linked::Track(id.to_owned())),
+                "playlist" => Some(Linked::Playlist(id.to_owned())),
+                _ => Some(Linked::Artist(id.to_owned())),
+            }
         }
 
         fn sign_in_options(&self) -> Vec<SignIn> {
@@ -885,13 +987,13 @@ mod tests {
         fn sign_out(&self) {}
     }
 
-    struct Rig<'a> {
-        deck: Deck<'a>,
+    pub(crate) struct Rig<'a> {
+        pub(crate) deck: Deck<'a>,
         voice: Voice,
         gains: Gains,
     }
 
-    fn song(id: &str) -> Track {
+    pub(crate) fn song(id: &str) -> Track {
         Track {
             id: Some(TrackId::from(id)),
             name: id.to_owned(),
@@ -902,7 +1004,7 @@ mod tests {
     }
 
     impl<'a> Rig<'a> {
-        fn new(songs: &[&str], status: SideStatus, cx: &'a mut TestAppContext) -> Self {
+        pub(crate) fn new(songs: &[&str], status: SideStatus, cx: &'a mut TestAppContext) -> Self {
             Self::over(true, songs, status, cx)
         }
 
@@ -938,7 +1040,7 @@ mod tests {
             rig
         }
 
-        fn seat(&mut self, status: SideStatus) {
+        pub(crate) fn seat(&mut self, status: SideStatus) {
             let maker = Arc::new(Maker {
                 named: "side ",
                 voice: Some(self.voice.clone()),
@@ -962,14 +1064,14 @@ mod tests {
             self.deck.cx.run_until_parked();
         }
 
-        fn wakes(&mut self) -> usize {
+        pub(crate) fn wakes(&mut self) -> usize {
             let (session, _) = self.deck.owners();
             self.deck
                 .cx
                 .read_entity(&session, |session, _| session.side_wakes(SLOT))
         }
 
-        fn wait(&mut self, time: Duration) {
+        pub(crate) fn wait(&mut self, time: Duration) {
             let step = Duration::from_millis(100);
             let mut left = time;
             while !left.is_zero() {
@@ -1002,7 +1104,7 @@ mod tests {
             self.says(|id| BackendEvent::Playing { id, at });
         }
 
-        fn now(&mut self) -> Option<TrackId> {
+        pub(crate) fn now(&mut self) -> Option<TrackId> {
             self.deck
                 .cx
                 .read_entity(&self.deck.playback, |playback, _| {
@@ -1016,7 +1118,7 @@ mod tests {
             (name, state, at)
         }
 
-        fn queue(&mut self) -> Vec<String> {
+        pub(crate) fn queue(&mut self) -> Vec<String> {
             let queue = self.deck.queue();
             self.deck.cx.read_entity(&queue, |queue, _| {
                 queue
@@ -1034,7 +1136,7 @@ mod tests {
                 .collect()
         }
 
-        fn toasts(&mut self) -> Vec<String> {
+        pub(crate) fn toasts(&mut self) -> Vec<String> {
             let toasts = self.deck.cx.update(Toasts::entity);
             self.deck.cx.read_entity(&toasts, |toasts, _| {
                 toasts
@@ -1276,6 +1378,18 @@ mod tests {
         rig.wait(Duration::from_secs(30));
         assert!(rig.deck.calls().is_empty());
         assert_eq!(rig.now(), Some("b".into()));
+    }
+
+    #[gpui::test]
+    fn a_service_that_is_not_allowed_is_never_waited_for(cx: &mut TestAppContext) {
+        let queue = ["a", "side:tidal:1", "side:tidal:2", "b"];
+        let mut rig = Rig::new(&queue, SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck.calls();
+        rig.deck.hear(ended);
+        rig.wait(Duration::from_millis(100));
+        assert_eq!(rig.now(), Some("b".into()));
+        assert_eq!(rig.loads(), ["load b 0"]);
     }
 
     #[gpui::test]
@@ -1746,6 +1860,27 @@ mod tests {
             rig.wait(SECOND);
             assert_eq!(rig.loads(), [expected]);
         }
+    }
+
+    #[test]
+    fn another_device_a_jam_and_a_session_each_refuse_side_songs() {
+        let steered = |ours| Elsewhere {
+            device: connect::Device {
+                id: String::new(),
+                name: String::new(),
+                kind: connect::DeviceKind::Computer,
+                volume: 1.,
+            },
+            ours,
+            state: Arc::default(),
+        };
+        let of = SideRefusal::of;
+        let (other, own) = (steered(false), steered(true));
+        assert_eq!(of(Some(&other), true, true), Some(SideRefusal::Steered));
+        assert_eq!(of(Some(&own), false, true), Some(SideRefusal::Jam));
+        assert_eq!(of(None, true, true), Some(SideRefusal::Jam));
+        assert_eq!(of(None, false, true), Some(SideRefusal::Session));
+        assert_eq!(of(None, false, false), None);
     }
 
     #[gpui::test]

@@ -4,7 +4,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Entity, SharedString, div};
 use i18n::t;
-use music::TrackId;
+use music::{Track, TrackId};
 use router::{Destination, navigate};
 use state::{Hit, Kind, Origin, Peek, Playback, Sonora, Spot};
 use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable, Text, Theme, clock, tabular};
@@ -49,9 +49,9 @@ pub(crate) trait HitActions {
     /// provider's station and an artist the provider gave no id open nothing.
     fn open_page(&self, cx: &mut App);
 
-    /// The id of the track a song or station hit plays, which the player reports while it is
-    /// loaded.
-    fn plays(&self) -> Option<TrackId>;
+    fn holds(&self, playing: Option<&TrackId>) -> bool;
+
+    fn queues(&self) -> Vec<Track>;
 
     /// The origin that playing the hit starts, for every kind but a song, which starts a radio,
     /// and a radio station, which tunes in.
@@ -100,6 +100,10 @@ impl HitCard for Hit {
                 .cover(list.cover.clone())
                 .fallback("icons/list.svg")
                 .underline(),
+            Hit::Set(set) => Card::new(("side-set", place), set.name.clone())
+                .cover(set.cover.clone())
+                .fallback("icons/list.svg")
+                .when(current, |card| card.tint(theme.primary)),
             Hit::Radio(station) => Card::new(("station", place), station.name.clone())
                 .cover(station.artwork().map(str::to_owned))
                 .fallback("icons/radio.svg")
@@ -134,6 +138,11 @@ impl HitCard for Hit {
                 true => Kind::Playlist.noun(),
                 false => SharedString::from(list.owner.clone()),
             },
+            Hit::Set(set) => t!(
+                "side-set",
+                name = set.service.as_str(),
+                count = set.tracks.len()
+            ),
             Hit::Radio(station) => match (station.caption(), compact) {
                 (None, _) => Kind::Radio.noun(),
                 (Some(caption), true) => format!("{} {caption}", Kind::Radio.tag()).into(),
@@ -154,16 +163,14 @@ impl HitActions for Hit {
         match self {
             Hit::Song(track) => playback.update(cx, |playback, cx| playback.play_radio(track, cx)),
             Hit::Radio(station) => tune_all(&station.track(), cx),
-            Hit::Station(_) => self.toggle(playback, cx),
+            Hit::Station(_) | Hit::Set(_) => self.toggle(playback, cx),
             _ => self.open_page(cx),
         }
     }
 
     fn toggle(&self, playback: &Entity<Playback>, cx: &mut App) {
         self.remember(cx);
-        let current = self
-            .plays()
-            .is_some_and(|id| Some(id) == playback_status(playback, cx).0);
+        let current = self.holds(playback_status(playback, cx).0.as_ref());
         match self {
             Hit::Song(track) => playback.update(cx, |playback, cx| match current {
                 true => playback.toggle_play(cx),
@@ -173,6 +180,10 @@ impl HitActions for Hit {
                 true => playback.update(cx, |playback, cx| playback.toggle_play(cx)),
                 false => tune_all(&station.track(), cx),
             },
+            Hit::Set(set) => playback.update(cx, |playback, cx| match current {
+                true => playback.toggle_play(cx),
+                false => playback.start_any(set.tracks.clone(), None, cx),
+            }),
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
                 if let Some(origin) = self.origin() {
                     playback.update(cx, |playback, cx| playback.toggle_origin(&origin, cx));
@@ -186,6 +197,7 @@ impl HitActions for Hit {
             Hit::Song(track) => track
                 .id
                 .as_ref()
+                .filter(|id| id.side().is_none())
                 .map(|id| Destination::Song(id.to_string().into())),
             Hit::Artist(artist) => artist
                 .id
@@ -194,24 +206,41 @@ impl HitActions for Hit {
             Hit::Album(album) => Some(Destination::Album(album.id.text().into())),
             Hit::Playlist(list) => Some(Destination::Playlist(list.id.text().into())),
             Hit::Radio(_) => Some(Destination::Radio),
-            Hit::Station(_) => None,
+            Hit::Station(_) | Hit::Set(_) => None,
         };
         if let Some(destination) = destination {
             navigate(destination, cx);
         }
     }
 
-    fn plays(&self) -> Option<TrackId> {
+    fn holds(&self, playing: Option<&TrackId>) -> bool {
+        let Some(playing) = playing else {
+            return false;
+        };
         match self {
-            Hit::Song(track) => track.id.clone(),
-            Hit::Radio(station) => station.track().id,
-            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => None,
+            Hit::Song(track) => track.id.as_ref() == Some(playing),
+            Hit::Radio(station) => station.track().id.as_ref() == Some(playing),
+            Hit::Set(set) => set
+                .tracks
+                .iter()
+                .any(|track| track.id.as_ref() == Some(playing)),
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => false,
+        }
+    }
+
+    fn queues(&self) -> Vec<Track> {
+        match self {
+            Hit::Song(track) => vec![track.as_ref().clone()],
+            Hit::Set(set) => set.tracks.clone(),
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) => {
+                Vec::new()
+            }
         }
     }
 
     fn origin(&self) -> Option<Origin> {
         match self {
-            Hit::Song(_) | Hit::Radio(_) => None,
+            Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => None,
             Hit::Artist(artist) => {
                 Some(Origin::artist(artist.id.clone()?).named(artist.name.clone()))
             }
@@ -276,7 +305,7 @@ fn subtitle(hit: &Hit, place: usize, compact: bool, theme: &Theme) -> AnyElement
             &[][..],
             list.owner.clone().into(),
         ),
-        Hit::Artist(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) => {
+        Hit::Artist(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
             return ui::ClippedText::new("meta", hit.meta(compact)).into_any_element();
         }
     };
