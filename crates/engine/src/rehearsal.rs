@@ -1,30 +1,93 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_1_SQRT_2;
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::pin::Pin;
 use std::sync::Mutex;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
 
-use sound::blend;
 use sound::blend::band::{Noise, Song};
+use sound::blend::{self, Blended, Unfit};
 use sound::decode::Media;
 use sound::sink::Bench;
 use sound::speed::{self, SpeedWriter, Tempo};
+use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
+use super::blending::Answer;
 use super::*;
 
 const RATE: u32 = 44_100;
-const PATIENCE: Duration = Duration::from_secs(20);
-const DRY: Duration = Duration::from_millis(1_000);
+const PATIENCE: Duration = Duration::from_secs(60);
+const TURNS: usize = 8;
 
 #[derive(Clone)]
 struct Reel {
     wav: Arc<Vec<u8>>,
     length: Option<Duration>,
     arrived: Arc<watch::Sender<bool>>,
+    decks: Arc<Decks>,
+}
+
+impl Reel {
+    fn new(wav: Vec<u8>) -> Self {
+        Self {
+            wav: Arc::new(wav),
+            length: None,
+            arrived: Arc::new(watch::channel(true).0),
+            decks: Arc::default(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Decks {
+    turning: AtomicUsize,
+    started: AtomicUsize,
+}
+
+struct Tape {
+    bytes: Cursor<Vec<u8>>,
+    decks: Arc<Decks>,
+}
+
+impl Tape {
+    fn new(bytes: Vec<u8>, decks: &Arc<Decks>) -> Self {
+        decks.turning.fetch_add(1, Ordering::SeqCst);
+        decks.started.fetch_add(1, Ordering::SeqCst);
+        Self {
+            bytes: Cursor::new(bytes),
+            decks: decks.clone(),
+        }
+    }
+}
+
+impl Drop for Tape {
+    fn drop(&mut self) {
+        self.decks.turning.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Read for Tape {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.bytes.read(buffer)
+    }
+}
+
+impl Seek for Tape {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.bytes.seek(to)
+    }
+}
+
+#[derive(Default)]
+struct Door {
+    shut: Mutex<()>,
+    knocks: AtomicUsize,
 }
 
 #[derive(Clone, Default)]
-struct Shelf(Arc<Mutex<HashMap<TrackId, Reel>>>, Arc<Mutex<()>>);
+struct Shelf(Arc<Mutex<HashMap<TrackId, Reel>>>, Arc<Door>);
 
 #[async_trait]
 impl Fetch for Shelf {
@@ -53,8 +116,9 @@ impl Fetch for Shelf {
     }
 
     fn open(&self, _: &TrackId, reel: &Reel, at: Duration) -> Option<Decoded> {
-        let _shut = self.1.lock().unwrap();
-        Some(decoder(&reel.wav, at))
+        self.1.knocks.fetch_add(1, Ordering::SeqCst);
+        let _shut = self.1.shut.lock().unwrap();
+        Some(decoder(reel, at))
     }
 
     fn reopen_to_seek(&self) -> bool {
@@ -62,11 +126,11 @@ impl Fetch for Shelf {
     }
 }
 
-fn decoder(wav: &Arc<Vec<u8>>, at: Duration) -> Decoded {
-    let bytes = wav.as_ref().clone();
+fn decoder(reel: &Reel, at: Duration) -> Decoded {
+    let bytes = reel.wav.as_ref().clone();
     let size = bytes.len() as u64;
     let decoder = sound::decode::builder()
-        .with_data(Media::new(std::io::Cursor::new(bytes)))
+        .with_data(Media::new(Tape::new(bytes, &reel.decks)))
         .with_byte_len(size)
         .with_seekable(true)
         .build()
@@ -106,7 +170,13 @@ fn noise(seed: u64, seconds: f64, channels: u16, rate: u32) -> Vec<f32> {
         .collect()
 }
 
+type Plan = (Sender<Result<Blended, Unfit>>, Answer);
+
 struct Rehearsal {
+    runtime: Runtime,
+    engine: Pin<Box<dyn Future<Output = ()>>>,
+    plans: Arc<Mutex<Vec<Plan>>>,
+    prompt: bool,
     shelf: Shelf,
     player: Handle,
     events: UnboundedReceiver<PlaybackEvent>,
@@ -136,34 +206,48 @@ impl Rehearsal {
         let shelf = Shelf::default();
         let mut playlist = Vec::new();
         for (name, wav) in songs {
-            let reel = Reel {
-                wav: Arc::new(wav.clone()),
-                length: None,
-                arrived: Arc::new(watch::channel(true).0),
-            };
+            let reel = Reel::new(wav.clone());
             shelf.0.lock().unwrap().insert(id(name), reel);
             playlist.push(id(name));
         }
         let mut config = super::tests::config();
         config.tuning.transition = transition;
+        if let Some(speed) = speed {
+            config.speed = speed;
+        }
         let (commands, command_rx) = unbounded_channel();
         let (event_tx, events) = unbounded_channel();
         let (lend, borrowed) = mpsc::channel();
-        let fetch = Arc::new(shelf.clone());
-        std::thread::spawn(move || {
-            if let Some(speed) = speed {
-                config.speed = speed;
-            }
-            let opener: Opener = Box::new(move |cue, chain, _| {
+        let plans = Arc::new(Mutex::new(Vec::new()));
+        let desk = plans.clone();
+        let stage = Stage {
+            open: Box::new(move |cue, chain, _| {
                 let (paced, bench) = match sped {
                     true => Paced::bench_through(cue, RATE, &chain),
                     false => Paced::bench(cue, RATE),
                 };
                 lend.send(bench).unwrap();
                 Ok(paced)
-            });
-            run(fetch, config, command_rx, event_tx, Spectrum::new(), opener);
-        });
+            }),
+            plan: Box::new(move |tail, head| {
+                let answer = plan(tail, head)?;
+                let (tell, told) = mpsc::channel();
+                desk.lock().unwrap().push((tell, answer));
+                Ok(told)
+            }),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut engine: Pin<Box<dyn Future<Output = ()>>> = Box::pin(engine_loop(
+            Arc::new(shelf.clone()),
+            config,
+            command_rx,
+            event_tx,
+            Spectrum::new(),
+            stage,
+        ));
+        turn(&runtime, &mut engine);
         let player = Handle {
             commands,
             spectrum: Spectrum::new(),
@@ -171,6 +255,10 @@ impl Rehearsal {
             offline: true,
         };
         Self {
+            runtime,
+            engine,
+            plans,
+            prompt: true,
             shelf,
             player,
             events,
@@ -194,10 +282,12 @@ impl Rehearsal {
             self.player.blend_next(true);
             self.player.preload(next, true).unwrap();
         }
+        self.follow();
         self
     }
 
     fn follow(&mut self) {
+        turn(&self.runtime, &mut self.engine);
         while let Ok(event) = self.events.try_recv() {
             if let PlaybackEvent::Ended { id: Some(ended) } = &event {
                 let at = self.playlist.iter().position(|id| id == ended).unwrap();
@@ -210,6 +300,47 @@ impl Rehearsal {
             }
             self.seen.push(event);
         }
+        turn(&self.runtime, &mut self.engine);
+    }
+
+    fn answer(&mut self) -> bool {
+        let plans = std::mem::take(&mut *self.plans.lock().unwrap());
+        for (tell, answer) in &plans {
+            tell.send(answer.recv().unwrap()).ok();
+        }
+        !plans.is_empty()
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) -> &mut Self {
+        let asked = Instant::now();
+        loop {
+            self.follow();
+            if done(self) {
+                return self;
+            }
+            assert!(asked.elapsed() < PATIENCE, "{what} never came");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn sent(&self, wanted: impl Fn(&PlaybackEvent) -> bool) -> usize {
+        self.seen.iter().filter(|event| wanted(event)).count()
+    }
+
+    fn catch_up(&mut self) -> &mut Self {
+        self.until("a full queue", |rig| rig.bench.full())
+    }
+
+    fn moved_on(&mut self) -> &mut Self {
+        self.until("the next song", |rig| rig.names().len() >= 3)
+    }
+
+    fn played_out(&self) -> bool {
+        let reels = self.shelf.0.lock().unwrap();
+        let turning = |reel: &Reel| reel.decks.turning.load(Ordering::SeqCst) > 0;
+        let last = self.playlist.last().map(|last| &reels[last]);
+        last.is_some_and(|last| last.decks.started.load(Ordering::SeqCst) > 0)
+            && !reels.values().any(turning)
     }
 
     fn listen(&mut self, seconds: f64) -> &mut Self {
@@ -217,27 +348,29 @@ impl Rehearsal {
         let mut waited = Instant::now();
         while self.heard.len() < wanted {
             self.follow();
-            match self.bench.queued() {
-                0 if self.over() || waited.elapsed() > PATIENCE => break,
-                0 => {
-                    std::thread::sleep(Duration::from_millis(2));
-                    if self.sped {
-                        self.heard.extend(self.bench.pull(2));
-                    }
-                }
-                1..=2 if waited.elapsed() < DRY => std::thread::sleep(Duration::from_millis(2)),
-                queued => {
-                    let most = match queued > 2 {
-                        true => 1_024,
-                        false => 2,
-                    };
-                    let samples = (wanted - self.heard.len()).min(most);
-                    self.heard.extend(self.bench.pull(samples));
-                    if queued > 2 {
-                        waited = Instant::now();
-                    }
-                }
+            if self.prompt && self.answer() {
+                waited = Instant::now();
             }
+            assert!(waited.elapsed() < PATIENCE, "the engine stopped writing");
+            let last = self.played_out();
+            let most = match self.bench.queued() {
+                0 if self.over() => break,
+                0 if last && self.sped => {
+                    std::thread::sleep(Duration::from_millis(2));
+                    2
+                }
+                1..=2 if last => 2,
+                0..=2 => {
+                    std::thread::sleep(Duration::from_millis(2));
+                    continue;
+                }
+                _ => {
+                    waited = Instant::now();
+                    1_024
+                }
+            };
+            let samples = (wanted - self.heard.len()).min(most);
+            self.heard.extend(self.bench.pull(samples));
         }
         std::thread::sleep(Duration::from_millis(30));
         self.follow();
@@ -266,19 +399,33 @@ impl Rehearsal {
             .collect()
     }
 
-    fn position(&self, name: &str) -> Option<Duration> {
-        self.seen.iter().rev().find_map(|event| match event {
+    fn position(&mut self, name: &str) -> Duration {
+        let report = |event: &PlaybackEvent| matches!(event, PlaybackEvent::Position { .. });
+        self.follow();
+        let before = self.sent(report);
+        self.until("a position", |rig| rig.sent(report) >= before + 2);
+        let last = self.seen.iter().rev().find_map(|event| match event {
             PlaybackEvent::Position {
                 id: Some(at),
                 at: position,
             } if *at == id(name) => Some(*position),
             _ => None,
-        })
+        });
+        last.unwrap()
     }
 }
 
+fn turn(runtime: &Runtime, engine: &mut Pin<Box<dyn Future<Output = ()>>>) {
+    runtime.block_on(async {
+        for _ in 0..TURNS {
+            assert!(futures::poll!(engine.as_mut()).is_pending());
+            tokio::task::yield_now().await;
+        }
+    });
+}
+
 fn decoded(wav: &[u8]) -> Vec<f32> {
-    let mut decoder = decoder(&Arc::new(wav.to_vec()), Duration::ZERO);
+    let mut decoder = decoder(&Reel::new(wav.to_vec()), Duration::ZERO);
     decoder.take(usize::MAX, 1., Vec::new())
 }
 
@@ -330,15 +477,13 @@ fn a_crossfade_overlaps_the_songs_and_moves_on_as_it_starts() {
     let mut rig = Rehearsal::new(crossfade(3), &songs);
     rig.start().listen(8.9);
     assert_eq!(rig.names(), ["playing one"]);
-    rig.listen(0.4);
+    rig.listen(0.4).moved_on();
     assert_eq!(
         rig.names()[..3],
         ["playing one", "ended one", "playing two"]
     );
     rig.listen(2.);
-    std::thread::sleep(Duration::from_millis(300));
-    rig.follow();
-    let at = rig.position("two").unwrap();
+    let at = rig.position("two");
     assert!(
         at > Duration::from_millis(1_800) && at < Duration::from_millis(2_500),
         "{at:?}"
@@ -418,8 +563,7 @@ fn a_late_song_gets_a_shorter_fade_and_a_missing_one_none() {
     let (one, other) = (decoded(&songs[0].1), decoded(&songs[1].1));
     let mut rig = Rehearsal::new(crossfade(4), &songs);
     rig.arrive("two", false);
-    rig.start().listen(7.2);
-    std::thread::sleep(Duration::from_millis(400));
+    rig.start().listen(7.2).catch_up();
     rig.arrive("two", true);
     rig.listen_to_the_end();
     let whole = one.len() + other.len();
@@ -455,13 +599,14 @@ fn the_last_song_plays_out_in_full() {
 fn a_pause_in_the_fade_holds_both_songs() {
     let songs = two(10., 10.);
     let mut rig = Rehearsal::new(crossfade(3), &songs);
-    rig.start().listen(8.);
+    rig.start().listen(8.).moved_on();
     rig.player.pause();
-    std::thread::sleep(Duration::from_millis(100));
+    rig.until("a pause", |rig| {
+        rig.sent(|event| matches!(event, PlaybackEvent::Paused { .. })) > 0
+    });
     let paused = rig.bench.pull(4_096);
     let silent = paused.iter().rev().take(1_000).all(|sample| *sample == 0.);
     assert!(silent, "sounds while paused");
-    rig.follow();
     let held = rig.seen.iter().rev().find_map(|event| match event {
         PlaybackEvent::Paused { id: Some(name), .. } => Some(name.clone()),
         _ => None,
@@ -469,9 +614,11 @@ fn a_pause_in_the_fade_holds_both_songs() {
     assert_eq!(held, Some(id("two")));
     rig.heard
         .extend(paused.iter().filter(|sample| **sample != 0.));
+    let playing = |event: &PlaybackEvent| matches!(event, PlaybackEvent::Playing { .. });
+    let before = rig.sent(playing);
     rig.player.play();
-    std::thread::sleep(Duration::from_millis(50));
-    rig.listen_to_the_end();
+    rig.until("a start", |rig| rig.sent(playing) > before)
+        .listen_to_the_end();
     let meant = joined(
         &decoded(&songs[0].1),
         &decoded(&songs[1].1),
@@ -486,12 +633,13 @@ fn a_seek_before_the_first_sound_still_announces_the_start() {
     let songs = two(9., 1.);
     let mut rig = Rehearsal::new(Transition::Off, &songs[..1]);
     let door = rig.shelf.1.clone();
-    let shut = door.lock().unwrap();
-    rig.start();
-    std::thread::sleep(Duration::from_millis(200));
+    let shut = door.shut.lock().unwrap();
+    rig.start().until("a song to open", |rig| {
+        rig.shelf.1.knocks.load(Ordering::SeqCst) > 0
+    });
     rig.player.seek(Duration::from_secs(3));
     rig.player.seek(Duration::from_secs(5));
-    std::thread::sleep(Duration::from_millis(200));
+    rig.follow();
     drop(shut);
     rig.listen(1.);
     let started: Vec<Duration> = rig
@@ -509,10 +657,9 @@ fn a_seek_before_the_first_sound_still_announces_the_start() {
 fn a_seek_in_the_fade_moves_the_new_song_and_drops_the_old_one() {
     let songs = two(10., 12.);
     let mut rig = Rehearsal::new(crossfade(3), &songs);
-    rig.start().listen(8.);
+    rig.start().listen(8.).moved_on();
     rig.heard.clear();
     rig.player.seek(Duration::from_secs(5));
-    std::thread::sleep(Duration::from_millis(100));
     rig.listen_to_the_end();
     let other = decoded(&songs[1].1);
     same(
@@ -532,11 +679,9 @@ fn a_seek_back_before_the_fade_is_heard_fades_again_later() {
     let songs = two(12., 9.);
     let (one, other) = (decoded(&songs[0].1), decoded(&songs[1].1));
     let mut rig = Rehearsal::new(crossfade(3), &songs);
-    rig.start().listen(8.);
-    std::thread::sleep(Duration::from_millis(150));
+    rig.start().listen(8.).catch_up();
     rig.heard.clear();
     rig.player.seek(Duration::from_secs(5));
-    std::thread::sleep(Duration::from_millis(100));
     rig.listen_to_the_end();
     let meant = joined(&one[RATE as usize * 10..], &other, RATE as usize * 3);
     same(sounding(&rig.heard), sounding(&meant), "after a seek back");
@@ -554,11 +699,14 @@ fn a_song_taken_back_before_its_fade_is_heard_never_sounds() {
     let songs = two(10., 9.);
     let one = decoded(&songs[0].1);
     let mut rig = Rehearsal::new(crossfade(3), &songs);
-    rig.start().listen(6.);
-    std::thread::sleep(Duration::from_millis(150));
+    rig.start().listen(6.).catch_up();
     rig.playlist.truncate(1);
     rig.player.unline();
-    std::thread::sleep(Duration::from_millis(100));
+    rig.until("the first song again", |rig| {
+        rig.sent(
+            |event| matches!(event, PlaybackEvent::Signal { id: from, .. } if *from == id("one")),
+        ) > 1
+    });
     rig.listen_to_the_end();
     let end = &one[one.len() - RATE as usize * 4..];
     let heard = &rig.heard[..rig.heard.iter().rposition(|sample| *sample != 0.).unwrap() + 1];
@@ -576,7 +724,6 @@ fn a_skip_starts_the_chosen_song_clean() {
     rig.start().listen(2.);
     rig.heard.clear();
     rig.player.load(&id("two"), Duration::ZERO, false).unwrap();
-    std::thread::sleep(Duration::from_millis(100));
     rig.listen_to_the_end();
     same(
         sounding(&rig.heard),
@@ -592,11 +739,7 @@ fn a_station_is_never_faded() {
         .unwrap();
     runtime.block_on(async {
         let shelf = Shelf::default();
-        let reel = Reel {
-            wav: Arc::default(),
-            length: None,
-            arrived: Arc::new(watch::channel(true).0),
-        };
+        let reel = Reel::new(Vec::new());
         let fetch = Arc::new(shelf);
         let station = Arrival::watch(&fetch, &TrackId::Station("radio".into()), &reel);
         let song = Arrival::watch(&fetch, &id("one"), &reel);
@@ -709,6 +852,31 @@ fn a_dj_mix_plays_exactly_what_was_planned() {
         left > 8. && left < 32.,
         "the first song is left {left} s early"
     );
+}
+
+#[test]
+fn a_mix_planned_too_late_is_a_whole_crossfade() {
+    let play = |bpm: f64, seed: u64| {
+        let song = Song {
+            bpm,
+            seconds: 70.,
+            seed,
+            ..Song::default()
+        };
+        wav(&song.play(), 2, RATE)
+    };
+    let songs = [("one", play(124., 7)), ("two", play(127., 5))];
+    let (one, other) = (decoded(&songs[0].1), decoded(&songs[1].1));
+    let heard = blend::audible_frames(&one, 2);
+    let meant = joined(&one[..heard * 2], &other, RATE as usize * 4);
+    for answered in [62., 64., 69.] {
+        let mut rig = Rehearsal::new(Transition::Mix(Duration::from_secs(4)), &songs);
+        rig.prompt = false;
+        rig.start().listen(answered).catch_up();
+        assert!(rig.answer(), "nothing was planned");
+        rig.listen_to_the_end();
+        same(&rig.heard, &meant, "a late plan");
+    }
 }
 
 #[test]
@@ -832,12 +1000,10 @@ fn the_next_song_starts_when_the_first_one_is_heard_out() {
         let over = 8. / f64::from(tempo.speed());
         rig.start().listen(over - 0.15);
         assert_eq!(rig.names(), ["playing one"], "{tempo:?}");
-        rig.listen(0.3);
+        rig.listen(0.3).moved_on();
         assert_eq!(rig.names()[1..3], ["ended one", "playing two"], "{tempo:?}");
         rig.listen(2.);
-        std::thread::sleep(Duration::from_millis(600));
-        rig.follow();
-        let at = rig.position("two").unwrap().as_secs_f64();
+        let at = rig.position("two").as_secs_f64();
         let meant = 2.15 * f64::from(tempo.speed());
         assert!((at - meant).abs() < 0.15, "{tempo:?}: {at} for {meant}");
     }
@@ -853,11 +1019,8 @@ fn a_seek_lands_in_the_song_and_not_on_the_clock() {
     rig.start().listen(2.);
     rig.heard.clear();
     rig.player.seek(Duration::from_secs(7));
-    std::thread::sleep(Duration::from_millis(100));
     rig.listen(2.);
-    std::thread::sleep(Duration::from_millis(600));
-    rig.follow();
-    let at = rig.position("one").unwrap().as_secs_f64();
+    let at = rig.position("one").as_secs_f64();
     assert!((at - 9.5).abs() < 0.15, "{at}");
     let meant = speed::render(&one[RATE as usize * 14..], RATE, 2, tempo);
     let part = &rig.heard[RATE as usize..][..4_000];
@@ -886,8 +1049,6 @@ fn a_station_plays_at_its_own_speed_and_a_song_after_it_does_not() {
     rig.playlist = vec![id("two")];
     rig.heard.clear();
     rig.start().listen(3.);
-    std::thread::sleep(Duration::from_millis(600));
-    rig.follow();
-    let at = rig.position("two").unwrap().as_secs_f64();
+    let at = rig.position("two").as_secs_f64();
     assert!((at - 4.2).abs() < 0.3, "{at}");
 }

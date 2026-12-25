@@ -41,7 +41,7 @@ use sound::spectrum::Spectrum;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
-use blending::{Ahead, Arrival, Blender, Lined, Scene, Step};
+use blending::{Ahead, Arrival, Blender, Lined, Planner, Scene, Step, plan};
 
 /// How often a download reports how far it has got.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -251,7 +251,7 @@ pub fn start<F: Fetch>(
                 command_rx,
                 events,
                 engine_spectrum,
-                Box::new(Paced::open),
+                Stage::device(),
             )
         });
     if let Err(error) = spawned {
@@ -567,13 +567,27 @@ fn settle(current: &mut Option<TrackId>, join: Joined) {
 
 type Opener = Box<dyn FnOnce(Cue, Chain, UnboundedSender<()>) -> Result<Paced> + Send>;
 
+struct Stage {
+    open: Opener,
+    plan: Planner,
+}
+
+impl Stage {
+    fn device() -> Self {
+        Self {
+            open: Box::new(Paced::open),
+            plan: Box::new(plan),
+        }
+    }
+}
+
 fn run<F: Fetch>(
     fetch: Arc<F>,
     config: PlaybackConfig,
     commands: UnboundedReceiver<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
-    opener: Opener,
+    stage: Stage,
 ) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -586,7 +600,7 @@ fn run<F: Fetch>(
         }
     };
     runtime.block_on(engine_loop(
-        fetch, config, commands, events, spectrum, opener,
+        fetch, config, commands, events, spectrum, stage,
     ));
 }
 
@@ -596,7 +610,7 @@ async fn engine_loop<F: Fetch>(
     mut commands: UnboundedReceiver<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
-    opener: Opener,
+    stage: Stage,
 ) {
     let (cue, mut written) = Cue::new();
     let (changed, mut gone) = unbounded_channel();
@@ -637,7 +651,7 @@ async fn engine_loop<F: Fetch>(
                 normalisation,
                 transition,
                 heard_audio,
-                opener,
+                stage,
             )
         });
     if let Err(error) = spawned {
@@ -1421,9 +1435,9 @@ fn audio_loop<F: Fetch>(
     mut normalise: bool,
     transition: Transition,
     heard: Heard,
-    opener: Opener,
+    stage: Stage,
 ) {
-    let mut paced = match opener(cue.clone(), chain, changed.clone()) {
+    let mut paced = match (stage.open)(cue.clone(), chain, changed.clone()) {
         Ok(paced) => paced,
         Err(error) => {
             // Nothing can be decoded without an output, so the thread only holds its channels
@@ -1806,6 +1820,7 @@ fn audio_loop<F: Fetch>(
                     events: &events,
                     normalise,
                     follows_rate: &follows_rate,
+                    plan: &stage.plan,
                 };
                 blender.step(&scene, held, queued.as_ref())
             }

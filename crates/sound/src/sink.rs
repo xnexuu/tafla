@@ -431,6 +431,10 @@ impl Bench {
         self.live.load(Ordering::Relaxed)
     }
 
+    pub fn full(&self) -> bool {
+        self.queued() > QUEUED_CHUNKS
+    }
+
     pub fn pull(&mut self, samples: usize) -> Vec<f32> {
         self.source.by_ref().take(samples).collect()
     }
