@@ -300,7 +300,10 @@ impl Pins {
         let session = self.session.read(cx);
         match pin.kind {
             PinKind::Radio => Some(STATIONS),
-            PinKind::Song => session.track_slug(&pinned_track(pin)),
+            PinKind::Song => {
+                let id = pinned_track(pin);
+                Shelf::of_track(&id).and_then(|_| session.track_slug(&id))
+            }
             PinKind::Liked => session.streaming_slug(),
             PinKind::Playlist
             | PinKind::Folder
