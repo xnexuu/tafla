@@ -215,8 +215,7 @@ impl Playback {
         let Some(side) = track.id.as_ref().and_then(TrackId::side) else {
             return false;
         };
-        let stored = self.session.read(cx).account(&side.slot);
-        !self.sides.allowed || !matches!(stored, Some((_, true)))
+        !self.sides.allowed || !self.session.read(cx).side_stored(&side.slot)
     }
 
     pub fn sides_refused(&self, tracks: &[Track], cx: &App) -> Option<&'static str> {

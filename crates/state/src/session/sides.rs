@@ -8,7 +8,7 @@ use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId};
 
 use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
-use crate::{Outcome, Toasts, join};
+use crate::{Outcome, Toasts, join, side_songs};
 
 const ADMITTED: [&str; 1] = ["soundcloud"];
 const LET_GO: Duration = Duration::from_secs(5);
@@ -79,6 +79,7 @@ impl Session {
             return side.status();
         }
         let attempt = known.map_or(0, |side| side.attempt);
+        self.look_up_sides();
         let index = self.position(slot);
         let Some(index) = index.filter(|_| self.side_eligible(slot)) else {
             return SideStatus::Asleep;
@@ -127,17 +128,47 @@ impl Session {
     }
 
     pub fn side_eligible(&self, slot: &str) -> bool {
-        let Some(index) = self.position(slot) else {
-            return false;
-        };
-        let provider = &self.providers[index];
         self.all_services
             && !self.local_only
             && matches!(self.state, SessionState::SignedIn(_))
-            && self.active != Some(index)
-            && admitted(provider.kind())
-            && provider.stored()
-            && !provider.stored_guest()
+            && self
+                .position(slot)
+                .is_some_and(|index| self.active != Some(index))
+            && self.side_stored(slot)
+    }
+
+    pub(super) fn look_up_sides(&mut self) {
+        self.side_accounts = self
+            .providers
+            .iter()
+            .filter(|provider| admitted(provider.kind()))
+            .filter(|provider| provider.stored() && !provider.stored_guest())
+            .map(|provider| provider.slug())
+            .collect();
+    }
+
+    pub fn side_stored(&self, slot: &str) -> bool {
+        self.side_accounts.contains(&slot)
+    }
+
+    pub fn offers_sides(&self) -> bool {
+        let main = self.provider_slug().filter(|_| !self.local_only);
+        main.is_some_and(|main| self.side_accounts.iter().any(|slot| *slot != main))
+    }
+
+    pub fn side_services(&self) -> String {
+        let mut names: Vec<&'static str> = Vec::new();
+        for provider in &self.providers {
+            if admitted(provider.kind()) && !names.contains(&provider.name()) {
+                names.push(provider.name());
+            }
+        }
+        names.join(", ")
+    }
+
+    pub fn plays_beside(&self, link: &str) -> bool {
+        self.read_link(link)
+            .is_some_and(|(slot, linked)| side_songs::takes(&linked) && self.side_eligible(slot))
     }
 
     pub fn owner_of(&self, id: &TrackId) -> Option<Owner<'_>> {
@@ -209,6 +240,7 @@ impl Session {
         cx: &mut Context<Self>,
     ) {
         let name = self.providers[index].name();
+        self.look_up_sides();
         let Some(side) = self.sides.iter_mut().find(|side| side.index == index) else {
             return;
         };
@@ -276,6 +308,7 @@ impl Session {
             }
         };
         self.release_side(index);
+        self.look_up_sides();
         let state = match status {
             SideStatus::Asleep => None,
             SideStatus::Waking => Some(SideState::Waking),
@@ -358,6 +391,7 @@ mod tests {
         crowded: AtomicBool,
         sign_ins: AtomicUsize,
         sign_outs: AtomicUsize,
+        reads: AtomicUsize,
         clients: Mutex<Vec<Weak<Shop>>>,
         answers: Mutex<VecDeque<Answer>>,
         gate: Semaphore,
@@ -382,6 +416,7 @@ mod tests {
                 crowded: AtomicBool::new(false),
                 sign_ins: AtomicUsize::new(0),
                 sign_outs: AtomicUsize::new(0),
+                reads: AtomicUsize::new(0),
                 clients: Mutex::default(),
                 answers: Mutex::default(),
                 gate: Semaphore::new(OPEN),
@@ -446,6 +481,7 @@ mod tests {
         }
 
         fn stored(&self) -> bool {
+            self.reads.fetch_add(1, Ordering::SeqCst);
             self.stored.load(Ordering::SeqCst)
         }
 
@@ -758,6 +794,45 @@ mod tests {
         assert_eq!(bench.wake(cx), SideStatus::Asleep);
         assert_eq!(bench.cloud.restores(), 0);
         assert_eq!(bench.deezer.restores(), 0);
+    }
+
+    #[gpui::test]
+    fn what_is_drawn_reads_no_stored_account(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        let told = |bench: &Bench, cx: &mut TestAppContext| {
+            let reads = || {
+                let services = [&bench.spotify, &bench.cloud, &bench.deezer];
+                services.map(|service| service.reads.load(Ordering::SeqCst))
+            };
+            let before = reads();
+            let told = bench.session.read_with(cx, |session, _| {
+                (
+                    session.side_stored("soundcloud"),
+                    session.side_eligible("soundcloud"),
+                    session.offers_sides(),
+                )
+            });
+            assert_eq!(reads(), before);
+            told
+        };
+        assert_eq!(told(&bench, cx), (true, false, true));
+        bench.set(true, cx);
+        assert_eq!(told(&bench, cx), (true, true, true));
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.side_services(), "soundcloud");
+        });
+        bench.act(cx, |session, cx| session.switch("soundcloud", cx));
+        bench.main_is("soundcloud", cx);
+        assert_eq!(told(&bench, cx), (true, false, false));
+        bench.act(cx, |session, cx| session.switch("spotify", cx));
+        bench.main_is("spotify", cx);
+        bench.act(cx, |session, cx| session.forget("soundcloud", cx));
+        assert_eq!(told(&bench, cx), (false, false, false));
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(told(&bench, cx), (true, false, false));
     }
 
     #[gpui::test]

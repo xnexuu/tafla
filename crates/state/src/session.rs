@@ -227,6 +227,7 @@ pub struct Session {
     lease: Option<Arc<Live>>,
     sides: Vec<Side>,
     all_services: bool,
+    side_accounts: Vec<&'static str>,
     quit: Option<Subscription>,
     #[cfg(test)]
     wakes: Vec<usize>,
@@ -315,10 +316,12 @@ impl Session {
             lease: None,
             sides: Vec::new(),
             all_services: false,
+            side_accounts: Vec::new(),
             quit: None,
             #[cfg(test)]
             wakes: Vec::new(),
         };
+        session.look_up_sides();
         session.follow_services(cx);
         let settings = session.settings.clone();
         cx.observe(&settings, |this, _, cx| this.follow_services(cx))
@@ -356,6 +359,7 @@ impl Session {
     pub(crate) fn use_provider(&mut self, provider: Arc<dyn MusicProvider>) {
         self.providers.push(provider);
         self.active = Some(self.providers.len() - 1);
+        self.look_up_sides();
     }
 
     pub fn state(&self) -> &SessionState {
@@ -732,6 +736,7 @@ impl Session {
         self.release_side(index);
         self.clients.forget(&*self.providers[index]);
         self.providers[index].sign_out();
+        self.look_up_sides();
         cx.notify();
     }
 
@@ -1126,6 +1131,7 @@ impl Session {
     /// nowhere to go the session ends on the sign-in page.
     fn fall_back(&mut self, failed: usize, error: Option<&Error>, cx: &mut Context<Self>) {
         let provider = self.providers[failed].clone();
+        self.look_up_sides();
         self.passed.push(failed);
         let next = self
             .providers
@@ -1508,6 +1514,7 @@ impl Session {
         if let Some(index) = target {
             self.clients.forget(&*self.providers[index]);
             self.providers[index].sign_out();
+            self.look_up_sides();
         }
         let _sides = std::mem::take(&mut self.sides);
         self.release(cx);
@@ -1615,6 +1622,7 @@ impl Session {
         self.error = self.error.take().filter(|(failed, _)| *failed != index);
         self.passed.clear();
         let slug = self.providers[index].slug();
+        self.look_up_sides();
         self.keep_spares();
         self.settings.update(cx, |settings, cx| {
             settings.set_provider(Some(slug), cx);
@@ -1765,6 +1773,7 @@ impl Session {
 
     fn failed(&mut self, error: &Error, cx: &mut Context<Self>) {
         let failure = Failure::new(error);
+        self.look_up_sides();
         if let Some(failed) = self.awaiting.or(self.active) {
             self.error = Some((failed, failure.clone()));
         }
