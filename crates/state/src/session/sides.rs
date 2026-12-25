@@ -836,6 +836,20 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_sign_in_gives_up_on_a_restore_that_hangs(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 1);
+        assert_eq!(bench.cloud.living().len(), 1);
+        bench.cloud.let_through();
+        bench.settle_for(Duration::from_millis(50), cx);
+        assert_eq!(bench.cloud.living().len(), 1);
+    }
+
+    #[gpui::test]
     fn offline_mode_lets_go_of_the_sides(cx: &mut TestAppContext) {
         let bench = Bench::awake(cx);
         bench

@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -8,11 +9,16 @@ use anyhow::Result;
 use music::{
     Features, MusicApi, MusicProvider, PlaybackFactory, ProviderSession, Shape, UserProfile,
 };
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::sides;
 
 const LOOK: Duration = Duration::from_millis(20);
+const TURN_WAIT: Duration = match cfg!(test) {
+    true => Duration::from_secs(1),
+    false => Duration::from_secs(5),
+};
 
 pub struct Live {
     pub profile: UserProfile,
@@ -63,6 +69,7 @@ pub(super) struct Clients {
 struct Berth {
     turn: tokio::sync::Mutex<()>,
     kept: Mutex<Kept>,
+    given_up: watch::Sender<usize>,
 }
 
 #[derive(Default)]
@@ -73,6 +80,14 @@ struct Kept {
     live: Weak<Live>,
     api: Option<Weak<dyn MusicApi>>,
     handed: Option<Arc<Live>>,
+}
+
+struct Restoring<'a>(&'a Berth);
+
+impl Drop for Restoring<'_> {
+    fn drop(&mut self) {
+        self.0.kept().restoring = false;
+    }
 }
 
 struct Ask {
@@ -113,7 +128,15 @@ impl Clients {
             let Some(berth) = berth else {
                 return Ok(Arc::new(signing.await?.into()));
             };
-            let _turn = berth.turn.lock().await;
+            let mut turn = pin!(berth.turn.lock());
+            let _turn = match tokio::time::timeout(TURN_WAIT, &mut turn).await {
+                Ok(turn) => turn,
+                Err(_) => {
+                    log::warn!("session: a sign-in gives up on the restore ahead of it");
+                    berth.give_up();
+                    turn.await
+                }
+            };
             let live = Arc::new(signing.await?.into());
             berth.forget();
             berth.kept().keep(&live);
@@ -171,6 +194,11 @@ impl Berth {
         drop(left);
     }
 
+    fn give_up(&self) {
+        self.forget();
+        self.given_up.send_replace(self.kept().reign);
+    }
+
     async fn let_go(&self, patience: Duration) {
         let held = || {
             let kept = self.kept();
@@ -216,6 +244,21 @@ impl Ask {
         patience: Duration,
     ) -> Result<Option<Arc<Live>>> {
         let berth = self.berth.clone();
+        let reign = self.reign;
+        let mut given_up = berth.given_up.subscribe();
+        tokio::select! {
+            biased;
+            _ = given_up.wait_for(|until| *until > reign) => Ok(None),
+            answer = self.take_turn(&berth, provider, patience) => answer,
+        }
+    }
+
+    async fn take_turn(
+        &mut self,
+        berth: &Berth,
+        provider: &dyn MusicProvider,
+        patience: Duration,
+    ) -> Result<Option<Arc<Live>>> {
         let _turn = berth.turn.lock().await;
         let latest = {
             let kept = berth.kept();
@@ -237,8 +280,9 @@ impl Ask {
             }
             kept.restoring = true;
         }
+        let restoring = Restoring(berth);
         let restored = provider.restore().await;
-        berth.kept().restoring = false;
+        drop(restoring);
         let Some(session) = restored? else {
             return Ok(None);
         };
