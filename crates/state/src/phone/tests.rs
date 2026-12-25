@@ -18,9 +18,14 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use super::server::{Event, Limits, Place, Server};
 use super::token::{Token, TokenFile};
 use super::wire::{Can, Command, Moment, Shown};
-use super::{LOOK_AGAIN, Phone, PhoneNetwork, PhoneStatus, Setup, Sources, covers::Picture};
+use super::{
+    LOOK_AFTER_TROUBLE, LOOK_AGAIN, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
+    covers::Picture,
+};
 use crate::playback::tests::Deck;
-use crate::{Cover, Io, Library, Listening, Origin, PlaybackState, Session, Shelf};
+use crate::{
+    Cover, Io, Library, Listening, Network, Origin, PlaybackState, Reconnected, Session, Shelf,
+};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -485,6 +490,7 @@ impl<'a> Room<'a> {
                     cx,
                 )
             });
+            let (held_session, held_settings) = (session.clone(), settings.clone());
             let sources = Sources {
                 playback,
                 queue,
@@ -493,6 +499,7 @@ impl<'a> Room<'a> {
                 settings,
                 session,
                 library,
+                network: cx.new(|cx| Network::new(held_session, held_settings, io.clone(), cx)),
             };
             let setup = Setup {
                 find: {
@@ -769,13 +776,13 @@ fn a_lost_network_never_moves_the_remote_to_a_virtual_one(cx: &mut TestAppContex
     let link = room.ask(|phone, _| phone.link());
 
     *room.networks.lock().unwrap() = vec![network("vEthernet (WSL)", false)];
-    room.deck.wait(LOOK_AGAIN);
+    room.deck.wait(LOOK_SELDOM);
     room.until("the network goes", |phone| {
         phone.status() == PhoneStatus::NoNetwork && phone.link().is_none()
     });
 
     *room.networks.lock().unwrap() = real;
-    room.deck.wait(LOOK_AGAIN);
+    room.deck.wait(LOOK_AFTER_TROUBLE);
     room.until("it comes back", |phone| phone.status() == PhoneStatus::On);
     assert_eq!(room.ask(|phone, _| phone.link()), link);
 }
@@ -805,6 +812,31 @@ fn a_busy_port_is_left_only_until_it_is_free_again(cx: &mut TestAppContext) {
 
     drop(line);
     room.until("the phone leaves", |phone| phone.phones() == 0);
-    room.deck.wait(LOOK_AGAIN);
+    room.deck.wait(LOOK_SELDOM);
     room.until("the port is taken back", |phone| port(phone) == Some(busy));
+}
+
+#[gpui::test]
+fn the_network_is_read_seldom_until_a_phone_or_the_code_needs_it(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    room.ask(|phone, cx| phone.set_on(true, cx));
+    room.until("it turns on", |phone| phone.status() == PhoneStatus::On);
+    room.networks.lock().unwrap().clear();
+
+    room.deck.wait(LOOK_SELDOM - Duration::from_secs(1));
+    std::thread::sleep(Duration::from_millis(50));
+    room.deck.wait(Duration::ZERO);
+    assert_eq!(room.ask(|phone, _| phone.status()), PhoneStatus::On);
+
+    room.ask(|phone, cx| phone.show_code(true, cx));
+    room.until("opening the code looks at once", |phone| {
+        phone.status() == PhoneStatus::NoNetwork
+    });
+    *room.networks.lock().unwrap() = vec![network("test", true)];
+    let known = room.ask(|phone, _| phone.sources.network.clone());
+    room.ask(|phone, cx| phone.show_code(false, cx));
+    known.update(room.deck.cx, |_, cx| cx.emit(Reconnected));
+    room.until("a network that is back is noticed", |phone| {
+        phone.status() == PhoneStatus::On
+    });
 }

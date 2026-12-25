@@ -29,12 +29,15 @@ use wire::{Can, Command, Item, Moment, Palette, Shown, Song};
 
 use crate::playback::PlaybackEvent;
 use crate::{
-    AppSettings, Cover, Io, Library, Listening, Playback, Queue, QueuePosition, QueueView, Session,
+    AppSettings, Cover, Io, Library, Listening, Network, Playback, Queue, QueuePosition, QueueView,
+    Reconnected, Session,
 };
 
 const PORT: u16 = 24870;
 const PORTS: u16 = 10;
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
+const LOOK_AFTER_TROUBLE: Duration = Duration::from_secs(30);
+const LOOK_SELDOM: Duration = Duration::from_secs(60);
 const COALESCE: Duration = Duration::from_millis(250);
 const VOLUME_REST: Duration = Duration::from_millis(300);
 const SLACK: Duration = Duration::from_millis(1500);
@@ -76,6 +79,7 @@ pub(crate) struct Sources {
     pub(crate) settings: Entity<AppSettings>,
     pub(crate) session: Entity<Session>,
     pub(crate) library: Entity<Library>,
+    pub(crate) network: Entity<Network>,
 }
 
 struct Art {
@@ -111,6 +115,7 @@ pub struct Phone {
     lease: Arc<tokio::sync::Mutex<()>>,
     phones: usize,
     shown: bool,
+    trouble: Option<String>,
     sent: Option<Moment>,
     listed: Option<(bool, u64)>,
     queue: String,
@@ -154,6 +159,12 @@ impl Phone {
             .detach();
         cx.observe(&sources.listening, |this, _, cx| this.refresh(false, cx))
             .detach();
+        cx.subscribe(&sources.network, |this, _, _: &Reconnected, cx| {
+            if this.on(cx) {
+                this.look(cx);
+            }
+        })
+        .detach();
         cx.observe_global::<ui::Theme>(|this, cx| this.list_soon(cx))
             .detach();
         cx.on_app_quit(|this, _| {
@@ -177,6 +188,7 @@ impl Phone {
             lease: Arc::default(),
             phones: 0,
             shown: false,
+            trouble: None,
             sent: None,
             listed: None,
             queue: String::new(),
@@ -215,6 +227,9 @@ impl Phone {
 
     pub fn show_code(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.shown = shown;
+        if shown && self.on(cx) {
+            self.look(cx);
+        }
         cx.notify();
     }
 
@@ -293,6 +308,26 @@ impl Phone {
         if self.server.is_none() {
             self.status = PhoneStatus::Starting;
         }
+        self.look(cx);
+        cx.notify();
+    }
+
+    fn pause(&self) -> Duration {
+        match self.status {
+            _ if self.shown || self.phones > 0 => LOOK_AGAIN,
+            PhoneStatus::NoNetwork | PhoneStatus::Blocked => LOOK_AFTER_TROUBLE,
+            _ => LOOK_SELDOM,
+        }
+    }
+
+    fn complain(&mut self, trouble: String) {
+        if self.trouble.as_ref() != Some(&trouble) {
+            log::warn!("phone: {trouble}");
+            self.trouble = Some(trouble);
+        }
+    }
+
+    fn look(&mut self, cx: &mut Context<Self>) {
         let (io, find) = (self.io.clone(), self.setup.find.clone());
         self.running = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -304,14 +339,12 @@ impl Phone {
                     let free = former.is_some_and(|place| TcpListener::bind(place).is_ok());
                     find().map(|networks| (networks, free))
                 });
-                let (networks, free) = match Work(looking).finish().await {
-                    Ok(found) => found,
-                    Err(error) => {
-                        log::warn!("phone: {error:#}");
-                        (Vec::new(), false)
-                    }
-                };
+                let looked = Work(looking).finish().await;
                 let settled = this.update(cx, |this, cx| {
+                    let (networks, free) = looked.unwrap_or_else(|error| {
+                        this.complain(format!("{error:#}"));
+                        Default::default()
+                    });
                     let returning = free && this.former_place(cx) == former;
                     this.settle(networks, returning, cx)
                 });
@@ -324,10 +357,12 @@ impl Phone {
                         return;
                     }
                 }
-                cx.background_executor().timer(LOOK_AGAIN).await;
+                let Ok(pause) = this.update(cx, |this, _| this.pause()) else {
+                    return;
+                };
+                cx.background_executor().timer(pause).await;
             }
         }));
-        cx.notify();
     }
 
     fn former_place(&self, cx: &App) -> Option<SocketAddrV4> {
@@ -396,7 +431,7 @@ impl Phone {
         let (server, mut heard, token) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                log::warn!("phone: cannot open the remote: {error:#}");
+                self.complain(format!("cannot open the remote: {error:#}"));
                 return self.show(PhoneStatus::Blocked, cx);
             }
         };
@@ -426,6 +461,7 @@ impl Phone {
                 }
             }
         }));
+        self.trouble = None;
         log::info!("phone: the remote is on");
         self.show(PhoneStatus::On, cx);
     }

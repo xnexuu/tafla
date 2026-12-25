@@ -27,6 +27,7 @@ const EVENTS: usize = 64;
 const NEWS: usize = 8;
 const COVERS_AT_ONCE: usize = 4;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+const ACCEPT_TRIES: u32 = 50;
 const FAREWELL: Duration = Duration::from_millis(300);
 const WIND_DOWN: Duration = Duration::from_secs(1);
 const DRAIN: Duration = Duration::from_millis(500);
@@ -230,20 +231,25 @@ async fn bind(address: Ipv4Addr, ports: &[u16]) -> Result<TcpListener> {
 async fn serve(listener: TcpListener, hub: Arc<Hub>, lease: OwnedMutexGuard<()>) {
     let mut signal = hub.signal.subscribe();
     let mut visits = JoinSet::new();
-    loop {
+    let mut refused = 0;
+    while refused < ACCEPT_TRIES {
         tokio::select! {
             biased;
             () = shut(&mut signal) => break,
             Some(_) = visits.join_next(), if !visits.is_empty() => {}
             accepted = listener.accept() => match accepted {
                 Ok((stream, SocketAddr::V4(peer))) => {
+                    refused = 0;
                     if let Some(seat) = Seat::take(&hub, *peer.ip()) {
                         visits.spawn(visit(stream, seat));
                     }
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    log::debug!("phone: cannot take a connection: {error}");
+                    refused += 1;
+                    if refused == ACCEPT_TRIES {
+                        log::warn!("phone: the port takes no connections: {error}");
+                    }
                     tokio::time::sleep(ACCEPT_PAUSE).await;
                 }
             },

@@ -648,6 +648,7 @@ pub fn init(
             settings: settings.clone(),
             session: session.clone(),
             library: library.clone(),
+            network: network.clone(),
         };
         Phone::new(sources, io.clone(), cx)
     });
