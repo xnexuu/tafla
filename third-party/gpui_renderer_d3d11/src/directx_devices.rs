@@ -15,8 +15,8 @@ use windows::Win32::{
             D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
         },
         Dxgi::{
-            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_DEBUG,
-            DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIFactory6,
+            CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
+            IDXGIAdapter1, IDXGIFactory6,
         },
     },
 };
@@ -115,9 +115,9 @@ fn get_adapter(
 )> {
     for adapter_index in 0.. {
         let adapter: IDXGIAdapter1 = unsafe { dxgi_factory.EnumAdapters(adapter_index)?.cast()? };
-        let mut software = false;
+        let mut vendor = 0;
         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
-            software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+            vendor = desc.VendorId;
             let gpu_name = String::from_utf16_lossy(&desc.Description)
                 .trim_matches(char::from(0))
                 .to_string();
@@ -131,7 +131,7 @@ fn get_adapter(
             &adapter,
             Some(&mut context),
             Some(&mut feature_level),
-            device_flags(debug_layer_available, software),
+            device_flags(debug_layer_available, vendor),
         )
         .log_err()
         {
@@ -142,12 +142,14 @@ fn get_adapter(
     unreachable!()
 }
 
-fn device_flags(debug_layer_available: bool, software: bool) -> D3D11_CREATE_DEVICE_FLAG {
+const NVIDIA: u32 = 0x10de;
+
+fn device_flags(debug_layer_available: bool, vendor: u32) -> D3D11_CREATE_DEVICE_FLAG {
     let mut flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     if debug_layer_available {
         flags |= D3D11_CREATE_DEVICE_DEBUG;
     }
-    if !software {
+    if vendor == NVIDIA {
         flags |= D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
     }
     flags
@@ -207,21 +209,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_graphics_card_draws_without_threads_of_the_driver() {
+    fn only_nvidia_draws_without_threads_of_the_driver() {
         let threadless = D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
 
-        assert!(device_flags(false, false).contains(threadless));
-        assert!(!device_flags(false, true).contains(threadless));
+        assert!(device_flags(false, NVIDIA).contains(threadless));
+        assert!(!device_flags(false, 0x1002).contains(threadless));
+        assert!(!device_flags(false, 0x8086).contains(threadless));
+        assert!(!device_flags(false, 0x1414).contains(threadless));
     }
 
     #[test]
     fn the_device_is_created_with_the_flags_asked_for() -> Result<()> {
         let devices = DirectXDevices::new()?;
-        let software =
-            unsafe { devices.adapter.GetDesc1()? }.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+        let vendor = unsafe { devices.adapter.GetDesc1()? }.VendorId;
         let flags = D3D11_CREATE_DEVICE_FLAG(unsafe { devices.device.GetCreationFlags() });
 
-        assert!(flags.contains(device_flags(false, software)));
+        assert!(flags.contains(device_flags(false, vendor)));
         Ok(())
     }
 }
