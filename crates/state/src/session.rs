@@ -160,6 +160,15 @@ pub enum Source {
     },
 }
 
+impl Source {
+    pub fn account(&self) -> Option<&ProviderInfo> {
+        match self {
+            Self::Account(info) => Some(info),
+            Self::Offline { .. } => None,
+        }
+    }
+}
+
 pub(crate) enum Opening {
     Live(Arc<dyn MusicApi>, Features, Option<Arc<Live>>),
     Shared(BoxFuture<'static, anyhow::Result<Option<Arc<Live>>>>),

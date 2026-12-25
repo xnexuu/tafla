@@ -19,7 +19,7 @@ use ui::TrafficLightControls;
 use ui::WindowControls;
 use ui::{
     ActiveTheme as _, Badge, Button, Glass as _, Kbd, Menu, MenuItem, Picker, Popovers, Popup,
-    Room, SMALL_INSET, Slots, Spin, SubmenuState, cover_image,
+    Room, SMALL_INSET, Slots, Spin, SubmenuState, Text, cover_image,
 };
 
 use crate::chrome::capsule::{self, Capsule};
@@ -148,6 +148,7 @@ pub(crate) struct TitleBar {
     downloads: Entity<DownloadsButton>,
     /// The account menu's group, so it closes when another of the bar's menus opens.
     popovers: Popovers,
+    sources: Vec<Source>,
     /// The account menu's submenu for each provider with several accounts, by the provider's
     /// slug, kept between frames so an open one stays open.
     providers: HashMap<&'static str, SubmenuState>,
@@ -184,8 +185,14 @@ impl TitleBar {
         };
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
-        cx.observe(&Sonora::global(cx).session.clone(), |_, _, cx| cx.notify())
-            .detach();
+        cx.observe(
+            &Sonora::global(cx).session.clone(),
+            |this, _, cx| match this.popovers.shows(ACCOUNT) {
+                true => this.read_sources(cx),
+                false => cx.notify(),
+            },
+        )
+        .detach();
         // Radio placed in the bar shows once there is a station.
         cx.observe(&Sonora::global(cx).radio_stations.clone(), |_, _, cx| {
             cx.notify()
@@ -221,6 +228,7 @@ impl TitleBar {
             slots: Slots::new(HISTORY_GAP),
             downloads: cx.new(DownloadsButton::new),
             popovers: Popovers::default(),
+            sources: Vec::new(),
             providers: HashMap::new(),
             context_menu: None,
             library,
@@ -536,11 +544,11 @@ impl TitleBar {
     /// Keeps one submenu state for every provider that keeps an account per server and has one,
     /// or whose sign-in reaches several accounts or channels, and drops the states of providers
     /// that no longer do.
-    fn keep_provider_menus(&mut self, cx: &App) {
-        let kinds: Vec<&'static str> = Sonora::global(cx)
-            .session
-            .read(cx)
-            .providers()
+    fn keep_provider_menus(&mut self) {
+        let kinds: Vec<&'static str> = self
+            .sources
+            .iter()
+            .filter_map(Source::account)
             .filter(|info| info.spare || info.several || info.identities.len() > 1)
             .map(|info| info.kind)
             .collect();
@@ -548,6 +556,11 @@ impl TitleBar {
         for kind in kinds {
             self.providers.entry(kind).or_default();
         }
+    }
+
+    fn read_sources(&mut self, cx: &mut Context<Self>) {
+        self.sources = Sonora::global(cx).session.read(cx).sources().collect();
+        cx.notify();
     }
 
     fn account_trigger(&self, window: &mut Window, cx: &mut App) -> Picker {
@@ -579,16 +592,16 @@ impl TitleBar {
 
     fn account(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = Sonora::global(cx).session.clone();
-        let mut infos: Vec<ProviderInfo> = Vec::new();
+        let mut infos: Vec<&ProviderInfo> = Vec::new();
         let mut offline = None;
-        let sources: Vec<Source> = match self.popovers.shows(ACCOUNT) {
-            true => session.read(cx).sources().collect(),
-            false => Vec::new(),
+        let sources: &[Source] = match self.popovers.shows(ACCOUNT) {
+            true => &self.sources,
+            false => &[],
         };
         for source in sources {
             match source {
                 Source::Account(info) => infos.push(info),
-                Source::Offline { active, .. } => offline = Some(active),
+                Source::Offline { active, .. } => offline = Some(*active),
             }
         }
         let guest = || {
@@ -599,6 +612,7 @@ impl TitleBar {
         };
         let stored: Vec<&ProviderInfo> = infos
             .iter()
+            .copied()
             .filter(|info| info.stored && !info.guest)
             .collect();
         let mut groups: Vec<Vec<&ProviderInfo>> = Vec::new();
@@ -613,10 +627,17 @@ impl TitleBar {
             .filter(|info| info.spare)
             .map(|info| (info.kind, info.slug))
             .collect();
-        let together = (groups.len() > 1).then(|| {
+        let on = self.settings.read(cx).all_services();
+        let together = (on || session.read(cx).offers_sides()).then(|| {
             let settings = self.settings.clone();
-            let on = settings.read(cx).all_services();
+            let names = session.read(cx).side_services();
+            let theme = cx.theme();
+            let note = div()
+                .text_color(theme.muted_foreground)
+                .text_size(theme.text(Text::Small))
+                .child(t!("account-all-services-note", names = names));
             MenuItem::new("account-all-services", t!("account-all-services"))
+                .detail(note)
                 .icon("icons/list-music.svg")
                 .checked(on)
                 .stays_open()
@@ -732,6 +753,7 @@ impl TitleBar {
 
         Self::pane(
             self.account_trigger(window, cx)
+                .on_open(cx.listener(|this, _: &(), _, cx| this.read_sources(cx)))
                 .tooltip("tool-account")
                 .name(t!("tool-account"))
                 .fit()
@@ -991,7 +1013,7 @@ impl TitleBar {
 impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.popovers.shows(ACCOUNT) {
-            self.keep_provider_menus(cx);
+            self.keep_provider_menus();
         }
         panels::animate(window, cx);
         if self.options.floating {
