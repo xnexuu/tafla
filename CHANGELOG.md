@@ -154,6 +154,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Tafla no longer looks for lyrics in an endless loop when the same local file is queued twice in a
   row and lyrics for local files are off.
 - A song with a broken file header plays instead of stopping the music.
+- Apple Music songs that stopped playing after an earlier play work again.
 
 ## [0.55.1] - 2026-12-20
 

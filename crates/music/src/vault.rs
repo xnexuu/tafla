@@ -427,7 +427,36 @@ impl Shelf {
             false if self.vault.caching.load(Ordering::Relaxed) => Place::Cache,
             false => return Recording::through(source),
         };
-        let pending = match self.begin(place, id, variant, Box::new(facts)) {
+        self.record(place, id, variant, Box::new(facts), source)
+    }
+
+    /// Like [`keep`](Self::keep), except that a track already downloaded is written over its
+    /// download rather than into the cache. For a provider whose kept copy can stop playing, so
+    /// the fresh copy is the one found from then on.
+    pub fn replace<S: Source>(
+        &self,
+        id: &str,
+        variant: &str,
+        facts: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+        source: S,
+    ) -> Recording<S> {
+        match self.holds_sealed(id) {
+            true => self.record(Place::Pinned, id, variant, Box::new(facts), source),
+            false => self.keep(id, variant, facts, source),
+        }
+    }
+
+    /// Seals what `source` yields as an entry in `place`, or passes it through when the entry
+    /// cannot be started.
+    fn record<S: Source>(
+        &self,
+        place: Place,
+        id: &str,
+        variant: &str,
+        facts: Describe,
+        source: S,
+    ) -> Recording<S> {
+        let pending = match self.begin(place, id, variant, facts) {
             Ok(pending) => pending,
             Err(error) => {
                 log::debug!("vault: not keeping a {} track: {error:#}", self.provider);
@@ -1442,4 +1471,51 @@ fn abandoned(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
         }
     }
     entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A track that arrives in one piece.
+    struct Whole(Option<Bytes>);
+
+    impl Source for Whole {
+        async fn chunk(&mut self) -> Result<Option<Bytes>> {
+            Ok(self.0.take())
+        }
+    }
+
+    fn whole(bytes: &'static [u8]) -> Whole {
+        Whole(Some(Bytes::from_static(bytes)))
+    }
+
+    async fn drain(mut recording: Recording<Whole>) {
+        while recording.chunk().await.unwrap().is_some() {}
+    }
+
+    #[tokio::test]
+    async fn a_replaced_download_stays_a_download() {
+        let folder = tempfile::tempdir().unwrap();
+        let vault = Arc::new(Vault::new(
+            folder.path().join("cache"),
+            folder.path().join("downloads"),
+            1 << 20,
+        ));
+        vault.unlock(&[7; MASTER]);
+        let shelf = vault.shelf("apple");
+        shelf.want("1", None);
+        drain(shelf.keep("1", "high", || Some(b"old key".to_vec()), whole(b"old"))).await;
+        shelf.unwant("1");
+        assert!(shelf.holds("1"));
+
+        drain(shelf.replace("1", "high", || Some(b"new key".to_vec()), whole(b"fresh"))).await;
+
+        let (facts, mut reader) = shelf.open_pinned("1").unwrap();
+        let mut read = Vec::new();
+        reader.read_to_end(&mut read).unwrap();
+        assert_eq!(facts, b"new key");
+        assert_eq!(read, b"fresh");
+        assert!(!folder.path().join("cache").join("apple").exists());
+    }
 }
