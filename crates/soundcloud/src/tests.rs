@@ -307,6 +307,90 @@ async fn a_live_client_that_is_refused_ends_without_wiping_the_account() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn two_restores_at_once_renew_once() {
+    let bench = Bench::new(-HOUR).await;
+    let provider = bench.provider();
+    let (one, other) = tokio::join!(provider.restore(), provider.restore());
+    assert!(one.unwrap().is_some());
+    assert!(other.unwrap().is_some());
+    assert_eq!(bench.renewals(), 1);
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_calls_refused_at_once_renew_once() {
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    bench.cloud.answering.forget_permits(OPEN);
+    let asked = bench.now(|now| now.asked);
+    let release = async {
+        until(|| bench.now(|now| now.asked) == asked + 2).await;
+        bench.end_token();
+        bench.cloud.answering.add_permits(OPEN);
+    };
+    let (one, other, ()) = tokio::join!(session.api.profile(), session.api.profile(), release);
+    one.unwrap();
+    other.unwrap();
+    assert_eq!(bench.renewals(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_client_takes_the_newer_cookie_over() {
+    let bench = Bench::new(HOUR).await;
+    let provider = bench.provider();
+    let older = live(&provider).await;
+    let newer = live(&provider).await;
+    bench.cloud.answering.forget_permits(OPEN);
+    let asked = bench.now(|now| now.asked);
+    let late = tokio::spawn(async move {
+        older.api.profile().await.unwrap();
+        older
+    });
+    until(|| bench.now(|now| now.asked) == asked + 1).await;
+    bench.write("7", "a-token-from-a-later-renewal", "refresh-later");
+    bench.cloud.answering.add_permits(OPEN);
+    let older = late.await.unwrap();
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-later");
+    assert!(bench.cookie("datadome").starts_with("dome-"));
+
+    bench.now(|now| now.refresh = "refresh-later".to_owned());
+    bench.end_token();
+    let (one, other) = tokio::join!(older.api.profile(), newer.api.profile());
+    one.unwrap();
+    other.unwrap();
+    assert_eq!(bench.renewals(), 1);
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_made_elsewhere_is_read_before_renewing() {
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    let elsewhere = token(HOUR, "elsewhere");
+    bench.now(|now| {
+        now.token = elsewhere.clone();
+        now.refresh = "refresh-elsewhere".to_owned();
+    });
+    bench.write("7", &elsewhere, "refresh-elsewhere");
+    session.api.profile().await.unwrap();
+    assert_eq!(bench.renewals(), 0);
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-elsewhere");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_client_leaves_another_account_alone() {
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    bench.write("8", "a-token-of-another-account", "refresh-other");
+    let before = std::fs::read(bench.file()).unwrap();
+    session.api.profile().await.unwrap();
+    bench.end_token();
+    session.api.profile().await.unwrap();
+    assert_eq!(bench.renewals(), 1);
+    assert_eq!(std::fs::read(bench.file()).unwrap(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn signing_out_during_a_renewal_leaves_nothing_behind() {
     let bench = Bench::new(HOUR).await;
     let provider = bench.provider();
@@ -336,6 +420,29 @@ async fn signing_out_during_a_restore_leaves_nothing_behind() {
     bench.cloud.answering.add_permits(OPEN);
     restore.await.unwrap().ok();
     assert_eq!(bench.files(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_id_read_before_a_sign_out_is_not_kept_after_it() {
+    let bench = Bench::new(HOUR).await;
+    let account = Account::at(bench.root.path(), &bench.address);
+    let since = account.sign_outs();
+    account.forget();
+    let http = reqwest::Client::new();
+    let id = account.client_id(&http, true, since).await.unwrap();
+    assert_eq!(id, CLIENT_ID);
+    assert_eq!(bench.files(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_out_in_another_process_is_not_undone() {
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    std::fs::remove_file(bench.file()).unwrap();
+    session.api.profile().await.unwrap();
+    bench.end_token();
+    session.api.profile().await.unwrap();
+    assert!(!bench.file().exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
