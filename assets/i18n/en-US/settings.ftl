@@ -611,6 +611,25 @@ settings-group-sessions = Sessions
 settings-sessions-button = Show the Sessions button
 settings-sessions-official = Use the official Tafla Sessions server
 settings-sessions-server-hint = wss://sessions.example.com
+settings-group-phone-remote = Phone remote
+settings-phone-remote = Control Tafla from your phone
+settings-phone-remote-detail = Opens a page in your phone's browser with the playing song, volume and queue. It works only on your own network, and only for phones that scanned the code.
+settings-phone-remote-starting = Turning on…
+settings-phone-remote-no-network = No network found. Connect this computer to your Wi-Fi or router, and the code will show here.
+settings-phone-remote-blocked = Tafla could not open a port for the remote. It will keep trying.
+settings-phone-remote-code = QR code that pairs a phone with Tafla
+settings-phone-remote-pair = Pair a phone
+settings-phone-remote-pair-detail = Connect your phone to the same Wi-Fi as this computer and scan the code with the camera. The remote opens in the browser, and the phone stays paired.
+settings-phone-remote-firewall = Windows may ask whether to let Tafla through the firewall. Allow it on private networks, or the phone will not connect.
+settings-phone-remote-connected = { $count ->
+    [0] No phones connected
+    [one] { $count } phone connected
+   *[other] { $count } phones connected
+}
+settings-phone-remote-disconnect = Disconnect all phones
+settings-phone-remote-disconnect-detail = Every phone paired so far will have to scan a new code.
+settings-phone-remote-network = Network for the phone
+settings-phone-remote-network-detail = Pick the one your phone is on. After a change, scan the code again.
 settings-adaptive-menu = Adaptive context menu
 settings-adaptive-menu-detail = Leaves out entries the row already shows, such as the album or the artist
 settings-usage = Anonymous counting

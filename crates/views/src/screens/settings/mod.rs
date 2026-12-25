@@ -43,6 +43,7 @@ mod keybinds;
 mod layout;
 mod lyrics;
 mod now_playing;
+mod phone;
 mod playback;
 mod player_bar;
 mod preview;
@@ -180,6 +181,10 @@ enum Slot {
     SessionsButton,
     SessionsOfficial,
     SessionsServer,
+    PhoneRemote,
+    PhoneRemotePair,
+    PhoneRemotePhones,
+    PhoneRemoteNetwork,
     /// The Discord status drawn as Discord shows it, changed by clicking its parts.
     Discord,
     /// The status's choices the card cannot show, as chips under it.
@@ -449,6 +454,10 @@ impl SettingsView {
         let updates = Sonora::global(cx).updates.clone();
         let usage = Sonora::global(cx).usage.clone();
         cx.observe(&usage, |_, _, cx| cx.notify()).detach();
+        cx.observe(&Sonora::global(cx).phone.clone(), |this, _, cx| {
+            this.remeasure(cx)
+        })
+        .detach();
         accounts::install(cx);
         cx.observe(&updates, |this, _, cx| this.remeasure(cx))
             .detach();
@@ -1462,6 +1471,27 @@ impl SettingsView {
             Slot::SessionsButton => (t!("settings-sessions-button"), SharedString::default()),
             Slot::SessionsOfficial => (t!("settings-sessions-official"), SharedString::default()),
             Slot::SessionsServer => (t!("common-server-address"), SharedString::default()),
+            Slot::PhoneRemote => (
+                t!("settings-phone-remote"),
+                [
+                    t!("settings-group-phone-remote"),
+                    t!("settings-phone-remote-detail"),
+                ]
+                .join(" ")
+                .into(),
+            ),
+            Slot::PhoneRemotePair => (
+                t!("settings-phone-remote-pair"),
+                t!("settings-phone-remote-pair-detail"),
+            ),
+            Slot::PhoneRemotePhones => (
+                t!("settings-phone-remote-disconnect"),
+                t!("settings-phone-remote-disconnect-detail"),
+            ),
+            Slot::PhoneRemoteNetwork => (
+                t!("settings-phone-remote-network"),
+                t!("settings-phone-remote-network-detail"),
+            ),
             Slot::Discord => (
                 t!("settings-discord"),
                 [
@@ -1632,6 +1662,10 @@ impl SettingsView {
             Slot::SessionsButton => self.sessions_button_row(cx),
             Slot::SessionsOfficial => self.sessions_official_row(cx),
             Slot::SessionsServer => self.sessions_server_row(cx),
+            Slot::PhoneRemote => self.phone_remote_row(cx),
+            Slot::PhoneRemotePair => self.phone_remote_pair(cx),
+            Slot::PhoneRemotePhones => self.phone_remote_phones_row(cx),
+            Slot::PhoneRemoteNetwork => self.phone_remote_network_row(cx),
             Slot::Discord => self.discord_card(window, cx),
             Slot::DiscordOptions => self.discord_options(cx),
             Slot::DiscordCoverOfficial => self.discord_cover_official_row(cx),

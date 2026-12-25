@@ -69,6 +69,7 @@ impl SettingsView {
         }
         groups.extend(self.sessions_groups(cx));
         groups.extend(self.connect_groups(cx));
+        groups.push(self.phone_group(cx));
         groups
     }
 

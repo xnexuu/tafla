@@ -617,6 +617,27 @@ settings-group-sessions = Sesje
 settings-sessions-button = Pokazuj przycisk Sesji
 settings-sessions-official = Używaj oficjalnego serwera Tafla Sessions
 settings-sessions-server-hint = wss://sessions.example.com
+settings-group-phone-remote = Pilot w telefonie
+settings-phone-remote = Steruj Taflą z telefonu
+settings-phone-remote-detail = Otwiera w przeglądarce telefonu stronę z odtwarzanym utworem, głośnością i kolejką. Działa tylko w twojej sieci i tylko na telefonach, które zeskanowały kod.
+settings-phone-remote-starting = Włączanie…
+settings-phone-remote-no-network = Nie znaleziono sieci. Połącz ten komputer z Wi-Fi lub routerem, a kod pojawi się tutaj.
+settings-phone-remote-blocked = Tafla nie może otworzyć portu dla pilota. Będzie próbować dalej.
+settings-phone-remote-code = Kod QR, który paruje telefon z Taflą
+settings-phone-remote-pair = Sparuj telefon
+settings-phone-remote-pair-detail = Połącz telefon z tą samą siecią Wi-Fi co komputer i zeskanuj kod aparatem. Pilot otworzy się w przeglądarce, a telefon pozostanie sparowany.
+settings-phone-remote-firewall = Windows może zapytać, czy przepuścić Taflę przez zaporę. Zezwól na to w sieciach prywatnych, inaczej telefon się nie połączy.
+settings-phone-remote-connected = { $count ->
+    [0] Brak połączonych telefonów
+    [one] { $count } połączony telefon
+    [few] { $count } połączone telefony
+    [many] { $count } połączonych telefonów
+   *[other] { $count } połączonego telefonu
+}
+settings-phone-remote-disconnect = Rozłącz wszystkie telefony
+settings-phone-remote-disconnect-detail = Każdy sparowany dotąd telefon będzie musiał zeskanować nowy kod.
+settings-phone-remote-network = Sieć dla telefonu
+settings-phone-remote-network-detail = Wybierz tę, z którą łączy się telefon. Po zmianie zeskanuj kod jeszcze raz.
 settings-adaptive-menu = Adaptacyjne menu kontekstowe
 settings-adaptive-menu-detail = Pomija pozycje, które wiersz już pokazuje, na przykład album lub wykonawcę
 settings-usage = Anonimowe zliczanie
