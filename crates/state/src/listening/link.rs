@@ -52,6 +52,14 @@ impl Link {
     }
 }
 
+#[cfg(test)]
+impl Link {
+    pub fn unplugged() -> (Self, UnboundedReceiver<Request>) {
+        let (requests, outgoing) = mpsc::unbounded_channel();
+        (Self { requests }, outgoing)
+    }
+}
+
 /// This client's clock in milliseconds since the Unix epoch. It is read once and runs on the
 /// monotonic clock from there, so the system clock being set or slewed never moves it under the
 /// offsets measured against the server.

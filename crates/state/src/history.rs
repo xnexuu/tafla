@@ -928,6 +928,13 @@ impl History {
     }
 }
 
+#[cfg(test)]
+impl History {
+    pub(crate) fn loading(&self) -> bool {
+        self.task.is_some()
+    }
+}
+
 pub(crate) fn account_scope(session: &Session) -> Option<String> {
     let SessionState::SignedIn(profile) = session.state() else {
         return None;

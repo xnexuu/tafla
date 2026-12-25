@@ -571,6 +571,7 @@ impl Listening {
                 members,
                 state,
             } => {
+                let state = state.map(Shared::without_sides);
                 let first = self.room.is_none();
                 self.asking = false;
                 self.retries = 0;
@@ -609,6 +610,7 @@ impl Listening {
                 let Some(room) = &self.room else {
                     return;
                 };
+                let state = state.without_sides();
                 if by == room.you {
                     self.echoed = self.echoed.max(seq);
                     self.shared = Some(state);
@@ -1670,7 +1672,7 @@ impl Listening {
             track: queue
                 .current()
                 .and_then(|track| track.id.clone())
-                .filter(|id| !id.is_local()),
+                .filter(wire::travels),
             playing: self.playback.read(cx).wants_playing(),
             upcoming: upcoming_ids(queue),
         }
@@ -1871,6 +1873,38 @@ impl Listening {
     }
 }
 
+#[cfg(test)]
+impl Listening {
+    pub(crate) fn seat(
+        &mut self,
+        provider: &str,
+        cx: &mut Context<Self>,
+    ) -> impl FnMut() -> Vec<String> + use<> {
+        let (link, mut outgoing) = Link::unplugged();
+        self.link = Some(link);
+        self.hear(
+            serde_json::json!({
+                "type": "joined",
+                "code": "ABCD",
+                "provider": provider,
+                "needs": Capability::supported(),
+                "you": "me",
+                "members": [{ "id": "me", "name": "Me", "host": true }],
+            }),
+            cx,
+        );
+        move || {
+            std::iter::from_fn(|| outgoing.try_recv().ok())
+                .map(|request| serde_json::to_string(&request).unwrap())
+                .collect()
+        }
+    }
+
+    pub(crate) fn hear(&mut self, reply: serde_json::Value, cx: &mut Context<Self>) {
+        self.on_reply(serde_json::from_value(reply).unwrap(), cx);
+    }
+}
+
 /// Whether a track means anything to the other members, which a file on this disk does not.
 /// The capabilities of `needs` this app knows. The server only lets this app into a session
 /// whose needs it listed, so a name left out here is one the server passed on from a client
@@ -1891,7 +1925,7 @@ fn asked_for(needs: &[String]) -> Vec<Capability> {
 }
 
 fn shareable(track: &Track) -> bool {
-    track.id.as_ref().is_some_and(|id| !id.is_local())
+    track.id.as_ref().is_some_and(wire::travels)
 }
 
 /// What the session is told of `track`: the fields that let the other members find and show it,

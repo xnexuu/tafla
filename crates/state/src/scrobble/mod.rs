@@ -317,6 +317,25 @@ impl Scrobbling {
             this.rows.iter_mut().for_each(|row| row.hand(true))
         })
         .detach();
+        let services = scrobble::services()
+            .into_iter()
+            .map(|service| {
+                let account = scrobble::load(service.id());
+                (service, account)
+            })
+            .collect();
+        Self::over(playback, session, settings, services, database, io, cx)
+    }
+
+    pub(crate) fn over(
+        playback: Entity<Playback>,
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        services: Vec<(Arc<dyn Service>, Account)>,
+        database: Database,
+        io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.subscribe(&playback, |this, _, event, cx| match event {
             PlaybackEvent::StartedPlayback => this.begin(cx),
             PlaybackEvent::EndedPlayback => this.end(cx),
@@ -339,13 +358,13 @@ impl Scrobbling {
             }
         });
 
-        let rows = scrobble::services()
+        let rows = services
             .into_iter()
-            .map(|service| ScrobbleRow {
+            .map(|(service, account)| ScrobbleRow {
                 lines: None,
                 handed: None,
                 service,
-                account: Account::default(),
+                account,
                 enabled: true,
                 state: ScrobbleState::Off,
                 sent: false,
@@ -384,7 +403,9 @@ impl Scrobbling {
             link: None,
             waiting: None,
         };
-        scrobbling.load();
+        for row in &mut scrobbling.rows {
+            row.start(&scrobbling.wiring);
+        }
         scrobbling.rebuild(cx);
         scrobbling
     }
@@ -504,14 +525,6 @@ impl Scrobbling {
         self.link = None;
         if let Some(waiting) = self.waiting.take() {
             waiting.abort();
-        }
-    }
-
-    /// Reads every service's account from the accounts folder.
-    fn load(&mut self) {
-        for row in &mut self.rows {
-            row.account = scrobble::load(row.id());
-            row.start(&self.wiring);
         }
     }
 
@@ -797,7 +810,11 @@ impl Scrobbling {
         let Some(id) = self.current.as_ref() else {
             return false;
         };
-        let Some(provider) = self.session.read(cx).provider_slug() else {
+        let provider = match id.side() {
+            Some(side) => Some(&*side.slot),
+            None => self.session.read(cx).provider_slug(),
+        };
+        let Some(provider) = provider else {
             return false;
         };
         !id.is_local() && !self.settings.read(cx).scrobbles(provider)
@@ -820,12 +837,17 @@ impl Scrobbling {
     /// to no provider, so none hears of it.
     fn provider(&self, cx: &App) -> Option<(Arc<dyn MusicApi>, String)> {
         let id = self.current.as_ref().filter(|id| !id.is_station())?;
-        let session = self.session.read(cx);
-        let client = match id.is_local() {
-            true => session.local_client(),
-            false => session.client(),
-        }?;
+        let client = self.session.read(cx).client_of(Shelf::of_track(id)?)?;
         Some((client, id.to_string()))
+    }
+}
+
+#[cfg(test)]
+impl Scrobbling {
+    pub(crate) fn hears_out(&mut self, played: Duration, cx: &mut Context<Self>) {
+        self.listened.before += played;
+        self.told = self.told.checked_sub(BEAT).unwrap_or(self.told);
+        self.tick(cx);
     }
 }
 

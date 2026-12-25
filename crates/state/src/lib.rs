@@ -58,6 +58,8 @@ mod search;
 mod session;
 mod settings;
 mod sheets;
+#[cfg(test)]
+mod side_audit;
 mod side_songs;
 #[cfg(test)]
 mod side_witness;

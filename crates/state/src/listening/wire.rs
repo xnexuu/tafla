@@ -4,7 +4,7 @@
 
 use std::ops::Deref;
 
-use music::Track;
+use music::{Track, TrackId};
 use serde::{Deserialize, Serialize};
 
 /// The protocol this client speaks.
@@ -235,10 +235,31 @@ impl Shared {
         self.upcoming
             .iter()
             .enumerate()
-            .filter(|(_, carried)| carried.id.as_ref().is_some_and(|id| !id.is_local()))
+            .filter(|(_, carried)| carried.id.as_ref().is_some_and(travels))
             .map(|(index, carried)| (carried.track.clone(), self.queued.contains(&index)))
             .collect()
     }
+
+    pub fn without_sides(mut self) -> Self {
+        let side = |carried: &Carried| carried.id.as_ref().is_some_and(|id| id.side().is_some());
+        self.track = self.track.filter(|carried| !side(carried));
+        if self.upcoming.iter().any(side) {
+            let kept: Vec<_> = std::mem::take(&mut self.upcoming)
+                .into_iter()
+                .enumerate()
+                .filter(|(_, carried)| !side(carried))
+                .collect();
+            self.queued = (0..kept.len())
+                .filter(|&place| self.queued.contains(&kept[place].0))
+                .collect();
+            self.upcoming = kept.into_iter().map(|(_, carried)| carried).collect();
+        }
+        self
+    }
+}
+
+pub(crate) fn travels(id: &TrackId) -> bool {
+    !id.is_local() && id.side().is_none()
 }
 
 #[cfg(test)]

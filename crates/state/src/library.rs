@@ -445,6 +445,13 @@ pub enum Addition {
 }
 
 impl Addition {
+    fn tracks_mut(&mut self) -> Option<&mut Vec<TrackId>> {
+        match self {
+            Self::Tracks(ids) => Some(ids),
+            Self::Album(_) => None,
+        }
+    }
+
     /// Whether there is nothing to add. An album always counts as something, since its
     /// tracks are not known until it is read.
     pub fn is_empty(&self) -> bool {
@@ -857,6 +864,12 @@ fn distinct(rows: &[TrackId]) -> Vec<TrackId> {
 }
 
 /// The text forms of `ids`, which is how a provider takes a list of tracks.
+fn leave_sides_out(ids: &mut Vec<TrackId>) -> bool {
+    let named = ids.len();
+    ids.retain(|id| id.side().is_none());
+    ids.len() < named
+}
+
 fn texts(ids: &[TrackId]) -> Vec<String> {
     ids.iter().map(TrackId::to_string).collect()
 }
@@ -3012,10 +3025,15 @@ impl Library {
     pub fn create_playlist(
         &mut self,
         name: String,
-        addition: Addition,
+        mut addition: Addition,
         shelf: Shelf,
         cx: &mut Context<Self>,
     ) {
+        if let Some(ids) = addition.tracks_mut()
+            && Self::refuse_sides(ids, cx)
+        {
+            return;
+        }
         self.mutate_playlist(
             PlaylistMutation {
                 action: "create playlist",
@@ -3526,6 +3544,11 @@ impl Library {
         mut addition: Addition,
         cx: &mut Context<Self>,
     ) {
+        if let Some(ids) = addition.tracks_mut()
+            && Self::refuse_sides(ids, cx)
+        {
+            return;
+        }
         // a track whose removal from the playlist still waits on its toast is only taken back
         if let Addition::Tracks(ids) = &mut addition {
             let back = self.take_back_tracks(&playlist_id, ids, cx);
@@ -3608,6 +3631,9 @@ impl Library {
         leaving: Leaving,
         cx: &mut Context<Self>,
     ) {
+        if Self::refuse_sides(&mut vec![track_id.clone()], cx) {
+            return;
+        }
         // a removal from the target that still waits on its toast is taken back, not written
         self.take_back_tracks(&playlist_id, std::slice::from_ref(&track_id), cx);
         // The provider takes out every copy, so an Undo must not touch a track already there.
@@ -3899,9 +3925,10 @@ impl Library {
     pub fn remove_tracks_from_playlist(
         &mut self,
         playlist_id: ItemId,
-        rows: Vec<TrackId>,
+        mut rows: Vec<TrackId>,
         cx: &mut Context<Self>,
     ) -> bool {
+        leave_sides_out(&mut rows);
         if rows.is_empty() {
             return true;
         }
@@ -4250,10 +4277,12 @@ impl Library {
     pub fn reorder_playlist(
         &mut self,
         playlist_id: ItemId,
-        seen: Vec<TrackId>,
-        wanted: Vec<TrackId>,
+        mut seen: Vec<TrackId>,
+        mut wanted: Vec<TrackId>,
         cx: &mut Context<Self>,
     ) {
+        leave_sides_out(&mut seen);
+        leave_sides_out(&mut wanted);
         self.forget_ahead(&playlist_id, cx);
         self.release_held_rows(&playlist_id, cx);
         self.reorders
@@ -4965,6 +4994,15 @@ impl Library {
             .open("toast-sign-in", Target::ProviderSettings);
         Toasts::post(toast, cx);
         true
+    }
+
+    fn refuse_sides(ids: &mut Vec<TrackId>, cx: &mut Context<Self>) -> bool {
+        let refused = leave_sides_out(ids) && ids.is_empty();
+        if refused {
+            log::warn!("library: a playlist takes no song of another service");
+            Toasts::show(Outcome::Failed, "toast-playlist-failed", cx);
+        }
+        refused
     }
 
     fn insert_playlist(&mut self, playlist: Playlist, cx: &mut Context<Self>) {

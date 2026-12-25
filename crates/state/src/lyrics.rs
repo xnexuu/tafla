@@ -89,6 +89,32 @@ impl Lyrics {
         io: Io,
         cx: &mut Context<Self>,
     ) -> Self {
+        let store = Sheets::new(storage::Cache::standard());
+        let moving = store.clone();
+        let mut lyrics = Self::over(
+            (playback, queue),
+            session,
+            settings,
+            providers,
+            store,
+            io,
+            cx,
+        );
+        lyrics._migration = cx
+            .background_executor()
+            .spawn(async move { moving.migrate() });
+        lyrics
+    }
+
+    pub(crate) fn over(
+        (playback, queue): (Entity<Playback>, Entity<Queue>),
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        providers: Vec<Arc<dyn LyricsProvider>>,
+        store: Sheets,
+        io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&playback, |this, _, cx| {
             this.follow(cx);
             this.prefetch(cx);
@@ -157,11 +183,6 @@ impl Lyrics {
         let priority = settings.read(cx).lyrics_provider_priority();
         let worded_first = settings.read(cx).lyrics_word_synced_first();
         let scripts = scripts_of(settings.read(cx));
-        let store = Sheets::new(storage::Cache::standard());
-        let moving = store.clone();
-        let migration = cx
-            .background_executor()
-            .spawn(async move { moving.migrate() });
         Self {
             state: LyricsState::Idle,
             hits: Vec::new(),
@@ -195,7 +216,7 @@ impl Lyrics {
             romanizing: None,
             stamp: 0,
             save: None,
-            _migration: migration,
+            _migration: Task::ready(()),
         }
     }
 
@@ -697,8 +718,8 @@ impl Lyrics {
     /// are enabled now, and the selection is applied when it is shown. Services that replied
     /// empty are asked again while the stored answer holds nothing usable.
     fn key(&self, id: &TrackId, track: &Track, cx: &App) -> String {
-        let key = match self.session.read(cx).track_slug(id) {
-            Some(slug) => format!("{slug}:{id}:lyrics"),
+        let key = match self.session.read(cx).owner_of(id) {
+            Some(owner) => format!("{}:{}:lyrics", owner.provider.slug(), owner.id),
             None => format!("{id}:lyrics"),
         };
         if !id.is_local() {
@@ -715,9 +736,14 @@ impl Lyrics {
         let online = self.online(id, cx);
         let reads_file = self.reads_file(id, cx);
         let settings = self.settings.read(cx);
+        let main = match id.side() {
+            Some(_) => self.session.read(cx).provider_name(),
+            None => None,
+        };
         self.providers
             .iter()
             .filter(|provider| settings.lyrics_provider_enabled(provider.name()))
+            .filter(|provider| Some(provider.name()) != main)
             .filter(|provider| match provider.name() == LOCAL {
                 true => reads_file,
                 false => online,
@@ -743,15 +769,11 @@ impl Lyrics {
     }
 
     fn query(&self, track: &Track, id: &TrackId, cx: &App) -> LyricsQuery {
-        let key = self
-            .session
-            .read(cx)
-            .provider_for(id)
-            .map(|provider| TrackKey {
-                provider: provider.slug(),
-                kind: provider.kind(),
-                id: id.to_string(),
-            });
+        let key = self.session.read(cx).owner_of(id).map(|owner| TrackKey {
+            provider: owner.provider.slug(),
+            kind: owner.provider.kind(),
+            id: owner.id,
+        });
         query_for(track, key)
     }
 
@@ -1177,6 +1199,13 @@ impl Lyrics {
     }
 }
 
+#[cfg(test)]
+impl Lyrics {
+    pub(crate) fn kept_as(&self, id: &TrackId, track: &Track, cx: &App) -> String {
+        self.key(id, track, cx)
+    }
+}
+
 fn keep_displayed_first(hits: &mut Vec<LyricsHit>, displayed: Option<&LyricsHit>) -> bool {
     let Some(index) =
         displayed.and_then(|displayed| hits.iter().position(|hit| same(hit, displayed)))
@@ -1337,7 +1366,13 @@ fn asks(query: &LyricsQuery, track: &Track, provider: Option<&'static str>, id: 
         && query.album.as_deref() == (!track.album.is_empty()).then_some(&*track.album)
         && query.fits_length(track.duration)
         && match (&query.track, provider) {
-            (Some(key), Some(provider)) => key.provider == provider && *id == *key.id,
+            (Some(key), Some(provider)) => {
+                key.provider == provider
+                    && match id.side() {
+                        Some(side) => side.id == key.id,
+                        None => *id == *key.id,
+                    }
+            }
             (None, None) => true,
             _ => false,
         }
@@ -1388,9 +1423,9 @@ fn query_for(track: &Track, key: Option<TrackKey>) -> LyricsQuery {
 mod tests {
     use std::time::Duration;
 
-    use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord, TrackId};
+    use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord, Track, TrackId, TrackKey};
 
-    use super::{keep_displayed_first, worth_asking_ahead};
+    use super::{asks, keep_displayed_first, query_for, worth_asking_ahead};
 
     fn hit(source: &'static str, lyrics: Sheet) -> LyricsHit {
         LyricsHit {
@@ -1426,6 +1461,25 @@ mod tests {
         keep_displayed_first(&mut final_ranking, Some(&displayed));
 
         assert_eq!(final_ranking.first(), Some(&displayed));
+    }
+
+    #[test]
+    fn a_side_song_still_asks_what_it_asked_under_its_own_id() {
+        let track = Track {
+            name: "title".to_owned(),
+            artists: "artist".into(),
+            ..Track::default()
+        };
+        let key = TrackKey {
+            provider: "soundcloud",
+            kind: "soundcloud",
+            id: "123".to_owned(),
+        };
+        let query = query_for(&track, Some(key));
+        let side = |id: &str| asks(&query, &track, Some("soundcloud"), &TrackId::from(id));
+        assert!(side("side:soundcloud:123"));
+        assert!(!side("side:soundcloud:124"));
+        assert!(side("123"));
     }
 
     #[test]
