@@ -672,7 +672,13 @@ impl Origin {
             PinKind::Album => Origin::album(stored()),
             PinKind::Playlist => Origin::playlist(stored()),
             PinKind::Artist => Origin::artist(stored()),
-            PinKind::Song => Origin::radio(&crate::pinned_track(pin)),
+            PinKind::Song => {
+                let id = crate::pinned_track(pin);
+                if id.side().is_some() {
+                    return None;
+                }
+                Origin::radio(&id)
+            }
             PinKind::Liked => Origin::saved(),
             // A station is tuned in rather than fetched, so its origin is one nothing loads, and
             // its address serves only to tell two stations apart
@@ -687,7 +693,12 @@ impl Origin {
 /// What a queue fetch reads: a whole collection, or songs by their ids in the order they go in.
 enum Wanted {
     Collection(Origin),
-    Songs(Vec<TrackId>),
+    Songs(Vec<Dropped>),
+}
+
+enum Dropped<R = TrackId> {
+    Held(Box<Track>),
+    Read(R),
 }
 
 /// A station the queue was started from: the collection its tracks are tagged with, and the
@@ -1834,6 +1845,7 @@ impl Playback {
             .iter()
             .enumerate()
             .filter(|(_, track)| track.playable && self.unreachable_reason(track, cx).is_none())
+            .filter(|(_, track)| !self.side_closed(track, cx))
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         match self.queue.read(cx).shuffle() {
@@ -1945,7 +1957,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) {
         let mut tracks = tracks;
-        self.turn_sides_away(&mut tracks, cx);
+        self.turn_sides_away(&mut tracks, None, cx);
         let count = tracks.len();
         let named = match tracks.as_slice() {
             [only] => Some((only.name.clone(), song_target(only))),
@@ -2095,7 +2107,7 @@ impl Playback {
             return playing.then_some(placement);
         }
         let mut tracks = tracks;
-        self.turn_sides_away(&mut tracks, cx);
+        self.turn_sides_away(&mut tracks, None, cx);
         if tracks.is_empty() {
             return None;
         }
@@ -2291,9 +2303,19 @@ impl Playback {
     /// without an origin, in the order given, and a pinned collection goes in alone. A station
     /// or a folder never joins songs, and neither does a mix of songs and anything else.
     pub fn enqueue_pins(&mut self, pins: &[Pin], gap: Option<usize>, cx: &mut Context<Self>) {
+        self.enqueue_dropped(pins, &[], gap, cx);
+    }
+
+    pub fn enqueue_dropped(
+        &mut self,
+        pins: &[Pin],
+        known: &[Track],
+        gap: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let songs = pins.iter().all(|pin| pin.kind == PinKind::Song);
         let wanted = match pins {
-            _ if songs => Wanted::Songs(pins.iter().map(crate::pinned_track).collect()),
+            _ if songs => Wanted::Songs(self.dropped(pins, known, cx)),
             [pin] if pin.kind != PinKind::Radio => match Origin::of_pin(pin) {
                 Some(origin) => Wanted::Collection(origin),
                 None => return,
@@ -2301,6 +2323,30 @@ impl Playback {
             _ => return,
         };
         self.enqueue_from(wanted, QueuePlacement::Gap(gap.unwrap_or(usize::MAX)), cx);
+    }
+
+    fn dropped(&self, pins: &[Pin], known: &[Track], cx: &mut Context<Self>) -> Vec<Dropped> {
+        let queue = self.queue.read(cx);
+        let mut lost = 0;
+        let songs = pins
+            .iter()
+            .map(crate::pinned_track)
+            .filter_map(|id| {
+                if id.side().is_none() {
+                    return Some(Dropped::Read(id));
+                }
+                let held = known
+                    .iter()
+                    .chain(queue.tracks())
+                    .find(|track| track.id.as_ref() == Some(&id));
+                lost += usize::from(held.is_none());
+                held.cloned().map(Box::new).map(Dropped::Held)
+            })
+            .collect();
+        if lost > 0 {
+            Toasts::post(Toast::new(Outcome::Info, "side-left-out").count(lost), cx);
+        }
+        songs
     }
 
     /// Fetches any collection through the same queue placement path.
@@ -2367,11 +2413,15 @@ impl Playback {
                     origin.load(&*client, &features, skip_ai).await
                 })
             }
-            Wanted::Songs(ids) => {
-                let songs: Vec<_> = ids
-                    .iter()
-                    .filter_map(|id| {
-                        Some((self.client_for(Shelf::of_track(id)?, cx)?, id.to_string()))
+            Wanted::Songs(songs) => {
+                let songs: Vec<_> = songs
+                    .into_iter()
+                    .filter_map(|song| match song {
+                        Dropped::Held(track) => Some(Dropped::Held(track)),
+                        Dropped::Read(id) => {
+                            let client = self.client_for(Shelf::of_track(&id)?, cx)?;
+                            Some(Dropped::Read((client, id.to_string())))
+                        }
                     })
                     .collect();
                 if songs.is_empty() {
@@ -2677,7 +2727,7 @@ impl Playback {
         let picked = tracks.get(index).and_then(|track| track.id.clone());
         let before = tracks.len();
         let mut tracks = tracks;
-        self.turn_sides_away(&mut tracks, cx);
+        self.turn_sides_away(&mut tracks, picked.as_ref(), cx);
         let index = match tracks.len() == before {
             true => index,
             false => match tracks.iter().position(|track| track.id == picked) {
@@ -5925,10 +5975,15 @@ fn seek_target(at: Duration, total: Duration, forward: bool) -> Duration {
 
 /// Reads songs, each through the client of its own shelf, a few at a time and in their order. A
 /// song that cannot be read is left out, and the read fails only when none could be.
-async fn read_songs(songs: Vec<(Arc<dyn MusicApi>, String)>) -> Result<Vec<Track>> {
+async fn read_songs(songs: Vec<Dropped<(Arc<dyn MusicApi>, String)>>) -> Result<Vec<Track>> {
     let reads: Vec<_> = songs
         .into_iter()
-        .map(|(client, id)| async move { client.track(&id).await })
+        .map(|song| async move {
+            match song {
+                Dropped::Held(track) => Ok(*track),
+                Dropped::Read((client, id)) => client.track(&id).await,
+            }
+        })
         .collect();
     let read: Vec<Result<Track>> = stream::iter(reads).buffered(SONG_READS).collect().await;
     let mut tracks = Vec::new();

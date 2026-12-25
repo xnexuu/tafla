@@ -504,6 +504,10 @@ impl Track {
         self.id.as_ref().and_then(TrackId::provider)
     }
 
+    pub fn is_side(&self) -> bool {
+        self.id.as_ref().is_some_and(|id| id.side().is_some())
+    }
+
     pub fn into_side(mut self, slot: &str) -> Self {
         self.id = self.id.map(|id| match id {
             TrackId::Provider(id) => TrackId::Side(Arc::new(SideId {

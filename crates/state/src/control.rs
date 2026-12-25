@@ -361,6 +361,17 @@ impl Control {
             return;
         }
 
+        let named = match &command {
+            PlaylistCommand::Create { tracks, .. }
+            | PlaylistCommand::AddTracks { tracks, .. }
+            | PlaylistCommand::RemoveTracks { tracks, .. } => tracks.as_slice(),
+            _ => &[],
+        };
+        if typed(named).iter().any(|id| id.side().is_some()) {
+            reply.send(Reply::Failed(Failure::Unsupported)).ok();
+            return;
+        }
+
         // The playlist a command names arrives as text from the command line and is read here.
         let (shelf, item) = match &command {
             PlaylistCommand::Create { local, .. } => (
@@ -476,7 +487,7 @@ impl Control {
                 change => {
                     self.library.update(cx, |library, cx| match change {
                         (PlaylistCommand::Create { name, tracks, .. }, _) => library
-                            .create_playlist(name, Addition::Tracks(typed(tracks)), shelf, cx),
+                            .create_playlist(name, Addition::Tracks(typed(&tracks)), shelf, cx),
                         (PlaylistCommand::Rename { name, .. }, Some(id)) => {
                             library.rename_playlist(id, name, cx)
                         }
@@ -484,7 +495,7 @@ impl Control {
                             library.set_playlist_public(id, public, cx)
                         }
                         (PlaylistCommand::AddTracks { tracks, .. }, Some(id)) => {
-                            library.add_tracks_to_playlist(id, Addition::Tracks(typed(tracks)), cx)
+                            library.add_tracks_to_playlist(id, Addition::Tracks(typed(&tracks)), cx)
                         }
                         (PlaylistCommand::Delete { .. }, Some(id)) => {
                             library.delete_playlist(id, cx)
@@ -1036,8 +1047,8 @@ fn play(playback: &mut Playback, command: PlaybackCommand, cx: &mut Context<Play
 }
 
 /// The track ids a command names, read from their text.
-fn typed(ids: Vec<String>) -> Vec<TrackId> {
-    ids.into_iter().map(TrackId::from).collect()
+fn typed(ids: &[String]) -> Vec<TrackId> {
+    ids.iter().map(TrackId::from).collect()
 }
 
 /// A search hit as the command line lists it, or `None` for one with no link to act on, as an

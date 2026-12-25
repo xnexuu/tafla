@@ -19,6 +19,7 @@ pub(super) const COMMAND_GRACE: Duration = Duration::from_secs(5);
 pub(super) const QUIET_PATIENCE: Duration = Duration::from_millis(1500);
 const QUIET_GLANCE: Duration = Duration::from_millis(20);
 const LEAPS: u8 = 2;
+const CLOSED: &str = "side-refused-closed";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideRefusal {
@@ -203,14 +204,46 @@ impl Playback {
         SideRefusal::of(self.steered(cx).as_ref(), self.in_jam(), self.in_company())
     }
 
-    pub(super) fn turn_sides_away(&self, tracks: &mut Vec<Track>, cx: &mut Context<Self>) {
-        let side = |track: &Track| track.id.as_ref().is_some_and(|id| id.side().is_some());
-        if !tracks.iter().any(side) {
+    pub fn side_closed(&self, track: &Track, cx: &App) -> bool {
+        let Some(side) = track.id.as_ref().and_then(TrackId::side) else {
+            return false;
+        };
+        let stored = self.session.read(cx).account(&side.slot);
+        !self.sides.allowed || !matches!(stored, Some((_, true)))
+    }
+
+    pub fn sides_refused(&self, tracks: &[Track], cx: &App) -> Option<&'static str> {
+        if tracks.is_empty() || !tracks.iter().all(Track::is_side) {
+            return None;
+        }
+        match tracks.iter().all(|track| self.side_closed(track, cx)) {
+            true => Some(CLOSED),
+            false => self.side_refusal(cx).map(SideRefusal::key),
+        }
+    }
+
+    pub(super) fn turn_sides_away(
+        &self,
+        tracks: &mut Vec<Track>,
+        picked: Option<&TrackId>,
+        cx: &mut Context<Self>,
+    ) {
+        if !tracks.iter().any(Track::is_side) {
             return;
         }
         if let Some(refusal) = self.side_refusal(cx) {
             Toasts::show(Outcome::Info, refusal.key(), cx);
-            tracks.retain(|track| !side(track));
+            tracks.retain(|track| !track.is_side());
+            return;
+        }
+        let mut told = false;
+        tracks.retain(|track| {
+            let closed = self.side_closed(track, cx);
+            told |= closed && picked.is_none_or(|picked| track.id.as_ref() == Some(picked));
+            !closed
+        });
+        if told {
+            Toasts::show(Outcome::Info, CLOSED, cx);
         }
     }
 

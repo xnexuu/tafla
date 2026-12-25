@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use futures::{SinkExt as _, StreamExt as _};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use logic::transfer::shop::{Fault, Shop, numbered};
-use music::{Features, ItemId, TrackId};
+use music::{Features, ItemId, Track, TrackId, UserProfile};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
@@ -22,10 +22,12 @@ use super::{
     LOOK_AFTER_TROUBLE, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
     covers::Picture, newest,
 };
-use crate::playback::tests::Deck;
+use crate::playback::sides::tests::Cloud;
+use crate::playback::tests::{Deck, Maker};
+use crate::side_witness::MainWitness;
 use crate::{
     Cover, Io, Library, Listening, Network, Origin, PlaybackState, QueuePosition, Reconnected,
-    Session, Shelf, Toasts,
+    Session, Shelf, SideStatus, Toasts,
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -902,6 +904,146 @@ fn the_network_is_read_seldom_until_a_phone_or_the_code_needs_it(cx: &mut TestAp
     room.until("a network that is back is noticed", |phone| {
         phone.status() == PhoneStatus::On
     });
+}
+
+#[gpui::test]
+fn a_song_of_another_service_plays_from_the_phone_and_tells_nothing_of_it(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let witness = Arc::new(MainWitness::default());
+    let session = room.session.clone();
+    let (_, settings) = room.deck.owners();
+    settings.update(room.deck.cx, |settings, cx| {
+        settings.set_all_services(true, cx)
+    });
+    let maker = Maker {
+        named: "side ",
+        voice: None,
+        joins: room.deck.joins.clone(),
+        gains: Default::default(),
+        calls: room.deck.log.clone(),
+        gathers: false,
+        jam: Default::default(),
+    };
+    session.update(room.deck.cx, |session, cx| {
+        session.serve("main", witness.clone(), witness.features());
+        let profile = UserProfile {
+            id: "me".to_owned(),
+            display_name: "Me".to_owned(),
+            avatar: None,
+        };
+        session.sign_in_as(Some(profile), witness.features());
+        session.seat_side(Arc::new(Cloud), SideStatus::Live, Some(Arc::new(maker)), cx);
+    });
+    room.deck.cx.run_until_parked();
+
+    let mut picture = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(64, 64)
+        .write_to(&mut picture, image::ImageFormat::Png)
+        .unwrap();
+    let picture = picture.into_inner();
+    let host = room.runtime.block_on(async {
+        let server = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let host = server.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut asked, _)) = server.accept().await {
+                assert!(asked.read(&mut [0; 4096]).await.unwrap() > 0);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+                    picture.len()
+                );
+                asked.write_all(head.as_bytes()).await.unwrap();
+                asked.write_all(&picture).await.unwrap();
+            }
+        });
+        host
+    });
+    let named = |id: &str, name: &str, cover: Option<String>| Track {
+        id: Some(TrackId::Provider(id.to_owned())),
+        name: name.to_owned(),
+        artists: "Somebody".into(),
+        cover: cover.map(Into::into),
+        duration: Duration::from_secs(180),
+        playable: true,
+        ..Track::default()
+    };
+    let songs = vec![
+        named("first-1", "First", None),
+        named(
+            "987654",
+            "Aside",
+            Some(format!("http://{host}/artwork-42.png")),
+        )
+        .into_side("soundcloud"),
+        named("last-1", "Last", None),
+    ];
+    room.deck
+        .act(|playback, cx| playback.start(songs, 0, None, cx));
+    room.deck.wait(Duration::from_secs(2));
+
+    let (line, mut told) = room.pair();
+    assert_eq!(told[1]["track"]["title"], "First");
+    let aside = told[2]["items"][0].clone();
+    assert_eq!(aside["title"], "Aside");
+    let mut line = room.say(line, json!({"type": "jump", "id": aside["id"]}));
+    let heard = room.run(async move {
+        let mut heard = Vec::new();
+        loop {
+            let message = read(&mut line).await;
+            let covered = message["track"]["cover"].is_string();
+            heard.push(message);
+            if covered {
+                return (line, heard);
+            }
+        }
+    });
+    line = heard.0;
+    told.extend(heard.1);
+    let state = told.last().unwrap().clone();
+    assert_eq!(state["track"]["title"], "Aside");
+    assert_eq!(state["can"]["play"], true);
+    assert_eq!(state["can"]["next"], true);
+    let address = room.ask(|phone, _| phone.server.as_ref().unwrap().address());
+    let target = format!("/cover/{}", state["track"]["cover"].as_str().unwrap());
+    let cover = room.run(async move { fetch(address, &target).await });
+    assert!(cover.starts_with("HTTP/1.1 200 OK\r\n"), "{cover:.80}");
+    assert!(cover.contains("Content-Type: image/png\r\n"));
+
+    for (command, title) in [("next", "Last"), ("previous", "Aside")] {
+        line = room.say(line, json!({"type": command}));
+        let heard = room.run(async move {
+            let mut heard = Vec::new();
+            loop {
+                let message = read(&mut line).await;
+                let there = message["track"]["title"] == title;
+                heard.push(message);
+                if there {
+                    return (line, heard);
+                }
+            }
+        });
+        line = heard.0;
+        told.extend(heard.1);
+    }
+    let playing = room.ask(|phone, cx| {
+        let playback = phone.sources.playback.read(cx);
+        playback.track().and_then(|track| track.id.clone())
+    });
+    assert_eq!(playing, Some("side:soundcloud:987654".into()));
+
+    let host = host.to_string();
+    for message in &told {
+        let text = message.to_string().to_lowercase();
+        for secret in ["soundcloud", "side:", "987654", "artwork-42", &host] {
+            assert!(!text.contains(secret), "{secret} was told in {text}");
+        }
+    }
+    let asked = witness.heard();
+    assert!(
+        asked.iter().all(|call| call.ends_with("-1")),
+        "only the main songs are asked about: {asked:?}"
+    );
 }
 
 #[test]

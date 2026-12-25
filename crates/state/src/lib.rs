@@ -59,6 +59,8 @@ mod session;
 mod settings;
 mod sheets;
 mod side_songs;
+#[cfg(test)]
+mod side_witness;
 mod signal;
 mod smart;
 mod snapshot;
