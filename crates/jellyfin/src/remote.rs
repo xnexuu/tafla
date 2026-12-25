@@ -770,6 +770,7 @@ fn kind(client: &str) -> DeviceKind {
             "jellyfin mpv",
             "feishin",
             "sonora",
+            "tafla",
         ]
         .iter()
         .any(|name| client.contains(name)) =>

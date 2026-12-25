@@ -189,10 +189,10 @@ likers-more = { $first }님, { $second }님 외 팔로우하는 { $others ->
    *[other] { $others }명
 }이 좋아함
 
-mini-player-title = Sonora 미니 플레이어
+mini-player-title = Tafla 미니 플레이어
 mini-player-new = 미니 플레이어 열기
 mini-player-main = 기본 창 표시
 
 # the audio stream, as volume mixers list it
-output-stream-track = Sonora · { $title } - { $artists }
-output-stream-title = Sonora · { $title }
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }

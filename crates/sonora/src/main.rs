@@ -151,7 +151,7 @@ fn main() -> ExitCode {
         #[cfg(target_os = "macos")]
         dock::install_icon();
         if let Err(error) = assets::Assets.load_fonts(cx) {
-            log::error!("sonora: cannot load bundled fonts: {error:#}");
+            log::error!("tafla: cannot load bundled fonts: {error:#}");
         }
 
         let database = storage::Database::standard();

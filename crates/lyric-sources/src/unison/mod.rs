@@ -22,9 +22,9 @@ const LINKED: [(&str, &str); 3] = [
     ("tidal", "tidal"),
 ];
 const AGENT: &str = concat!(
-    "sonora/",
+    "tafla/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/sonorahq/sonora; team@sonorahq.org)"
+    " (https://github.com/xnexuu/tafla)"
 );
 
 /// Unison, the crowdsourced lyrics database of Better Lyrics, which serves the top-voted sheet

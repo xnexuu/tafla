@@ -162,7 +162,7 @@ fn choose(track: &Value, quality: Quality) -> Result<Transcoding> {
         bail!("soundcloud streams nothing for this track here (policy {policy})");
     }
     let protocols: Vec<&str> = listed.iter().map(|(protocol, _, _)| *protocol).collect();
-    bail!("soundcloud streams this track only as {protocols:?}, which sonora cannot open");
+    bail!("soundcloud streams this track only as {protocols:?}, which tafla cannot open");
 }
 
 /// Every transcoding of `track` Sonora can play: a whole track, not a preview, as one media

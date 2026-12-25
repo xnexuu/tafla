@@ -29,7 +29,7 @@ common-server-address = Sunucu adresi
 common-api-key = API anahtarı
 common-not-now = Şimdi değil
 common-not-connected = Bağlı değil
-common-sonora = Sonora
+common-sonora = Tafla
 common-more-count = +{ $count }
 option-variants = { $name } seçenekleri
 table-sorted-ascending = Artan sırada
@@ -134,7 +134,7 @@ downloads-cancel-all = Tüm indirmeleri iptal et
 app-sign-out = Oturumu Kapat
 app-quit = Çık
 app-settings = Ayarlar…
-app-hide = Sonora'yı Gizle
+app-hide = Tafla'yı Gizle
 app-hide-others = Diğerlerini Gizle
 app-show-all = Tümünü Göster
 app-edit = Düzen
@@ -147,7 +147,7 @@ window-maximize = Ekranı kapla
 window-restore = Önceki boyutuna dön
 
 # tray menu
-tray-show = Sonora'yı Göster
+tray-show = Tafla'yı Göster
 tray-play = Çal
 tray-pause = Duraklat
 
@@ -294,4 +294,4 @@ nav-return-top = Başa dön
 
 # power
 wake-reason = Müzik çalıyor
-autostart-reason = Bilgisayarında oturum açtığında Sonora'yı başlat
+autostart-reason = Bilgisayarında oturum açtığında Tafla'yı başlat

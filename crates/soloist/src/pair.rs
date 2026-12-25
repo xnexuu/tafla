@@ -83,11 +83,11 @@ pub async fn pair(
     let own = async {
         let signed = match (port.await, account.as_deref(), signer) {
             (Ok(port), Some(account), Some(signer)) => zeroconf::offer(port, account, signer).await,
-            _ => Err(anyhow::anyhow!("sonora has no spotify sign-in to offer")),
+            _ => Err(anyhow::anyhow!("tafla has no spotify sign-in to offer")),
         };
         match signed {
             Ok(()) => {
-                log::info!("soloist: signed in as the account sonora uses");
+                log::info!("soloist: signed in as the account tafla uses");
                 stored.notified().await;
                 Ended::Stored
             }

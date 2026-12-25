@@ -60,7 +60,7 @@ pub(crate) async fn check(http: reqwest::Client, socket: Url) -> Result<()> {
     }
     let body = answer.text().await.context("cannot read the answer")?;
     if body.trim() != "ok" {
-        bail!("the server does not answer as a Sonora Sessions server");
+        bail!("the server does not answer as a Tafla Sessions server");
     }
     Ok(())
 }

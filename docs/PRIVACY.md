@@ -93,9 +93,9 @@ The phone remote is off by default. While it is on, Tafla serves a page on the l
 
 The connection is not encrypted, so someone who can watch the traffic of the same network could read it. It is best left off on public Wi-Fi. The code holds a random key, which Tafla keeps in its accounts folder and the phone keeps in its browser. "Disconnect all phones" in the settings makes a new key, and the old one stops working.
 
-## Sonora Sessions
+## Tafla Sessions
 
-Sonora Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings.
+Tafla Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings.
 
 While in a session, Tafla sends the server and every other member:
 

@@ -30,7 +30,7 @@ menu-move-to-folder = Переместить в папку
 menu-folder-top = Без папки
 menu-view-details = Подробнее
 menu-copy-link = Копировать ссылку
-menu-copy-link-universal = Sonora
+menu-copy-link-universal = Tafla
 menu-copy-link-universal-hint = Откроется в любом сервисе через sono.rs
 menu-copy-local-path = Путь к файлу
 menu-select-all = Выделить всё
@@ -123,7 +123,7 @@ playlist-create-shelf = Сохранить в
 playlist-edit-title = Редактировать плейлист
 playlist-cover-choose = Выбрать картинку
 playlist-cover-remove = Убрать обложку
-playlist-cover-unopenable = Sonora не может открыть этот файл
+playlist-cover-unopenable = Tafla не может открыть этот файл
 playlist-cover-too-large = Картинка больше 40 МБ
 playlist-cover-not-a-picture = Это не картинка в JPEG, PNG или WebP
 
@@ -155,9 +155,9 @@ confirm-delete-track-files = { $count ->
    *[other] { $count } файла будут безвозвратно удалены с диска. Это действие нельзя отменить.
     }
 confirm-uninstall-widevine-title = Удалить модуль Widevine?
-confirm-uninstall-widevine = Sonora удалит копию, скачанную у Google. Треки Apple Music перестанут играть, пока модуль не будет скачан снова.
+confirm-uninstall-widevine = Tafla удалит копию, скачанную у Google. Треки Apple Music перестанут играть, пока модуль не будет скачан снова.
 confirm-remove-soloist-title = Удалить Soloist?
-confirm-remove-soloist = Sonora удалит программу Soloist, ваш API-ключ и её вход в аккаунт. Spotify вернётся на встроенный плеер.
+confirm-remove-soloist = Tafla удалит программу Soloist, ваш API-ключ и её вход в аккаунт. Spotify вернётся на встроенный плеер.
 confirm-remove-downloads-title = Удалить все загрузки?
 confirm-remove-downloads = Все скачанные треки из всех сервисов будут удалены с этого компьютера. Они снова будут играть по сети, пока вы не скачаете их заново.
 confirm-delete-named = Удалить «{ $name }»? Это действие нельзя отменить.

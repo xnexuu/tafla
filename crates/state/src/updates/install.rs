@@ -82,7 +82,7 @@ impl Install {
             Self::Bundle(_) => unpack_bundle(&download, &self.beside().context("no bundle")?),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             Self::AppImage(_) => stage_image(&download, &self.beside().context("no image")?),
-            Self::Managed => anyhow::bail!("a package manager updates this copy of sonora"),
+            Self::Managed => anyhow::bail!("a package manager updates this copy of tafla"),
         }
     }
 
@@ -97,7 +97,7 @@ impl Install {
             Self::Bundle(bundle) => swap_bundle(prepared, bundle),
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             Self::AppImage(image) => swap_image(prepared, image),
-            Self::Managed => anyhow::bail!("a package manager updates this copy of sonora"),
+            Self::Managed => anyhow::bail!("a package manager updates this copy of tafla"),
         }
     }
 
@@ -129,7 +129,7 @@ impl Install {
             return super::guard::post(home, prepared, version);
         }
         let _ = (prepared, version, home);
-        anyhow::bail!("this copy of sonora cannot restart unseen")
+        anyhow::bail!("this copy of tafla cannot restart unseen")
     }
 
     /// Prepares the downloaded asset and puts it in place at once.

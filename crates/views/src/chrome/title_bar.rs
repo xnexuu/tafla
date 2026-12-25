@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::panic::Location;
+use std::task::Poll;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::Decorations;
@@ -17,8 +18,8 @@ use gpui::{
 use ui::TrafficLightControls;
 use ui::WindowControls;
 use ui::{
-    ActiveTheme as _, Badge, Button, Glass as _, Kbd, Menu, MenuItem, Picker, Popovers, Popup,
-    Room, Slots, Spin, SubmenuState,
+    ActiveTheme as _, Avatar, Badge, Button, Glass as _, Kbd, Menu, MenuItem, Picker, Popovers,
+    Popup, Room, SMALL_INSET, Slots, Spin, SubmenuState, cover_image,
 };
 
 use crate::chrome::capsule::{self, Capsule};
@@ -33,10 +34,15 @@ use input::{OpenSearch, Refresh, ToggleSidebar};
 use music::Identity;
 use router::{Destination, LibraryTab, Navigation, Screen, SettingsPage, navigate, open_settings};
 use state::{
-    AppSettings, Item, ProviderInfo, Session, Shelf, SideTab, Slot, Sonora, Source, Variant,
+    AppSettings, Item, ProviderInfo, Session, SessionState, Shelf, SideTab, Slot, Sonora, Source,
+    Variant,
 };
 
 const ACCOUNT: &str = "account";
+const ACCOUNT_ICON: &str = "icons/circle-user-round.svg";
+const ACCOUNT_GLYPH: Pixels = px(16.);
+const PANE_BORDER: Pixels = px(1.);
+const PORTRAIT_RING: Pixels = px(3.);
 const SPOTIFY_ACCOUNT: &str = "https://www.spotify.com/account/overview/";
 const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
 /// The rule between the current screen's controls and the account and sidebar segment.
@@ -544,7 +550,33 @@ impl TitleBar {
         }
     }
 
-    fn account(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn account_trigger(&self, window: &mut Window, cx: &mut App) -> Picker {
+        let metrics = cx.theme().metrics;
+        let side = metrics.title_control - PANE_BORDER * 2.;
+        let size = ui::snapped(side - PORTRAIT_RING * 2., window);
+        let session = Sonora::global(cx).session.read(cx);
+        let url = portrait(session.state(), session.guest()).map(SharedString::new);
+        let loaded =
+            url.filter(|url| matches!(cover_image(url, size, window, cx), Poll::Ready(Some(_))));
+        let Some(url) = loaded else {
+            return Picker::icon(ACCOUNT, &self.popovers, ACCOUNT_ICON);
+        };
+        let width = ACCOUNT_GLYPH + SMALL_INSET * 2.;
+        let height = metrics.control_small;
+        let button = Button::new(SharedString::from(format!("{ACCOUNT}-picker")))
+            .absolute()
+            .left((width - side) / 2.)
+            .top((height - side) / 2.)
+            .size(side)
+            .px_0()
+            .rounded(crate::chrome::softened(side / 2., cx))
+            .leading(Avatar::new(Some(url)).size(size));
+        Picker::face(ACCOUNT, &self.popovers, button)
+            .w(width)
+            .h(height)
+    }
+
+    fn account(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = Sonora::global(cx).session.clone();
         let mut infos: Vec<ProviderInfo> = Vec::new();
         let mut offline = None;
@@ -668,7 +700,7 @@ impl TitleBar {
             });
 
         Self::pane(
-            Picker::icon(ACCOUNT, &self.popovers, "icons/circle-user-round.svg")
+            self.account_trigger(window, cx)
                 .tooltip("tool-account")
                 .name(t!("tool-account"))
                 .fit()
@@ -806,7 +838,7 @@ impl TitleBar {
             false => Vec::new(),
         };
         let menu = self.menu(window, cx);
-        let account = self.account(cx).into_any_element();
+        let account = self.account(window, cx).into_any_element();
         let height = ui::snapped(capsule::band(cx), window);
         let Controls {
             leading,
@@ -1075,7 +1107,9 @@ impl Render for TitleBar {
                         // The end slot stands right beside the account button, past the rule after
                         // the current screen's controls, so it stays put as they come and go.
                         .when(navigation, |this| {
-                            this.child(end).children(extra).child(self.account(cx))
+                            this.child(end)
+                                .children(extra)
+                                .child(self.account(window, cx))
                         })
                         .when_some(sidebar_right, |this, open| {
                             this.child(self.lyrics_toggle(open, cx))
@@ -1151,6 +1185,16 @@ fn traffic_lights_inset(settings: &AppSettings, height: Pixels, zoom: f32) -> Op
     #[cfg(not(target_os = "macos"))]
     let _ = (settings, height, zoom);
     None
+}
+
+fn portrait(state: &SessionState, guest: bool) -> Option<&str> {
+    let SessionState::SignedIn(profile) = state else {
+        return None;
+    };
+    profile
+        .avatar
+        .as_deref()
+        .filter(|url| !guest && !url.is_empty())
 }
 
 /// Whether the title bar shows the dev badge. A debug build shows it unless `SONORA_DEV_BADGE=0`
@@ -1365,7 +1409,27 @@ impl Element for Centred {
 
 #[cfg(test)]
 mod tests {
+    use music::UserProfile;
+
     use super::*;
+
+    #[test]
+    fn the_account_button_wears_only_the_active_accounts_picture() {
+        let signed_in = |avatar: Option<&str>| {
+            SessionState::SignedIn(UserProfile {
+                avatar: avatar.map(str::to_owned),
+                ..UserProfile::default()
+            })
+        };
+
+        assert_eq!(portrait(&signed_in(Some("first")), false), Some("first"));
+        assert_eq!(portrait(&signed_in(Some("second")), false), Some("second"));
+        assert_eq!(portrait(&signed_in(Some("")), false), None);
+        assert_eq!(portrait(&signed_in(None), false), None);
+        assert_eq!(portrait(&signed_in(Some("guest")), true), None);
+        assert_eq!(portrait(&SessionState::Restoring, false), None);
+        assert_eq!(portrait(&SessionState::SignedOut, false), None);
+    }
 
     #[test]
     fn a_narrow_bar_folds_to_make_room() {

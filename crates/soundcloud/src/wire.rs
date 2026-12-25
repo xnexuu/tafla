@@ -72,7 +72,9 @@ pub(crate) fn profile(me: &Value) -> UserProfile {
     UserProfile {
         id,
         display_name: name,
-        avatar: text(me, "avatar_url").map(str::to_owned),
+        avatar: text(me, "avatar_url")
+            .filter(|url| !url.contains(NO_AVATAR))
+            .map(str::to_owned),
     }
 }
 
@@ -690,4 +692,25 @@ fn same_name(left: &str, right: &str) -> bool {
     };
     let (left, right) = (plain(left), plain(right));
     !left.is_empty() && left == right
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_default_picture_is_no_picture_for_the_signed_in_account() {
+        let own = |url: &str| profile(&json!({ "avatar_url": url })).avatar;
+
+        assert_eq!(
+            own("https://a1.sndcdn.com/images/default_avatar_large.png"),
+            None
+        );
+        assert_eq!(
+            own("https://i1.sndcdn.com/avatars-1-large.jpg").as_deref(),
+            Some("https://i1.sndcdn.com/avatars-1-large.jpg")
+        );
+    }
 }

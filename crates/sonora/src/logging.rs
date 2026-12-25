@@ -7,14 +7,17 @@ use env_logger::{Env, Logger, Target};
 use log::{Level, Log, Metadata, Record};
 
 const CONSOLE: &str = "warn,symphonia=error,lofty=error,discord_rich_presence=error";
-const DISK: &str = "warn,symphonia=error,lofty=error,discord_rich_presence=error,sonora=debug,sonora::memory=info,ui=debug,music=debug,sound=debug,engine=debug,spotify=debug,soloist=debug,deezer=debug,youtube=debug,tidal=debug,subsonic=debug,plex=debug,jellyfin=debug,apple=debug,soundcloud=debug,artwork=debug,local=debug,scrobble=debug,lyrics=debug,lyric_sources=debug,ytmusic=debug,state::ahead=debug,state::potoken=debug,state::lyrics=debug,state::listening=debug,state::playback=debug,state::ai_filter=info,logic::lyrics=debug,webview=debug,gpui::window=info,gpui::window::a11y=warn";
+const DISK: &str = "warn,symphonia=error,lofty=error,discord_rich_presence=error,tafla=debug,tafla::memory=info,ui=debug,music=debug,sound=debug,engine=debug,spotify=debug,soloist=debug,deezer=debug,youtube=debug,tidal=debug,subsonic=debug,plex=debug,jellyfin=debug,apple=debug,soundcloud=debug,artwork=debug,local=debug,scrobble=debug,lyrics=debug,lyric_sources=debug,ytmusic=debug,state::ahead=debug,state::potoken=debug,state::lyrics=debug,state::listening=debug,state::playback=debug,state::ai_filter=info,logic::lyrics=debug,webview=debug,gpui::window=info,gpui::window::a11y=warn";
 const FILTER: &str = "SONORA_LOG";
-const PREVIOUS: &str = "sonora.log.1";
+const PREVIOUS: &str = "tafla.log.1";
+const RENAMED: [(&str, &str); 2] = [("sonora.log", "tafla.log"), ("sonora.log.1", PREVIOUS)];
+const LEFTOVER: &str = "sonora.copy.log";
 const LIMIT: u64 = 16 * 1024 * 1024;
 /// How many runs the log keeps, counting the one that is starting.
 const SESSIONS: usize = 5;
 /// The first line of every run, which is how a later start finds where each run began.
-const STARTED: &str = "logging: sonora";
+const STARTED: &str = "logging: tafla";
+const EARLIER_STARTED: &str = "logging: sonora";
 
 /// Logs to stderr only, for a process that is not the app, such as the Widevine host.
 pub fn console() {
@@ -163,7 +166,9 @@ impl Log for Fan {
 
 fn open() -> Option<Capped> {
     let path = state::log_file()?;
-    fs::create_dir_all(path.parent()?).ok()?;
+    let folder = path.parent()?;
+    fs::create_dir_all(folder).ok()?;
+    adopt(folder);
     trim(&path);
 
     let outgrown = fs::metadata(&path).is_ok_and(|file| file.len() > LIMIT);
@@ -180,17 +185,34 @@ fn open() -> Option<Capped> {
     })
 }
 
+/// Gives the logs an earlier version left under their old names the current ones, or drops them
+/// where the current file already exists.
+fn adopt(folder: &Path) {
+    for (old, new) in RENAMED {
+        let (old, new) = (folder.join(old), folder.join(new));
+        if new.exists() || fs::rename(&old, &new).is_err() {
+            let _ = fs::remove_file(&old);
+        }
+    }
+    let _ = fs::remove_file(folder.join(LEFTOVER));
+}
+
 /// Cuts the log down to its last `SESSIONS - 1` runs, so the run that is starting makes
 /// `SESSIONS`. Once the log holds that many, everything in `PREVIOUS` is older, so it goes too.
 fn trim(path: &Path) {
     let Ok(text) = fs::read_to_string(path) else {
         return;
     };
-    let marker = format!("] {STARTED} ");
-    let starts: Vec<usize> = text
-        .match_indices(&marker)
-        .map(|(at, _)| text[..at].rfind('\n').map_or(0, |line| line + 1))
+    let mut starts: Vec<usize> = [STARTED, EARLIER_STARTED]
+        .iter()
+        .flat_map(|started| {
+            let marker = format!("] {started} ");
+            text.match_indices(&marker)
+                .map(|(at, _)| text[..at].rfind('\n').map_or(0, |line| line + 1))
+                .collect::<Vec<_>>()
+        })
         .collect();
+    starts.sort_unstable();
     let Some(&keep) = starts
         .len()
         .checked_sub(SESSIONS - 1)
@@ -230,5 +252,21 @@ mod tests {
         assert!(carries("tokio_tungstenite", Level::Debug));
         assert!(!carries("tungstenite::protocol", Level::Warn));
         assert!(!carries("state::phone", Level::Trace));
+    }
+
+    #[test]
+    fn old_log_names_are_moved_or_removed() {
+        let folder = tempfile::tempdir().expect("cannot make a folder");
+        let at = |name: &str| folder.path().join(name);
+        fs::write(at("sonora.log"), "old run").expect("cannot write");
+        fs::write(at("sonora.log.1"), "older run").expect("cannot write");
+        fs::write(at("tafla.log.1"), "kept").expect("cannot write");
+
+        adopt(folder.path());
+
+        assert_eq!(fs::read_to_string(at("tafla.log")).unwrap(), "old run");
+        assert_eq!(fs::read_to_string(at("tafla.log.1")).unwrap(), "kept");
+        assert!(!at("sonora.log").exists());
+        assert!(!at("sonora.log.1").exists());
     }
 }

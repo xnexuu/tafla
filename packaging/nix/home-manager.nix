@@ -5,7 +5,7 @@
   ...
 }:
 let
-  cfg = config.programs.sonora;
+  cfg = config.programs.tafla;
   settings = import ./settings.nix {
     inherit pkgs lib;
     package = cfg.package;
@@ -20,7 +20,7 @@ in
     home.packages = [ settings.package ];
     warnings = settings.warnings;
 
-    home.activation.sonoraSettings = lib.mkIf (cfg.settings != { }) (
+    home.activation.taflaSettings = lib.mkIf (cfg.settings != { }) (
       lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         $DRY_RUN_CMD ${settings.merge}
       ''
