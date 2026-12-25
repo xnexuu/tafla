@@ -317,6 +317,7 @@ impl Tray {
 /// row is only enabled when there is one.
 fn open(cx: &mut App) {
     let playing = Sonora::global(cx).playback.read(cx).shown_track(cx);
+    let playing = playing.filter(|track| !track.is_side());
     let Some(id) = playing.and_then(|track| track.id) else {
         return;
     };
@@ -397,7 +398,7 @@ fn shown(artwork: Option<Arc<Art>>, cx: &App) -> Shown {
         }
         None => t!("player-nothing-playing").to_string(),
     };
-    let song = track.is_some_and(|track| track.id.is_some());
+    let song = track.is_some_and(|track| track.id.is_some() && !track.is_side());
     let shuffle_on = Sonora::global(cx).queue.read(cx).shuffle();
     let repeat_on = playback.repeat() != Repeat::Off;
     Shown {
