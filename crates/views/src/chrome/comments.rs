@@ -484,7 +484,7 @@ impl Render for Comments {
                 liked_by(
                     "comments-likers",
                     thread.likers(),
-                    Shelf::of_track(track),
+                    Shelf::of_track(track)?,
                     theme.sidebar,
                     cx,
                 )
@@ -814,7 +814,7 @@ impl CommentList {
         let sonora = Sonora::global(cx);
         let thread = sonora.comments.read(cx);
         // a commenter's page opens where the provider keeps one for every account
-        let pages = thread.track().map(Shelf::of_track).filter(|shelf| {
+        let pages = thread.track().and_then(Shelf::of_track).filter(|shelf| {
             let session = sonora.session.read(cx);
             session.features_of(*shelf).has::<AccountPages>()
         });

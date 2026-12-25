@@ -11,8 +11,8 @@ use music::features::{
 };
 use music::universal::Lookup;
 use music::{
-    Album, Contributor, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, SavedArtist,
-    SongRef, Station, Track, TrackId,
+    Album, Contributor, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, Route,
+    SavedArtist, SongRef, Station, Track, TrackId,
 };
 use router::{Destination, navigate};
 use state::{
@@ -429,10 +429,10 @@ impl ItemMenu {
 
     pub(crate) fn playlists_for(&self, track: &Track, cx: &App) -> Option<Menu> {
         let id = track.id.clone()?;
-        let shelf = match id.is_local() {
-            true => Shelf::Local,
-            false if id.plays_locally() => return None,
-            false => Shelf::Streaming,
+        let shelf = match id.route() {
+            Route::Main => Shelf::Streaming,
+            Route::Local if id.is_local() => Shelf::Local,
+            Route::Local | Route::Side(_) => return None,
         };
         Some(self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), cx))
     }
@@ -461,15 +461,16 @@ impl ItemMenu {
         let imported = !held.is_empty() && held.iter().all(TrackId::is_local);
         let ids: Vec<TrackId> = match imported {
             true => held,
-            false => held.into_iter().filter(|id| !id.plays_locally()).collect(),
+            false => held.into_iter().filter(TrackId::of_main).collect(),
         };
         let shelf = match imported {
             true => Shelf::Local,
             false => Shelf::Streaming,
         };
-        let link = track.id.as_ref().filter(|_| !many).map(Shelved::track);
+        let shared = track.id.as_ref().is_none_or(|id| id.side().is_none());
+        let link = track.id.as_ref().filter(|_| !many).and_then(Shelved::track);
         let apple = apple_music_item(MediaKind::Track, link.as_ref(), cx);
-        let copy = (!many).then(|| self.track_link_item(track, link, cx));
+        let copy = (!many && shared).then(|| self.track_link_item(track, link, cx));
         let queued: Vec<Track> = tracks
             .iter()
             .filter(|track| track.playable)
@@ -1970,7 +1971,7 @@ fn saved_track(id: &TrackId, cx: &App) -> Option<Track> {
     Sonora::global(cx)
         .library
         .read(cx)
-        .state(Shelf::of_track(id))
+        .state(Shelf::of_track(id)?)
         .tracks()
         .iter()
         .find(|track| track.id.as_ref() == Some(id))

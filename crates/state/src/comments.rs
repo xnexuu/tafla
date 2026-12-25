@@ -599,14 +599,13 @@ impl Comments {
 
     /// Reads the first page of the song's comments.
     fn load(&mut self, track: TrackId, cx: &mut Context<Self>) {
-        let shelf = Shelf::of_track(&track);
         let session = self.session.read(cx);
-        let client = match self.supports(&track, cx) {
-            true => session
+        let shelf = Shelf::of_track(&track).filter(|_| self.supports(&track, cx));
+        let client = shelf.and_then(|shelf| {
+            session
                 .client_of(shelf)
-                .zip(session.features_of(shelf).get::<dyn features::Comments>()),
-            false => None,
-        };
+                .zip(session.features_of(shelf).get::<dyn features::Comments>())
+        });
         // the provider reads whose track it is off the track as it listed it
         let listed = self.song(cx);
         let (Some((client, comments)), Some(listed)) = (client, listed) else {
@@ -863,20 +862,21 @@ impl Comments {
         let track = self.track.as_ref()?;
         self.session
             .read(cx)
-            .features_of(Shelf::of_track(track))
+            .features_of(Shelf::of_track(track)?)
             .get::<T>()
     }
 
     /// Whether the song `track` can carry comments: its provider keeps them, and it is no
-    /// local file or station.
+    /// local file, station or song of another service.
     pub fn supports(&self, track: &TrackId, cx: &App) -> bool {
         !track.is_local()
             && !track.is_station()
-            && self
-                .session
-                .read(cx)
-                .features_of(Shelf::of_track(track))
-                .has::<dyn features::Comments>()
+            && Shelf::of_track(track).is_some_and(|shelf| {
+                self.session
+                    .read(cx)
+                    .features_of(shelf)
+                    .has::<dyn features::Comments>()
+            })
     }
 
     fn forget(&mut self) {

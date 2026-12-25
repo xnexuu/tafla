@@ -827,7 +827,7 @@ impl Search {
         let stations = self.stations.read(cx).stations();
         let stations: Vec<&RadioStation> = stations.iter().map(|listed| &listed.station).collect();
         let kept = |id: &TrackId| {
-            (!local_only || Shelf::of_track(id) == Shelf::Local) && held.track_in_library(id)
+            (!local_only || Shelf::of_track(id) == Some(Shelf::Local)) && held.track_in_library(id)
         };
         rank_kept(
             SearchRows {

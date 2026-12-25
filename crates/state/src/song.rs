@@ -268,7 +268,9 @@ impl SongDetail {
         }
         self.clear();
         self.id = Some(id.clone());
-        let Some(catalog) = self.session.read(cx).catalog(Shelf::of_track(id)) else {
+        let Some(catalog) =
+            Shelf::of_track(id).and_then(|shelf| self.session.read(cx).catalog(shelf))
+        else {
             Self::page_changed(cx);
             return;
         };
@@ -295,7 +297,9 @@ impl SongDetail {
     /// Fetches the song page. A `fresh` load drops the cached page first, so the provider is
     /// asked again.
     fn load(&mut self, id: TrackId, fresh: bool, cx: &mut Context<Self>) {
-        let Some(catalog) = self.session.read(cx).catalog(Shelf::of_track(&id)) else {
+        let Some(catalog) =
+            Shelf::of_track(&id).and_then(|shelf| self.session.read(cx).catalog(shelf))
+        else {
             Self::page_changed(cx);
             return;
         };
@@ -352,7 +356,9 @@ impl SongDetail {
         let Some(track) = self.track().and_then(Track::provider_id).map(str::to_owned) else {
             return;
         };
-        let Some(client) = self.session.read(cx).client_of(Shelf::of_track(&id)) else {
+        let Some(client) =
+            Shelf::of_track(&id).and_then(|shelf| self.session.read(cx).client_of(shelf))
+        else {
             return;
         };
         let read = self.io.spawn(async move {
@@ -400,7 +406,10 @@ impl SongDetail {
         let Some(id) = self.id.clone() else {
             return;
         };
-        let features = self.session.read(cx).features_of(Shelf::of_track(&id));
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return;
+        };
+        let features = self.session.read(cx).features_of(shelf);
         let Some(radio) = features.get::<dyn Radio>() else {
             return;
         };
@@ -440,7 +449,10 @@ impl SongDetail {
         let (Some(id), Some(track)) = (self.id.clone(), self.track().cloned()) else {
             return;
         };
-        let features = self.session.read(cx).features_of(Shelf::of_track(&id));
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return;
+        };
+        let features = self.session.read(cx).features_of(shelf);
         let Some(comments) = features.get::<dyn Comments>() else {
             return;
         };
@@ -494,7 +506,10 @@ impl SongDetail {
         let (Some(id), Some(track)) = (self.id.clone(), self.track().cloned()) else {
             return;
         };
-        let features = self.session.read(cx).features_of(Shelf::of_track(&id));
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return;
+        };
+        let features = self.session.read(cx).features_of(shelf);
         let (Some(waveforms), Some(listed)) = (features.get::<dyn Waveforms>(), id.provider())
         else {
             return;

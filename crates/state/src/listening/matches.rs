@@ -371,12 +371,12 @@ fn listed(shared: &Shared) -> impl Iterator<Item = (Carried, bool)> + '_ {
         .map(|(index, carried)| (carried.clone(), shared.queued.contains(&index)))
 }
 
-/// The foreign track `carried` names, or `None` for a track of this provider, a file or a
-/// station.
+/// The foreign track `carried` names, or `None` for a track of this provider, a file, a station
+/// or a song of another signed-in service.
 fn foreign(carried: &Carried, session: &str, here: &str) -> Option<Foreign> {
     let provider = carried.from(session);
     let id = carried.id.clone()?;
-    (provider != here && !id.plays_locally()).then(|| Foreign {
+    (provider != here && id.of_main()).then(|| Foreign {
         provider: provider.to_owned(),
         id,
     })

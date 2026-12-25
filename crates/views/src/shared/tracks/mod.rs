@@ -857,7 +857,8 @@ impl TrackSource {
         let library = self.is_liked.as_ref()?;
         let id = track.id.clone()?;
         // on a saved shelf every listed track is a favorite, so the heart would say nothing
-        if self.shelved && !self.catalog(Shelf::of_track(&id), cx) {
+        let shelf = Shelf::of_track(&id)?;
+        if self.shelved && !self.catalog(shelf, cx) {
             return None;
         }
         let theme = *cx.theme();
@@ -1022,15 +1023,19 @@ impl TableSource for TrackSource {
             if self.sieve.repeated && !self.repeats.contains(&sieve::song(track)) {
                 return false;
             }
-            let shelf = track.id.as_ref().map_or(Shelf::Streaming, Shelf::of_track);
-            if (self.sieve.downloaded || self.downloads_only(shelf, cx))
+            let shelf = track
+                .id
+                .as_ref()
+                .map_or(Some(Shelf::Streaming), Shelf::of_track);
+            if (self.sieve.downloaded || self.downloads_only(shelf.unwrap_or(Shelf::Streaming), cx))
                 && !track
                     .provider_id()
                     .is_some_and(|id| state::downloaded(id, cx))
             {
                 return false;
             }
-            if self.reach.active() && (track.id.is_none() || !self.reach.keeps_shelf(shelf)) {
+            let reached = shelf.is_some_and(|shelf| self.reach.keeps_shelf(shelf));
+            if self.reach.active() && (track.id.is_none() || !reached) {
                 return false;
             }
             hits(track, query)
@@ -1219,16 +1224,21 @@ impl TableSource for TrackSource {
             TrackField::LikedAt => TextCell::new(&cell, format::stamp(self.liked_at(track, cx)))
                 .text_color(detail)
                 .into_any_element(),
-            TrackField::AddedBy => match track.meta.added_by.clone() {
-                Some(added) => {
-                    let shelf = track.id.as_ref().map_or(Shelf::Streaming, Shelf::of_track);
-                    let profile = crate::shared::cells::account(added.id.clone(), shelf, cx);
-                    AdderCell::new(&cell, added, profile)
-                        .text_color(detail)
-                        .into_any_element()
+            TrackField::AddedBy => {
+                let shelf = track
+                    .id
+                    .as_ref()
+                    .map_or(Some(Shelf::Streaming), Shelf::of_track);
+                match track.meta.added_by.clone().zip(shelf) {
+                    Some((added, shelf)) => {
+                        let profile = crate::shared::cells::account(added.id.clone(), shelf, cx);
+                        AdderCell::new(&cell, added, profile)
+                            .text_color(detail)
+                            .into_any_element()
+                    }
+                    None => cell.frame().into_any_element(),
                 }
-                None => cell.frame().into_any_element(),
-            },
+            }
             TrackField::PlayedAt => TextCell::new(&cell, format::relative_stamp(track.added_at))
                 .text_color(detail)
                 .into_any_element(),

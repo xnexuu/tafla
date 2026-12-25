@@ -58,7 +58,7 @@ impl CommentsPreview {
         Some(Self {
             comments: comments.to_vec(),
             total: None,
-            shelf: Shelf::of_track(detail.id()?),
+            shelf: Shelf::of_track(detail.id()?)?,
             on_open: None,
             on_moment: None,
         })

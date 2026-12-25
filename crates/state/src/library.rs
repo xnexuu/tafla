@@ -76,11 +76,13 @@ impl Shelf {
         }
     }
 
-    /// The shelf a track belongs to. A station counts as streaming, though no shelf keeps one.
-    pub fn of_track(id: &TrackId) -> Self {
-        match id.is_local() {
-            true => Self::Local,
-            false => Self::Streaming,
+    /// The shelf a track belongs to, or `None` for a song of another service. A station counts as
+    /// streaming, though no shelf keeps one.
+    pub fn of_track(id: &TrackId) -> Option<Self> {
+        match id {
+            TrackId::Local(_) => Some(Self::Local),
+            TrackId::Provider(_) | TrackId::Station(_) => Some(Self::Streaming),
+            TrackId::Side(_) => None,
         }
     }
 
@@ -537,10 +539,10 @@ enum Subject {
 }
 
 impl Subject {
-    fn shelf(&self) -> Shelf {
+    fn shelf(&self) -> Option<Shelf> {
         match self {
             Self::Track(id) => Shelf::of_track(id),
-            Self::Item(id) => Shelf::of(id),
+            Self::Item(id) => Some(Shelf::of(id)),
         }
     }
 }
@@ -911,6 +913,10 @@ impl Library {
             finish_save(completion, false);
             return;
         };
+        let Some(shelf) = S::shelf(&id) else {
+            finish_save(completion, false);
+            return;
+        };
         // a second click while the toast holds the removal back takes it back
         let key: Subject = id.clone().into();
         if self.release(S::FAMILY, &key, false) {
@@ -918,11 +924,11 @@ impl Library {
             finish_save(completion, true);
             return;
         }
-        if S::requests(self).contains_key(&id) || self.refuse_guest(S::shelf(&id), cx) {
+        if S::requests(self).contains_key(&id) || self.refuse_guest(shelf, cx) {
             finish_save(completion, false);
             return;
         }
-        let Some(client) = self.session.read(cx).client_of(S::shelf(&id)) else {
+        let Some(client) = self.session.read(cx).client_of(shelf) else {
             finish_save(completion, false);
             return;
         };
@@ -1108,7 +1114,10 @@ impl Library {
             return;
         };
         if let Some(gone) = gone {
-            let shelf = gone.id().map_or(Shelf::Streaming, |id| id.shelf());
+            let shelf = gone
+                .id()
+                .and_then(|id| id.shelf())
+                .unwrap_or(Shelf::Streaming);
             let epoch = self.epochs[shelf.slot()];
             sweep.gone.push(Removed { gone, epoch });
         }
@@ -1185,7 +1194,11 @@ impl Library {
             let Some(id) = gone.id() else {
                 continue;
             };
-            if self.release(gone.family(), &id, false) || self.epochs[id.shelf().slot()] != epoch {
+            if self.release(gone.family(), &id, false)
+                || id
+                    .shelf()
+                    .is_none_or(|shelf| self.epochs[shelf.slot()] != epoch)
+            {
                 continue;
             }
             match gone {
@@ -1220,7 +1233,7 @@ trait Savable: Clone + Send + Sized + 'static {
     type Id: Clone + Eq + Hash + std::fmt::Display + Send + Into<Subject> + 'static;
 
     fn id(&self) -> Option<&Self::Id>;
-    fn shelf(id: &Self::Id) -> Shelf;
+    fn shelf(id: &Self::Id) -> Option<Shelf>;
     fn title(&self) -> &str;
     /// What an Undo needs to favorite this again.
     fn gone(self) -> Gone;
@@ -1257,7 +1270,7 @@ impl Savable for Track {
         self.id.as_ref()
     }
 
-    fn shelf(id: &TrackId) -> Shelf {
+    fn shelf(id: &TrackId) -> Option<Shelf> {
         Shelf::of_track(id)
     }
 
@@ -1287,7 +1300,10 @@ impl Savable for Track {
 
     /// Forgets the change once no load can miss it.
     fn answered(library: &mut Library, id: &TrackId) {
-        let held = library.held_mut(Shelf::of_track(id));
+        let Some(shelf) = Shelf::of_track(id) else {
+            return;
+        };
+        let held = library.held_mut(shelf);
         if !held.reading_favorites() {
             held.edits.retain(|(edited, _)| edited != id);
         }
@@ -1302,7 +1318,9 @@ impl Savable for Track {
         let Some(id) = track.id.clone() else {
             return;
         };
-        let shelf = Shelf::of_track(&id);
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return;
+        };
         if !library.session.read(cx).shape_of(shelf).editable() {
             return;
         }
@@ -1325,8 +1343,8 @@ impl Savable for Track {
 impl Savable for Album {
     type Id = ItemId;
 
-    fn shelf(id: &ItemId) -> Shelf {
-        Shelf::of(id)
+    fn shelf(id: &ItemId) -> Option<Shelf> {
+        Some(Shelf::of(id))
     }
 
     const TROUBLE: &'static str = "saved album";
@@ -1388,8 +1406,8 @@ impl Savable for Album {
 impl Savable for SavedArtist {
     type Id = ItemId;
 
-    fn shelf(id: &ItemId) -> Shelf {
-        Shelf::of(id)
+    fn shelf(id: &ItemId) -> Option<Shelf> {
+        Some(Shelf::of(id))
     }
 
     const TROUBLE: &'static str = "favorite artist";
@@ -2523,7 +2541,7 @@ impl Library {
     /// The day the favorite track `id` was made, as [`Library::liked_at`] gives it for an album
     /// or an artist.
     pub fn track_liked_at(&self, id: &TrackId) -> Option<i64> {
-        let held = self.held(Shelf::of_track(id));
+        let held = self.held(Shelf::of_track(id)?);
         if !held.shape.is_catalog() {
             return None;
         }
@@ -2659,7 +2677,7 @@ impl Library {
     }
 
     fn track_favorites(&self, id: &TrackId) -> Option<Favorites<'_>> {
-        self.held(Shelf::of_track(id)).favorites()
+        self.held(Shelf::of_track(id)?).favorites()
     }
 
     /// Whether a favorite change of the track is out with the provider. A removal its toast
@@ -2712,6 +2730,9 @@ impl Library {
             let Some(id) = track.id.clone() else {
                 continue;
             };
+            let Some(shelf) = Shelf::of_track(&id) else {
+                continue;
+            };
             // favoriting a track whose removal its toast still holds back takes the removal back
             let key = Subject::Track(id.clone());
             if saved && self.release(Family::SavedTracks, &key, false) {
@@ -2727,7 +2748,7 @@ impl Library {
             let previous = self
                 .track_favorites(&id)
                 .and_then(|held| held.tracks.find(&id).cloned());
-            changes[Shelf::of_track(&id).slot()].push((track, previous));
+            changes[shelf.slot()].push((track, previous));
         }
         if !taken_back.is_empty() {
             self.withdraw(Family::SavedTracks, &taken_back, cx);
@@ -2782,8 +2803,8 @@ impl Library {
 
     /// Whether the track `id` is in the shelf's own library.
     pub fn track_in_library(&self, id: &TrackId) -> bool {
-        self.held(Shelf::of_track(id))
-            .ready()
+        Shelf::of_track(id)
+            .and_then(|shelf| self.held(shelf).ready())
             .is_some_and(|ready| ready.tracks.holds(id))
     }
 
@@ -2803,7 +2824,7 @@ impl Library {
         let arrival = track
             .id
             .as_ref()
-            .and_then(|id| self.held(Shelf::of_track(id)).arrival)
+            .and_then(|id| self.held(Shelf::of_track(id)?).arrival)
             .unwrap_or(Arrival::NewestFirst);
         track.stamp_added();
         self.set_in_library(MediaKind::Track, present, gone, cx, move |this, shelf| {
@@ -2863,7 +2884,9 @@ impl Library {
         if self.pending_library.contains_key(&id) {
             return;
         }
-        let shelf = id.shelf();
+        let Some(shelf) = id.shelf() else {
+            return;
+        };
         if self.refuse_guest(shelf, cx) {
             return;
         }
@@ -5037,8 +5060,11 @@ impl Library {
         let Some(id) = track.id.clone() else {
             return;
         };
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return;
+        };
         let asked = self.pending.contains_key(&id);
-        let held = self.held_mut(Shelf::of_track(&id));
+        let held = self.held_mut(shelf);
         let arrival = held.arrival.unwrap_or(Arrival::OldestFirst);
         held.edits.retain(|(edited, _)| *edited != id);
         if asked || held.reading_favorites() {

@@ -22,7 +22,7 @@ use music::vault::Vault;
 use music::{
     Analyzer, Ask, Contributor, Features, ItemId, Meter, MusicApi, PlaybackConfig,
     PlaybackEvent as BackendEvent, PlaybackEvents, PlaybackFactory, Player, Quality, RadioSeed,
-    Spectrum, Track, TrackId, TrackSignal, Transcode, Transition, Tuning, Unplayable,
+    Route, Spectrum, Track, TrackId, TrackSignal, Transcode, Transition, Tuning, Unplayable,
 };
 use ui::{Pin, PinKind};
 
@@ -505,7 +505,8 @@ impl Origin {
         Self::of(Whence::Artist, id)
     }
 
-    /// The radio `seed` starts. A station seeds none, and comes back with an empty id.
+    /// The radio `seed` starts. A station and a song of another service seed none, and come back
+    /// with an empty id.
     pub fn radio(seed: &TrackId) -> Self {
         Self::of(Whence::Radio, ItemId::of_track(seed).unwrap_or_default())
     }
@@ -1459,11 +1460,13 @@ impl Playback {
         self.load_after(track, Start::Pick, cx);
     }
 
-    /// The engine a track id belongs to: local files have their own.
+    /// The engine a track id belongs to: local files have their own, and a song of another service
+    /// has none.
     fn engine_for(&self, id: &TrackId) -> Option<&dyn Player> {
-        match id.plays_locally() {
-            true => self.local_engine.as_deref(),
-            false => self.engine.as_deref(),
+        match id.route() {
+            Route::Main => self.engine.as_deref(),
+            Route::Local => self.local_engine.as_deref(),
+            Route::Side(_) => None,
         }
     }
 
@@ -1517,19 +1520,20 @@ impl Playback {
         cx.notify();
     }
 
-    /// Pauses the engine the new track does not belong to, so the two never sound at once. A
+    /// Pauses every engine the new track does not belong to, so no two sound at once. A
     /// station that played there is stopped, or its broadcast would keep downloading.
     fn silence_other(&self, id: &TrackId) {
-        let other = match id.plays_locally() {
-            true => self.engine.as_deref(),
-            false => self.local_engine.as_deref(),
+        let (main, local) = (self.engine.as_deref(), self.local_engine.as_deref());
+        let others = match id.route() {
+            Route::Main => [None, local],
+            Route::Local => [main, None],
+            Route::Side(_) => [main, local],
         };
-        let Some(engine) = other else {
-            return;
-        };
-        match self.listen_mode().holds_place() {
-            true => engine.pause(),
-            false => engine.stop(),
+        for engine in others.into_iter().flatten() {
+            match self.listen_mode().holds_place() {
+                true => engine.pause(),
+                false => engine.stop(),
+            }
         }
     }
 
@@ -1555,7 +1559,12 @@ impl Playback {
         // A gapless join only ever happens inside one engine. Lining a track up in the engine
         // the current track does not play through would join it to whatever that engine last
         // held, and the load that follows would resume that track instead of this one.
-        let segue = segue && id.plays_locally() == self.local_active();
+        let playing = self
+            .track
+            .as_ref()
+            .and_then(|track| track.id.as_ref())
+            .map_or(Route::Main, TrackId::route);
+        let segue = segue && id.route() == playing;
         if self
             .preloaded
             .as_ref()
@@ -1609,8 +1618,7 @@ impl Playback {
             true => at,
             false => Duration::ZERO,
         };
-        let is_local = id.plays_locally();
-        if !is_local {
+        if id.of_main() {
             match self.refused {
                 Some(Refusal::Keys) => return self.refuse(cx),
                 Some(Refusal::SignIn) => return self.gate(cx),
@@ -1816,7 +1824,10 @@ impl Playback {
         }
 
         let origin = Origin::radio(&id).named(seed.name.clone());
-        if self.client_for(Shelf::of_track(&id), cx).is_none() {
+        if Shelf::of_track(&id)
+            .and_then(|shelf| self.client_for(shelf, cx))
+            .is_none()
+        {
             return;
         }
 
@@ -1840,7 +1851,9 @@ impl Playback {
     fn open_radio(&mut self, tuned_in: TunedIn, cx: &mut Context<Self>) {
         let id = tuned_in.id.clone();
         // A provider that seeds no station plays the track on its own.
-        let Some(radio) = self.features(Shelf::of_track(&id), cx).get::<dyn Radio>() else {
+        let Some(radio) =
+            Shelf::of_track(&id).and_then(|shelf| self.features(shelf, cx).get::<dyn Radio>())
+        else {
             return;
         };
         let tuned_in = Rc::new(tuned_in);
@@ -2084,8 +2097,8 @@ impl Playback {
     }
 
     /// Adds tracks to the end of the queue of the other device that has playback, and says
-    /// whether all of them went. `None` while no other device is steered. Local files have no
-    /// place there, so they stay behind with a toast saying so.
+    /// whether all of them went. `None` while no other device is steered. Local files and songs of
+    /// another service have no place there, so they stay behind with a toast saying so.
     fn queue_elsewhere(&self, tracks: &[Track], cx: &mut Context<Self>) -> Option<bool> {
         let (devices, steered) = self.steering(cx)?;
         let mut kept = false;
@@ -2272,7 +2285,7 @@ impl Playback {
     /// keep a queue going, so the radio paths leave it alone rather than asking and getting
     /// nothing back.
     fn stations(&self, id: &TrackId, cx: &Context<Self>) -> bool {
-        self.features(Shelf::of_track(id), cx).has::<dyn Radio>()
+        Shelf::of_track(id).is_some_and(|shelf| self.features(shelf, cx).has::<dyn Radio>())
     }
 
     /// What the provider of `shelf` can do.
@@ -2318,7 +2331,7 @@ impl Playback {
                 let songs: Vec<_> = ids
                     .iter()
                     .filter_map(|id| {
-                        Some((self.client_for(Shelf::of_track(id), cx)?, id.to_string()))
+                        Some((self.client_for(Shelf::of_track(id)?, cx)?, id.to_string()))
                     })
                     .collect();
                 if songs.is_empty() {
@@ -3003,12 +3016,15 @@ impl Playback {
         if self.seeded.as_ref() == Some(&id) {
             return;
         }
-        let Some(radio) = self.features(Shelf::of_track(&id), cx).get::<dyn Radio>() else {
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return self.forget_similar(cx);
+        };
+        let Some(radio) = self.features(shelf, cx).get::<dyn Radio>() else {
             return self.forget_similar(cx);
         };
 
         let queued = self.queue.read(cx).ids();
-        let marks = self.ai_marks(Shelf::of_track(&id), cx);
+        let marks = self.ai_marks(shelf, cx);
         self.seeded = Some(id.clone());
         let title = seed.name.clone();
         let origin = Origin::radio(&id).named(seed.name);
@@ -3234,13 +3250,16 @@ impl Playback {
         let Some(id) = seed.id.clone() else {
             return self.next(cx);
         };
-        let Some(radio) = self.features(Shelf::of_track(&id), cx).get::<dyn Radio>() else {
+        let Some(shelf) = Shelf::of_track(&id) else {
+            return self.next(cx);
+        };
+        let Some(radio) = self.features(shelf, cx).get::<dyn Radio>() else {
             return self.next(cx);
         };
 
         let origin = Origin::radio(&id).named(seed.name.clone());
         let heard = self.queue.read(cx).ids();
-        let marks = self.ai_marks(Shelf::of_track(&id), cx);
+        let marks = self.ai_marks(shelf, cx);
         self.sought = None;
         self.fetch = Some(Io::global(cx).load(
             async move {
@@ -4658,12 +4677,13 @@ impl Playback {
         self.retune(false, cx);
     }
 
-    /// Whether the current track plays through the local engine.
+    /// Whether the current track plays outside the signed-in provider's engine: a file, a station
+    /// or a song of another service.
     pub fn local_active(&self) -> bool {
         self.track
             .as_ref()
             .and_then(|track| track.id.as_ref())
-            .is_some_and(TrackId::plays_locally)
+            .is_some_and(|id| !id.of_main())
     }
 
     /// Hands the changed settings to the running engines. One that cannot take them is rebuilt.
@@ -4713,7 +4733,7 @@ impl Playback {
     /// and lifts a refusal the old one ran into. The track carries over where it stands. What the
     /// old engine said of its sound is dropped, since Soloist reports nothing to replace it.
     pub(crate) fn switch_engine(&mut self, cx: &mut Context<Self>) {
-        self.signals.retain(|(id, _)| id.plays_locally());
+        self.signals.retain(|(id, _)| !id.of_main());
         self.refused = None;
         self.failures = 0;
         self.restart_engine(cx);
@@ -5339,7 +5359,7 @@ impl Playback {
         self.task = None;
         self.engine = None;
         self.outage = Outage::default();
-        self.signals.retain(|(id, _)| id.plays_locally());
+        self.signals.retain(|(id, _)| !id.of_main());
         self.on_air.forget_covers();
 
         if !self.local_active() {
@@ -5551,7 +5571,7 @@ impl Playback {
     }
 
     fn is_spotify_song(&self, id: &TrackId, cx: &App) -> bool {
-        !id.plays_locally() && self.spotify_in_use(cx)
+        id.of_main() && self.spotify_in_use(cx)
     }
 
     fn spotify_in_use(&self, cx: &App) -> bool {
@@ -6162,6 +6182,38 @@ pub(crate) mod tests {
             self.hear(|id| BackendEvent::Ended { id });
             self.wait(Duration::from_secs(2));
         }
+    }
+
+    #[gpui::test]
+    fn a_song_of_another_service_ends_the_line_told_to_the_engine(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["a", "b", "c"], cx);
+        let queue = deck.queue();
+        let line = |queue: &Entity<Queue>, cx: &mut TestAppContext| {
+            cx.read_entity(queue, |queue, _| {
+                let told: Vec<_> = queue.connect_upcoming().map(|track| track.id).collect();
+                (lined_up(queue), told)
+            })
+        };
+        assert_eq!(line(&queue, deck.cx).0, 2);
+
+        let side = Track {
+            id: Some(TrackId::from("123")),
+            playable: true,
+            ..Track::default()
+        }
+        .into_side("soundcloud");
+        deck.calls();
+        deck.act(|playback, cx| {
+            playback.queue.update(cx, |queue, cx| {
+                queue.insert([side.clone()], None, QueuePlacement::Next, cx)
+            });
+        });
+        let (count, told) = line(&queue, deck.cx);
+        assert_eq!((count, told), (0, vec!["b".to_owned(), "c".to_owned()]));
+
+        deck.act(|playback, cx| playback.play(&side, cx));
+        deck.wait(Duration::from_secs(1));
+        assert!(!deck.calls().iter().any(|call| call.contains("123")));
     }
 
     #[gpui::test]

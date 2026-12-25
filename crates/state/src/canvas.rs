@@ -40,11 +40,12 @@ impl TrackCanvas {
         if known || asked {
             return;
         }
-        let canvases = self
-            .session
-            .read(cx)
-            .features_of(Shelf::of_track(track))
-            .get::<dyn Canvases>();
+        let canvases = Shelf::of_track(track).and_then(|shelf| {
+            self.session
+                .read(cx)
+                .features_of(shelf)
+                .get::<dyn Canvases>()
+        });
         let (Some(canvases), Some(id)) = (canvases, track.provider().map(str::to_owned)) else {
             return;
         };

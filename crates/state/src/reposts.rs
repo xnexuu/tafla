@@ -71,7 +71,7 @@ impl Reposts {
         }
         self.session
             .read(cx)
-            .features_of(Shelf::of_track(track))
+            .features_of(Shelf::of_track(track)?)
             .get::<dyn Reposting>()
     }
 

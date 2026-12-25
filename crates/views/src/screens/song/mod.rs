@@ -263,7 +263,7 @@ impl SongView {
         let view = self.me.clone();
         let view_cover = cover.clone().map(|cover| {
             let view = self.me.clone();
-            let owner = track.id.as_ref().map(Shelved::track);
+            let owner = track.id.as_ref().and_then(Shelved::track);
             let title = SharedString::from(track.name.clone());
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 view.update(cx, |this, cx| {
@@ -543,7 +543,7 @@ impl SongView {
     fn radio_button(&self, track: &Track, cx: &Context<Self>) -> Option<Button> {
         let id = track.id.as_ref().filter(|_| track.playable)?;
         let session = Sonora::global(cx).session.read(cx);
-        if !session.features_of(Shelf::of_track(id)).has::<dyn Radio>() {
+        if !session.features_of(Shelf::of_track(id)?).has::<dyn Radio>() {
             return None;
         }
         let playback = self.playback.clone();
@@ -562,7 +562,7 @@ impl SongView {
     /// Who of the people the listener follows liked the song, the line that follows the
     /// hero's buttons, or stands under the hero where they leave it too little room.
     fn likers(&self, track: &Track, cx: &Context<Self>) -> Option<AnyElement> {
-        let shelf = Shelf::of_track(track.id.as_ref()?);
+        let shelf = Shelf::of_track(track.id.as_ref()?)?;
         let likers = self.detail.read(cx).likers();
         liked_by("song-likers", likers, shelf, cx.theme().background, cx)
     }
@@ -874,7 +874,8 @@ impl SongView {
     /// Opening the same song again is the retry.
     fn failure(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let id = self.detail.read(cx).id()?.to_owned();
-        let reason = match trouble::unreachable(Shelf::of_track(&id), cx) {
+        let unreachable = Shelf::of_track(&id).is_some_and(|shelf| trouble::unreachable(shelf, cx));
+        let reason = match unreachable {
             true => None,
             false => Some(self.detail.read(cx).error()?.to_owned()),
         };
@@ -900,7 +901,7 @@ impl SongView {
 impl Render for SongView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.detail.read(cx).track().map(|track| {
-            let owner = track.id.as_ref().map(Shelved::track);
+            let owner = track.id.as_ref().and_then(Shelved::track);
             (owner, self.cover(track, cx))
         });
         let (owner, cover) = shown.unwrap_or_default();

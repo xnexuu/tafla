@@ -86,12 +86,6 @@ impl TrackId {
         }
     }
 
-    /// Whether it plays through the engine of local files rather than the provider's: a file on
-    /// disk or a station. Neither can be handed to another device.
-    pub fn plays_locally(&self) -> bool {
-        !matches!(self, Self::Provider(_))
-    }
-
     pub fn side(&self) -> Option<&SideId> {
         match self {
             Self::Side(side) => Some(side),

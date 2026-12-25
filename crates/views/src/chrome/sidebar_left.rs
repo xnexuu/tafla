@@ -868,7 +868,8 @@ impl SidebarLeft {
         let shelf = Shelf::of(&playlist);
         target.kind == PinKind::Playlist
             && dragged.pins().iter().all(|song| {
-                song.kind == PinKind::Song && Shelf::of_track(&state::pinned_track(song)) == shelf
+                song.kind == PinKind::Song
+                    && Shelf::of_track(&state::pinned_track(song)) == Some(shelf)
             })
             && self.library.read(cx).is_editable(&playlist)
     }

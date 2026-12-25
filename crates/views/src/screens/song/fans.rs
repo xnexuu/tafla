@@ -49,7 +49,7 @@ impl FansBoard {
         }
         Some(Self {
             key: SharedString::from(format!("song-fans-{id}")).into(),
-            shelf: Shelf::of_track(id),
+            shelf: Shelf::of_track(id)?,
             fans,
         })
     }

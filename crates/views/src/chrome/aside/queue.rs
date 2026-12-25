@@ -371,7 +371,7 @@ impl QueuePanel {
             .into_iter()
             .chain(queue.upcoming())
             .filter_map(|track| track.id.clone())
-            .filter(|id| !id.plays_locally())
+            .filter(TrackId::of_main)
     }
 
     /// The upcoming occurrence ids in the order the queue lists them.

@@ -534,7 +534,7 @@ impl StatisticsView {
 
 fn on_shelf(shelf: Shelf, id: &TrackId) -> bool {
     match shelf {
-        Shelf::Streaming => !id.plays_locally(),
+        Shelf::Streaming => id.of_main(),
         Shelf::Local => id.is_local(),
     }
 }

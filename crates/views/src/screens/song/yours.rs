@@ -36,10 +36,9 @@ impl Yours {
         let library = Sonora::global(cx).library.read(cx);
         let liked = library.track_saved_at(id);
         let downloaded = id.provider().is_some_and(|id| state::downloaded(id, cx));
-        let playlists: Vec<InlineLink> = library
-            .state(Shelf::of_track(id))
-            .playlists()
-            .iter()
+        let playlists: Vec<InlineLink> = Shelf::of_track(id)
+            .into_iter()
+            .flat_map(|shelf| library.state(shelf).playlists())
             .filter(|playlist| library.holds(&playlist.id, id) == Some(true))
             .map(|playlist| InlineLink::new(playlist.name.clone(), Some(playlist.id.text().into())))
             .collect();

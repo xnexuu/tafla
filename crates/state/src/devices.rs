@@ -1909,8 +1909,9 @@ impl Devices {
         if current.as_ref() != Some(&id) {
             return None;
         }
-        // a file or a station plays only here, so it is never published to the other devices
-        let local = id.plays_locally();
+        // a file, a station or a song of another service plays only here, so it is never published
+        // to the other devices
+        let local = !id.of_main();
         let playing = playback.wants_playing();
         if playing && !self.claimed {
             self.claimed = true;

@@ -162,14 +162,17 @@ pub(crate) fn track_details<V: 'static>(
 
 /// The page the title of `track` opens: the song's own where its provider's songs stand on their
 /// own or the song came out on no album, and its album otherwise. `None` for a song with neither,
-/// such as a radio station's.
+/// such as a radio station's or another service's.
 pub(crate) fn title_page(track: &music::Track, cx: &App) -> Option<Destination> {
-    let id = track.id.as_ref().filter(|id| !id.is_station());
-    let alone = id.is_some_and(|id| {
+    let id = track
+        .id
+        .as_ref()
+        .filter(|id| !id.is_station() && Shelf::of_track(id).is_some());
+    let alone = id.and_then(Shelf::of_track).is_some_and(|shelf| {
         Sonora::global(cx)
             .session
             .read(cx)
-            .features_of(Shelf::of_track(id))
+            .features_of(shelf)
             .has::<TrackOpensDetails>()
     });
     match (&track.album_id, id) {

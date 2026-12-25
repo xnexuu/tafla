@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use music::connect::{QueuedTrack, Shuffle};
-use music::{ArtistRef, ItemId, ReleaseDate, Track, TrackId, TrackMeta};
+use music::{ArtistRef, ItemId, ReleaseDate, Route, Track, TrackId, TrackMeta};
 use serde::{Deserialize, Serialize};
 
 mod sections;
@@ -343,7 +343,10 @@ fn record<'a, O: Clone + PartialEq + 'a>(
 
 /// Whether `track` plays without the account: a file on this disk or a radio station.
 fn local(track: &Track) -> bool {
-    track.id.as_ref().is_some_and(TrackId::plays_locally)
+    track
+        .id
+        .as_ref()
+        .is_some_and(|id| id.route() == Route::Local)
 }
 
 fn sift<T>(
@@ -1695,7 +1698,9 @@ fn joins_manual<'a, O: 'a>(upcoming: impl Iterator<Item = &'a Entry<O>>, at: usi
 
 /// Whether a report to other devices carries `entry`, which it does for a provider song.
 fn reported<O>(entry: &Entry<O>) -> bool {
-    entry.id().is_some_and(|id| !id.is_local())
+    entry
+        .id()
+        .is_some_and(|id| !id.is_local() && id.side().is_none())
 }
 
 /// Where the last `shown` reported songs of `past` begin, the part of the history a report
@@ -1749,8 +1754,8 @@ fn queue_uid() -> String {
     format!("sonora-{:016x}", fastrand::u64(..))
 }
 
-/// Excludes local files and stations from the provider's queue report while retaining
-/// occurrence identities.
+/// Excludes local files, stations and songs of another service from the provider's queue report
+/// while retaining occurrence identities.
 fn connect_entry<O>(entry: &Entry<O>) -> Option<QueuedTrack> {
     let id = entry.id()?.provider()?;
     Some(QueuedTrack {
@@ -2255,6 +2260,30 @@ mod tests {
         assert_eq!(upcoming.len(), 1);
         assert_eq!(source.len(), 1);
         assert!(past.iter().chain(&source).all(local));
+    }
+
+    #[test]
+    fn a_song_of_another_service_is_never_reported() {
+        let side = track("side:soundcloud:123");
+        let ids = |queued: Vec<super::QueuedTrack>| -> Vec<String> {
+            queued.into_iter().map(|track| track.id).collect()
+        };
+        let mut order = super::Order::<()>::new(false);
+        order.start(
+            vec![track("a"), side.clone(), track("b"), side.clone()],
+            0,
+            None,
+        );
+        assert_eq!(ids(order.connect_upcoming().collect()), ["b"]);
+
+        order.start(vec![track("a"), side.clone(), track("b")], 1, None);
+        assert!(order.connect_current().is_none());
+        assert_eq!(ids(order.connect_previous().collect()), ["a"]);
+
+        order.start(vec![track("a"), side.clone(), track("b")], 2, None);
+        assert_eq!(ids(order.connect_previous().collect()), ["a"]);
+        assert!(!super::reported(&entry("side:soundcloud:123")));
+        assert!(!local(&side));
     }
 
     #[test]
