@@ -30,6 +30,8 @@ pub(crate) const TOKEN: &str = "oauth_token";
 /// window's cookie store hands it over, and pasting `oauth_token` alone gives a day-long session.
 pub(crate) const REFRESH: &str = "oauth_refresh_token";
 
+const SIGN_IN: [&str; 2] = [TOKEN, REFRESH];
+
 /// The anti-bot cookie DataDome sets on `.soundcloud.com`. Writes without a fresh one are
 /// answered with a captcha.
 pub(crate) const DATADOME: &str = "datadome";
@@ -157,7 +159,7 @@ impl Credentials {
 
     /// Takes in every cookie an answer sets, in `Set-Cookie` or in the header DataDome renews its
     /// own through: a new value replaces the old one, and a cookie set empty or already expired
-    /// is dropped. Answers whether anything changed.
+    /// is dropped, except the two that sign the listener in. Answers whether anything changed.
     pub fn absorb(&mut self, headers: &reqwest::header::HeaderMap) -> bool {
         let mut changed = false;
         let set = headers
@@ -169,7 +171,11 @@ impl Credentials {
             let Some((name, value, gone)) = set_cookie(line) else {
                 continue;
             };
-            if gone || value.is_empty() {
+            let signs_in = SIGN_IN.contains(&name);
+            let gone = gone || value.is_empty() || (name == TOKEN && !token_like(value));
+            if gone && signs_in {
+                log::debug!("soundcloud: an answer tried to clear the sign-in");
+            } else if gone {
                 changed |= self.cookies.remove(name).is_some();
             } else if self.cookies.get(name).map(String::as_str) != Some(value) {
                 self.cookies.insert(name.to_owned(), value.to_owned());
@@ -227,6 +233,22 @@ struct KeptClient {
 }
 
 impl Account {
+    #[cfg(test)]
+    pub fn at(folder: &Path, address: &str) -> Arc<Self> {
+        let folder = OnceLock::from(folder.to_owned());
+        Arc::new(Self {
+            folder,
+            sites: Sites {
+                site: format!("{address}/"),
+                assets: format!("{address}/assets/"),
+                api: address.to_owned(),
+                refresh: [format!("{address}/renew"), format!("{address}/renew-v2")],
+            },
+            write: |path, contents| Ok(std::fs::write(path, contents)?),
+            sign_outs: Mutex::new(0),
+        })
+    }
+
     pub fn standard() -> Arc<Self> {
         ACCOUNT.clone()
     }
@@ -261,7 +283,7 @@ impl Account {
     /// connected, `since` being the [`sign_outs`](Self::sign_outs) it took then.
     pub fn store(&self, credentials: &Credentials, since: u64) -> Result<()> {
         let sign_outs = self.held();
-        if *sign_outs != since {
+        if *sign_outs != since || credentials.token().is_none() {
             return Ok(());
         }
         let bytes = serde_json::to_vec_pretty(credentials)
@@ -399,7 +421,9 @@ fn set_cookie(line: &str) -> Option<(&str, &str, bool)> {
     let (name, value) = parts.next()?.trim().split_once('=')?;
     let gone = parts.any(|attribute| {
         let attribute = attribute.trim().to_ascii_lowercase();
-        attribute == "max-age=0" || attribute.starts_with("max-age=-")
+        attribute == "max-age=0"
+            || attribute.starts_with("max-age=-")
+            || (attribute.starts_with("expires=") && attribute.contains("1970"))
     });
     Some((name.trim(), value.trim().trim_matches('"'), gone))
 }

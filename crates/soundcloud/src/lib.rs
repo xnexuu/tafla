@@ -11,6 +11,8 @@ mod license;
 mod links;
 mod playback;
 mod segments;
+#[cfg(test)]
+mod tests;
 mod transcoding;
 mod waveform;
 mod wire;
