@@ -271,6 +271,42 @@ async fn a_call_dropped_during_a_renewal_still_keeps_its_cookie() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn quitting_waits_for_the_renewal_under_way_and_allows_no_other() {
+    let bench = Bench::new(-HOUR).await;
+    bench.cloud.renewing.forget_permits(OPEN);
+    let provider = bench.provider();
+    let account = provider.account.clone();
+    let restore = tokio::spawn(async move { provider.restore().await.map(drop) });
+    until(|| bench.renewals() == 1).await;
+
+    let mut closing = tokio::spawn(async move { account.finish_renewals().await });
+    let early = tokio::time::timeout(Duration::from_millis(50), &mut closing).await;
+    assert!(early.is_err());
+    bench.cloud.renewing.add_permits(OPEN);
+    closing.await.unwrap();
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-1");
+    restore.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_renewed_once_the_app_is_quitting() {
+    let bench = Bench::new(HOUR).await;
+    let provider = bench.provider();
+    let session = live(&provider).await;
+    let before = bench.cookie("oauth_token");
+    let idle = provider.account.finish_renewals();
+    tokio::time::timeout(Duration::from_secs(1), idle)
+        .await
+        .unwrap();
+
+    bench.end_token();
+    assert!(session.api.profile().await.is_err());
+    assert_eq!(bench.renewals(), 0);
+    assert_eq!(bench.cookie("oauth_token"), before);
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-0");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_restore_asks_for_a_sign_in_and_wipes_nothing() {
     let bench = Bench::new(-HOUR).await;
     let before = std::fs::read(bench.file()).unwrap();

@@ -10,12 +10,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use music::credentials;
 use reqwest::header::HeaderName;
 use serde::{Deserialize, Serialize};
+use tokio::sync::MutexGuard;
 
 use crate::client;
 
@@ -94,7 +95,7 @@ static ACCOUNT: LazyLock<Arc<Account>> = LazyLock::new(|| {
         sites: Sites::default(),
         write: credentials::write,
         sign_outs: Mutex::new(0),
-        renewing: tokio::sync::Mutex::new(()),
+        renewing: tokio::sync::Mutex::new(false),
     })
 });
 
@@ -124,7 +125,7 @@ pub(crate) struct Account {
     /// holds it, so a client of an account signed out of, still finishing a call, never writes
     /// that session back.
     sign_outs: Mutex<u64>,
-    pub renewing: tokio::sync::Mutex<()>,
+    renewing: tokio::sync::Mutex<bool>,
 }
 
 /// A signed-in account as it is kept on disk: every cookie the sign-in window handed over, by
@@ -266,12 +267,25 @@ impl Account {
             },
             write: |path, contents| Ok(std::fs::write(path, contents)?),
             sign_outs: Mutex::new(0),
-            renewing: tokio::sync::Mutex::new(()),
+            renewing: tokio::sync::Mutex::new(false),
         })
     }
 
     pub fn standard() -> Arc<Self> {
         ACCOUNT.clone()
+    }
+
+    pub async fn begin_renewal(&self) -> Result<MutexGuard<'_, bool>> {
+        let closing = self.renewing.lock().await;
+        ensure!(
+            !*closing,
+            "the app is closing, so the soundcloud sign-in is not renewed"
+        );
+        Ok(closing)
+    }
+
+    pub async fn finish_renewals(&self) {
+        *self.renewing.lock().await = true;
     }
 
     fn folder(&self) -> &Path {

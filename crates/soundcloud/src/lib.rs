@@ -95,6 +95,10 @@ impl SoundCloudProvider {
     }
 }
 
+pub async fn finish_renewals() {
+    Account::standard().finish_renewals().await;
+}
+
 fn session(client: SoundCloudClient, profile: music::UserProfile) -> ProviderSession {
     let api = Arc::new(client.clone());
     ProviderSession {
