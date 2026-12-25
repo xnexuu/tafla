@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Context, Task};
-use music::{ItemId, Playlist, Track};
+use music::{ItemId, Playlist, Track, TrackId};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
@@ -12,7 +13,9 @@ use super::token::{hex, random};
 use super::wire::{self, Browse, Entry, Kind, Listed, Page};
 use super::{Phone, Work};
 use crate::library::LibraryEvent;
-use crate::{LibraryPart, Network, Origin, Playback, SessionEvent, Shelf, Sonora, Whence};
+use crate::{
+    LibraryPart, LibraryState, Network, Origin, Playback, SessionEvent, Shelf, Sonora, Whence,
+};
 
 const LISTS: usize = 500;
 const PAGE: usize = 100;
@@ -88,7 +91,16 @@ struct Open {
     songs: Option<Arc<Vec<Track>>>,
     since: Instant,
     stale: bool,
+    given: Range<usize>,
+    marked: Option<(Spot, Option<usize>)>,
     _load: Option<Task<()>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Spot {
+    song: TrackId,
+    uid: Option<String>,
+    revision: u64,
 }
 
 pub(super) struct Visitor {
@@ -252,7 +264,9 @@ impl Phone {
                 let Some(visitor) = self.books.visitors.get_mut(&phone) else {
                     return;
                 };
-                visitor.browses = true;
+                if std::mem::replace(&mut visitor.browses, true) {
+                    self.retry_library(cx);
+                }
                 self.read_library(cx);
                 let told = self.books.told.clone();
                 self.books.tell(phone, told);
@@ -266,6 +280,24 @@ impl Phone {
             Browse::PlayFrom { id, item } => {
                 self.play_from(phone, &id, &item, cx);
                 self.refresh(true, cx);
+            }
+        }
+    }
+
+    fn library_failed(&self, shelf: Shelf, cx: &App) -> bool {
+        let library = self.sources.library.read(cx);
+        let state = library.state(shelf);
+        state.playlists().is_empty()
+            && (matches!(state, LibraryState::Failed(_))
+                || library.part_failed(shelf, LibraryPart::Playlists))
+    }
+
+    fn retry_library(&mut self, cx: &mut Context<Self>) {
+        for shelf in [Shelf::Streaming, Shelf::Local] {
+            if self.library_failed(shelf, cx) {
+                self.sources
+                    .library
+                    .update(cx, |library, cx| library.refresh(shelf, cx));
             }
         }
     }
@@ -335,6 +367,9 @@ impl Phone {
         let loading = shelves
             .into_iter()
             .any(|shelf| library.waiting(shelf, LibraryPart::Playlists, cx));
+        let failed = shelves
+            .into_iter()
+            .any(|shelf| self.library_failed(shelf, cx));
         let room = LISTS - usize::from(liked.is_some());
         let more = playlists().count().saturating_sub(room);
 
@@ -376,8 +411,8 @@ impl Phone {
             covers.keep_promised(|source| kept.contains(source));
         }
         drop(covers);
-        self.books.told = wire::library(loading, &items, more).into();
-        if !loading {
+        self.books.told = wire::library(loading, failed, &items, more).into();
+        if !loading && !failed {
             self.books.drop_lists(|list| !shown.contains(list));
         }
     }
@@ -413,6 +448,8 @@ impl Phone {
             songs: self.at_hand(&list, cx),
             since: Instant::now(),
             stale: false,
+            given: 0..0,
+            marked: None,
             _load: None,
         };
         let ready = open.songs.is_some();
@@ -572,7 +609,71 @@ impl Phone {
             items: &items,
         };
         let text = page.text();
+        let given = open.offset..open.offset + items.len();
+        if let Some(visitor) = self.books.visitors.get_mut(&phone)
+            && let Some(open) = &mut visitor.open
+            && !given.is_empty()
+        {
+            open.given = match open.given.is_empty() {
+                true => given,
+                false => open.given.start.min(given.start)..open.given.end.max(given.end),
+            };
+        }
         self.books.tell(phone, text);
+        self.refresh(false, cx);
+    }
+
+    pub(super) fn marks(&mut self, cx: &App) -> HashMap<u64, String> {
+        let mut marks = HashMap::new();
+        let opened = |visitor: &Visitor| visitor.open.is_some();
+        if !self.books.visitors.values().any(opened) {
+            return marks;
+        }
+        let playback = self.sources.playback.read(cx);
+        let playing = playback
+            .shown_origin(cx)
+            .and_then(|origin| List::played(&origin));
+        let song = playback.shown_track(cx).and_then(|track| track.id);
+        let (Some(playing), Some(song)) = (playing, song) else {
+            return marks;
+        };
+        let here = playback.steered(cx).is_none();
+        let queue = self.sources.queue.read(cx);
+        let spot = Spot {
+            song,
+            uid: here
+                .then(|| queue.current_uid().map(str::to_owned))
+                .flatten(),
+            revision: match here {
+                true => queue.revision(),
+                false => 0,
+            },
+        };
+        for (phone, visitor) in &mut self.books.visitors {
+            let Some(open) = visitor.open.as_mut().filter(|open| open.list == playing) else {
+                continue;
+            };
+            let Some(songs) = &open.songs else {
+                continue;
+            };
+            let known = open.marked.as_ref().filter(|(marked, _)| *marked == spot);
+            let row = match known {
+                Some((_, row)) => *row,
+                None => {
+                    let turn = here
+                        .then(|| turn(queue.collection(), queue.place(), &spot.song))
+                        .flatten();
+                    let row = row_of(songs, &spot.song, turn);
+                    open.marked = Some((spot.clone(), row));
+                    row
+                }
+            };
+            if let Some(at) = row.filter(|at| open.given.contains(at)) {
+                let reading = open.reading;
+                marks.insert(*phone, Row { reading, at }.text());
+            }
+        }
+        marks
     }
 
     fn play_list(&mut self, phone: u64, handle: &str, shuffle: bool, cx: &mut Context<Self>) {
@@ -649,6 +750,35 @@ async fn songs_of(source: Source) -> Result<Vec<Track>> {
         .context("the list took too long")?
 }
 
+fn turn<'a>(
+    collection: impl Iterator<Item = &'a Track>,
+    place: Option<usize>,
+    song: &TrackId,
+) -> Option<(usize, usize)> {
+    let place = place?;
+    let same: Vec<usize> = collection
+        .enumerate()
+        .filter(|(_, track)| track.id.as_ref() == Some(song))
+        .map(|(at, _)| at)
+        .collect();
+    let nth = same.iter().position(|at| *at == place)?;
+    Some((nth, same.len()))
+}
+
+fn row_of(songs: &[Track], song: &TrackId, turn: Option<(usize, usize)>) -> Option<usize> {
+    let rows: Vec<usize> = songs
+        .iter()
+        .enumerate()
+        .filter(|(_, track)| track.id.as_ref() == Some(song))
+        .map(|(at, _)| at)
+        .collect();
+    match (rows.as_slice(), turn) {
+        ([row], _) => Some(*row),
+        (rows, Some((nth, count))) if rows.len() == count => rows.get(nth).copied(),
+        _ => None,
+    }
+}
+
 fn counted(playlist: &Playlist) -> Option<usize> {
     (playlist.track_count > 0).then_some(playlist.track_count as usize)
 }
@@ -666,5 +796,34 @@ mod tests {
         let favorites = Origin::local().named("Favorites");
         assert_eq!(List::played(&favorites), Some(List::Liked { local: true }));
         assert_eq!(List::played(&Origin::local()), None);
+    }
+
+    fn songs(ids: &[&str]) -> Vec<Track> {
+        ids.iter()
+            .map(|id| Track {
+                id: Some(TrackId::Provider((*id).to_owned())),
+                ..Track::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_song_listed_twice_is_marked_only_where_the_queue_knows_it_plays() {
+        let list = songs(&["a", "b", "a", "c"]);
+        let song = TrackId::Provider("a".to_owned());
+        let marked = |collection: &[&str], place| {
+            let collection = songs(collection);
+            row_of(&list, &song, turn(collection.iter(), place, &song))
+        };
+
+        assert_eq!(marked(&["a", "b", "a", "c"], Some(0)), Some(0));
+        assert_eq!(marked(&["a", "b", "a", "c"], Some(2)), Some(2));
+        assert_eq!(marked(&["b", "a", "a", "c"], Some(2)), Some(2));
+        assert_eq!(marked(&["b", "a", "c"], Some(1)), None);
+        assert_eq!(marked(&["a", "b", "a", "c"], None), None);
+        let once = TrackId::Provider("c".to_owned());
+        assert_eq!(row_of(&list, &once, None), Some(3));
+        let gone = TrackId::Provider("d".to_owned());
+        assert_eq!(row_of(&list, &gone, None), None);
     }
 }

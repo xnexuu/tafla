@@ -644,10 +644,10 @@ impl Phone {
             can: self.can(cx),
             list: self.playing_list(cx),
         };
-        let same = self
-            .sent
-            .as_ref()
-            .is_some_and(|sent| *sent.shown == shown && sent.position().abs_diff(at) <= SLACK);
+        let marks = self.marks(cx);
+        let same = self.sent.as_ref().is_some_and(|sent| {
+            *sent.shown == shown && *sent.marks == marks && sent.position().abs_diff(at) <= SLACK
+        });
         if same && !force {
             return;
         }
@@ -656,6 +656,7 @@ impl Phone {
         };
         let moment = Moment {
             shown: Arc::new(shown),
+            marks: Arc::new(marks),
             at,
             stamp: Instant::now(),
         };

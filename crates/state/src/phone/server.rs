@@ -24,7 +24,8 @@ const MAX_MESSAGE: usize = 4 * 1024;
 const READ_BUFFER: usize = 4 * 1024;
 const MAX_WRITE: usize = 2 * 1024 * 1024;
 const EVENTS: usize = 64;
-const NEWS: usize = 8;
+const NEWS: usize = 32;
+const BUSY: Duration = Duration::from_secs(2);
 const COVERS_AT_ONCE: usize = 4;
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 const ACCEPT_TRIES: u32 = 50;
@@ -488,7 +489,7 @@ async fn talk(socket: &mut Socket, seat: &mut Seat) -> Option<u16> {
     };
     let first = [
         Message::Text(welcome),
-        moment(&mut state),
+        moment(&mut state, phone),
         latest(&mut queue),
     ];
     for message in first {
@@ -517,7 +518,8 @@ async fn talk(socket: &mut Socket, seat: &mut Seat) -> Option<u16> {
         match Heard::read(&text) {
                                     Some(Heard::Ping) => Message::Text(wire::pong().into()),
                                     Some(Heard::Command(command)) => {
-                                        if hub.events.try_send(Event::Asked { phone, command }).is_err() {
+                                        let asked = hub.events.send(Event::Asked { phone, command });
+                                        if timeout(BUSY, asked).await.is_err() {
                                             log::debug!("phone: a command was dropped, the app is busy");
                                         }
                                         continue;
@@ -529,7 +531,7 @@ async fn talk(socket: &mut Socket, seat: &mut Seat) -> Option<u16> {
                             Some(Ok(_)) => continue,
                         }
                     }
-                    Ok(()) = state.changed() => moment(&mut state),
+                    Ok(()) = state.changed() => moment(&mut state, phone),
                     Ok(()) = queue.changed() => latest(&mut queue),
                     Ok(()) = theme.changed() => latest(&mut theme),
                     own = mine.recv() => match own {
@@ -562,11 +564,11 @@ async fn send(socket: &mut Socket, message: Message, limits: Limits) -> bool {
     matches!(timeout(limits.send, socket.send(message)).await, Ok(Ok(())))
 }
 
-fn moment(news: &mut watch::Receiver<Option<Moment>>) -> Message {
+fn moment(news: &mut watch::Receiver<Option<Moment>>, phone: u64) -> Message {
     let moment = news.borrow_and_update().clone();
     Message::Text(
         moment
-            .map(|moment| moment.text())
+            .map(|moment| moment.text(phone))
             .unwrap_or_default()
             .into(),
     )

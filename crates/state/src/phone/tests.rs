@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures::{SinkExt as _, StreamExt as _};
 use gpui::{AppContext as _, Entity, TestAppContext};
-use logic::transfer::shop::{Shop, numbered};
+use logic::transfer::shop::{Fault, Shop, numbered};
 use music::{Features, ItemId, TrackId};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -101,6 +101,7 @@ fn moment() -> Moment {
     };
     Moment {
         shown: Arc::new(shown),
+        marks: Arc::default(),
         at: Duration::from_secs(5),
         stamp: Instant::now().checked_sub(Duration::from_secs(60)).unwrap(),
     }
@@ -785,6 +786,7 @@ fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
     let line = room.say(line, json!({"type": "play_from", "id": mix, "item": item}));
     let (line, state) = room.state(line, |state| state["track"]["title"] == "Song number3");
     assert_eq!(state["list"], mix);
+    assert_eq!(state["item"], item);
     room.deck
         .cx
         .read_entity(&room.deck.playback, |playback, cx| {
@@ -957,4 +959,25 @@ fn a_new_token_that_cannot_be_kept_is_told(cx: &mut TestAppContext) {
                 .any(|toast| toast.key == "toast-phone-remote-unsaved")
         );
     });
+}
+
+#[gpui::test]
+fn a_library_that_failed_says_so_and_is_tried_again_when_asked(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    room.shop.fail("list", [Some(Fault::Refused)]);
+    let library = room.library.clone();
+    library.update(room.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    let (line, _) = room.pair();
+
+    let line = room.say(line, json!({"type": "library"}));
+    let (line, _) = room.message(line, "library", |library| {
+        library["failed"] == true && library["loading"] == false
+    });
+    let line = room.say(line, json!({"type": "library"}));
+    let (_line, library) = room.message(line, "library", |library| {
+        library["failed"] == false && library["loading"] == false
+    });
+    assert_eq!(library["items"].as_array().unwrap().len(), 3);
 }

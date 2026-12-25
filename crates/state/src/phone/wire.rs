@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -145,6 +145,7 @@ enum Said<'a> {
         #[serde(flatten)]
         shown: &'a Shown,
         position_ms: u64,
+        item: Option<&'a str>,
     },
     Queue {
         items: &'a [Item],
@@ -156,6 +157,7 @@ enum Said<'a> {
     Pong,
     Library {
         loading: bool,
+        failed: bool,
         items: &'a [Listed],
         more: usize,
     },
@@ -190,9 +192,10 @@ pub(super) fn theme(theme: &Palette) -> String {
     Said::Theme { theme }.text()
 }
 
-pub(super) fn library(loading: bool, items: &[Listed], more: usize) -> String {
+pub(super) fn library(loading: bool, failed: bool, items: &[Listed], more: usize) -> String {
     Said::Library {
         loading,
+        failed,
         items,
         more,
     }
@@ -257,6 +260,7 @@ pub(super) struct Entry {
 #[derive(Clone)]
 pub(super) struct Moment {
     pub(super) shown: Arc<Shown>,
+    pub(super) marks: Arc<HashMap<u64, String>>,
     pub(super) at: Duration,
     pub(super) stamp: Instant,
 }
@@ -271,10 +275,11 @@ impl Moment {
             .min(Duration::from_millis(self.shown.duration_ms))
     }
 
-    pub(super) fn text(&self) -> String {
+    pub(super) fn text(&self, phone: u64) -> String {
         Said::State {
             shown: &self.shown,
             position_ms: millis(self.position()),
+            item: self.marks.get(&phone).map(String::as_str),
         }
         .text()
     }
