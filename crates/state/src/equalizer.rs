@@ -631,41 +631,128 @@ impl Equalizer {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
     use gpui::TestAppContext;
     use music::equalizer::{Filter, Kind, Width};
 
     use super::*;
-    use crate::SoundView;
+    use crate::SoundView::{self, Advanced, Bands, Simple};
+
+    const ORDERS: [[SoundView; 3]; 6] = [
+        [Simple, Bands, Advanced],
+        [Simple, Advanced, Bands],
+        [Bands, Simple, Advanced],
+        [Bands, Advanced, Simple],
+        [Advanced, Simple, Bands],
+        [Advanced, Bands, Simple],
+    ];
+
+    fn stored(root: &Path) -> BTreeMap<String, String> {
+        std::fs::read_dir(root.join("equalizer"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, std::fs::read_to_string(path).unwrap())
+            })
+            .collect()
+    }
+
+    fn worn(output: &OutputId, gain: f64) -> Worn {
+        let filter = Filter::new(Kind::Peak, 100., gain, Width::Q(1.), true).unwrap();
+        Worn {
+            output: output.clone(),
+            model: "Arctis".to_owned(),
+            source: String::new(),
+            on: true,
+            correction: Correction::new(vec![filter]).unwrap(),
+        }
+    }
 
     #[gpui::test]
-    fn switching_the_view_changes_no_sound(cx: &mut TestAppContext) {
+    fn no_order_of_views_changes_a_sound_or_its_preamp(cx: &mut TestAppContext) {
         let root = tempfile::tempdir().unwrap();
         let settings = cx.new(|_| AppSettings::scratch(root.path()));
         let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
-        let shelf = Filter::new(Kind::LowShelf, 100., 6., Width::Q(0.7), true).unwrap();
-        let filtered = Curve::new(Preamp::Manual(-2.), vec![shelf]).unwrap();
+        let banded = Curve::bands(&[8.5, 7.5, 6.5, 2.5, 1.]).filters().to_vec();
+        let shelf = Filter::new(Kind::LowShelf, 90., 9., Width::Q(0.7), true).unwrap();
+        let dip = Filter::new(Kind::Peak, 420., -3., Width::Octaves(1.2), false).unwrap();
+        let sounds = [
+            ("By hand", Preamp::Manual(2.2), banded.clone()),
+            ("Automatic", Preamp::Auto, banded),
+            ("Filters", Preamp::Manual(-3.4), vec![shelf, dip]),
+            ("Filters, automatic", Preamp::Auto, vec![shelf, dip]),
+        ];
+        let settle = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(Duration::from_secs(5));
+            cx.run_until_parked();
+        };
 
-        for (name, curve) in [("Shelf", filtered), ("Bands", Curve::bands(&[5., 3.]))] {
+        for (name, preamp, filters) in sounds {
+            let curve = Curve::new(preamp, filters).unwrap();
             equalizer.update(cx, |equalizer, cx| {
                 equalizer.add_profile(name, curve.clone(), cx)
             });
-            for view in [SoundView::Simple, SoundView::Bands, SoundView::Advanced] {
-                settings.update(cx, |settings, cx| settings.set_equalizer_view(view, cx));
-                cx.run_until_parked();
+            settle(cx);
+            let files = stored(root.path());
+            assert!(files.contains_key(&format!("{name}.json")), "{files:?}");
 
-                settings.read_with(cx, |settings, _| {
-                    assert_eq!(settings.equalizer_view(), Some(view));
-                    assert_eq!(settings.equalizer_profile_name(), name);
-                    assert_eq!(settings.equalizer_curve(), curve);
-                });
-                equalizer.read_with(cx, |equalizer, _| {
-                    assert_eq!(equalizer.curve(), &curve);
-                    assert_eq!(equalizer.history(), (false, false));
-                });
+            for limiter in [false, true] {
+                equalizer.update(cx, |equalizer, cx| equalizer.set_limiter(limiter, cx));
+                let heard =
+                    equalizer.read_with(cx, |this, _| (this.preamp_db(), this.own_preamp_db()));
+                for view in ORDERS.into_iter().flatten() {
+                    settings.update(cx, |settings, cx| settings.set_equalizer_view(view, cx));
+                    settle(cx);
+
+                    settings.read_with(cx, |settings, _| {
+                        assert_eq!(settings.equalizer_view(), Some(view));
+                        assert_eq!(settings.equalizer_profile_name(), name);
+                        assert_eq!(settings.equalizer_curve(), curve);
+                    });
+                    equalizer.read_with(cx, |this, _| {
+                        assert_eq!(this.curve(), &curve);
+                        assert_eq!((this.preamp_db(), this.own_preamp_db()), heard);
+                        assert_eq!(this.history(), (false, false));
+                    });
+                    assert_eq!(stored(root.path()), files, "{name} in {view:?}");
+                }
             }
         }
+    }
+
+    #[gpui::test]
+    fn worn_headphones_lower_the_preamp_heard_and_not_the_one_stored(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
+        let filters = Curve::bands(&[8.5, 7.5, 6.5, 2.5, 1.]).filters().to_vec();
+        let curve = Curve::new(Preamp::Manual(2.2), filters).unwrap();
+        let output = OutputId {
+            id: "headset".to_owned(),
+            name: "Headset".to_owned(),
+        };
+        equalizer.update(cx, |equalizer, cx| {
+            equalizer.add_profile("Mine", curve.clone(), cx);
+            equalizer.set_enabled(true, cx);
+        });
+        let line = |cx: &mut TestAppContext| equalizer.read_with(cx, |this, _| this.preamp_db());
+        assert!((line(cx) - 2.2).abs() < 0.01);
+
+        settings.update(cx, |settings, cx| {
+            settings.set_equalizer_headphones(worn(&output, 1.), cx)
+        });
+        equalizer.update(cx, |equalizer, cx| equalizer.follow_output(output, cx));
+
+        assert!((line(cx) - 1.2).abs() < 0.01, "{}", line(cx));
+        equalizer.read_with(cx, |this, _| {
+            assert_eq!(this.own_preamp_db(), 2.2);
+            assert_eq!(this.curve(), &curve);
+        });
         settings.read_with(cx, |settings, _| {
-            assert_eq!(settings.equalizer_profiles().count(), 3);
+            assert_eq!(settings.equalizer_curve(), curve);
         });
     }
 }
