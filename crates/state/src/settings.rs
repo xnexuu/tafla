@@ -4452,7 +4452,7 @@ fn warn_unknown(path: &Path, text: &str) {
     let unknown = file::unknown(text);
     if !unknown.is_empty() {
         log::warn!(
-            "settings: {} has keys Sonora does not know, which are ignored: {}",
+            "settings: {} has keys Tafla does not know, which are ignored: {}",
             path.display(),
             unknown.join(", ")
         );

@@ -9,6 +9,11 @@ use super::Values;
 
 /// The comment every settings file starts with.
 pub(super) const HEADER: &str = "\
+# Tafla keeps only the settings that differ from their defaults here.
+# See full configuration docs: https://sonorahq.org/docs/settings
+";
+
+const EARLIER_HEADER: &str = "\
 # Sonora keeps only the settings that differ from their defaults here.
 # See full configuration docs: https://sonorahq.org/docs/settings
 ";
@@ -28,7 +33,7 @@ struct Section {
 const SECTIONS: &[Section] = &[
     Section {
         table: "general",
-        comment: "Language, the first screen and how Sonora sits on the desktop",
+        comment: "Language, the first screen and how Tafla sits on the desktop",
         open: false,
     },
     Section {
@@ -103,7 +108,7 @@ const SECTIONS: &[Section] = &[
     },
     Section {
         table: "sessions",
-        comment: "Sonora Sessions",
+        comment: "Tafla Sessions",
         open: false,
     },
     Section {
@@ -177,7 +182,10 @@ pub(super) fn write(values: &Values, previous: &str) -> serde_json::Result<Strin
     let now = json(values)?;
     let default = json(&Values::default())?;
     let previous = previous.strip_prefix('\u{feff}').unwrap_or(previous);
-    let body = previous.strip_prefix(HEADER).unwrap_or(previous);
+    let body = previous
+        .strip_prefix(HEADER)
+        .or_else(|| previous.strip_prefix(EARLIER_HEADER))
+        .unwrap_or(previous);
     let mut document = body.parse::<DocumentMut>().unwrap_or_default();
 
     for (position, section) in SECTIONS.iter().enumerate() {

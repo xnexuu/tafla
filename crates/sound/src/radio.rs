@@ -120,7 +120,7 @@ async fn tune_in(address: &str) -> Result<Tuned> {
         let listed = read_listing(response).await?;
         // HLS hands out short segments to fetch in turn, which this stream cannot follow
         if listed.contains("#EXT-X-") {
-            bail!("the station streams HLS, which Sonora cannot play yet");
+            bail!("the station streams HLS, which Tafla cannot play yet");
         }
         address =
             first_stream(&listed, &listing).context("the station's playlist names no stream")?;

@@ -106,7 +106,7 @@ pub(super) async fn offer(port: u16, username: &str, signer: Signer) -> Result<(
     let bound = asked
         .info
         .and_then(|kind| kind.dpop_bound)
-        .context("the device asks for a kind of code Sonora cannot issue")?;
+        .context("the device asks for a kind of code Tafla cannot issue")?;
     let code = signer(Pairing {
         client_id: asked.client_id,
         challenge: bound.pkce_code_challenge,
