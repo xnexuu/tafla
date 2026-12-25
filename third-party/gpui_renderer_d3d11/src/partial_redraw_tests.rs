@@ -1212,7 +1212,10 @@ fn frames_look_as_if_drawn_whole_while_glyphs_are_dropped() -> Result<()> {
         let leaving = |pair: &mut Pair| -> Result<()> {
             let drawn = pair.partial.render_to_image(&left, appearance)?;
             let expected = pair.whole.render_to_image(&left_whole, appearance)?;
-            anyhow::ensure!(drawn.as_raw() == expected.as_raw(), "a frame from before differs");
+            anyhow::ensure!(
+                drawn.as_raw() == expected.as_raw(),
+                "a frame from before differs"
+            );
             Ok(())
         };
 
@@ -1231,7 +1234,9 @@ fn frames_look_as_if_drawn_whole_while_glyphs_are_dropped() -> Result<()> {
         leaving(pair)?;
         check(pair, &shown_on_every_page)?;
 
-        pair.partial.atlas.drop_retired_glyphs(now + RETIRED_FOR * 2);
+        pair.partial
+            .atlas
+            .drop_retired_glyphs(now + RETIRED_FOR * 2);
         assert!(pair.partial.atlas.glyph_bytes() <= PAGE * 2);
         assert!(!glyph(pair.partial, shown_on_every_page[0]).1);
         pair.parts = 0;
@@ -1276,10 +1281,39 @@ fn an_icon_outlives_the_glyphs_dropped_beside_it() -> Result<()> {
             let now = Instant::now();
             renew_glyphs();
             pair.partial.sprite_atlas().take_glyphs_invalidated();
-            pair.partial.atlas.drop_retired_glyphs(now + RETIRED_FOR * 2);
+            pair.partial
+                .atlas
+                .drop_retired_glyphs(now + RETIRED_FOR * 2);
             assert_eq!(icon(pair.partial), (tile, false));
             assert_eq!(pair.partial.atlas.glyph_bytes(), bytes);
         }
+        Ok(())
+    })
+}
+
+#[::core::prelude::v1::test]
+fn glyphs_are_dropped_while_the_window_rests() -> Result<()> {
+    with_composed_test_renderer(false, |renderer| {
+        renderer.refresh_after = Duration::MAX;
+        renderer.resize(device(WIDTH, HEIGHT));
+        let opaque = WindowBackgroundAppearance::Opaque;
+        for id in 0..600 {
+            glyph(renderer, id);
+        }
+        let before = renderer.atlas.glyph_bytes();
+        renew_glyphs();
+        assert!(renderer.sprite_atlas().take_glyphs_invalidated());
+        let scene = text(renderer, &[3, 140, 290], 0);
+        for _ in 0..4 {
+            renderer.draw(&scene, opaque)?;
+        }
+        assert!(renderer.atlas.glyph_bytes() > before);
+
+        std::thread::sleep(RETIRED_FOR);
+        let shown = presents(renderer)?;
+        renderer.draw(&scene, opaque)?;
+        assert_eq!(presents(renderer)?, shown);
+        assert!(renderer.atlas.glyph_bytes() < before / 2);
         Ok(())
     })
 }

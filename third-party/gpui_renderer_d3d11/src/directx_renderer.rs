@@ -1348,11 +1348,10 @@ impl D3D11Renderer {
             self.release_targets_idle_at(self.frame_time);
             return Err(error);
         }
-        if self.on_screen {
-            self.release_targets_idle_at(self.frame_time);
-            return Ok(());
-        }
-        let presented = self.present();
+        let presented = match self.on_screen {
+            true => Ok(()),
+            false => self.present(),
+        };
         if presented.is_err() {
             self.last.forget();
         }
