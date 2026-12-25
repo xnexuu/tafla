@@ -5,7 +5,7 @@
 //! script bundle rather than registered for, which makes it the brittle half of this file and
 //! the reason it is isolated here. The cookies are the account, and they are never logged.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -82,6 +82,9 @@ const KEPT: &str = "client.json";
 /// every few weeks, and a refused one is read again at once anyway.
 const KEEP_FOR: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 
+/// How long before it expires the access token is renewed.
+const RENEW_AHEAD: Duration = Duration::from_secs(5 * 60);
+
 /// How long the page or a script bundle may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -91,6 +94,7 @@ static ACCOUNT: LazyLock<Arc<Account>> = LazyLock::new(|| {
         sites: Sites::default(),
         write: credentials::write,
         sign_outs: Mutex::new(0),
+        renewing: tokio::sync::Mutex::new(()),
     })
 });
 
@@ -120,6 +124,7 @@ pub(crate) struct Account {
     /// holds it, so a client of an account signed out of, still finishing a call, never writes
     /// that session back.
     sign_outs: Mutex<u64>,
+    pub renewing: tokio::sync::Mutex<()>,
 }
 
 /// A signed-in account as it is kept on disk: every cookie the sign-in window handed over, by
@@ -130,7 +135,13 @@ pub(crate) struct Credentials {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     #[serde(skip)]
-    pub stored: bool,
+    pub saved: Option<BTreeMap<String, String>>,
+}
+
+enum Kept {
+    Gone,
+    Unreadable,
+    Jar(Credentials),
 }
 
 impl Credentials {
@@ -140,6 +151,13 @@ impl Credentials {
             .get(TOKEN)
             .map(String::as_str)
             .filter(|it| !it.is_empty())
+    }
+
+    pub fn lapsing(&self) -> bool {
+        self.token().and_then(expiry).is_some_and(|at| {
+            at.duration_since(SystemTime::now())
+                .map_or(true, |left| left < RENEW_AHEAD)
+        })
     }
 
     /// Whether the session can renew its access token by itself.
@@ -248,6 +266,7 @@ impl Account {
             },
             write: |path, contents| Ok(std::fs::write(path, contents)?),
             sign_outs: Mutex::new(0),
+            renewing: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -266,7 +285,7 @@ impl Account {
     pub fn load(&self) -> Option<Credentials> {
         let bytes = std::fs::read(self.path()).ok()?;
         let mut credentials: Credentials = serde_json::from_slice(&bytes).ok()?;
-        credentials.stored = true;
+        credentials.saved = Some(credentials.cookies.clone());
         credentials.token().is_some().then_some(credentials)
     }
 
@@ -282,16 +301,62 @@ impl Account {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Writes the session to disk, unless the listener signed out since the client holding it
-    /// connected, `since` being the [`sign_outs`](Self::sign_outs) it took then.
-    pub fn store(&self, credentials: &Credentials, since: u64) -> Result<()> {
+    /// Writes a session that just signed in to disk, unless the listener signed out since the
+    /// client holding it connected, `since` being the [`sign_outs`](Self::sign_outs) it took then.
+    pub fn store(&self, credentials: &mut Credentials, since: u64) -> Result<()> {
         let sign_outs = self.held();
-        if *sign_outs != since || credentials.token().is_none() {
+        if *sign_outs != since {
             return Ok(());
+        }
+        self.write(credentials)?;
+        credentials.saved = Some(credentials.cookies.clone());
+        Ok(())
+    }
+
+    pub fn settle(&self, credentials: &mut Credentials, since: u64) -> Result<()> {
+        let Some(saved) = credentials.saved.clone() else {
+            return Ok(());
+        };
+        let sign_outs = self.held();
+        if *sign_outs != since {
+            return Ok(());
+        }
+        let kept = match self.read() {
+            Kept::Gone => return Ok(()),
+            Kept::Unreadable => None,
+            Kept::Jar(kept) if kept.user.is_some() && kept.user != credentials.user => {
+                return Ok(());
+            }
+            Kept::Jar(kept) => Some(kept),
+        };
+        if let Some(kept) = &kept {
+            credentials.cookies = merged(&saved, &credentials.cookies, &kept.cookies);
+        }
+        if kept.is_none_or(|kept| kept.cookies != credentials.cookies) {
+            self.write(credentials)?;
+        }
+        credentials.saved = Some(credentials.cookies.clone());
+        Ok(())
+    }
+
+    fn read(&self) -> Kept {
+        let bytes = match std::fs::read(self.path()) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Kept::Gone,
+            Err(_) => return Kept::Unreadable,
+        };
+        serde_json::from_slice(&bytes).map_or(Kept::Unreadable, Kept::Jar)
+    }
+
+    fn write(&self, credentials: &Credentials) -> Result<()> {
+        if credentials.token().is_none() {
+            bail!("the session has no access token to store");
         }
         let bytes = serde_json::to_vec_pretty(credentials)
             .context("cannot serialize soundcloud credentials")?;
-        (self.write)(&self.path(), &bytes).context("cannot store soundcloud credentials")
+        (self.write)(&self.path(), &bytes)
+            .or_else(|_| (self.write)(&self.path(), &bytes))
+            .context("cannot store soundcloud credentials")
     }
 
     /// Deletes the stored session, and keeps every client connected before from writing it back.
@@ -305,7 +370,12 @@ impl Account {
     /// The web player's `client_id`: the environment's, the one the last launch kept while it is
     /// younger than `KEEP_FOR`, or one read off the site now. `fresh` skips the kept one, for
     /// when SoundCloud just refused it.
-    pub async fn client_id(&self, http: &reqwest::Client, fresh: bool) -> Result<String> {
+    pub async fn client_id(
+        &self,
+        http: &reqwest::Client,
+        fresh: bool,
+        since: u64,
+    ) -> Result<String> {
         if let Some(id) = std::env::var(CLIENT_ID_ENV)
             .ok()
             .filter(|it| !it.is_empty())
@@ -317,7 +387,7 @@ impl Account {
         }
         let id = read_client_id(http, &self.sites).await?;
         log::debug!("soundcloud: read a client id off the site");
-        self.keep(&id);
+        self.keep(&id, since);
         Ok(id)
     }
 
@@ -329,7 +399,7 @@ impl Account {
         (age < KEEP_FOR && valid_id(&kept.id)).then_some(kept.id)
     }
 
-    fn keep(&self, id: &str) {
+    fn keep(&self, id: &str, since: u64) {
         let read_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |it| it.as_secs());
@@ -340,6 +410,10 @@ impl Account {
             Ok(body) => body,
             Err(error) => return log::warn!("soundcloud: cannot encode the client id: {error}"),
         };
+        let sign_outs = self.held();
+        if *sign_outs != since {
+            return;
+        }
         if let Err(error) = (self.write)(&self.folder().join(KEPT), &body) {
             log::warn!("soundcloud: cannot keep the client id: {error:#}");
         }
@@ -412,6 +486,36 @@ fn find_client_id(script: &str) -> Option<&str> {
         from = start;
     }
     None
+}
+
+fn merged(
+    saved: &BTreeMap<String, String>,
+    held: &BTreeMap<String, String>,
+    kept: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let changed = |jar: &BTreeMap<String, String>| {
+        SIGN_IN
+            .iter()
+            .any(|name| jar.get(*name) != saved.get(*name))
+    };
+    let ends = |jar: &BTreeMap<String, String>| jar.get(TOKEN).and_then(|it| expiry(it));
+    let ours = changed(held) && (!changed(kept) || ends(held) > ends(kept));
+    let (newer, older) = match ours {
+        true => (held, kept),
+        false => (kept, held),
+    };
+    let names: BTreeSet<&String> = held.keys().chain(kept.keys()).collect();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let value = match SIGN_IN.contains(&name.as_str()) {
+                true => newer.get(name).or_else(|| older.get(name)),
+                false if held.get(name) == saved.get(name) => kept.get(name),
+                false => held.get(name),
+            };
+            Some((name.clone(), value?.clone()))
+        })
+        .collect()
 }
 
 fn valid_id(id: &str) -> bool {

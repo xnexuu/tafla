@@ -63,7 +63,7 @@ impl SoundCloudProvider {
         let credentials = auth::Credentials {
             cookies,
             user: None,
-            stored: false,
+            saved: None,
         };
         log::info!(
             "soundcloud: signing in with {} cookies; renews itself: {}, anti-bot cookie: {}",

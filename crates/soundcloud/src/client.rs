@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use music::{Page, Pages, SignInFailure, SignInProblem, Throttled, Track};
@@ -39,9 +39,6 @@ const ORIGIN: &str = "https://soundcloud.com";
 
 /// The domain the session's cookies belong to, the only one a request carrying them may go to.
 const SITE_HOST: &str = "soundcloud.com";
-
-/// How long before it expires the access token is renewed.
-const RENEW_AHEAD: Duration = Duration::from_secs(5 * 60);
 
 /// How long a call may take before it counts as failed.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
@@ -113,8 +110,6 @@ struct Inner {
     user: String,
     /// Set once SoundCloud refused the session for good, so `alive` reports it.
     revoked: AtomicBool,
-    /// Held while the access token is renewed, so concurrent calls renew it once.
-    renewing: Mutex<()>,
     /// Held while a DataDome captcha is in front of the listener, so concurrent calls share one.
     challenging: Mutex<()>,
     /// The tracks this session read in full, by id, so a playlist opened again fills its rows
@@ -135,7 +130,7 @@ impl SoundCloudClient {
         since: u64,
     ) -> Result<(Self, Value)> {
         let http = http()?;
-        let client_id = account.client_id(&http, false).await?;
+        let client_id = account.client_id(&http, false, since).await?;
         let mut client = Self {
             inner: Arc::new(Inner {
                 http,
@@ -145,7 +140,6 @@ impl SoundCloudClient {
                 client_id: RwLock::new(client_id),
                 user: String::new(),
                 revoked: AtomicBool::new(false),
-                renewing: Mutex::new(()),
                 challenging: Mutex::new(()),
                 known: std::sync::Mutex::new(HashMap::new()),
                 waveforms: std::sync::Mutex::new(HashMap::new()),
@@ -161,8 +155,11 @@ impl SoundCloudClient {
         inner.user = user.clone();
         let credentials = inner.credentials.get_mut();
         credentials.user = Some(user);
-        credentials.stored = true;
-        inner.account.store(credentials, since)?;
+        if credentials.saved.is_none() {
+            inner.account.store(credentials, since)?;
+        } else if let Err(error) = inner.account.settle(credentials, since) {
+            log::warn!("soundcloud: {error:#}");
+        }
         Ok((client, me))
     }
 
@@ -226,15 +223,14 @@ impl SoundCloudClient {
         self.inner.client_id.read().await.clone()
     }
 
-    /// The `Authorization` header value of the current access token, renewed first when it is
-    /// about to lapse.
-    pub async fn authorization(&self) -> Result<String> {
+    /// The current access token, renewed first when it is about to lapse.
+    async fn token(&self) -> Result<String> {
         self.renew_if_due().await;
         let credentials = self.inner.credentials.read().await;
         let token = credentials
             .token()
             .context("the session has no access token")?;
-        Ok(format!("OAuth {token}"))
+        Ok(token.to_owned())
     }
 
     /// A GET of an api-v2 path (without the leading slash) or of a whole url such as a
@@ -333,6 +329,7 @@ impl SoundCloudClient {
         body: Payload<'_>,
     ) -> Result<Value> {
         let mut renewed = false;
+        let mut taken = false;
         let mut reread_id = false;
         let mut slowed = false;
         let mut challenged = false;
@@ -340,7 +337,7 @@ impl SoundCloudClient {
         loop {
             tries += 1;
             let url = self.url(path, query).await?;
-            let authorization = self.authorization().await?;
+            let token = self.token().await?;
             let (jar, datadome) = {
                 let credentials = self.inner.credentials.read().await;
                 (credentials.header(), credentials.datadome())
@@ -355,7 +352,7 @@ impl SoundCloudClient {
                 )
                 .header(header::ACCEPT_LANGUAGE, auth::LANGUAGE.as_str())
                 .header(header::ACCEPT_ENCODING, "gzip, deflate, br")
-                .header(header::AUTHORIZATION, authorization)
+                .header(header::AUTHORIZATION, format!("OAuth {token}"))
                 .header(header::ORIGIN, ORIGIN)
                 .header(header::REFERER, "https://soundcloud.com/")
                 .header(header::USER_AGENT, auth::AGENT)
@@ -458,15 +455,18 @@ impl SoundCloudClient {
             }
             if status == StatusCode::UNAUTHORIZED {
                 if !renewed {
-                    renewed = true;
-                    if self.renew().await.is_ok() {
+                    let renewal = self.renew(token).await;
+                    renewed = taken || !matches!(renewal, Ok(Renewal::Taken));
+                    taken = true;
+                    if renewal.is_ok() {
                         continue;
                     }
                 }
                 if !reread_id {
                     reread_id = true;
                     let account = &self.inner.account;
-                    let id = account.client_id(&self.inner.http, true).await?;
+                    let http = &self.inner.http;
+                    let id = account.client_id(http, true, self.inner.since).await?;
                     *self.inner.client_id.write().await = id;
                     continue;
                 }
@@ -548,7 +548,7 @@ impl SoundCloudClient {
         if credentials.datadome() != before {
             log::debug!("soundcloud: datadome renewed its cookie");
         }
-        self.persist(&credentials);
+        self.persist(&mut credentials);
     }
 
     /// Keeps the `datadome` cookie a check handed over, in the session and on disk.
@@ -557,16 +557,13 @@ impl SoundCloudClient {
         credentials
             .cookies
             .insert(auth::DATADOME.to_owned(), cookie.to_owned());
-        self.persist(&credentials);
+        self.persist(&mut credentials);
     }
 
     /// Writes the session to disk, once SoundCloud has accepted it. Cookies that turn out not to
     /// sign in never reach the disk.
-    fn persist(&self, credentials: &Credentials) {
-        if !credentials.stored {
-            return;
-        }
-        if let Err(error) = self.inner.account.store(credentials, self.inner.since) {
+    fn persist(&self, credentials: &mut Credentials) {
+        if let Err(error) = self.inner.account.settle(credentials, self.inner.since) {
             log::warn!("soundcloud: {error:#}");
         }
     }
@@ -608,47 +605,38 @@ impl SoundCloudClient {
     async fn renew_if_due(&self) {
         let due = {
             let credentials = self.inner.credentials.read().await;
-            let expiry = credentials.token().and_then(auth::expiry);
-            credentials.renewable()
-                && expiry.is_some_and(|at| {
-                    at.duration_since(SystemTime::now())
-                        .map_or(true, |left| left < RENEW_AHEAD)
-                })
+            let token = credentials.token().map(str::to_owned);
+            token.filter(|_| credentials.renewable() && credentials.lapsing())
         };
-        if due {
+        if let Some(token) = due {
             // `renew` says why it failed in the log
-            let _ = self.renew().await;
+            let _ = self.renew(token).await;
         }
     }
 
     /// Renews the access token through the site's refresh endpoint, which reads the refresh
     /// cookie and answers with a new pair of cookies.
-    async fn renew(&self) -> Result<()> {
-        let before = self
-            .inner
-            .credentials
-            .read()
-            .await
-            .token()
-            .map(str::to_owned);
+    async fn renew(&self, spent: String) -> Result<Renewal> {
         let client = self.clone();
-        tokio::spawn(async move { client.renew_after(before).await })
+        tokio::spawn(async move { client.renew_after(&spent).await })
             .await
             .context("the session renewal stopped")?
     }
 
-    async fn renew_after(&self, before: Option<String>) -> Result<()> {
-        let _held = self.inner.renewing.lock().await;
-        let (jar, datadome) = {
-            let credentials = self.inner.credentials.read().await;
-            if credentials.token().map(str::to_owned) != before {
+    async fn renew_after(&self, spent: &str) -> Result<Renewal> {
+        let _held = self.inner.account.renewing.lock().await;
+        let (before, jar, datadome) = {
+            let mut credentials = self.inner.credentials.write().await;
+            self.persist(&mut credentials);
+            let token = credentials.token().map(str::to_owned);
+            if token.as_deref() != Some(spent) && !credentials.lapsing() {
                 // another call renewed it while this one waited
-                return Ok(());
+                return Ok(Renewal::Taken);
             }
             if !credentials.renewable() {
                 return Err(anyhow!("the session holds no refresh cookie"));
             }
-            (credentials.header(), credentials.datadome())
+            (token, credentials.header(), credentials.datadome())
         };
         let mut last = anyhow!("soundcloud renewed nothing");
         for url in &self.inner.account.sites.refresh {
@@ -681,7 +669,7 @@ impl SoundCloudClient {
                 .map(str::to_owned);
             if status.is_success() && after != before {
                 log::debug!("soundcloud: renewed the access token");
-                return Ok(());
+                return Ok(Renewal::Fresh);
             }
             last = anyhow!("soundcloud answered {status} to a session renewal at {url}");
         }
@@ -698,6 +686,11 @@ fn http() -> Result<reqwest::Client> {
         .connect_timeout(Duration::from_secs(10))
         .build()
         .context("cannot build the soundcloud http client")
+}
+
+enum Renewal {
+    Fresh,
+    Taken,
 }
 
 /// What a call sends along: nothing, a JSON body, or form fields.
