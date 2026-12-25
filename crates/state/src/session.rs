@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::Error;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use gpui::{Context, Entity, EventEmitter, Task};
+use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use i18n::t;
 use music::features::{AccountPages, Downloads, Qualities};
 use music::link::Linked;
@@ -23,11 +23,13 @@ use crate::catalog::CatalogSource;
 use crate::settings::AppSettings;
 use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
 use clients::Clients;
+use sides::Side;
 
 mod clients;
 pub(crate) mod sides;
 
 pub use clients::Live;
+pub use sides::{Owner, SideStatus};
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How often the sign-in window is asked whether the user is through.
@@ -223,6 +225,9 @@ pub struct Session {
     libraries_task: Option<Task<()>>,
     clients: Clients,
     lease: Option<Arc<Live>>,
+    sides: Vec<Side>,
+    all_services: bool,
+    quit: Option<Subscription>,
 }
 
 impl EventEmitter<SessionEvent> for Session {}
@@ -306,7 +311,14 @@ impl Session {
             libraries_task: None,
             clients: Clients::default(),
             lease: None,
+            sides: Vec::new(),
+            all_services: false,
+            quit: None,
         };
+        session.follow_services(cx);
+        let settings = session.settings.clone();
+        cx.observe(&settings, |this, _, cx| this.follow_services(cx))
+            .detach();
         session.keep_spares();
         session.restore_local(cx);
         session
@@ -458,13 +470,20 @@ impl Session {
                 self.lease.clone(),
             ));
         }
+        if let Some(live) = self.live_side(slug) {
+            return Some(Opening::Live(
+                live.api.clone(),
+                live.features.clone(),
+                Some(live.clone()),
+            ));
+        }
         let index = self
             .providers
             .iter()
             .position(|provider| provider.slug() == slug && provider.stored())?;
         let provider = &self.providers[index];
         Some(match Clients::shares(&**provider) {
-            true => Opening::Shared(self.open(index).boxed()),
+            true => Opening::Shared(self.open(index, self.patience()).boxed()),
             false => Opening::Stored(provider.clone()),
         })
     }
@@ -706,6 +725,7 @@ impl Session {
         if self.awaiting == Some(index) {
             self.cancel_sign_in(cx);
         }
+        self.release_side(index);
         self.clients.forget(&*self.providers[index]);
         self.providers[index].sign_out();
         cx.notify();
@@ -725,6 +745,7 @@ impl Session {
         if self.active == Some(index) && matches!(self.state, SessionState::SignedIn(_)) {
             return;
         }
+        let _sides = std::mem::take(&mut self.sides);
         self.release(cx);
         self.local_only = false;
         self.active = Some(index);
@@ -866,7 +887,12 @@ impl Session {
         match id {
             TrackId::Local(_) => Some(self.local_provider.as_ref()),
             TrackId::Provider(_) => self.active.map(|index| self.providers[index].as_ref()),
-            TrackId::Station(_) | TrackId::Side(_) => None,
+            TrackId::Side(side) => self
+                .providers
+                .iter()
+                .find(|provider| provider.slug() == &*side.slot)
+                .map(AsRef::as_ref),
+            TrackId::Station(_) => None,
         }
     }
 
@@ -1070,7 +1096,7 @@ impl Session {
         self.state = SessionState::Restoring;
         cx.notify();
 
-        let opening = self.open(index);
+        let opening = self.open(index, self.patience());
         let io = self.io.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
             let restored = join(io.spawn(opening)).await;
@@ -1214,6 +1240,7 @@ impl Session {
             _ => None,
         };
         self.error = None;
+        self.release_side(index);
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
         cx.notify();
@@ -1478,6 +1505,7 @@ impl Session {
             self.clients.forget(&*self.providers[index]);
             self.providers[index].sign_out();
         }
+        let _sides = std::mem::take(&mut self.sides);
         self.release(cx);
         let remaining = self.providers.iter().enumerate().find(|(index, provider)| {
             Some(*index) != target && Some(*index) != pending && provider.stored()
@@ -1504,6 +1532,7 @@ impl Session {
     /// in offline mode would put it. A sign-in in progress and an account with nothing stored
     /// are left alone.
     pub fn go_offline(&mut self, cx: &mut Context<Self>) {
+        self.release_sides(cx);
         let live = matches!(
             self.state,
             SessionState::SignedIn(_) | SessionState::Restoring
@@ -1535,14 +1564,6 @@ impl Session {
         }
     }
 
-    fn open(
-        &self,
-        index: usize,
-    ) -> impl Future<Output = anyhow::Result<Option<Arc<Live>>>> + Send + use<> {
-        self.clients
-            .open(self.providers[index].clone(), Duration::ZERO)
-    }
-
     fn release(&mut self, cx: &mut Context<Self>) {
         self.task = None;
         self.watch = None;
@@ -1555,6 +1576,7 @@ impl Session {
         self.window_task = None;
         self.awaiting = None;
         self.resume = None;
+        self.sides.clear();
         self.client = None;
         self.lease = None;
         self.catalog = None;
@@ -1612,6 +1634,7 @@ impl Session {
     }
 
     fn drop_previous_session(&mut self, cx: &mut Context<Self>) {
+        self.sides.clear();
         self.client = None;
         self.lease = None;
         self.catalog = None;
@@ -1668,7 +1691,7 @@ impl Session {
         let io = self.io.clone();
         self.reconnect = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let Ok(opening) = this.update(cx, |this, _| this.open(active)) else {
+            let Ok(opening) = this.update(cx, |this, _| this.open(active, Duration::ZERO)) else {
                 return;
             };
             let restored = join(io.spawn(opening)).await;

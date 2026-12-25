@@ -51,6 +51,7 @@ struct Berth {
 struct Kept {
     reign: usize,
     waiting: usize,
+    restoring: bool,
     live: Weak<Live>,
     api: Option<Weak<dyn MusicApi>>,
     handed: Option<Arc<Live>>,
@@ -105,6 +106,24 @@ impl Clients {
     pub fn forget(&self, provider: &dyn MusicProvider) {
         if let Some(berth) = self.berth(provider) {
             berth.forget();
+        }
+    }
+
+    pub fn close(&self) -> impl Future<Output = ()> + Send + use<> {
+        let berths: Vec<Arc<Berth>> = self
+            .berths
+            .borrow()
+            .values()
+            .filter(|berth| {
+                berth.forget();
+                berth.kept().restoring
+            })
+            .cloned()
+            .collect();
+        async move {
+            for berth in berths {
+                drop(berth.turn.lock().await);
+            }
         }
     }
 
@@ -193,10 +212,15 @@ impl Ask {
             return Ok(Some(live));
         }
         berth.let_go(patience).await;
-        if berth.kept().reign != self.reign {
-            return Ok(None);
+        {
+            let mut kept = berth.kept();
+            if kept.reign != self.reign {
+                return Ok(None);
+            }
+            kept.restoring = true;
         }
         let restored = provider.restore().await;
+        berth.kept().restoring = false;
         let Some(session) = restored? else {
             return Ok(None);
         };
