@@ -18,7 +18,7 @@ use storage::Database;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::{AbortHandle, JoinHandle};
 
-use crate::session::Opening;
+use crate::session::{Live, Opening};
 use crate::{Io, Library, Network, Outcome, Session, SessionEvent, Shelf, Target, Toast, Toasts};
 use store::{Job, Store};
 
@@ -77,6 +77,7 @@ pub struct Transfer {
     targets: Vec<TransferTarget>,
     target: Option<TransferTarget>,
     place: Option<Arc<Place>>,
+    lease: Option<Arc<Live>>,
     draft: Draft,
     loaded: bool,
     plan: Option<Arc<Plan>>,
@@ -174,6 +175,7 @@ impl Transfer {
             targets: Vec::new(),
             target: None,
             place: None,
+            lease: None,
             draft: Draft::default(),
             loaded: false,
             plan: None,
@@ -393,6 +395,7 @@ impl Transfer {
         };
         if problem == TransferProblem::SignedOut {
             self.place = None;
+            self.lease = None;
         }
         if let Some(place) = &self.place {
             place.rested();
@@ -470,6 +473,7 @@ impl Transfer {
         self.target = None;
         self.targets.clear();
         self.place = None;
+        self.lease = None;
         self.draft = Draft::default();
         self.loaded = false;
         self.plan = None;
@@ -594,24 +598,33 @@ impl Transfer {
         };
         let opening = self.session.read(cx).opening(&target.slug);
         let work = async move {
-            let place = match opening.context("no account is stored for that service")? {
-                Opening::Live(api, features) => Place::new(api, &features, pace()),
+            let (place, lease) = match opening.context("no account is stored for that service")? {
+                Opening::Live(api, features, lease) => (Place::new(api, &features, pace()), lease),
+                Opening::Shared(opening) => {
+                    let Some(live) = opening.await?.filter(|live| live.authenticated) else {
+                        return Err(SignInFailure(SignInProblem::Credentials).into());
+                    };
+                    let place = Place::new(live.api.clone(), &live.features, pace());
+                    (place, Some(live))
+                }
                 Opening::Stored(provider) => {
                     let restored = provider.restore().await?;
                     let Some(session) = restored.filter(|session| session.authenticated) else {
                         return Err(SignInFailure(SignInProblem::Credentials).into());
                     };
-                    Place::new(session.api, &session.features, pace())
+                    let place = Place::new(session.api, &session.features, pace());
+                    (place, None)
                 }
             };
-            Ok(Arc::new(place))
+            Ok((Arc::new(place), lease))
         };
         self.waits = Some(self.hear_waits(waits, cx));
         self.task = Some(self.io.load(
             work,
             |this: &mut Self, place, cx| match place {
-                Ok(place) => {
+                Ok((place, lease)) => {
                     this.place = Some(place);
+                    this.lease = lease;
                     this.proceed(cx);
                 }
                 Err(error) => this.fail(&error, cx),
@@ -783,6 +796,7 @@ impl Transfer {
     fn done(&mut self, summary: Summary, cx: &mut Context<Self>) {
         self.task = None;
         self.place = None;
+        self.lease = None;
         self.forget();
         if let Some(target) = &self.target {
             let session = self.session.read(cx);

@@ -1,83 +1,257 @@
-#![allow(dead_code)]
-
+use std::future::Future;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use gpui::Context;
-use music::{MusicProvider, PlaybackFactory, TrackId};
+use anyhow::{Result, anyhow};
+use gpui::{Context, Task};
+use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId};
 
-use super::Session;
+use super::clients::Live;
+use super::{BACKOFF, Failure, Session, SessionState};
+use crate::{Outcome, Toasts, join};
+
+const ADMITTED: [&str; 1] = ["soundcloud"];
+const LET_GO: Duration = Duration::from_secs(5);
+const QUIT_WAIT: Duration = Duration::from_secs(3);
+
+pub(crate) struct Side {
+    index: usize,
+    state: SideState,
+    attempt: usize,
+    retry_at: Instant,
+    _task: Task<()>,
+}
+
+enum SideState {
+    Waking,
+    Live(Arc<Live>),
+    Failed(Failure),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SideStatus {
+pub enum SideStatus {
     Asleep,
     Waking,
     Live,
     Failed,
 }
 
-pub(crate) struct Side {
-    provider: Arc<dyn MusicProvider>,
-    status: SideStatus,
-    playback: Option<Arc<dyn PlaybackFactory>>,
-    wakes: usize,
+pub struct Owner<'a> {
+    pub provider: &'a dyn MusicProvider,
+    pub id: String,
 }
 
-pub(crate) struct Owner<'a> {
-    pub(crate) provider: &'a dyn MusicProvider,
-    pub(crate) id: String,
+pub(super) fn admitted(kind: &str) -> bool {
+    ADMITTED.contains(&kind)
+}
+
+impl Side {
+    fn status(&self) -> SideStatus {
+        match &self.state {
+            SideState::Waking => SideStatus::Waking,
+            SideState::Live(_) => SideStatus::Live,
+            SideState::Failed(_) => SideStatus::Failed,
+        }
+    }
+
+    fn may_retry(&self, now: Instant) -> bool {
+        match &self.state {
+            SideState::Waking => false,
+            SideState::Live(live) => !live.api.alive(),
+            SideState::Failed(failure) => {
+                failure.problem != Some(SignInProblem::Credentials) && now >= self.retry_at
+            }
+        }
+    }
 }
 
 impl Session {
-    fn seat(&self, slot: &str) -> Option<&Side> {
-        self.sides.iter().find(|side| side.provider.slug() == slot)
+    pub fn wake_side(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
+        self.follow_services(cx);
+        let now = cx.background_executor().now();
+        let known = self.side_at(slot);
+        if let Some(side) = known.filter(|side| !side.may_retry(now)) {
+            return side.status();
+        }
+        let attempt = known.map_or(0, |side| side.attempt);
+        let index = self.position(slot);
+        let Some(index) = index.filter(|_| self.side_eligible(slot)) else {
+            return SideStatus::Asleep;
+        };
+        if self.quit.is_none() {
+            self.quit = Some(cx.on_app_quit(|this, _| {
+                this.finish_restores();
+                std::future::ready(())
+            }));
+        }
+        self.release_side(index);
+        #[cfg(test)]
+        self.wakes.push(index);
+        let opening = self.open(index, self.patience());
+        let io = self.io.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let opened = join(io.spawn(opening)).await;
+            this.update(cx, |this, cx| this.side_opened(index, opened, cx))
+                .ok();
+        });
+        self.sides.push(Side {
+            index,
+            state: SideState::Waking,
+            attempt,
+            retry_at: now,
+            _task: task,
+        });
+        cx.notify();
+        SideStatus::Waking
     }
 
-    pub(crate) fn wake_side(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
-        let Some(side) = self
-            .sides
-            .iter_mut()
-            .find(|side| side.provider.slug() == slot)
-        else {
-            return SideStatus::Failed;
+    pub fn side(&self, slot: &str) -> Option<&Live> {
+        match &self.side_at(slot)?.state {
+            SideState::Live(live) => Some(live),
+            SideState::Waking | SideState::Failed(_) => None,
+        }
+    }
+
+    pub fn side_playback(&self, slot: &str) -> Option<Arc<dyn PlaybackFactory>> {
+        self.side(slot).map(|live| live.playback.clone())
+    }
+
+    pub fn side_status(&self, slot: &str) -> SideStatus {
+        self.side_at(slot)
+            .map_or(SideStatus::Asleep, |side| side.status())
+    }
+
+    pub fn side_eligible(&self, slot: &str) -> bool {
+        let Some(index) = self.position(slot) else {
+            return false;
         };
-        if side.status == SideStatus::Asleep {
-            side.status = SideStatus::Waking;
-            side.wakes += 1;
+        let provider = &self.providers[index];
+        self.all_services
+            && !self.local_only
+            && matches!(self.state, SessionState::SignedIn(_))
+            && self.active != Some(index)
+            && admitted(provider.kind())
+            && provider.stored()
+            && !provider.stored_guest()
+    }
+
+    pub fn owner_of(&self, id: &TrackId) -> Option<Owner<'_>> {
+        let provider = self.provider_for(id)?;
+        let id = match id.side() {
+            Some(side) => side.id.clone(),
+            None => id.to_string(),
+        };
+        Some(Owner { provider, id })
+    }
+
+    pub(super) fn live_side(&self, slot: &str) -> Option<&Arc<Live>> {
+        match &self.side_at(slot)?.state {
+            SideState::Live(live) if live.api.alive() => Some(live),
+            _ => None,
+        }
+    }
+
+    pub(super) fn open(
+        &self,
+        index: usize,
+        patience: Duration,
+    ) -> impl Future<Output = Result<Option<Arc<Live>>>> + Send + use<> {
+        self.clients.open(self.providers[index].clone(), patience)
+    }
+
+    pub(super) fn patience(&self) -> Duration {
+        match self.all_services {
+            true => LET_GO,
+            false => Duration::ZERO,
+        }
+    }
+
+    pub(super) fn follow_services(&mut self, cx: &mut Context<Self>) {
+        let settings = self.settings.read(cx);
+        self.all_services = settings.all_services() && !settings.offline_mode();
+        if !self.all_services {
+            self.release_sides(cx);
+        }
+    }
+
+    pub(super) fn release_side(&mut self, index: usize) {
+        self.sides.retain(|side| side.index != index);
+    }
+
+    pub(super) fn release_sides(&mut self, cx: &mut Context<Self>) {
+        if !self.sides.is_empty() {
+            self.sides.clear();
             cx.notify();
         }
-        side.status
     }
 
-    pub(crate) fn side_status(&self, slot: &str) -> SideStatus {
-        self.seat(slot)
-            .map_or(SideStatus::Asleep, |side| side.status)
+    fn position(&self, slot: &str) -> Option<usize> {
+        self.providers
+            .iter()
+            .position(|provider| provider.slug() == slot)
     }
 
-    pub(crate) fn side_playback(&self, slot: &str) -> Option<Arc<dyn PlaybackFactory>> {
-        self.seat(slot)
-            .filter(|side| side.status == SideStatus::Live)?
-            .playback
-            .clone()
+    fn side_at(&self, slot: &str) -> Option<&Side> {
+        self.sides
+            .iter()
+            .find(|side| self.providers[side.index].slug() == slot)
     }
 
-    pub(crate) fn side_eligible(&self, slot: &str) -> bool {
-        self.seat(slot).is_some()
+    fn side_opened(
+        &mut self,
+        index: usize,
+        opened: Result<Option<Arc<Live>>>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.providers[index].name();
+        let Some(side) = self.sides.iter_mut().find(|side| side.index == index) else {
+            return;
+        };
+        let refused = || Err(anyhow!("{name} did not take the stored sign-in"));
+        let opened = opened.and_then(|live| {
+            live.filter(|live| live.authenticated)
+                .map_or_else(refused, Ok)
+        });
+        match opened {
+            Ok(live) => {
+                side.state = SideState::Live(live);
+                side.attempt = 0;
+            }
+            Err(error) => {
+                log::warn!("session: cannot open {name} beside the main service: {error:#}");
+                let first = side.attempt == 0;
+                side.attempt += 1;
+                let wait = BACKOFF[side.attempt.min(BACKOFF.len() - 1)];
+                side.retry_at = cx.background_executor().now() + wait;
+                side.state = SideState::Failed(Failure::new(&error));
+                if first {
+                    Toasts::with_detail(
+                        Outcome::Failed,
+                        "toast-restore-failed",
+                        Some(name.into()),
+                        format!("{error:#}"),
+                        cx,
+                    );
+                }
+            }
+        }
+        cx.notify();
     }
 
-    pub(crate) fn owner_of(&self, id: &TrackId) -> Option<Owner<'_>> {
-        match id.side() {
-            Some(side) => Some(Owner {
-                provider: self.seat(&side.slot)?.provider.as_ref(),
-                id: side.id.clone(),
-            }),
-            None => Some(Owner {
-                provider: self.provider_for(id)?,
-                id: id.to_string(),
-            }),
+    fn finish_restores(&self) {
+        let closed = self.clients.close();
+        let finished = self
+            .io
+            .handle()
+            .block_on(async { tokio::time::timeout(QUIT_WAIT, closed).await });
+        if finished.is_err() {
+            log::warn!("session: quitting before a service answered the sign-in");
         }
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl Session {
     pub(crate) fn seat_side(
         &mut self,
         provider: Arc<dyn MusicProvider>,
@@ -85,24 +259,728 @@ impl Session {
         playback: Option<Arc<dyn PlaybackFactory>>,
         cx: &mut Context<Self>,
     ) {
-        let wakes = self.side_wakes(provider.slug());
-        self.unseat_side(provider.slug(), cx);
-        self.sides.push(Side {
-            provider,
-            status,
-            playback,
-            wakes,
-        });
-    }
-
-    #[cfg(test)]
-    pub(crate) fn unseat_side(&mut self, slot: &str, cx: &mut Context<Self>) {
-        self.sides.retain(|side| side.provider.slug() != slot);
+        let slot = provider.slug();
+        let known = self.active.map(|index| self.providers[index].slug()) != Some(slot);
+        let index = match self.position(slot).filter(|_| known) {
+            Some(index) => index,
+            None => {
+                self.providers.insert(0, provider);
+                self.active = self.active.map(|index| index + 1);
+                0
+            }
+        };
+        self.release_side(index);
+        let state = match status {
+            SideStatus::Asleep => None,
+            SideStatus::Waking => Some(SideState::Waking),
+            SideStatus::Failed => Some(SideState::Failed(Failure::new(&anyhow!("refused")))),
+            SideStatus::Live => playback.map(|playback| {
+                SideState::Live(Arc::new(Live::seated(
+                    logic::transfer::shop::Shop::new(Vec::new()),
+                    playback,
+                )))
+            }),
+        };
+        if let Some(state) = state {
+            self.sides.push(Side {
+                index,
+                state,
+                attempt: 1,
+                retry_at: cx.background_executor().now() + Duration::from_secs(3600),
+                _task: Task::ready(()),
+            });
+        }
         cx.notify();
     }
 
-    #[cfg(test)]
+    pub(crate) fn unseat_side(&mut self, slot: &str, cx: &mut Context<Self>) {
+        if let Some(index) = self.position(slot) {
+            self.release_side(index);
+            cx.notify();
+        }
+    }
+
     pub(crate) fn side_wakes(&self, slot: &str) -> usize {
-        self.seat(slot).map_or(0, |side| side.wakes)
+        let index = self.position(slot);
+        self.wakes
+            .iter()
+            .filter(|woken| Some(**woken) == index)
+            .count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Mutex, Weak};
+
+    use gpui::{AppContext as _, Entity, TestAppContext};
+    use logic::transfer::shop::{Fault, Shop, numbered};
+    use music::{
+        Features, InputSource, ItemId, PlaybackConfig, PlaybackEvents, Player, PromptSink,
+        ProviderSession, Shape, SideId, SignIn, UserProfile,
+    };
+    use storage::{Cache, Database};
+    use tokio::sync::Semaphore;
+
+    use super::*;
+    use crate::session::Opening;
+    use crate::{AppSettings, Io, Library, Transfer, TransferSource, TransferStage};
+
+    const OPEN: usize = 1 << 10;
+
+    enum Answer {
+        Nothing,
+        Fault(Fault),
+    }
+
+    struct Service {
+        slug: &'static str,
+        stored: AtomicBool,
+        guest: AtomicBool,
+        restores: AtomicUsize,
+        running: AtomicUsize,
+        crowded: AtomicBool,
+        sign_ins: AtomicUsize,
+        sign_outs: AtomicUsize,
+        clients: Mutex<Vec<Weak<Shop>>>,
+        answers: Mutex<VecDeque<Answer>>,
+        gate: Semaphore,
+    }
+
+    struct Silent;
+
+    impl PlaybackFactory for Silent {
+        fn start(&self, _: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+            panic!("a session plays nothing")
+        }
+    }
+
+    impl Service {
+        fn new(slug: &'static str) -> Arc<Self> {
+            Arc::new(Self {
+                slug,
+                stored: AtomicBool::new(true),
+                guest: AtomicBool::new(false),
+                restores: AtomicUsize::new(0),
+                running: AtomicUsize::new(0),
+                crowded: AtomicBool::new(false),
+                sign_ins: AtomicUsize::new(0),
+                sign_outs: AtomicUsize::new(0),
+                clients: Mutex::default(),
+                answers: Mutex::default(),
+                gate: Semaphore::new(OPEN),
+            })
+        }
+
+        fn shut(&self) {
+            self.gate.forget_permits(OPEN);
+        }
+
+        fn let_through(&self) {
+            self.gate.add_permits(OPEN);
+        }
+
+        fn restores(&self) -> usize {
+            self.restores.load(Ordering::SeqCst)
+        }
+
+        fn running(&self) -> usize {
+            self.running.load(Ordering::SeqCst)
+        }
+
+        fn living(&self) -> Vec<Arc<Shop>> {
+            let clients = self.clients.lock().unwrap();
+            clients.iter().filter_map(Weak::upgrade).collect()
+        }
+
+        fn answers(&self, answer: Answer) {
+            self.answers.lock().unwrap().push_back(answer);
+        }
+
+        fn session(&self) -> ProviderSession {
+            let shop = Shop::new(numbered("t", 1));
+            self.clients.lock().unwrap().push(Arc::downgrade(&shop));
+            ProviderSession {
+                profile: UserProfile {
+                    id: self.slug.into(),
+                    display_name: self.slug.into(),
+                    avatar: None,
+                },
+                api: shop,
+                playback: Arc::new(Silent),
+                shape: Shape::Saved,
+                authenticated: true,
+                features: Features::default(),
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Service {
+        fn name(&self) -> &'static str {
+            self.slug
+        }
+
+        fn slug(&self) -> &'static str {
+            self.slug
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            vec![SignIn::Secret]
+        }
+
+        fn stored(&self) -> bool {
+            self.stored.load(Ordering::SeqCst)
+        }
+
+        fn stored_guest(&self) -> bool {
+            self.guest.load(Ordering::SeqCst)
+        }
+
+        async fn restore(&self) -> Result<Option<ProviderSession>> {
+            self.restores.fetch_add(1, Ordering::SeqCst);
+            let others = self.running.fetch_add(1, Ordering::SeqCst);
+            if others > 0 || !self.living().is_empty() {
+                self.crowded.store(true, Ordering::SeqCst);
+            }
+            self.gate.acquire().await?.forget();
+            self.gate.add_permits(1);
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            match self.answers.lock().unwrap().pop_front() {
+                Some(Answer::Nothing) => Ok(None),
+                Some(Answer::Fault(fault)) => Err(fault.error()),
+                None => Ok(Some(self.session())),
+            }
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> Result<ProviderSession> {
+            self.sign_ins.fetch_add(1, Ordering::SeqCst);
+            if self.running() > 0 {
+                self.crowded.store(true, Ordering::SeqCst);
+            }
+            self.stored.store(true, Ordering::SeqCst);
+            Ok(self.session())
+        }
+
+        fn sign_out(&self) {
+            self.sign_outs.fetch_add(1, Ordering::SeqCst);
+            self.stored.store(false, Ordering::SeqCst);
+        }
+    }
+
+    struct Bench {
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        spotify: Arc<Service>,
+        cloud: Arc<Service>,
+        deezer: Arc<Service>,
+        io: Io,
+        root: tempfile::TempDir,
+    }
+
+    impl Bench {
+        fn new(cx: &mut TestAppContext) -> Self {
+            let bench = Self::off(cx);
+            bench.set(true, cx);
+            bench
+        }
+
+        fn off(cx: &mut TestAppContext) -> Self {
+            rustls::crypto::ring::default_provider()
+                .install_default()
+                .ok();
+            cx.executor().allow_parking();
+            let root = tempfile::tempdir().unwrap();
+            let io = Io::new().unwrap();
+            cx.update(|cx| cx.set_global(io.clone()));
+            let spotify = Service::new("spotify");
+            let cloud = Service::new("soundcloud");
+            let deezer = Service::new("deezer");
+            let files = Service::new("files");
+            files.stored.store(false, Ordering::SeqCst);
+            let settings = cx.new(|_| AppSettings::scratch(root.path()));
+            let session = cx.new(|cx| {
+                Session::new(
+                    vec![spotify.clone(), cloud.clone(), deezer.clone()],
+                    files,
+                    settings.clone(),
+                    io.clone(),
+                    cx,
+                )
+            });
+            let bench = Self {
+                session,
+                settings,
+                spotify,
+                cloud,
+                deezer,
+                io,
+                root,
+            };
+            bench.act(cx, |session, cx| session.restore(cx));
+            bench.main_is("spotify", cx);
+            bench
+        }
+
+        fn act<T>(
+            &self,
+            cx: &mut TestAppContext,
+            change: impl FnOnce(&mut Session, &mut Context<Session>) -> T,
+        ) -> T {
+            let answer = self.session.update(cx, change);
+            cx.run_until_parked();
+            answer
+        }
+
+        fn set(&self, on: bool, cx: &mut TestAppContext) {
+            self.settings
+                .update(cx, |settings, cx| settings.set_all_services(on, cx));
+            cx.run_until_parked();
+        }
+
+        fn wake(&self, cx: &mut TestAppContext) -> SideStatus {
+            self.act(cx, |session, cx| session.wake_side("soundcloud", cx))
+        }
+
+        fn status(&self, cx: &mut TestAppContext) -> SideStatus {
+            self.session
+                .read_with(cx, |session, _| session.side_status("soundcloud"))
+        }
+
+        fn until(&self, cx: &mut TestAppContext, met: impl Fn(&Session) -> bool) {
+            let start = std::time::Instant::now();
+            while start.elapsed() < Duration::from_secs(30) {
+                cx.run_until_parked();
+                if self.session.read_with(cx, |session, _| met(session)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            panic!("the session never got there");
+        }
+
+        fn turns(&self, status: SideStatus, cx: &mut TestAppContext) {
+            self.until(cx, |session| session.side_status("soundcloud") == status);
+        }
+
+        fn main_is(&self, slug: &str, cx: &mut TestAppContext) {
+            self.until(cx, |session| {
+                session.provider_slug() == Some(slug)
+                    && matches!(session.state(), SessionState::SignedIn(_))
+            });
+        }
+
+        fn waking(cx: &mut TestAppContext) -> Self {
+            let bench = Self::new(cx);
+            bench.cloud.shut();
+            assert_eq!(bench.wake(cx), SideStatus::Waking);
+            bench.until(cx, |_| bench.cloud.running() == 1);
+            bench
+        }
+
+        fn awake(cx: &mut TestAppContext) -> Self {
+            let bench = Self::new(cx);
+            assert_eq!(bench.wake(cx), SideStatus::Waking);
+            bench.turns(SideStatus::Live, cx);
+            bench
+        }
+
+        fn settle(&self, cx: &mut TestAppContext) {
+            self.until(cx, |_| self.cloud.running() == 0);
+            self.settle_for(Duration::from_millis(30), cx);
+        }
+
+        fn settle_for(&self, wait: Duration, cx: &mut TestAppContext) {
+            cx.run_until_parked();
+            std::thread::sleep(wait);
+            cx.run_until_parked();
+        }
+
+        fn main_untouched(&self, cx: &mut TestAppContext) {
+            self.session.read_with(cx, |session, cx| {
+                assert!(
+                    matches!(session.state(), SessionState::SignedIn(it) if it.id == "spotify")
+                );
+                assert_eq!(session.provider_slug(), Some("spotify"));
+                assert!(session.error.is_none());
+                assert!(session.passed.is_empty());
+                assert!(session.client().is_some());
+                assert_eq!(self.settings.read(cx).provider(), Some("spotify"));
+            });
+            assert_eq!(self.spotify.restores(), 1);
+            assert_eq!(self.spotify.sign_outs.load(Ordering::SeqCst), 0);
+        }
+
+        fn one_at_a_time(&self) {
+            assert!(!self.cloud.crowded.load(Ordering::SeqCst));
+            assert!(self.cloud.living().len() < 2);
+        }
+
+        fn song() -> TrackId {
+            TrackId::Side(Arc::new(SideId {
+                slot: "soundcloud".into(),
+                id: "123".into(),
+            }))
+        }
+    }
+
+    #[gpui::test]
+    fn nothing_wakes_while_the_switch_is_off(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        bench.settle(cx);
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.sides.capacity(), 0);
+            assert!(session.quit.is_none());
+            assert!(!session.side_eligible("soundcloud"));
+        });
+        bench.set(true, cx);
+        bench.settle(cx);
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn a_side_opens_once_beside_the_main_service(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.cloud.let_through();
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.wake(cx), SideStatus::Live);
+        assert_eq!(bench.cloud.restores(), 1);
+        bench.session.read_with(cx, |session, _| {
+            let side = session.side("soundcloud").unwrap();
+            assert_eq!(side.profile.id, "soundcloud");
+            assert!(session.side_playback("soundcloud").is_some());
+            assert!(session.side("deezer").is_none());
+            let Some(Opening::Live(api, _, _)) = session.opening("soundcloud") else {
+                panic!("a live side is opened again");
+            };
+            assert!(Arc::ptr_eq(&api, &side.api));
+        });
+        bench.main_untouched(cx);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_side_song_belongs_to_its_own_service(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.track_slug(&Bench::song()), Some("soundcloud"));
+            let owner = session.owner_of(&Bench::song()).unwrap();
+            assert_eq!(owner.provider.slug(), "soundcloud");
+            assert_eq!(owner.id, "123");
+            let main = session.owner_of(&TrackId::from("abc")).unwrap();
+            assert_eq!((main.provider.slug(), &*main.id), ("spotify", "abc"));
+            let gone = TrackId::from("side:nowhere:1");
+            assert!(session.owner_of(&gone).is_none());
+        });
+        assert_eq!(bench.cloud.restores(), 0);
+    }
+
+    #[gpui::test]
+    fn a_refused_side_leaves_the_main_service_alone(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.cloud.answers(Answer::Fault(Fault::SignedOut));
+        bench.wake(cx);
+        bench.turns(SideStatus::Failed, cx);
+        bench.main_untouched(cx);
+        cx.executor().advance_clock(Duration::from_secs(600));
+        assert_eq!(bench.wake(cx), SideStatus::Failed);
+        assert_eq!(bench.cloud.restores(), 1);
+        assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
+        assert!(bench.cloud.stored());
+    }
+
+    #[gpui::test]
+    fn a_side_out_of_reach_is_tried_again_only_later(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.cloud.answers(Answer::Fault(Fault::Offline));
+        bench.cloud.answers(Answer::Nothing);
+        bench.wake(cx);
+        bench.turns(SideStatus::Failed, cx);
+        assert_eq!(bench.wake(cx), SideStatus::Failed);
+        assert_eq!(bench.cloud.restores(), 1);
+        cx.executor().advance_clock(BACKOFF[1]);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Failed, cx);
+        cx.executor().advance_clock(BACKOFF[1]);
+        assert_eq!(bench.wake(cx), SideStatus::Failed);
+        cx.executor().advance_clock(BACKOFF[2]);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 3);
+        bench.main_untouched(cx);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn only_a_stored_account_of_an_admitted_service_may_wake(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let eligible = |slot: &'static str, cx: &mut TestAppContext| {
+            bench
+                .session
+                .read_with(cx, |session, _| session.side_eligible(slot))
+        };
+        assert!(eligible("soundcloud", cx));
+        assert!(!eligible("spotify", cx));
+        assert!(!eligible("deezer", cx));
+        assert!(!eligible("nowhere", cx));
+        bench.cloud.guest.store(true, Ordering::SeqCst);
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        bench.cloud.guest.store(false, Ordering::SeqCst);
+        bench.cloud.stored.store(false, Ordering::SeqCst);
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        bench.cloud.stored.store(true, Ordering::SeqCst);
+        bench.act(cx, |session, cx| session.use_local(cx));
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        assert_eq!(bench.cloud.restores(), 0);
+        assert_eq!(bench.deezer.restores(), 0);
+    }
+
+    #[gpui::test]
+    fn offline_mode_lets_go_of_the_sides(cx: &mut TestAppContext) {
+        let bench = Bench::awake(cx);
+        bench
+            .settings
+            .update(cx, |settings, cx| settings.set_offline_mode(true, cx));
+        bench.act(cx, |session, cx| session.go_offline(cx));
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        bench.until(cx, |_| bench.cloud.living().is_empty());
+        assert_eq!(bench.cloud.restores(), 1);
+    }
+
+    #[gpui::test]
+    fn switching_to_a_waking_side_takes_its_restore_over(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.act(cx, |session, cx| {
+            session.switch("soundcloud", cx);
+            assert!(session.sides.is_empty());
+        });
+        bench.cloud.let_through();
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 1);
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        bench.one_at_a_time();
+        assert_eq!(bench.cloud.living().len(), 1);
+    }
+
+    #[gpui::test]
+    fn switching_to_a_live_side_hands_its_client_over(cx: &mut TestAppContext) {
+        let bench = Bench::awake(cx);
+        let side = bench.cloud.living().remove(0);
+        bench.act(cx, |session, cx| {
+            session.switch("soundcloud", cx);
+            assert!(session.sides.is_empty());
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 1);
+        assert!(Arc::ptr_eq(&side, &bench.cloud.living()[0]));
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn signing_the_main_service_out_moves_on_to_the_sides_client(cx: &mut TestAppContext) {
+        let bench = Bench::awake(cx);
+        bench.act(cx, |session, cx| session.sign_out(cx));
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 1);
+        assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_side_signed_out_while_waking_never_comes_up(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.act(cx, |session, cx| session.forget("soundcloud", cx));
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        bench.cloud.let_through();
+        bench.settle(cx);
+        bench.until(cx, |_| bench.cloud.living().is_empty());
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        assert_eq!(bench.wake(cx), SideStatus::Asleep);
+        assert_eq!(bench.cloud.restores(), 1);
+        assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 1);
+        assert!(!bench.cloud.stored());
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn an_account_signed_in_anew_never_gets_the_old_client(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.act(cx, |session, cx| session.forget("soundcloud", cx));
+        bench.cloud.stored.store(true, Ordering::SeqCst);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        assert_eq!(bench.cloud.restores(), 1);
+        bench.cloud.let_through();
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_sign_in_waits_for_the_restore_under_way(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(bench.cloud.sign_ins.load(Ordering::SeqCst), 0);
+        bench.cloud.let_through();
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.sign_ins.load(Ordering::SeqCst), 1);
+        assert_eq!(bench.cloud.restores(), 1);
+        bench.until(cx, |_| bench.cloud.living().len() == 1);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn turning_the_switch_off_and_on_keeps_to_one_restore(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.set(false, cx);
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        bench.set(true, cx);
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.set(false, cx);
+        bench.set(true, cx);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.cloud.let_through();
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 1);
+        bench.one_at_a_time();
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn a_late_answer_reaches_nobody(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.set(false, cx);
+        bench.cloud.let_through();
+        bench.settle(cx);
+        bench.until(cx, |_| bench.cloud.living().is_empty());
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        assert_eq!(bench.cloud.restores(), 1);
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn a_side_that_went_stale_is_let_go_before_it_is_restored(cx: &mut TestAppContext) {
+        let bench = Bench::awake(cx);
+        bench.cloud.living()[0].stale.store(true, Ordering::SeqCst);
+        assert_eq!(bench.status(cx), SideStatus::Live);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        bench.one_at_a_time();
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn a_side_waits_for_the_last_call_of_the_former_main_client(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.act(cx, |session, cx| session.switch("soundcloud", cx));
+        bench.main_is("soundcloud", cx);
+        let call = bench.cloud.living().remove(0);
+        bench.act(cx, |session, cx| session.switch("spotify", cx));
+        bench.main_is("spotify", cx);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(bench.cloud.restores(), 1);
+        drop(call);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_transfer_shares_the_client_with_a_side(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        let library = cx.new(|cx| {
+            let cache = Cache::at(bench.root.path().join("cache.sqlite"));
+            Library::new(bench.session.clone(), bench.io.clone(), cache, cx)
+        });
+        let mine = bench.spotify.living().remove(0);
+        mine.shelves.lock().unwrap().playlists.push((
+            "source".into(),
+            "Road trip".into(),
+            vec!["s0".into()],
+        ));
+        let transfer = cx.new(|cx| {
+            let database = Database::at(bench.root.path().join("jobs.sqlite"));
+            Transfer::new(
+                bench.session.clone(),
+                library,
+                database,
+                bench.io.clone(),
+                cx,
+            )
+        });
+        transfer.update(cx, |transfer, cx| {
+            let source = TransferSource::Playlist {
+                id: ItemId::provider("source"),
+                name: "Road trip".into(),
+            };
+            transfer.start(source, cx);
+            let target = transfer
+                .targets()
+                .iter()
+                .find(|target| target.slug == "soundcloud")
+                .unwrap()
+                .clone();
+            transfer.aim(target, cx);
+        });
+        bench.until(cx, |_| mine.count("read") == 1);
+        bench.settle_for(Duration::from_millis(30), cx);
+        bench.cloud.let_through();
+        let start = std::time::Instant::now();
+        while transfer.read_with(cx, |it, _| it.stage() != Some(&TransferStage::Review)) {
+            let stage = transfer.read_with(cx, |it, _| it.stage().cloned());
+            assert!(start.elapsed() < Duration::from_secs(30), "{stage:?}");
+            bench.settle_for(Duration::from_millis(2), cx);
+        }
+        bench.turns(SideStatus::Live, cx);
+        bench.set(false, cx);
+        assert_eq!(bench.cloud.living().len(), 1);
+        bench.set(true, cx);
+        bench.wake(cx);
+        bench.turns(SideStatus::Live, cx);
+        bench.act(cx, |session, cx| session.switch("soundcloud", cx));
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 1);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn quitting_waits_for_a_restore_and_starts_none(cx: &mut TestAppContext) {
+        let bench = Bench::waking(cx);
+        bench.cloud.answers(Answer::Fault(Fault::Offline));
+        let waiting = bench.session.read_with(cx, |session, _| {
+            let Some(Opening::Shared(opening)) = session.opening("soundcloud") else {
+                panic!("a waking side is not shared");
+            };
+            opening
+        });
+        let waiting = bench.io.spawn(waiting);
+        let cloud = bench.cloud.clone();
+        let answer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            cloud.let_through();
+        });
+        cx.update(|cx| cx.shutdown());
+        assert_eq!(bench.cloud.running(), 0);
+        answer.join().unwrap();
+        let late = bench.io.handle().block_on(waiting).unwrap().unwrap();
+        assert!(late.is_none());
+        assert_eq!(bench.cloud.restores(), 1);
     }
 }

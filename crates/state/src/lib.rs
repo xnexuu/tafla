@@ -152,7 +152,9 @@ pub use requirements::{Requirement, Requirements};
 pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search};
-pub use session::{Failure, ProviderInfo, Session, SessionEvent, SessionState, Source};
+pub use session::{
+    Failure, Live, Owner, ProviderInfo, Session, SessionEvent, SessionState, SideStatus, Source,
+};
 pub use settings::{
     AppSettings, AppStyle, ConnectName, DiscordBadge, DiscordName, FilterValue,
     FullscreenControlsAutohide, LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout,

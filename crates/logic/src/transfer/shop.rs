@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -52,6 +52,7 @@ pub struct Shop {
     pub single: bool,
     pub busy_now: AtomicUsize,
     pub busiest: AtomicUsize,
+    pub stale: AtomicBool,
 }
 
 impl Shop {
@@ -129,6 +130,9 @@ fn no<T>() -> Result<T> {
 
 #[async_trait]
 impl MusicApi for Shop {
+    fn alive(&self) -> bool {
+        !self.stale.load(Ordering::SeqCst)
+    }
     fn share_url(&self, _: MediaKind, _: &str) -> Option<String> {
         None
     }
