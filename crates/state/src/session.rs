@@ -17,6 +17,8 @@ use music::{
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 
+pub(crate) mod sides;
+
 use crate::catalog::CatalogSource;
 use crate::settings::AppSettings;
 use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
@@ -212,6 +214,7 @@ pub struct Session {
     /// while a read is under way or when none was asked for.
     libraries: Option<Result<Libraries, String>>,
     libraries_task: Option<Task<()>>,
+    sides: Vec<sides::Side>,
 }
 
 impl EventEmitter<SessionEvent> for Session {}
@@ -293,6 +296,7 @@ impl Session {
             attempt: 0,
             libraries: None,
             libraries_task: None,
+            sides: Vec::new(),
         };
         session.keep_spares();
         session.restore_local(cx);
