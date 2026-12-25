@@ -23,6 +23,7 @@ pub(crate) struct Layout {
     /// How wide the content column is.
     pub(crate) width: Pixels,
     pub(crate) span: Pixels,
+    pub(crate) height: Pixels,
     /// How tall the header measured last, which is where a page's title starts.
     pub(crate) top: Pixels,
     /// Whether the header has measured itself yet. Until it has, `top` is a guess.
@@ -38,7 +39,8 @@ impl Global for HeaderHeight {}
 impl Layout {
     pub(crate) fn of(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
-        let pane = extent(window, cx).width;
+        let extent = extent(window, cx);
+        let pane = extent.width;
         let margin = match Room::of(pane) {
             Room::Tight | Room::Snug => metrics.pad * 2.,
             Room::Roomy | Room::Wide | Room::Vast | Room::Grand => metrics.inset,
@@ -50,6 +52,7 @@ impl Layout {
             margin,
             width: span.min(COLUMN),
             span,
+            height: extent.height,
             top: header.unwrap_or(Pixels::ZERO),
             measured: header.is_some(),
         }

@@ -790,7 +790,7 @@ impl Render for EqualizerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let room = settings::Layout::of(window, cx).room();
         let parts = self.parts(cx);
-        let gap = cx.theme().metrics.inset;
+        let gap = cx.theme().metrics.pad * 2.;
         let page = self.page;
         if page != EqualizerPage::Sound || self.view(cx) != SoundView::Advanced {
             self.spectrum

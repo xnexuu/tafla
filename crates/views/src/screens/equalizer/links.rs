@@ -3,10 +3,12 @@ use gpui::{AnyElement, Context, SharedString, Window, div};
 use i18n::t;
 use router::{Destination, EqualizerPage, navigate};
 use state::Fetch;
-use ui::Button;
+use ui::{ActiveTheme as _, Button};
 
 use super::{EqualizerView, effect_name, surface};
 use crate::shared::row_button::RowButton as _;
+
+const INDENT: f32 = 3.5;
 
 impl EqualizerView {
     pub(super) fn links(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -36,7 +38,9 @@ impl EqualizerView {
                 count => t!("equalizer-rules-count", count = count),
             },
         );
-        let offer = self.offer(cx);
+        let offer = self
+            .offer(cx)
+            .map(|offer| offer.pl(cx.theme().metrics.pad * INDENT).pb_3());
         surface(cx)
             .child(
                 div()

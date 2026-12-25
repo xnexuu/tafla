@@ -45,7 +45,7 @@ impl EqualizerView {
 
     pub(super) fn compare_button(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
-        let roomy = settings::Layout::of(window, cx).room().fits(Room::Roomy);
+        let roomy = settings::Layout::of(window, cx).room().fits(Room::Snug);
         let held = self.audition.read(cx).comparing();
         let labels = [t!("equalizer-compare"), t!("equalizer-comparing")];
         let button = Button::new("equalizer-compare")

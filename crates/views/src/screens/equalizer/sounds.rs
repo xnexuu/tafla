@@ -17,7 +17,7 @@ impl EqualizerView {
             }
         }
         surface(cx)
-            .gap(cx.theme().metrics.inset)
+            .gap(cx.theme().metrics.pad * 2.)
             .when(!own.is_empty(), |card| {
                 card.child(group("equalizer-sounds-own", own))
             })

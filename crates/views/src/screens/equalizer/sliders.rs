@@ -12,10 +12,13 @@ use ui::{ActiveTheme as _, Button, Label, Notice, Scrubber, ScrubberState, Text,
 use super::bands::{Bands, Region, detented, fraction, frequencies};
 use super::rows::figure;
 use super::{EqualizerView, graph};
+use crate::screens::settings;
 
 const NAME: f32 = 0.6;
 const VALUE: f32 = 0.6;
 const TALL: f32 = 1.2;
+const SHORT: f32 = 0.9;
+const TALL_PANE: Pixels = px(680.);
 const TRACK: f32 = 1.5;
 const THUMB: f32 = 1.3;
 pub(super) const TICK: Pixels = px(1.);
@@ -71,9 +74,15 @@ impl EqualizerView {
             .into_any_element()
     }
 
-    pub(super) fn bands(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn bands(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match Bands::of(self.equalizer.read(cx).curve()) {
-            Some(bands) => self.band_group(&bands, cx),
+            Some(bands) => {
+                let tall = match settings::Layout::of(window, cx).height >= TALL_PANE {
+                    true => TALL,
+                    false => SHORT,
+                };
+                self.band_group(&bands, cx.theme().metrics.cover * tall, cx)
+            }
             None => self.unfit(cx),
         }
     }
@@ -139,12 +148,11 @@ impl EqualizerView {
             )
     }
 
-    fn band_group(&self, bands: &Bands, cx: &mut Context<Self>) -> AnyElement {
+    fn band_group(&self, bands: &Bands, height: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let curve = self.equalizer.read(cx).curve();
         let auto = curve.preamp() == Preamp::Auto;
         let preamp = self.equalizer.read(cx).own_preamp_db();
-        let height = theme.metrics.cover * TALL;
         let columns = bands
             .gains()
             .iter()

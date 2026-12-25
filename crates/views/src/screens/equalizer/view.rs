@@ -13,6 +13,7 @@ use crate::shared::equalizer::{sound_name, sound_picker};
 use crate::shared::part::Part;
 
 const NAME: f32 = 1.4;
+const GAP: f32 = 1.5;
 
 fn needed(curve: &Curve) -> SoundView {
     match Bands::of(curve) {
@@ -67,21 +68,23 @@ impl EqualizerView {
             .id("equalizer-now")
             .role(Role::Group)
             .aria_label(t!("equalizer-now"))
-            .gap(cx.theme().metrics.inset)
+            .gap(cx.theme().metrics.pad * GAP)
             .child(Part::shown(&parts.head, cx));
-        let card = match self.view(cx) {
-            SoundView::Simple => card.child(Part::shown(&parts.simple, cx)),
-            SoundView::Bands => card.child(Part::shown(&parts.bands, cx)),
+        let foot = self.foot(room, cx);
+        match self.view(cx) {
+            SoundView::Simple => card.child(Part::shown(&parts.simple, cx)).child(foot),
+            SoundView::Bands => card.child(Part::shown(&parts.bands, cx)).child(foot),
             SoundView::Advanced => card
                 .child(graph::live(
                     &self.spectrum,
                     self.graph.clone().into(),
                     graph::height(room, cx),
                 ))
+                .child(foot)
                 .child(Part::shown(&parts.levels, cx))
                 .child(Part::shown(&parts.filters, cx)),
-        };
-        card.child(self.foot(room, cx)).into_any_element()
+        }
+        .into_any_element()
     }
 
     pub(super) fn head(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -143,12 +146,12 @@ impl EqualizerView {
         div()
             .flex()
             .flex_col()
-            .gap(theme.metrics.inset)
+            .gap(theme.metrics.pad * GAP)
             .child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .items_end()
+                    .items_center()
                     .justify_between()
                     .gap_x_4()
                     .gap_y_3()
@@ -244,7 +247,7 @@ mod tests {
         );
         assert_eq!(first(&filtered(), false, []), SoundView::Advanced);
         assert_eq!(first(&flat, false, [filtered()]), SoundView::Advanced);
-        for own in [[filtered(), banded.clone()], [banded.clone(), filtered()]] {
+        for own in [[filtered(), banded.clone()], [banded, filtered()]] {
             assert_eq!(first(&flat, false, own), SoundView::Bands);
         }
     }
