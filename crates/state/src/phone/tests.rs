@@ -779,3 +779,32 @@ fn a_lost_network_never_moves_the_remote_to_a_virtual_one(cx: &mut TestAppContex
     room.until("it comes back", |phone| phone.status() == PhoneStatus::On);
     assert_eq!(room.ask(|phone, _| phone.link()), link);
 }
+
+#[gpui::test]
+fn a_busy_port_is_left_only_until_it_is_free_again(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let blocker = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let busy = blocker.local_addr().unwrap().port();
+    room.ask(|phone, cx| {
+        let settings = phone.sources.settings.clone();
+        settings.update(cx, |settings, cx| settings.set_phone_port(busy, cx));
+    });
+    let port = |phone: &Phone| phone.server.as_ref().map(|server| server.address().port());
+
+    let (line, _) = room.pair();
+    assert_ne!(room.ask(|phone, _| port(phone)), Some(busy));
+    let kept = room.ask(|phone, cx| phone.sources.settings.read(cx).phone_port());
+    assert_eq!(kept, Some(busy));
+
+    drop(blocker);
+    room.until("a phone is counted", |phone| phone.phones() == 1);
+    room.deck.wait(LOOK_AGAIN);
+    std::thread::sleep(Duration::from_millis(50));
+    room.deck.wait(Duration::ZERO);
+    assert_ne!(room.ask(|phone, _| port(phone)), Some(busy));
+
+    drop(line);
+    room.until("the phone leaves", |phone| phone.phones() == 0);
+    room.deck.wait(LOOK_AGAIN);
+    room.until("the port is taken back", |phone| port(phone) == Some(busy));
+}

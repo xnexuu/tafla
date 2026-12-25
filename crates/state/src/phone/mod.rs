@@ -8,6 +8,7 @@ mod tests;
 mod token;
 mod wire;
 
+use std::net::{SocketAddrV4, TcpListener};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -269,6 +270,10 @@ impl Phone {
                 self.setup.tokens.save(&token);
                 if let Some(server) = &self.server {
                     server.hub.revoke(token.clone());
+                    let port = server.address().port();
+                    self.sources
+                        .settings
+                        .update(cx, |settings, cx| settings.set_phone_port(port, cx));
                 }
                 self.token = Some(token);
                 self.art = None;
@@ -291,15 +296,26 @@ impl Phone {
         let (io, find) = (self.io.clone(), self.setup.find.clone());
         self.running = Some(cx.spawn(async move |this, cx| {
             loop {
+                let Ok(former) = this.update(cx, |this, cx| this.former_place(cx)) else {
+                    return;
+                };
                 let find = find.clone();
-                let networks = match Work(io.spawn_blocking(move || find())).finish().await {
-                    Ok(networks) => networks,
+                let looking = io.spawn_blocking(move || {
+                    let free = former.is_some_and(|place| TcpListener::bind(place).is_ok());
+                    find().map(|networks| (networks, free))
+                });
+                let (networks, free) = match Work(looking).finish().await {
+                    Ok(found) => found,
                     Err(error) => {
                         log::warn!("phone: {error:#}");
-                        Vec::new()
+                        (Vec::new(), false)
                     }
                 };
-                let Ok(opening) = this.update(cx, |this, cx| this.settle(networks, cx)) else {
+                let settled = this.update(cx, |this, cx| {
+                    let returning = free && this.former_place(cx) == former;
+                    this.settle(networks, returning, cx)
+                });
+                let Ok(opening) = settled else {
                     return;
                 };
                 if let Some(opening) = opening {
@@ -314,9 +330,18 @@ impl Phone {
         cx.notify();
     }
 
+    fn former_place(&self, cx: &App) -> Option<SocketAddrV4> {
+        let server = self.server.as_ref().filter(|server| server.serving())?;
+        let port = self.sources.settings.read(cx).phone_port()?;
+        let idle = *server.hub.phones().borrow() == 0;
+        let address = server.address();
+        (idle && port != address.port()).then(|| SocketAddrV4::new(*address.ip(), port))
+    }
+
     fn settle(
         &mut self,
         networks: Vec<PhoneNetwork>,
+        returning: bool,
         cx: &mut Context<Self>,
     ) -> Option<Work<Open>> {
         if self.networks != networks {
@@ -335,7 +360,7 @@ impl Phone {
             self.show(PhoneStatus::NoNetwork, cx);
             return None;
         };
-        if current == Some(chosen.address) {
+        if current == Some(chosen.address) && !returning {
             return None;
         }
 
@@ -380,9 +405,10 @@ impl Phone {
             _ => self.token = Some(token),
         }
         let port = server.address().port();
-        self.sources
-            .settings
-            .update(cx, |settings, cx| settings.set_phone_port(port, cx));
+        let settings = self.sources.settings.clone();
+        if settings.read(cx).phone_port().is_none() {
+            settings.update(cx, |settings, cx| settings.set_phone_port(port, cx));
+        }
         let mut phones = server.hub.phones();
         self.server = Some(server);
         self.hearing = Some(cx.spawn(async move |this, cx| {
