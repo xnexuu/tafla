@@ -818,7 +818,9 @@ impl Lyrics {
         let Some(id) = track.id.clone().filter(|id| !id.is_station()) else {
             return;
         };
-        if self.ahead_of.as_ref() == Some(&id) {
+        if self.ahead_of.as_ref() == Some(&id)
+            || !worth_asking_ahead(&id, self.following.as_ref(), self.online(&id, cx))
+        {
             return;
         }
         if self.recalls(&id) {
@@ -1322,6 +1324,10 @@ fn scripts_of(settings: &AppSettings) -> Scripts {
     }
 }
 
+fn worth_asking_ahead(next: &TrackId, following: Option<&TrackId>, kept: bool) -> bool {
+    kept && following != Some(next)
+}
+
 /// Whether `query` asks what [`query_for`] makes of `track` with the key of `provider` and `id`,
 /// compared field by field instead of built and with the length's slack of
 /// [`LyricsQuery::fits_length`].
@@ -1382,9 +1388,9 @@ fn query_for(track: &Track, key: Option<TrackKey>) -> LyricsQuery {
 mod tests {
     use std::time::Duration;
 
-    use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord};
+    use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord, TrackId};
 
-    use super::keep_displayed_first;
+    use super::{keep_displayed_first, worth_asking_ahead};
 
     fn hit(source: &'static str, lyrics: Sheet) -> LyricsHit {
         LyricsHit {
@@ -1420,5 +1426,15 @@ mod tests {
         keep_displayed_first(&mut final_ranking, Some(&displayed));
 
         assert_eq!(final_ranking.first(), Some(&displayed));
+    }
+
+    #[test]
+    fn a_song_that_follows_itself_or_whose_answer_is_not_kept_is_not_asked_ahead() {
+        let playing = TrackId::from("playing");
+        let next = TrackId::from("next");
+        assert!(worth_asking_ahead(&next, Some(&playing), true));
+        assert!(worth_asking_ahead(&next, None, true));
+        assert!(!worth_asking_ahead(&playing, Some(&playing), true));
+        assert!(!worth_asking_ahead(&next, Some(&playing), false));
     }
 }

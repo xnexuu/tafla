@@ -149,6 +149,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Blurred visualizer bars no longer flicker dark along the bottom of the player.
 - Spotify profiles whose names hold accents or spaces open from a link.
 - Graphics memory no longer grows on Windows while lyrics are on screen.
+- Tafla no longer looks for lyrics in an endless loop when the same local file is queued twice in a
+  row and lyrics for local files are off.
 
 ## [0.55.1] - 2026-12-20
 
