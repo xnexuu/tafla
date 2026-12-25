@@ -138,6 +138,11 @@ impl HitCard for Hit {
                 true => Kind::Playlist.noun(),
                 false => SharedString::from(list.owner.clone()),
             },
+            Hit::Set(set) if set.cut => t!(
+                "side-set-cut",
+                name = set.service.as_str(),
+                count = set.tracks.len()
+            ),
             Hit::Set(set) => t!(
                 "side-set",
                 name = set.service.as_str(),

@@ -107,6 +107,8 @@ side-link-switch = Przełącz
 side-from = Z { $name }
 side-likes-reading = Wczytywanie polubionych z { $name }…
 side-likes-queued = Polubione z { $name } są już w kolejce
+side-cut = Ta lista z { $name } ma ponad { $count } utworów, więc wczytano tylko pierwsze { $count }
+side-set-cut = { $name } · tylko pierwsze { $count } utworów
 side-set = { $name } · { $count ->
     [one] { $count } utwór
     [few] { $count } utwory

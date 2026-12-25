@@ -281,8 +281,8 @@ impl Playback {
             this.update(cx, |this, cx| {
                 this.sides.liking = None;
                 cx.notify();
-                let mut tracks = match found {
-                    Ok(tracks) => tracks,
+                let (mut tracks, cut) = match found {
+                    Ok(found) => found,
                     Err(trouble) => {
                         return Toasts::about(Outcome::Failed, trouble.key(), name, cx);
                     }
@@ -301,6 +301,9 @@ impl Playback {
                 match tracks.is_empty() {
                     true => Toasts::about(Outcome::Info, "side-likes-queued", name, cx),
                     false => this.enqueue_tracks(tracks, None, QueuePlacement::End, cx),
+                }
+                if cut {
+                    side_songs::tell_cut(name, cx);
                 }
             })
             .ok();

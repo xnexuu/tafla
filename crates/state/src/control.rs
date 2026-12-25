@@ -622,6 +622,7 @@ impl Control {
         self.issued += 1;
         let task = cx.spawn(async move |this, cx| {
             let mut ready = Vec::new();
+            let mut cut = None;
             for source in sources {
                 let Source::Side(slot, link, linked) = source else {
                     ready.push(source);
@@ -629,7 +630,10 @@ impl Control {
                 };
                 let found = side_songs::find(session.clone(), slot, link.clone(), linked, cx).await;
                 match found {
-                    Ok(found) => ready.push(Source::Tracks(found.into_tracks())),
+                    Ok(found) => {
+                        cut = cut.or(found.cut().then_some(slot));
+                        ready.push(Source::Tracks(found.into_tracks()));
+                    }
                     Err(miss) => {
                         this.update(cx, |this, cx| {
                             let failure = missed(this.session.read(cx), slot, link, miss);
@@ -649,6 +653,10 @@ impl Control {
                     None => {
                         let client = this.session.read(cx).client();
                         this.fetch_into(ready, client, Shelf::Streaming, placement, reply, cx);
+                        if let Some(slot) = cut {
+                            let named = this.session.read(cx).account(slot);
+                            side_songs::tell_cut(named.map_or(slot, |(name, _)| name), cx);
+                        }
                     }
                 }
                 this.pending.remove(&key);

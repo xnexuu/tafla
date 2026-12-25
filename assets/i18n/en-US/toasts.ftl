@@ -95,6 +95,8 @@ side-link-switch = Switch
 side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue
+side-cut = This { $name } list has more than { $count } songs, so only the first { $count } were taken
+side-set-cut = { $name } · only the first { $count } songs
 side-set = { $name } · { $count ->
     [one] { $count } song
    *[other] { $count } songs

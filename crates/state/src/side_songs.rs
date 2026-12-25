@@ -3,12 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use gpui::{AsyncApp, Entity};
+use gpui::{App, AsyncApp, Entity};
 use music::link::{self, Linked};
 use music::{MusicApi, SignInFailure, Track, trouble};
 
 use crate::session::sides::SideStatus;
-use crate::{Io, Session};
+use crate::{Io, Outcome, Session, Toast, Toasts};
 
 pub const SIDE_SONGS: usize = 200;
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -52,6 +52,7 @@ pub struct SideSet {
     pub name: String,
     pub cover: Option<String>,
     pub tracks: Vec<Track>,
+    pub cut: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +62,10 @@ pub(crate) enum SideFound {
 }
 
 impl SideFound {
+    pub(crate) fn cut(&self) -> bool {
+        matches!(self, Self::Set(set) if set.cut)
+    }
+
     pub(crate) fn into_tracks(self) -> Vec<Track> {
         match self {
             Self::Song(track) => vec![*track],
@@ -129,10 +134,18 @@ pub(crate) async fn likes(
     session: Entity<Session>,
     slot: &str,
     cx: &mut AsyncApp,
-) -> Result<Vec<Track>, SideTrouble> {
+) -> Result<(Vec<Track>, bool), SideTrouble> {
     let api = client(&session, slot, cx).await?;
     let tracks = read(cx, async move { liked(&*api).await }).await?;
-    beside(tracks, slot)
+    let cut = overflows(&tracks);
+    Ok((beside(tracks, slot)?, cut))
+}
+
+pub(crate) fn tell_cut(service: &str, cx: &mut App) {
+    let toast = Toast::new(Outcome::Info, "side-cut")
+        .name(service.to_owned())
+        .count(SIDE_SONGS);
+    Toasts::post(toast, cx);
 }
 
 async fn client(
@@ -185,6 +198,7 @@ struct Listed {
 
 impl Listed {
     fn placed(self, slot: &str, service: &str) -> Result<SideFound, SideTrouble> {
+        let cut = overflows(&self.tracks);
         let mut tracks = beside(self.tracks, slot)?;
         if self.alone {
             return Ok(SideFound::Song(Box::new(tracks.remove(0))));
@@ -201,6 +215,7 @@ impl Listed {
                     .map(str::to_owned)
             }),
             tracks,
+            cut,
         }))
     }
 }
@@ -231,7 +246,7 @@ async fn read_linked(api: &dyn MusicApi, linked: Linked) -> Result<Listed> {
             let found = api.playlist(&id).await?;
             let mut tracks = found.tracks;
             let mut next = found.continuation;
-            while let Some(from) = next.take().filter(|_| enough(&tracks).is_none()) {
+            while let Some(from) = next.take().filter(|_| !overflows(&tracks)) {
                 let (more, after) = api.playlist_continuation(&from).await?;
                 next = after.filter(|after| *after != from && !more.is_empty());
                 tracks.extend(more);
@@ -264,7 +279,7 @@ async fn liked(api: &dyn MusicApi) -> Result<Vec<Track>> {
                 break;
             }
         }
-        if enough(&tracks).is_some() {
+        if overflows(&tracks) {
             break;
         }
     }
@@ -283,6 +298,10 @@ fn enough(tracks: &[Track]) -> Option<usize> {
         .filter(|(_, track)| playable(track))
         .nth(last)
         .map(|(at, _)| at)
+}
+
+fn overflows(tracks: &[Track]) -> bool {
+    enough(tracks).is_some_and(|last| tracks[last + 1..].iter().any(playable))
 }
 
 fn beside(tracks: Vec<Track>, slot: &str) -> Result<Vec<Track>, SideTrouble> {
@@ -506,7 +525,7 @@ mod tests {
             (set.name.as_str(), set.service.as_str()),
             ("Mix", "SoundCloud")
         );
-        assert_eq!(set.tracks.len(), SIDE_SONGS);
+        assert_eq!((set.tracks.len(), set.cut), (SIDE_SONGS, true));
         assert!(
             set.tracks
                 .iter()
@@ -632,6 +651,29 @@ mod tests {
         });
         assert_eq!(sides(&mut desk), SIDE_SONGS);
         assert_eq!(desk.main_calls(), 0);
+    }
+
+    #[gpui::test]
+    fn a_cut_list_says_so_and_a_whole_one_does_not(cx: &mut TestAppContext) {
+        for (count, cut) in [(400, true), (222, false)] {
+            let mut desk = Desk::new(count, SideStatus::Live, cx);
+            desk.rig.deck.cx.update(Toasts::clear);
+            desk.ask("cloud:playlist:9");
+            let hits = desk.found();
+            assert!(matches!(hits.as_slice(), [Hit::Set(set)] if set.cut == cut));
+            let told = |desk: &mut Desk| desk.rig.toasts().contains(&"side-cut".to_owned());
+            assert_eq!(desk.add("cloud:playlist:9"), Reply::Done);
+            assert_eq!(told(&mut desk), cut);
+            desk.rig.deck.cx.update(Toasts::clear);
+            desk.likes();
+            desk.until(|desk| {
+                let told = desk.rig.toasts();
+                told.iter()
+                    .any(|key| key == "side-likes-queued")
+                    .then_some(())
+            });
+            assert_eq!(told(&mut desk), cut);
+        }
     }
 
     #[gpui::test]

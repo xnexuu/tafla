@@ -1503,6 +1503,7 @@ fn a_side_result_is_not_kept_in_the_search_history(cx: &mut TestAppContext) {
         name: "Lantern list".to_owned(),
         cover: None,
         tracks: vec![side()],
+        cut: false,
     };
     stage.act(|_, cx| {
         let session = session.read(cx);
