@@ -106,9 +106,8 @@ struct Inner {
     account: Arc<Account>,
     credentials: RwLock<Credentials>,
     /// The sign-outs that came before this client connected, which its writes of the session
-    /// carry so none lands after the listener signed out. None until SoundCloud named the
-    /// account, so cookies that turn out not to sign in never reach the disk.
-    since: Option<u64>,
+    /// carry so none lands after the listener signed out.
+    since: u64,
     client_id: RwLock<String>,
     /// The signed-in user's numeric id, which write paths name.
     user: String,
@@ -142,7 +141,7 @@ impl SoundCloudClient {
                 http,
                 account,
                 credentials: RwLock::new(credentials),
-                since: None,
+                since,
                 client_id: RwLock::new(client_id),
                 user: String::new(),
                 revoked: AtomicBool::new(false),
@@ -160,9 +159,10 @@ impl SoundCloudClient {
             .to_string();
         let inner = Arc::get_mut(&mut client.inner).context("the client is already shared")?;
         inner.user = user.clone();
-        inner.since = Some(since);
-        inner.credentials.get_mut().user = Some(user);
-        inner.account.store(inner.credentials.get_mut(), since)?;
+        let credentials = inner.credentials.get_mut();
+        credentials.user = Some(user);
+        credentials.stored = true;
+        inner.account.store(credentials, since)?;
         Ok((client, me))
     }
 
@@ -560,12 +560,13 @@ impl SoundCloudClient {
         self.persist(&credentials);
     }
 
-    /// Writes the session to disk, once SoundCloud has accepted it.
+    /// Writes the session to disk, once SoundCloud has accepted it. Cookies that turn out not to
+    /// sign in never reach the disk.
     fn persist(&self, credentials: &Credentials) {
-        let Some(since) = self.inner.since else {
+        if !credentials.stored {
             return;
-        };
-        if let Err(error) = self.inner.account.store(credentials, since) {
+        }
+        if let Err(error) = self.inner.account.store(credentials, self.inner.since) {
             log::warn!("soundcloud: {error:#}");
         }
     }
@@ -630,6 +631,13 @@ impl SoundCloudClient {
             .await
             .token()
             .map(str::to_owned);
+        let client = self.clone();
+        tokio::spawn(async move { client.renew_after(before).await })
+            .await
+            .context("the session renewal stopped")?
+    }
+
+    async fn renew_after(&self, before: Option<String>) -> Result<()> {
         let _held = self.inner.renewing.lock().await;
         let (jar, datadome) = {
             let credentials = self.inner.credentials.read().await;
