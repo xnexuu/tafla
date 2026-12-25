@@ -1350,6 +1350,7 @@ impl D3D11Renderer {
             self.last.forget();
         }
         self.release_targets_idle_at(self.frame_time);
+        self.atlas.drop_retired_glyphs(self.frame_time);
         presented
     }
 

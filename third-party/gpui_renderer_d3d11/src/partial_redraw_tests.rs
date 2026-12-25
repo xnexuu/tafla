@@ -8,6 +8,8 @@ use gpui::{
 };
 use std::borrow::Cow;
 
+use crate::glyphs::{RETIRED_FOR, renew_glyphs};
+
 type Area = Bounds<ScaledPixels>;
 
 const WIDTH: f32 = 480.;
@@ -1078,4 +1080,146 @@ fn random_changes_look_as_if_drawn_whole() -> Result<()> {
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
     anyhow::ensure!(parts * 5 > checked, "too few frames were drawn in part");
     Ok(())
+}
+
+fn glyph(renderer: &D3D11Renderer, id: usize) -> (AtlasTile, bool) {
+    let mut built = false;
+    let size = device(100., 90.);
+    let tile = renderer
+        .sprite_atlas()
+        .get_or_insert_with(glyph_key(id), &mut || {
+            built = true;
+            let bytes = (0..100 * 90 * 4).map(|at| ((at / 4 * (id + 3) + id * 37) % 251) as u8);
+            Ok(Some((size, Cow::Owned(bytes.collect()))))
+        })
+        .expect("the tile fits")
+        .expect("the tile is built");
+    (tile, built)
+}
+
+fn text(renderer: &D3D11Renderer, ids: &[usize], step: usize) -> Scene {
+    finished(|scene| {
+        for (place, id) in ids.iter().enumerate() {
+            let at = point(
+                ScaledPixels((place % 4) as f32 * 110. + 5.),
+                ScaledPixels((place / 4) as f32 * 100. + 5.),
+            );
+            scene.insert_primitive(SubpixelSprite {
+                order: 0,
+                pad: 0,
+                bounds: Bounds::new(at, size(ScaledPixels(100.), ScaledPixels(90.))),
+                content_mask: ContentMask { bounds: window() },
+                color: white(),
+                tile: glyph(renderer, *id).0,
+                transformation: TransformationMatrix::unit(),
+            });
+        }
+        let at = rect(step as f32 * 3., 330., 12., 12.);
+        scene.insert_primitive(quad(at, red()));
+    })
+}
+
+#[::core::prelude::v1::test]
+fn frames_look_as_if_drawn_whole_while_glyphs_are_dropped() -> Result<()> {
+    Pair::run(|pair| {
+        const PAGE: usize = 1024 * 1024 * 4;
+        let appearance = WindowBackgroundAppearance::Opaque;
+        let mut step = 0;
+        let mut check = |pair: &mut Pair, ids: &[usize]| -> Result<()> {
+            step += 1;
+            let refreshed = pair.partial.refreshed;
+            let scene = text(pair.partial, ids, step);
+            let drawn = pair.partial.render_to_image(&scene, appearance)?;
+            pair.parts += usize::from(pair.partial.refreshed == refreshed);
+            let scene = text(pair.whole, ids, step);
+            let expected = pair.whole.render_to_image(&scene, appearance)?;
+            anyhow::ensure!(drawn.as_raw() == expected.as_raw(), "frame {step} differs");
+            Ok(())
+        };
+
+        let shown_on_every_page = [3, 140, 290, 460, 599];
+        for id in 0..600 {
+            glyph(pair.partial, id);
+        }
+        for _ in 0..4 {
+            check(pair, &shown_on_every_page)?;
+        }
+        let before = pair.partial.atlas.glyph_bytes();
+        assert!(before > PAGE * 4);
+
+        let left = text(pair.partial, &shown_on_every_page, 90);
+        let left_whole = text(pair.whole, &shown_on_every_page, 90);
+        let leaving = |pair: &mut Pair| -> Result<()> {
+            let drawn = pair.partial.render_to_image(&left, appearance)?;
+            let expected = pair.whole.render_to_image(&left_whole, appearance)?;
+            anyhow::ensure!(drawn.as_raw() == expected.as_raw(), "a frame from before differs");
+            Ok(())
+        };
+
+        let now = Instant::now();
+        renew_glyphs();
+        assert!(pair.partial.sprite_atlas().take_glyphs_invalidated());
+        assert!(glyph(pair.partial, shown_on_every_page[0]).1);
+        for id in 600..700 {
+            glyph(pair.partial, id);
+        }
+        check(pair, &shown_on_every_page)?;
+        leaving(pair)?;
+        check(pair, &shown_on_every_page)?;
+        pair.partial.atlas.drop_retired_glyphs(now);
+        assert!(pair.partial.atlas.glyph_bytes() > before);
+        leaving(pair)?;
+        check(pair, &shown_on_every_page)?;
+
+        pair.partial.atlas.drop_retired_glyphs(now + RETIRED_FOR * 2);
+        assert!(pair.partial.atlas.glyph_bytes() <= PAGE * 2);
+        assert!(!glyph(pair.partial, shown_on_every_page[0]).1);
+        pair.parts = 0;
+        for _ in 0..3 {
+            check(pair, &shown_on_every_page)?;
+        }
+        assert_eq!(pair.parts, 3);
+
+        for from in (0..900).step_by(5) {
+            let mut ids = shown_on_every_page.to_vec();
+            ids.extend(from..from + 5);
+            check(pair, &ids)?;
+        }
+        Ok(())
+    })
+}
+
+#[::core::prelude::v1::test]
+fn an_icon_outlives_the_glyphs_dropped_beside_it() -> Result<()> {
+    Pair::run(|pair| {
+        let icon = |renderer: &D3D11Renderer| {
+            let mut built = false;
+            let tile = renderer
+                .sprite_atlas()
+                .get_or_insert_with(
+                    AtlasKey::Svg(RenderSvgParams {
+                        path: "icon".into(),
+                        size: device(20., 20.),
+                    }),
+                    &mut || {
+                        built = true;
+                        Ok(Some((device(20., 20.), Cow::Owned(vec![255; 400]))))
+                    },
+                )
+                .expect("the tile fits")
+                .expect("the tile is built");
+            (tile, built)
+        };
+        let (tile, _) = icon(pair.partial);
+        let bytes = pair.partial.atlas.glyph_bytes();
+        for _ in 0..3 {
+            let now = Instant::now();
+            renew_glyphs();
+            pair.partial.sprite_atlas().take_glyphs_invalidated();
+            pair.partial.atlas.drop_retired_glyphs(now + RETIRED_FOR * 2);
+            assert_eq!(icon(pair.partial), (tile, false));
+            assert_eq!(pair.partial.atlas.glyph_bytes(), bytes);
+        }
+        Ok(())
+    })
 }

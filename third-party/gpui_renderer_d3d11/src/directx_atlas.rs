@@ -1,3 +1,5 @@
+use std::{mem, time::Instant};
+
 use etagere::AtlasAllocator;
 use parking_lot::Mutex;
 use windows::Win32::Graphics::{
@@ -15,6 +17,8 @@ use gpui::{
     AtlasBackend, AtlasInvalidationFlag, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind,
     AtlasTextureList, AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
 };
+
+use crate::glyphs::{Glyphs, renewals, report_crowded};
 
 const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
     width: DevicePixels(1024),
@@ -42,6 +46,7 @@ fn is_dedicated_size(size: Size<DevicePixels>) -> bool {
 pub(crate) struct DirectXAtlas {
     state: Mutex<AtlasState<DirectXAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
+    glyphs: Mutex<Glyphs>,
 }
 
 struct DirectXAtlasTextures {
@@ -51,6 +56,8 @@ struct DirectXAtlasTextures {
     polychrome_textures: AtlasTextureList<DirectXAtlasTexture>,
     subpixel_textures: AtlasTextureList<DirectXAtlasTexture>,
     refilled: Vec<Refilled>,
+    retiring: bool,
+    retired: Vec<AtlasTile>,
 }
 
 struct DirectXAtlasTexture {
@@ -63,6 +70,7 @@ struct DirectXAtlasTexture {
     texture: ID3D11Texture2D,
     view: [Option<ID3D11ShaderResourceView>; 1],
     live_atlas_keys: u32,
+    retired: bool,
 }
 
 impl DirectXAtlas {
@@ -74,11 +82,14 @@ impl DirectXAtlas {
             polychrome_textures: Default::default(),
             subpixel_textures: Default::default(),
             refilled: Vec::new(),
+            retiring: false,
+            retired: Vec::new(),
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         DirectXAtlas {
             state: Mutex::new(state),
             glyphs_invalidated,
+            glyphs: Mutex::new(Glyphs::new()),
         }
     }
 
@@ -102,6 +113,30 @@ impl DirectXAtlas {
         into.append(&mut self.state.lock().backend.refilled);
     }
 
+    pub(crate) fn drop_retired_glyphs(&self, now: Instant) {
+        let mut glyphs = self.glyphs.lock();
+        if glyphs.settle(now) {
+            let textures = &mut self.state.lock().backend;
+            textures.drop_retired();
+            glyphs.dropped_to(textures.glyph_bytes());
+        }
+    }
+
+    fn retire_glyphs(&self) {
+        let mut state = self.state.lock();
+        state.backend.retiring = true;
+        state.remove_where(|key| matches!(key, AtlasKey::Glyph(_)));
+        state.backend.retiring = false;
+        for texture in state.backend.shared_textures_mut() {
+            texture.retired = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn glyph_bytes(&self) -> usize {
+        self.state.lock().backend.glyph_bytes()
+    }
+
     pub(crate) fn handle_device_lost(
         &self,
         device: &ID3D11Device,
@@ -113,7 +148,9 @@ impl DirectXAtlas {
             textures.monochrome_textures = AtlasTextureList::default();
             textures.polychrome_textures = AtlasTextureList::default();
             textures.subpixel_textures = AtlasTextureList::default();
+            textures.retired.clear();
         });
+        self.glyphs.lock().reset();
     }
 }
 
@@ -125,7 +162,16 @@ impl PlatformAtlas for DirectXAtlas {
             Option<(Size<DevicePixels>, std::borrow::Cow<'a, [u8]>)>,
         >,
     ) -> anyhow::Result<Option<AtlasTile>> {
-        self.state.lock().get_or_insert_with(key, build)
+        if !matches!(key, AtlasKey::Glyph(_)) {
+            return self.state.lock().get_or_insert_with(key, build);
+        }
+        let mut glyphs = self.glyphs.lock();
+        let mut state = self.state.lock();
+        let tile = state.get_or_insert_with(key, build);
+        if glyphs.weigh(state.backend.glyph_bytes()) {
+            report_crowded();
+        }
+        tile
     }
 
     fn remove(&self, key: &AtlasKey) {
@@ -141,6 +187,9 @@ impl PlatformAtlas for DirectXAtlas {
     }
 
     fn take_glyphs_invalidated(&self) -> bool {
+        if self.glyphs.lock().start_frame(renewals(), Instant::now()) {
+            self.retire_glyphs();
+        }
         self.glyphs_invalidated.take()
     }
 }
@@ -165,6 +214,10 @@ impl AtlasBackend for DirectXAtlasTextures {
     }
 
     fn remove(&mut self, tile: AtlasTile) {
+        if self.retiring {
+            self.retired.push(tile);
+            return;
+        }
         let id = tile.texture_id;
 
         let textures = match id.kind {
@@ -225,7 +278,9 @@ impl DirectXAtlasTextures {
             if let Some(tile) = textures
                 .iter_mut()
                 .rev()
-                .filter(|texture| !texture.dedicated && texture.is_image == is_image)
+                .filter(|texture| {
+                    !texture.dedicated && !texture.retired && texture.is_image == is_image
+                })
                 .find_map(|texture| texture.allocate(size))
             {
                 return Some(tile);
@@ -322,6 +377,7 @@ impl DirectXAtlasTextures {
             texture,
             view,
             live_atlas_keys: 0,
+            retired: false,
         };
         if let Some(ix) = index {
             texture_list.textures[ix] = Some(atlas_texture);
@@ -329,6 +385,39 @@ impl DirectXAtlasTextures {
         } else {
             texture_list.textures.push(Some(atlas_texture));
             texture_list.textures.last_mut().unwrap().as_mut()
+        }
+    }
+
+    fn glyph_bytes(&self) -> usize {
+        [
+            &self.monochrome_textures,
+            &self.polychrome_textures,
+            &self.subpixel_textures,
+        ]
+        .into_iter()
+        .flat_map(|list| list.textures.iter().flatten())
+        .filter(|texture| !texture.is_image)
+        .map(|texture| texture.byte_size)
+        .sum()
+    }
+
+    fn shared_textures_mut(&mut self) -> impl Iterator<Item = &mut DirectXAtlasTexture> {
+        [
+            &mut self.monochrome_textures,
+            &mut self.polychrome_textures,
+            &mut self.subpixel_textures,
+        ]
+        .into_iter()
+        .flat_map(|list| list.textures.iter_mut().flatten())
+        .filter(|texture| !texture.is_image)
+    }
+
+    fn drop_retired(&mut self) {
+        for tile in mem::take(&mut self.retired) {
+            self.remove(tile);
+        }
+        for texture in self.shared_textures_mut() {
+            texture.retired = false;
         }
     }
 

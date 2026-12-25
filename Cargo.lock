@@ -7369,6 +7369,7 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "gpui_renderer_d3d11",
  "i18n",
  "icons",
  "image",

@@ -12,6 +12,8 @@ mod dock;
 #[cfg(target_os = "macos")]
 mod gestures;
 #[cfg(windows)]
+mod glyphs;
+#[cfg(windows)]
 mod hotkey;
 mod http;
 mod logging;
@@ -241,6 +243,8 @@ fn main() -> ExitCode {
         #[cfg(target_os = "macos")]
         gestures::install(cx);
         memory::watch(cx);
+        #[cfg(windows)]
+        glyphs::watch(cx);
 
         let tucked = lingers && {
             let settings = Sonora::global(cx).settings.read(cx);

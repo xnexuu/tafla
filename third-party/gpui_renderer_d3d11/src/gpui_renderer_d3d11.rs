@@ -4,6 +4,7 @@ mod damage;
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;
+mod glyphs;
 
 use std::sync::{
     Arc,
@@ -16,6 +17,7 @@ use windows::Win32::Foundation::HWND;
 
 use directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
 pub use directx_renderer::D3D11Renderer;
+pub use glyphs::{on_crowded_glyphs, renew_glyphs};
 
 /// Text rendering preferences used by the D3D11 glyph shaders.
 #[derive(Clone, Copy)]

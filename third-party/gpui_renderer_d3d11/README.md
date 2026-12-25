@@ -16,6 +16,13 @@ that revision.
   does.
 - `src/directx_renderer.rs` also keeps a window see-through when recovery from a lost device needs
   more than one try.
+- `src/glyphs.rs` (new) and `src/directx_atlas.rs` give back the memory of glyphs no frame uses any
+  more once glyphs and icons take over 48 MB. Upstream keeps every glyph until the window's scale
+  changes, and animated text such as lyrics asks for new sizes and places without end. The app is
+  told through `on_crowded_glyphs`, draws its windows anew and calls `renew_glyphs`. From that frame
+  on every glyph goes to new textures. The old ones stay three seconds longer, for surfaces that
+  fade out and are painted from earlier frames, and are then dropped between two frames. Without the
+  callback nothing is dropped.
 - `src/partial_redraw_tests.rs` (new) checks that such frames match frames drawn whole.
 - `Cargo.toml` states what upstream inherits from its workspace.
 - `src/backdrop_test_fixture.rs` is a copy of `crates/gpui/src/backdrop_test_fixture.rs`, and
