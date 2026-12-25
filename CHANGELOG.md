@@ -157,6 +157,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Apple Music songs that stopped playing after an earlier play work again.
 - Clearing the queue stops its radio or station from filling it again, and Undo brings it back.
 - Artist pages list albums and singles together, newest first.
+- Shutting down the computer while Spotify renews your sign-in no longer signs you out.
 
 ## [0.55.1] - 2026-12-20
 

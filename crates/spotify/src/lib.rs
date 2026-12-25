@@ -42,6 +42,7 @@ use music::{Features, MusicApi as _, MusicProvider, PlaybackFactory, ProviderSes
 pub use auth::AuthConfig;
 pub use client::SpotifyClient;
 pub use lyrics::SpotifyLyrics;
+pub use spotifyapis::auth::finish_renewals;
 
 const PLAYLIST_BATCH: usize = 100;
 
