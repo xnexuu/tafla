@@ -4,6 +4,7 @@
 //! Nothing here knows about audio output. It hands back a [`Media`] that reads as an ordinary
 //! clear MP4, and the engine is what turns that into sound.
 
+use std::fmt;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -108,6 +109,19 @@ enum Selected {
     Plain(String),
 }
 
+/// Apple answered the license request and withheld the license. It is told apart from a request
+/// that failed on the way, because a kept track is worth resolving again after this one.
+#[derive(Debug)]
+struct Withheld(String);
+
+impl fmt::Display for Withheld {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Withheld {}
+
 /// Resolves a track, licenses it if encrypted, and hands back a reader over its cleartext.
 ///
 /// The body and the license are fetched at the same time: the bytes do not depend on the
@@ -117,7 +131,8 @@ enum Selected {
 ///
 /// With a shelf, the file is kept as it arrives. A kept catalog track skips the lookup and
 /// the download but is licensed afresh on every play, so it plays only while Apple still
-/// hands this account its key.
+/// hands this account its key. When Apple withholds the license for a kept track, the track is
+/// resolved again, and downloaded again if it now comes under another key.
 pub async fn prepare(
     http: &reqwest::Client,
     adam_id: &str,
@@ -131,40 +146,13 @@ pub async fn prepare(
         None => None,
     };
     let bearer = auth::bearer(http).await?;
-    let (mut media, resolved) = match recalled {
+    let kept = recalled.is_some();
+    let (media, resolved) = match recalled {
         Some(recalled) => recalled,
         None => {
             log::info!("apple: resolving track {adam_id}");
             let resolved = resolve(http, adam_id, &bearer, user_token, quality).await?;
-            if resolved.key.is_some() {
-                widevine::require()?;
-            }
-            let response = open_asset(http, &resolved.asset, user_token).await?;
-            let total = response.content_length();
-            let source = match shelf {
-                Some(shelf) => {
-                    let (key_uri, key_id, song_id) = match &resolved.key {
-                        Some(key) => (key.uri.clone(), key.id.clone(), key.song.clone()),
-                        None => (String::new(), Vec::new(), String::new()),
-                    };
-                    let facts = Facts {
-                        key_uri,
-                        key_id,
-                        song_id,
-                        duration_ms: resolved
-                            .duration
-                            .map(|duration| duration.as_millis() as u64),
-                        extended: resolved.extended,
-                    };
-                    let facts = move || serde_json::to_vec(&facts).ok();
-                    shelf.keep(adam_id, variant, facts, response)
-                }
-                None => Recording::through(response),
-            };
-            let media = match resolved.key.is_some() {
-                true => Media::pulling(NAME, source, total),
-                false => Media::plain(NAME, source, total).await?,
-            };
+            let media = download(http, adam_id, user_token, variant, &resolved, shelf).await?;
             (media, resolved)
         }
     };
@@ -175,13 +163,92 @@ pub async fn prepare(
             extended: resolved.extended,
         });
     };
+    let error = match unlock(http, adam_id, key, &bearer, user_token).await {
+        Ok(cdm) => return ready(media, &resolved, key, cdm).await,
+        Err(error) => error,
+    };
+    if !kept || !error.is::<Withheld>() {
+        return Err(error);
+    }
+
+    log::info!("apple: the kept copy of {adam_id} gets no license, resolving again: {error:#}");
+    let fresh = resolve(http, adam_id, &bearer, user_token, quality).await?;
+    let media = match &fresh.key {
+        Some(now) if now.id == key.id => media,
+        _ => {
+            log::info!("apple: {adam_id} comes under another key now, downloading again");
+            drop(media);
+            download(http, adam_id, user_token, variant, &fresh, shelf).await?
+        }
+    };
+    let Some(key) = &fresh.key else {
+        return Ok(Loaded {
+            media,
+            duration: fresh.duration,
+            extended: fresh.extended,
+        });
+    };
+    let cdm = unlock(http, adam_id, key, &bearer, user_token).await?;
+    ready(media, &fresh, key, cdm).await
+}
+
+/// Starts the download of a resolved track, keeping it on `shelf` as it arrives in place of any
+/// copy already there.
+async fn download(
+    http: &reqwest::Client,
+    adam_id: &str,
+    user_token: &str,
+    variant: &str,
+    resolved: &Resolved,
+    shelf: Option<&Shelf>,
+) -> Result<Media> {
+    if resolved.key.is_some() {
+        widevine::require()?;
+    }
+    let response = open_asset(http, &resolved.asset, user_token).await?;
+    let total = response.content_length();
+    let source = match shelf {
+        Some(shelf) => {
+            let (key_uri, key_id, song_id) = match &resolved.key {
+                Some(key) => (key.uri.clone(), key.id.clone(), key.song.clone()),
+                None => (String::new(), Vec::new(), String::new()),
+            };
+            let facts = Facts {
+                key_uri,
+                key_id,
+                song_id,
+                duration_ms: resolved
+                    .duration
+                    .map(|duration| duration.as_millis() as u64),
+                extended: resolved.extended,
+            };
+            let facts = move || serde_json::to_vec(&facts).ok();
+            shelf.replace(adam_id, variant, facts, response)
+        }
+        None => Recording::through(response),
+    };
+    match resolved.key.is_some() {
+        true => Ok(Media::pulling(NAME, source, total)),
+        false => Media::plain(NAME, source, total).await,
+    }
+}
+
+/// Licenses `key` for the track resolved as `adam_id` and hands back the CDM holding it. Fails
+/// with [`Withheld`] when Apple answers without a license.
+async fn unlock(
+    http: &reqwest::Client,
+    adam_id: &str,
+    key: &Key,
+    bearer: &str,
+    user_token: &str,
+) -> Result<Cdm> {
     widevine::require()?;
 
     log::info!("apple: opening widevine");
     let init = widevine::pssh(&key.id);
     // One exchange at a time, held until the license is in. Preloading the next track while
     // this one licenses is the ordinary case, and the CDM cannot have two challenges open.
-    let licensing = widevine::licensing().await;
+    let _licensing = widevine::licensing().await;
     // The lease is held across the license request, so the challenge and its license reach
     // the same CDM host.
     let (cdm, challenge) = tokio::task::spawn_blocking(move || -> Result<(Cdm, Vec<u8>)> {
@@ -194,7 +261,7 @@ pub async fn prepare(
 
     log::info!("apple: requesting license");
     let license = license(
-        http, &challenge, &key.uri, adam_id, &key.song, &bearer, user_token,
+        http, &challenge, &key.uri, adam_id, &key.song, bearer, user_token,
     )
     .await?;
     let cdm = tokio::task::spawn_blocking(move || -> Result<Cdm> {
@@ -203,9 +270,12 @@ pub async fn prepare(
     })
     .await
     .context("the widevine license task failed")??;
-    drop(licensing);
     log::info!("apple: license accepted");
+    Ok(cdm)
+}
 
+/// Hands the licensed CDM to `media` and waits until its first seconds can be read.
+async fn ready(mut media: Media, resolved: &Resolved, key: &Key, cdm: Cdm) -> Result<Loaded> {
     media.license(cdm, key.id.clone())?;
     media.decrypt_ahead();
     media.prime().await?;
@@ -547,12 +617,20 @@ async fn license(
         .and_then(serde_json::Value::as_i64)
         .filter(|code| *code != 0)
     {
-        bail!("apple refused the license: error code {code}");
+        bail!(Withheld(format!(
+            "apple refused the license: error code {code}"
+        )));
     }
     let encoded = answered
         .get("license")
         .and_then(serde_json::Value::as_str)
-        .context("the license answer carries no license")?;
+        .ok_or_else(|| {
+            let status = answered.get("status").and_then(serde_json::Value::as_i64);
+            Withheld(match status {
+                Some(status) => format!("the license answer carries no license: status {status}"),
+                None => "the license answer carries no license".to_owned(),
+            })
+        })?;
     STANDARD
         .decode(encoded)
         .context("the license is not base64")

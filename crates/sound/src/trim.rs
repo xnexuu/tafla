@@ -23,9 +23,18 @@ pub fn from_mp4(data: &[u8]) -> Option<Trim> {
     let (segment, at) = edit(elst)?;
 
     Some(Trim {
-        skip: Duration::from_secs_f64(at as f64 / media as f64),
-        take: (segment > 0).then(|| Duration::from_secs_f64(segment as f64 / movie as f64)),
+        skip: span(at, media)?,
+        take: match segment {
+            0 => None,
+            _ => Some(span(segment, movie)?),
+        },
     })
+}
+
+/// How long `ticks` last at `scale` of them a second. `None` for more than a `Duration` holds, as
+/// a broken header can claim.
+fn span(ticks: u64, scale: u64) -> Option<Duration> {
+    Duration::try_from_secs_f64(ticks as f64 / scale as f64).ok()
 }
 
 fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
@@ -42,7 +51,7 @@ fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
             _ => (8usize, size),
         };
         let size = usize::try_from(size).ok()?;
-        if size < head || at + size > data.len() {
+        if size < head || size > data.len() - at {
             return None;
         }
         if name == kind {
@@ -89,4 +98,53 @@ fn edit(elst: &[u8]) -> Option<(u64, u64)> {
         at += width;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|word| word.to_be_bytes()).collect()
+    }
+
+    fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let size = (body.len() + 8) as u32;
+        [&size.to_be_bytes()[..], kind, body].concat()
+    }
+
+    fn file(elst: &[u8]) -> Vec<u8> {
+        let trak = [
+            atom(b"edts", &atom(b"elst", elst)),
+            atom(b"mdia", &atom(b"mdhd", &words(&[0, 0, 0, 1, 0, 0]))),
+        ]
+        .concat();
+        let moov = [
+            atom(b"mvhd", &words(&[0, 0, 0, 1, 0])),
+            atom(b"trak", &trak),
+        ]
+        .concat();
+        atom(b"moov", &moov)
+    }
+
+    #[test]
+    fn a_length_no_clock_can_hold_cuts_nothing() {
+        let sound = words(&[0, 1, 5, 2, 0]);
+        assert_eq!(
+            from_mp4(&file(&sound)),
+            Some(Trim {
+                skip: Duration::from_secs(2),
+                take: Some(Duration::from_secs(5)),
+            })
+        );
+        let broken = [words(&[1 << 24, 1]), vec![0xff; 8], vec![0; 12]].concat();
+        assert_eq!(from_mp4(&file(&broken)), None);
+    }
+
+    #[test]
+    fn a_box_larger_than_any_file_ends_the_search() {
+        let endless = [&words(&[1])[..], b"moov", &[0xff; 8]].concat();
+        let data = [atom(b"ftyp", b"isom"), endless].concat();
+        assert_eq!(from_mp4(&data), None);
+    }
 }

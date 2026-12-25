@@ -6,6 +6,7 @@ pub use apple_remote::{AppleCommand, AppleNow};
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -72,7 +73,7 @@ enum Intent {
 
 use crate::on_air::OnAir;
 use crate::outage::Outage;
-use crate::queue::{Queue, QueuePlacement};
+use crate::queue::{Queue, QueuePlacement, Regain};
 use crate::recovery::{Gather, Notice, Recovery, SILENCE, Step};
 use crate::transition::{TransitionKind, TransitionPick, follows_on_the_album};
 use crate::usage::Trouble;
@@ -713,6 +714,28 @@ impl Station {
     }
 }
 
+#[derive(Clone)]
+struct TunedIn {
+    id: TrackId,
+    title: String,
+    origin: Origin,
+}
+
+#[derive(Clone)]
+enum Supply {
+    TunedIn(TunedIn),
+    Station(Station, u8),
+}
+
+impl Supply {
+    fn origin(&self) -> &Origin {
+        match self {
+            Self::TunedIn(radio) => &radio.origin,
+            Self::Station(station, _) => &station.origin,
+        }
+    }
+}
+
 /// Where files dropped on the queue go: `gap` upcoming tracks in, before the track whose queue
 /// uid is `before`. The uid wins once the files are read, since the queue may have moved on.
 struct DropAt {
@@ -829,6 +852,7 @@ pub struct Playback {
     seeded: Option<TrackId>,
     /// The station the queue is playing, while the provider has more of it.
     station: Option<Station>,
+    tuned_in: Weak<TunedIn>,
     /// The fetch of the station's next stretch; done once it lands, so one runs at a time.
     topping: Option<Task<()>>,
     /// Continuations in a row that brought no track the queue had not already heard.
@@ -1092,6 +1116,7 @@ impl Playback {
             radio,
             seeded: None,
             station: None,
+            tuned_in: Weak::new(),
             topping: None,
             dry: 0,
             task: None,
@@ -1794,40 +1819,55 @@ impl Playback {
         if self.client_for(Shelf::of_track(&id), cx).is_none() {
             return;
         }
-        let radio = self.features(Shelf::of_track(&id), cx).get::<dyn Radio>();
 
         self.fetch = None;
         if !self.begin(vec![seed.clone()], 0, Some(origin.clone()), cx) {
             return;
         }
 
-        let seed_id = seed.id.clone();
-        let title = seed.name.clone();
         self.sought = None;
+        self.starts += 1;
+        self.open_radio(
+            TunedIn {
+                id,
+                title: seed.name.clone(),
+                origin,
+            },
+            cx,
+        );
+    }
+
+    fn open_radio(&mut self, tuned_in: TunedIn, cx: &mut Context<Self>) {
+        let id = tuned_in.id.clone();
         // A provider that seeds no station plays the track on its own.
-        let Some(radio) = radio else {
+        let Some(radio) = self.features(Shelf::of_track(&id), cx).get::<dyn Radio>() else {
             return;
         };
-        self.starts += 1;
+        let tuned_in = Rc::new(tuned_in);
+        self.tuned_in = Rc::downgrade(&tuned_in);
         self.fetch = Some(Io::global(cx).load(
             async move {
                 let (mut tracks, next) = radio.track_radio(&id.to_string(), None).await?;
-                tracks.retain(|track| track.id != seed_id && track.playable);
+                tracks.retain(|track| track.id.as_ref() != Some(&id) && track.playable);
                 Ok((tracks, next.map(station::Next::Provider)))
             },
-            move |this, loaded, cx| match loaded {
-                Ok((tracks, next)) if this.origin(cx) == Some(&origin) => {
-                    this.station = next.map(|next| Station::of(origin.clone(), next));
-                    this.note_station(cx);
-                    this.queue
-                        .update(cx, |queue, cx| queue.extend_context(tracks, origin, cx));
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    log::error!("playback: cannot load radio queue: {error:#}");
-                    crate::noted(&error, cx);
-                    if this.origin(cx) == Some(&origin) {
-                        Toasts::about(Outcome::Failed, "toast-radio-failed", title, cx);
+            move |this, loaded, cx| {
+                let origin = tuned_in.origin.clone();
+                match loaded {
+                    Ok((tracks, next)) if this.origin(cx) == Some(&origin) => {
+                        this.station = next.map(|next| Station::of(origin.clone(), next));
+                        this.note_station(cx);
+                        this.queue
+                            .update(cx, |queue, cx| queue.extend_context(tracks, origin, cx));
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::error!("playback: cannot load radio queue: {error:#}");
+                        crate::noted(&error, cx);
+                        if this.origin(cx) == Some(&origin) {
+                            let title = tuned_in.title.clone();
+                            Toasts::about(Outcome::Failed, "toast-radio-failed", title, cx);
+                        }
                     }
                 }
             },
@@ -1936,7 +1976,59 @@ impl Playback {
         if self.steered(cx).is_some() {
             return;
         }
-        self.queue.update(cx, |queue, cx| queue.clear_upcoming(cx));
+        let waiting = self.topping.is_some() && self.track.is_none();
+        let regain = self.leave_supply(cx).map(|supply| -> Regain {
+            let playback = cx.entity().downgrade();
+            Rc::new(move |cx| {
+                let supply = supply.clone();
+                playback
+                    .update(cx, |playback, cx| playback.regain_supply(supply, cx))
+                    .ok();
+            })
+        });
+        self.queue
+            .update(cx, |queue, cx| queue.clear_upcoming(regain, cx));
+        if waiting {
+            self.stranded(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn can_clear(&self, cx: &App) -> bool {
+        self.station.is_some()
+            || self.tuned_in.strong_count() > 0
+            || self.queue.read(cx).chosen_upcoming().next().is_some()
+    }
+
+    fn leave_supply(&mut self, cx: &mut Context<Self>) -> Option<Supply> {
+        if let Some(tuned_in) = self.tuned_in.upgrade() {
+            self.fetch = None;
+            self.tuned_in = Weak::new();
+            return Some(Supply::TunedIn(TunedIn::clone(&tuned_in)));
+        }
+        let supply = Supply::Station(self.station.clone()?, self.dry);
+        self.leave_station(cx);
+        Some(supply)
+    }
+
+    fn regain_supply(&mut self, supply: Supply, cx: &mut Context<Self>) {
+        if self.station.is_some()
+            || self.tuned_in.strong_count() > 0
+            || self.sought_origin().is_some()
+            || self.queue.read(cx).context_origin() != Some(supply.origin())
+        {
+            return;
+        }
+        match supply {
+            Supply::TunedIn(radio) => self.open_radio(radio, cx),
+            Supply::Station(station, dry) => {
+                self.station = Some(station);
+                self.dry = dry;
+                self.note_station(cx);
+                self.continue_station(cx);
+            }
+        }
+        cx.notify();
     }
 
     /// Puts tracks into the queue at `placement` without a word, or starts playing them when
@@ -6419,9 +6511,7 @@ pub(crate) mod tests {
         }
         type Edit = fn(&mut Playback, &mut Context<Playback>);
         let edits: [(&str, bool, Edit); 6] = [
-            ("clear", true, |playback, cx| {
-                playback.queue.update(cx, Queue::clear_upcoming)
-            }),
+            ("clear", true, Playback::clear_queued),
             ("remove", true, |playback, cx| {
                 playback
                     .queue
@@ -6473,6 +6563,132 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    impl Deck<'_> {
+        fn tunes(&mut self, songs: &[&str]) -> Origin {
+            let origin = Origin::radio(&TrackId::from("seed"));
+            let started = origin.clone();
+            let songs = songs
+                .iter()
+                .map(|id| Track {
+                    id: Some(TrackId::Provider((*id).to_owned())),
+                    duration: Duration::from_secs(180),
+                    playable: true,
+                    ..Track::default()
+                })
+                .collect();
+            self.act(|playback, cx| {
+                playback.start(songs, 0, Some(started.clone()), cx);
+                let next = station::Next::Provider("more".to_owned());
+                playback.station = Some(Station::of(started, next));
+                playback.dry = 2;
+            });
+            self.wait(Duration::from_secs(1));
+            origin
+        }
+
+        fn undoes(&mut self) {
+            let toasts = self.cx.update(Toasts::entity);
+            let undo = self.cx.read_entity(&toasts, |toasts, _| {
+                let shown = toasts.shown();
+                let cleared = shown
+                    .iter()
+                    .find(|toast| toast.key == "toast-queue-cleared");
+                cleared.unwrap().action.clone().unwrap()
+            });
+            self.cx.update(|cx| undo.run(cx));
+            self.cx.run_until_parked();
+        }
+
+        fn ahead(&mut self) -> usize {
+            self.cx.read_entity(&self.playback, |playback, cx| {
+                playback.queue.read(cx).upcoming().len()
+            })
+        }
+
+        fn follows(&mut self) -> Option<Origin> {
+            self.cx.read_entity(&self.playback, |playback, _| {
+                playback.station.as_ref().map(|held| held.origin.clone())
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn a_cleared_radio_stays_empty_until_the_clear_is_undone(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["x"], cx);
+        let radio = deck.tunes(&["seed", "a", "b"]);
+        deck.act(|playback, _| playback.topping = Some(Task::ready(())));
+        deck.act(Playback::clear_queued);
+        assert_eq!((deck.ahead(), deck.follows()), (0, None));
+        deck.act(|playback, cx| {
+            assert!(playback.topping.is_none());
+            assert!(!playback.can_clear(cx));
+        });
+
+        deck.undoes();
+        assert_eq!((deck.ahead(), deck.follows()), (2, Some(radio)));
+        deck.act(|playback, cx| {
+            assert_eq!(playback.dry, 2);
+            assert!(playback.can_clear(cx));
+        });
+    }
+
+    #[gpui::test]
+    fn undoing_a_clear_brings_no_radio_into_another_collection(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["x"], cx);
+        deck.tunes(&["seed", "a"]);
+        deck.act(Playback::clear_queued);
+        deck.act(|playback, cx| {
+            let song = Track {
+                id: Some(TrackId::Provider("y".to_owned())),
+                playable: true,
+                ..Track::default()
+            };
+            let album = Origin::album(ItemId::provider("album"));
+            playback.start(vec![song], 0, Some(album), cx);
+        });
+        deck.undoes();
+        assert_eq!(deck.follows(), None);
+    }
+
+    #[gpui::test]
+    fn a_radio_cleared_before_its_first_songs_does_not_start(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["x"], cx);
+        let origin = deck.tunes(&["seed"]);
+        deck.act(|playback, cx| {
+            playback.station = None;
+            let radio = Rc::new(TunedIn {
+                id: TrackId::from("seed"),
+                title: String::new(),
+                origin,
+            });
+            playback.tuned_in = Rc::downgrade(&radio);
+            playback.fetch = Some(cx.spawn(async move |_, _| {
+                std::future::pending::<()>().await;
+                drop(radio);
+            }));
+            assert!(playback.can_clear(cx));
+            playback.clear_queued(cx);
+        });
+        deck.act(|playback, cx| {
+            assert!(playback.fetch.is_none());
+            assert!(!playback.can_clear(cx));
+        });
+    }
+
+    #[gpui::test]
+    fn a_clear_while_the_queue_waits_ends_it(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["x"], cx);
+        deck.tunes(&["seed"]);
+        deck.act(|playback, _| playback.topping = Some(Task::ready(())));
+        deck.plays(1);
+        deck.reaches(175);
+        deck.hear(|id| BackendEvent::Ended { id });
+        deck.calls();
+        deck.act(Playback::clear_queued);
+        assert_eq!(deck.calls(), ["stop"]);
+        deck.act(|playback, cx| assert!(playback.queue.read(cx).current().is_none()));
     }
 
     #[gpui::test]
