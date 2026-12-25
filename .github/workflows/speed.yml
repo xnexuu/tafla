@@ -4,6 +4,9 @@ on:
     branches: [build-speed]
 permissions:
   contents: read
+concurrency:
+  group: build-speed
+  cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -13,9 +16,9 @@ env:
   SONORA_CHANNEL: stable
 jobs:
   windows:
-    name: ${{ matrix.name }}
+    name: machine ${{ matrix.machine }}
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -23,17 +26,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: plain
-            args: ""
-          - name: lld
-            args: >-
-              --config 'target.x86_64-pc-windows-msvc.linker="rust-lld"'
-          - name: units
-            args: >-
-              --config profile.release.package.apple.codegen-units=16 --config profile.release.package.artwork.codegen-units=16 --config profile.release.package.cli.codegen-units=16 --config profile.release.package.deezer.codegen-units=16 --config profile.release.package.embed.codegen-units=16 --config profile.release.package.i18n.codegen-units=16 --config profile.release.package.icons.codegen-units=16 --config profile.release.package.input.codegen-units=16 --config profile.release.package.jellyfin.codegen-units=16 --config profile.release.package.local.codegen-units=16 --config profile.release.package.logic.codegen-units=16 --config profile.release.package.lyric-sources.codegen-units=16 --config profile.release.package.lyrics.codegen-units=16 --config profile.release.package.music.codegen-units=16 --config profile.release.package.plex.codegen-units=16 --config profile.release.package.probe.codegen-units=16 --config profile.release.package.router.codegen-units=16 --config profile.release.package.scrobble.codegen-units=16 --config profile.release.package.soloist.codegen-units=16 --config profile.release.package.soundcloud.codegen-units=16 --config profile.release.package.spotify.codegen-units=16 --config profile.release.package.spotifyapis.codegen-units=16 --config profile.release.package.storage.codegen-units=16 --config profile.release.package.subsonic.codegen-units=16 --config profile.release.package.tidal.codegen-units=16 --config profile.release.package.webview.codegen-units=16 --config profile.release.package.widevine.codegen-units=16 --config profile.release.package.youtube.codegen-units=16
-          - name: lld and units
-            args: >-
-              --config 'target.x86_64-pc-windows-msvc.linker="rust-lld"' --config profile.release.package.apple.codegen-units=16 --config profile.release.package.artwork.codegen-units=16 --config profile.release.package.cli.codegen-units=16 --config profile.release.package.deezer.codegen-units=16 --config profile.release.package.embed.codegen-units=16 --config profile.release.package.i18n.codegen-units=16 --config profile.release.package.icons.codegen-units=16 --config profile.release.package.input.codegen-units=16 --config profile.release.package.jellyfin.codegen-units=16 --config profile.release.package.local.codegen-units=16 --config profile.release.package.logic.codegen-units=16 --config profile.release.package.lyric-sources.codegen-units=16 --config profile.release.package.lyrics.codegen-units=16 --config profile.release.package.music.codegen-units=16 --config profile.release.package.plex.codegen-units=16 --config profile.release.package.probe.codegen-units=16 --config profile.release.package.router.codegen-units=16 --config profile.release.package.scrobble.codegen-units=16 --config profile.release.package.soloist.codegen-units=16 --config profile.release.package.soundcloud.codegen-units=16 --config profile.release.package.spotify.codegen-units=16 --config profile.release.package.spotifyapis.codegen-units=16 --config profile.release.package.storage.codegen-units=16 --config profile.release.package.subsonic.codegen-units=16 --config profile.release.package.tidal.codegen-units=16 --config profile.release.package.webview.codegen-units=16 --config profile.release.package.widevine.codegen-units=16 --config profile.release.package.youtube.codegen-units=16
+          - machine: 1
+            order: thin off off thin
+          - machine: 2
+            order: off thin thin off
+          - machine: 3
+            order: thin off off thin
+          - machine: 4
+            order: off thin thin off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -43,14 +43,80 @@ jobs:
         with:
           shared-key: package-windows
           save-if: "false"
-      - name: machine
-        run: nproc; du -sh target 2>/dev/null || true; ls target/release 2>/dev/null || true
-      - name: build
-        run: cargo build --release --locked --package sonora --timings ${{ matrix.args }}
-      - name: result
-        run: ls -l target/release/tafla.exe; cp "$(ls -t target/cargo-timings/*.html | head -1)" timings.html
+      - name: tools
+        run: |
+          nproc
+          df -h .
+          powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name"
+          mkdir -p out
+          cat > out/build.sh <<'END'
+          set -euo pipefail
+          variant=$1
+          label=$2
+          config=()
+          dir=target
+          if [ "$variant" = off ]; then config=(--config profile.release.lto=false); dir=target-off; fi
+          began=$(date +%s)
+          cargo build --release --locked --package sonora --timings --target-dir "$dir" "${config[@]}"
+          spent=$(($(date +%s) - began))
+          report="out/timings-$label-$variant.html"
+          cp "$(ls -t "$dir"/cargo-timings/*.html | head -1)" "$report"
+          python - "$report" "$label" "$variant" "$spent" "$(stat -c %s "$dir/release/tafla.exe")" <<'PY' | tr -d '\r' | tee -a out/builds.tsv
+          import json, re, sys
+          path, label, variant, spent, size = sys.argv[1:]
+          text = open(path, encoding="utf8").read()
+          units = json.loads(re.search(r"const UNIT_DATA = (\[.*?\]);\s*\n", text, re.S).group(1))
+          link = [u["duration"] for u in units if u["name"] == "sonora" and "bin" in u["target"]]
+          dirty = re.search(r"<td>Dirty units:?</td>\s*<td>(\d+)", text)
+          print("BUILD", label, variant, spent, link[0] if link else "-", size, dirty.group(1) if dirty else "-", sep="\t")
+          PY
+          END
+          cat > out/clean.sh <<'END'
+          set -euo pipefail
+          dir=target
+          if [ "$1" = off ]; then dir=target-off; fi
+          packages=$(cargo metadata --format-version 1 --locked | python -c 'import json,sys; print(" ".join("-p "+p["name"]+"@"+p["version"] for p in json.load(sys.stdin)["packages"] if p["source"] is None))' | tr -d '\r')
+          cargo clean --release --target-dir "$dir" $packages
+          END
+      - name: fill both target folders
+        run: |
+          bash out/build.sh thin prime
+          bash out/build.sh off prime
+          df -h .
+      - name: timed builds
+        run: |
+          round=0
+          for variant in ${{ matrix.order }}; do
+            round=$((round + 1))
+            bash out/clean.sh "$variant"
+            bash out/build.sh "$variant" "$round"
+          done
+      - name: sound code
+        run: |
+          for variant in thin off; do
+            config=()
+            dir=target
+            if [ "$variant" = off ]; then config=(--config profile.release.lto=false); dir=target-off; fi
+            cargo build --release --locked --package sound --features bench --examples --target-dir "$dir" "${config[@]}"
+          done
+          for turn in 1 2 3 4 5 6 7; do
+            if [ $((turn % 2)) = 1 ]; then variants="thin off"; else variants="off thin"; fi
+            for variant in $variants; do
+              examples="$([ "$variant" = off ] && echo target-off || echo target)/release/examples"
+              "$examples/render_effects.exe" | grep -v 'written to' | sed "s/^/SOUND\t$variant\t$turn\teffects\t/" >> out/sound.tsv
+              "$examples/render_speeds.exe" "out/speeds-$variant" | grep 'of a core' | sed "s/^/SOUND\t$variant\t$turn\tspeeds\t/" >> out/sound.tsv
+              "$examples/render_transitions.exe" "out/transitions-$variant" | grep 'planned in' | sed "s/^/SOUND\t$variant\t$turn\ttransitions\t/" >> out/sound.tsv
+            done
+          done
+          cat out/sound.tsv
+      - name: summary
+        if: always()
+        run: cat out/builds.tsv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
-          name: timings ${{ matrix.name }}
-          path: timings.html
-          retention-days: 2
+          name: results ${{ matrix.machine }}
+          path: |
+            out/*.tsv
+            out/*.html
+          retention-days: 7
