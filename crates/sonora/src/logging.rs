@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use env_logger::{Env, Logger, Target};
-use log::{Log, Metadata, Record};
+use log::{Level, Log, Metadata, Record};
 
 const CONSOLE: &str = "warn,symphonia=error,lofty=error,discord_rich_presence=error";
 const DISK: &str = "warn,symphonia=error,lofty=error,discord_rich_presence=error,sonora=debug,sonora::memory=info,ui=debug,music=debug,sound=debug,engine=debug,spotify=debug,soloist=debug,deezer=debug,youtube=debug,tidal=debug,subsonic=debug,plex=debug,jellyfin=debug,apple=debug,soundcloud=debug,artwork=debug,local=debug,scrobble=debug,lyrics=debug,lyric_sources=debug,ytmusic=debug,state::ahead=debug,state::potoken=debug,state::lyrics=debug,state::listening=debug,state::playback=debug,state::ai_filter=info,logic::lyrics=debug,webview=debug,gpui::window=info,gpui::window::a11y=warn";
@@ -108,11 +108,11 @@ struct Redacted(Box<dyn Log>);
 
 impl Log for Redacted {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.0.enabled(metadata)
+        !carries_messages(metadata) && self.0.enabled(metadata)
     }
 
     fn log(&self, record: &Record) {
-        if !self.0.enabled(record.metadata()) {
+        if !self.enabled(record.metadata()) {
             return;
         }
         let text = record.args().to_string();
@@ -133,6 +133,11 @@ impl Log for Redacted {
     fn flush(&self) {
         self.0.flush();
     }
+}
+
+fn carries_messages(metadata: &Metadata) -> bool {
+    let root = metadata.target().split("::").next();
+    metadata.level() > Level::Warn && matches!(root, Some("tungstenite" | "tokio_tungstenite"))
 }
 
 struct Fan {
@@ -210,4 +215,20 @@ fn append(path: &Path) -> Option<File> {
 fn rotate(path: &Path) {
     let Some(folder) = path.parent() else { return };
     let _ = fs::rename(path, folder.join(PREVIOUS));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_messages_stay_out_of_the_log_whatever_level_is_asked_for() {
+        let carries = |target, level| {
+            carries_messages(&Metadata::builder().target(target).level(level).build())
+        };
+        assert!(carries("tungstenite::protocol", Level::Trace));
+        assert!(carries("tokio_tungstenite", Level::Debug));
+        assert!(!carries("tungstenite::protocol", Level::Warn));
+        assert!(!carries("state::phone", Level::Trace));
+    }
 }
