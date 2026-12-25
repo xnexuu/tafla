@@ -54,6 +54,7 @@ impl Group {
             | Item::Refresh
             | Item::QuickSearch
             | Item::DarkTheme
+            | Item::Phone
             | Item::Separator => Self::Tools,
         }
     }

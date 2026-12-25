@@ -247,6 +247,8 @@ impl FullscreenView {
         let listening = Sonora::global(cx).listening.clone();
         cx.observe(&listening, |this, _, cx| this.redraw(cx))
             .detach();
+        let phone = Sonora::global(cx).phone.clone();
+        cx.observe(&phone, |this, _, cx| this.redraw(cx)).detach();
         let lyrics = Sonora::global(cx).lyrics.clone();
         cx.observe(&lyrics, |this, _, cx| {
             if this.alone() {

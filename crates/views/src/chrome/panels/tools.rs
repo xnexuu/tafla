@@ -142,6 +142,7 @@ pub(crate) fn tool(item: Item) -> &'static dyn Tool {
         Item::Effects => &Effects,
         Item::Sleep => &Sleep,
         Item::DarkTheme => &DarkTheme,
+        Item::Phone => &Phone,
         Item::Separator => &Separator,
     }
 }
@@ -730,6 +731,27 @@ impl Tool for DarkTheme {
 
     fn press(&self, _window: &mut Window, cx: &mut App) {
         shade::flip(cx);
+    }
+}
+
+struct Phone;
+
+impl Tool for Phone {
+    fn label(&self) -> &'static str {
+        "phone-remote-title"
+    }
+
+    fn icon(&self) -> &'static str {
+        "icons/smartphone.svg"
+    }
+
+    fn on(&self, cx: &App) -> Option<bool> {
+        Some(Sonora::global(cx).phone.read(cx).phones() > 0)
+    }
+
+    fn press(&self, _window: &mut Window, cx: &mut App) {
+        let phone = Sonora::global(cx).phone.clone();
+        phone.update(cx, |phone, cx| phone.show_code(true, cx));
     }
 }
 

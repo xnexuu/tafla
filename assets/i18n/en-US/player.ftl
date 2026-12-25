@@ -252,3 +252,7 @@ phone-loading = Loading…
 phone-failed = Could not load this
 phone-library-empty = No playlists yet
 phone-list-empty = No songs here
+phone-remote-title = Control from your phone
+phone-remote-about = Opens a page in your phone's browser where you see what plays and pick songs, over your own network.
+phone-remote-turn-on = Turn on
+phone-remote-settings = Remote settings

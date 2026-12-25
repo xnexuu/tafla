@@ -24,9 +24,9 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin,
-    ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
-    foot_radius,
+    AppNotice, Busy, Chrome, JamCode, JamInvite, JamJoin, PhoneRemote, PlayerBar, SessionCode,
+    SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar,
+    Tooled, Wallpaper, foot_radius,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -115,6 +115,7 @@ struct Dialogs {
     jam_code: Entity<JamCode>,
     session_join: Entity<SessionJoin>,
     session_code: Entity<SessionCode>,
+    phone_remote: Entity<PhoneRemote>,
 }
 
 impl Dialogs {
@@ -133,6 +134,7 @@ impl Dialogs {
             jam_code: cx.new(JamCode::new),
             session_join: cx.new(SessionJoin::new),
             session_code: cx.new(SessionCode::new),
+            phone_remote: cx.new(PhoneRemote::new),
         }
     }
 
@@ -152,6 +154,7 @@ impl Dialogs {
             overlays.mount(&self.jam_code, window, cx),
             overlays.mount(&self.session_join, window, cx),
             overlays.mount(&self.session_code, window, cx),
+            overlays.mount(&self.phone_remote, window, cx),
         ]
         .into_iter()
         .flatten()

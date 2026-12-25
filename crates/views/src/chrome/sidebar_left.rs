@@ -123,6 +123,8 @@ impl SidebarLeft {
         let playback = Sonora::global(cx).playback.clone();
         let pins = Sonora::global(cx).pins.clone();
         let library = Sonora::global(cx).library.clone();
+        cx.observe(&Sonora::global(cx).phone.clone(), |_, _, cx| cx.notify())
+            .detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         cx.observe(&pins, |_, _, cx| cx.notify()).detach();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();

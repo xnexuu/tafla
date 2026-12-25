@@ -1899,13 +1899,14 @@ pub(super) fn install(cx: &mut Context<SettingsView>) {
     cx.set_global(Installed(view));
 }
 
+pub(super) fn installed(cx: &App) -> Option<gpui::Entity<SettingsView>> {
+    cx.try_global::<Installed>()?.0.upgrade()
+}
+
 /// Opens the streaming services page and starts signing another server in to the empty slot
 /// `spare`, for the account menu. Nothing happens before the settings view exists.
 pub(crate) fn add_server(spare: &'static str, cx: &mut App) {
-    let Some(view) = cx
-        .try_global::<Installed>()
-        .and_then(|view| view.0.upgrade())
-    else {
+    let Some(view) = installed(cx) else {
         return;
     };
     navigate(Destination::Settings(SettingsPage::Accounts), cx);

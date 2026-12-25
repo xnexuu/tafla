@@ -62,6 +62,7 @@ pub(crate) use accounts::add_server;
 pub use header::SettingsHeader;
 use layout::section_title;
 pub(crate) use layout::{Layout, SettingsFrame};
+pub(crate) use phone::show_phone_remote;
 pub(crate) use rows::Row;
 pub(crate) use window::{BarRaised, SettingsWindow, bar_raised};
 

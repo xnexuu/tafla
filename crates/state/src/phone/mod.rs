@@ -106,6 +106,7 @@ pub struct Phone {
     server: Option<Server>,
     lease: Arc<tokio::sync::Mutex<()>>,
     phones: usize,
+    shown: bool,
     sent: Option<Moment>,
     listed: Option<(bool, u64)>,
     queue: String,
@@ -171,6 +172,7 @@ impl Phone {
             server: None,
             lease: Arc::default(),
             phones: 0,
+            shown: false,
             sent: None,
             listed: None,
             queue: String::new(),
@@ -201,6 +203,15 @@ impl Phone {
 
     pub fn phones(&self) -> usize {
         self.phones
+    }
+
+    pub fn code_shown(&self) -> bool {
+        self.shown
+    }
+
+    pub fn show_code(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.shown = shown;
+        cx.notify();
     }
 
     pub fn networks(&self) -> &[PhoneNetwork] {

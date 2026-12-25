@@ -188,6 +188,8 @@ impl TitleBar {
         // and Comments while a song can carry them
         cx.observe(&Sonora::global(cx).comments.clone(), |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&Sonora::global(cx).phone.clone(), |_, _, cx| cx.notify())
+            .detach();
         let (playback, songs) = {
             let sonora = Sonora::global(cx);
             (sonora.playback.clone(), sonora.library.clone())
@@ -341,6 +343,13 @@ impl TitleBar {
         }
         let button = panels::control(item, slot, Variant::Compact, window, cx)?;
         Some(Self::held(button).into_any_element())
+    }
+
+    fn phone(window: &Window, cx: &App) -> Option<AnyElement> {
+        let taken = cx.theme().metrics.title_control + window.rem_size() * panels::TITLE_SPACING;
+        (window.viewport_size().width >= Room::Wide.least() + taken)
+            .then(|| Self::fixed(Item::Phone, Slot::TitleEnd, window, cx))
+            .flatten()
     }
 
     fn friends(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -788,6 +797,7 @@ impl TitleBar {
                     together
                         .then(|| Self::fixed(Item::Members, Slot::TitleEnd, window, cx))
                         .flatten(),
+                    Self::phone(window, cx),
                 ]
                 .into_iter()
                 .flatten()
@@ -945,6 +955,7 @@ impl Render for TitleBar {
                 Self::fixed(Item::Releases, Slot::TitleEnd, window, cx),
                 self.friends(window, cx),
                 Self::fixed(Item::Members, Slot::TitleEnd, window, cx),
+                Self::phone(window, cx),
             ]
             .into_iter()
             .flatten()

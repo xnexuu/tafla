@@ -277,3 +277,7 @@ phone-loading = Wczytywanie…
 phone-failed = Nie udało się tego wczytać
 phone-library-empty = Nie ma jeszcze playlist
 phone-list-empty = Nie ma tu utworów
+phone-remote-title = Steruj z telefonu
+phone-remote-about = Otwiera w przeglądarce telefonu stronę, na której widzisz, co gra, i wybierasz utwory, przez twoją własną sieć.
+phone-remote-turn-on = Włącz
+phone-remote-settings = Ustawienia pilota

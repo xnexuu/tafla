@@ -73,6 +73,7 @@ pub enum Item {
     Effects,
     Sleep,
     DarkTheme,
+    Phone,
     /// A thin rule between two items.
     Separator,
 }
@@ -158,7 +159,7 @@ impl Slot {
 }
 
 impl Item {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Home,
         Self::Search,
         Self::Picks,
@@ -190,6 +191,7 @@ impl Item {
         Self::Effects,
         Self::Sleep,
         Self::DarkTheme,
+        Self::Phone,
         Self::Separator,
     ];
 
@@ -230,6 +232,7 @@ impl Item {
             Self::Effects => "effects",
             Self::Sleep => "sleep-timer",
             Self::DarkTheme => "dark-theme",
+            Self::Phone => "phone-remote",
             Self::Separator => "separator",
         }
     }
@@ -617,7 +620,7 @@ mod tests {
             "home search new releases history statistics settings songs albums artists playlists \
              radio transitions equalizer back forward refresh fullscreen mini-player-button lyrics queue \
              members comments sessions quick-search now-playing friends like effects sleep-timer \
-             dark-theme separator"
+             dark-theme phone-remote separator"
         );
         for item in Item::ALL {
             assert_eq!(Item::from_id(item.id()), Some(item));
@@ -640,6 +643,7 @@ mod tests {
                 Item::Effects,
                 Item::Sleep,
                 Item::DarkTheme,
+                Item::Phone,
             ] {
                 assert!(!panels.holds(item), "{item:?}");
             }
