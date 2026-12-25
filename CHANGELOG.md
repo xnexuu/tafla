@@ -67,6 +67,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A card asks you to update when a version has a serious fault.
 - Copy a playlist or your liked songs to another service, checking every match first. Deezer can
   be copied from, but not to yet.
+- Control Tafla from your phone's browser on the same Wi-Fi, after scanning a code.
 
 ### Changed
 
