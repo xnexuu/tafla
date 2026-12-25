@@ -3659,7 +3659,8 @@ impl Playback {
     }
 
     /// Restores the last session's track and queue from settings, paused where it stopped.
-    /// Only when nothing is playing or queued, and only for the provider that saved it.
+    /// Only when nothing is playing or queued, and only for the provider that saved it. One that
+    /// holds songs of another service is left alone while services do not share the queue.
     fn adopt(&mut self, cx: &mut Context<Self>) {
         if self.track.is_some() || !self.queue.read(cx).is_empty() {
             return;
@@ -3672,7 +3673,10 @@ impl Playback {
             .settings
             .read(cx)
             .resume()
-            .filter(|resume| resume.provider == slug)
+            .filter(|resume| match resume.read_scope(slug) {
+                Some(holds_sides) => !holds_sides || self.settings.read(cx).all_services(),
+                None => false,
+            })
             .cloned()
         else {
             return;

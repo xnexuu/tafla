@@ -1664,6 +1664,68 @@ mod tests {
         assert_eq!(rig.now(), Some("a".into()));
     }
 
+    fn launches(rig: &mut Rig, allowed: bool) {
+        let (session, settings) = rig.deck.owners();
+        let kept = rig
+            .deck
+            .cx
+            .read_entity(&settings, |settings, _| settings.resume().cloned());
+        assert!(kept.is_some());
+        rig.deck.act(|playback, cx| playback.teardown(cx));
+        let queue = rig.deck.queue();
+        queue.update(rig.deck.cx, |queue, cx| {
+            queue.remove_tracks(&["a", S1, "b"].map(TrackId::from), cx)
+        });
+        settings.update(rig.deck.cx, |settings, cx| {
+            settings.set_all_services(allowed, cx);
+            settings.set_resume(kept, cx);
+        });
+        rig.deck.cx.run_until_parked();
+        rig.deck.calls();
+        session.update(rig.deck.cx, |_, cx| cx.emit(crate::SessionEvent::SignedIn));
+        rig.wait(SECOND);
+    }
+
+    #[gpui::test]
+    fn a_kept_queue_with_side_songs_comes_back_only_with_the_switch_on(cx: &mut TestAppContext) {
+        for (allowed, playing, expected) in [
+            (true, 1, "side hold 1 0"),
+            (true, 0, "hold a 0"),
+            (false, 1, ""),
+        ] {
+            let mut rig = Rig::new(&["a", S1, "b"], SideStatus::Asleep, cx);
+            let (session, settings) = rig.deck.owners();
+            session.update(rig.deck.cx, |session, _| {
+                session.use_provider(Arc::new(Cloud));
+            });
+            rig.deck.act(|playback, cx| {
+                playback.queue.update(cx, |queue, cx| {
+                    let songs = ["a", S1, "b"].map(song).to_vec();
+                    queue.start(songs, playing, None, cx)
+                });
+            });
+            let scope = rig.deck.cx.read_entity(&settings, |settings, _| {
+                settings.resume().map(|resume| resume.provider.clone())
+            });
+            assert_eq!(scope.as_deref(), Some("soundcloud+sides"));
+
+            let wakes = rig.wakes();
+            launches(&mut rig, allowed);
+            if !allowed {
+                assert!(rig.queue().is_empty());
+                assert_eq!((rig.now(), rig.wakes()), (None, wakes));
+                assert_eq!(rig.deck.calls(), ["start"]);
+                continue;
+            }
+            assert_eq!(rig.queue(), ["a", S1, "b"]);
+            assert_eq!(rig.wakes(), 1);
+            assert_eq!(rig.shows().1, PlaybackState::Paused);
+            rig.seat(SideStatus::Live);
+            rig.wait(SECOND);
+            assert_eq!(rig.loads(), [expected]);
+        }
+    }
+
     #[gpui::test]
     fn without_side_songs_only_the_usual_engines_start(cx: &mut TestAppContext) {
         let mut deck = Deck::new(true, &["a", "b"], cx);

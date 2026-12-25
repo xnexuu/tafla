@@ -4556,7 +4556,7 @@ fn take(pinned: &mut Vec<Held>, slug: &str, pin: &Pin) -> bool {
 /// same provider.
 fn carry(previous: Option<&Resume>, next: &mut Resume) {
     let playing = |resume: &Resume| resume.current.as_ref().map(|stub| stub.id.clone());
-    let same = previous.filter(|old| old.provider == next.provider);
+    let same = previous.filter(|old| old.main() == next.main());
     next.position = same
         .filter(|old| playing(old) == playing(next))
         .map_or(0., |old| old.position);
@@ -5151,6 +5151,20 @@ mod tests {
         carry(Some(&previous), &mut next);
 
         assert_eq!(next.position, 0.);
+    }
+
+    #[test]
+    fn the_saved_position_stays_when_another_services_song_joins_or_leaves() {
+        for (before, after, kept) in [
+            ("spotify", "spotify+sides", 42.),
+            ("spotify+sides", "spotify", 42.),
+            ("deezer+sides", "spotify+sides", 0.),
+        ] {
+            let previous = resume(before, "abc", 42.);
+            let mut next = resume(after, "abc", 0.);
+            carry(Some(&previous), &mut next);
+            assert_eq!(next.position, kept, "{before} to {after}");
+        }
     }
 
     #[test]

@@ -23,6 +23,7 @@ const KEPT_UPCOMING: usize = 200;
 const SMART_SPACING: usize = 3;
 /// How far ahead smart shuffle's recommendations reach before no more are wanted, in songs.
 const SMART_REACH: usize = 4 * SMART_SPACING;
+const WITH_SIDES: &str = "+sides";
 
 /// A queue as it is saved for the next launch. `O` is how the app names the collection a track
 /// was queued from.
@@ -100,6 +101,37 @@ pub struct Stub {
     /// restart counts it once in the collection.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub replay: bool,
+}
+
+impl<O> Resume<O> {
+    pub fn scope(main: &str, holds_sides: bool) -> String {
+        match holds_sides {
+            true => format!("{main}{WITH_SIDES}"),
+            false => main.to_owned(),
+        }
+    }
+
+    pub fn read_scope(&self, main: &str) -> Option<bool> {
+        match self.provider.strip_prefix(main)? {
+            "" => Some(false),
+            WITH_SIDES => Some(true),
+            _ => None,
+        }
+    }
+
+    pub fn main(&self) -> &str {
+        self.provider
+            .strip_suffix(WITH_SIDES)
+            .unwrap_or(&self.provider)
+    }
+
+    fn holds_sides(&self) -> bool {
+        self.past
+            .iter()
+            .chain(&self.current)
+            .chain(&self.upcoming)
+            .any(|stub| stub.id.side().is_some())
+    }
 }
 
 impl<O> Default for Resume<O> {
@@ -330,8 +362,8 @@ fn record<'a, O: Clone + PartialEq + 'a>(
         .collect();
     let past = past.iter().filter_map(&mut save).collect();
     let current = current.and_then(&mut save);
-    Resume {
-        provider: provider.to_owned(),
+    let mut resume = Resume {
+        provider: String::new(),
         position: 0.,
         origin: None,
         origins,
@@ -340,7 +372,9 @@ fn record<'a, O: Clone + PartialEq + 'a>(
         upcoming,
         station: None,
         manual: 0,
-    }
+    };
+    resume.provider = Resume::<O>::scope(provider, resume.holds_sides());
+    resume
 }
 
 /// Whether `track` plays without the account: a file on this disk or a radio station.
@@ -2378,6 +2412,43 @@ mod tests {
         let before = order.revision();
         assert!(order.take_sides(|_| true).is_empty());
         assert_eq!(order.revision(), before);
+    }
+
+    #[test]
+    fn a_queue_without_side_songs_is_saved_as_before() {
+        let mut order = super::Order::<()>::new(false);
+        order.start(["a", "b"].map(track).to_vec(), 0, None);
+        let saved = order.record("spotify").unwrap();
+        assert_eq!(saved.read_scope("spotify"), Some(false));
+        assert_eq!(
+            serde_json::to_string(&saved).unwrap(),
+            concat!(
+                r#"{"provider":"spotify","position":0.0,"#,
+                r#""current":{"id":"a","name":"a","artists":"","album":"","#,
+                r#""seconds":180.0,"explicit":false},"#,
+                r#""upcoming":[{"id":"b","name":"b","artists":"","album":"","#,
+                r#""seconds":180.0,"explicit":false}]}"#
+            )
+        );
+    }
+
+    #[test]
+    fn a_queue_with_a_side_song_is_saved_out_of_reach_of_older_versions() {
+        for at in 0..3 {
+            let mut order = super::Order::<()>::new(false);
+            let songs = ["a", "side:soundcloud:1", "b"].map(track).to_vec();
+            order.start(songs, at, None);
+            let saved = order.record("spotify").unwrap();
+            assert_eq!(saved.provider, "spotify+sides");
+            assert_eq!(saved.read_scope("spotify"), Some(true));
+            assert_eq!(saved.main(), "spotify");
+            for other in ["spot", "soundcloud", "spotify+sides+"] {
+                assert_eq!(saved.read_scope(other), None);
+            }
+            let json = serde_json::to_string(&saved).unwrap();
+            let back: super::Resume<()> = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, saved);
+        }
     }
 
     #[test]
