@@ -626,7 +626,7 @@ settings-phone-remote-blocked = Tafla nie może otworzyć portu dla pilota. Będ
 settings-phone-remote-code = Kod QR, który paruje telefon z Taflą
 settings-phone-remote-pair = Sparuj telefon
 settings-phone-remote-pair-detail = Połącz telefon z tą samą siecią Wi-Fi co komputer i zeskanuj kod aparatem. Pilot otworzy się w przeglądarce, a telefon pozostanie sparowany. Jeśli komputer dostanie nowy adres, może być potrzebne ponowne zeskanowanie kodu.
-settings-phone-remote-firewall = Windows może zapytać, czy przepuścić Taflę przez zaporę. Zezwól na to w sieciach prywatnych, inaczej telefon się nie połączy.
+settings-phone-remote-firewall = Windows może zapytać, czy przepuścić Taflę przez zaporę. Zezwól na to, inaczej telefon się nie połączy. Jeśli w domu dalej się nie łączy, ustaw swoją sieć jako prywatną w ustawieniach Windowsa, w sekcji Sieć i Internet.
 settings-phone-remote-connected = { $count ->
     [0] Brak połączonych telefonów
     [one] { $count } połączony telefon

@@ -620,7 +620,7 @@ settings-phone-remote-blocked = Tafla could not open a port for the remote. It w
 settings-phone-remote-code = QR code that pairs a phone with Tafla
 settings-phone-remote-pair = Pair a phone
 settings-phone-remote-pair-detail = Connect your phone to the same Wi-Fi as this computer and scan the code with the camera. The remote opens in the browser, and the phone stays paired. If the computer gets a new address, you may have to scan the code again.
-settings-phone-remote-firewall = Windows may ask whether to let Tafla through the firewall. Allow it on private networks, or the phone will not connect.
+settings-phone-remote-firewall = Windows may ask whether to let Tafla through the firewall. Allow it, or the phone will not connect. If it still does not at home, set your network to Private in Windows settings, under Network & internet.
 settings-phone-remote-connected = { $count ->
     [0] No phones connected
     [one] { $count } phone connected
