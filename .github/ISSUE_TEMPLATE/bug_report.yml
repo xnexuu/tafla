@@ -62,7 +62,7 @@ body:
     attributes:
       label: A few lines from the log
       description: >-
-        Optional. Tafla keeps a file named sonora.log, on Windows in %LOCALAPPDATA%\tafla. Paste only
+        Optional. Tafla keeps a file named tafla.log, on Windows in %LOCALAPPDATA%\tafla. Paste only
         the lines from the moment it went wrong. The log shows what you listen to and can name your
         account, so do not attach the whole file.
       render: text
