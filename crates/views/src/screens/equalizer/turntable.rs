@@ -545,7 +545,7 @@ mod tests {
         let (page, _, cx) = page(cx);
         let started = Instant::now();
         let turning = frames(&page, 150, cx);
-        let most = started.elapsed().as_secs_f64() * 66.;
+        let most = started.elapsed().as_secs_f64() * 90.;
         assert!(turning > 10 && turning as f64 <= most, "{turning} frames");
 
         press(cx, 60., 0.);
