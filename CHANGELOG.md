@@ -76,6 +76,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   does not start well, the earlier one comes back.
 - Tafla works the graphics card less on Windows.
 - Moving the pointer over the window takes less processor and graphics work on Windows.
+- Scrolling lists and the home page takes about a quarter less processor work.
 - The full equalizer editor stays open until you hide it.
 - Plain lyrics you scroll yourself stay put until you press follow.
 - The mini player's heart sits beside its close button.
