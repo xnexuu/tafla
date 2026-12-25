@@ -100,6 +100,7 @@ pub struct D3D11Renderer {
     refresh_after: Duration,
     /// When a frame may be kept again, see `KEEP_AGAIN`.
     keep_after: Instant,
+    on_screen: bool,
 }
 
 /// Direct3D objects
@@ -499,6 +500,7 @@ impl D3D11Renderer {
             refreshed: Instant::now(),
             refresh_after: REFRESH_WHOLE,
             keep_after: Instant::now(),
+            on_screen: false,
         })
     }
 
@@ -1244,6 +1246,7 @@ impl D3D11Renderer {
                 .swap_chain
                 .Present(0, DXGI_PRESENT(0))
         };
+        self.on_screen = result == S_OK;
         // Anything but plain success, such as the status of a covered window, leaves open whether
         // the buffers moved on, so each of them is drawn whole at its next turn.
         match result {
@@ -1345,6 +1348,10 @@ impl D3D11Renderer {
             self.release_targets_idle_at(self.frame_time);
             return Err(error);
         }
+        if self.on_screen {
+            self.release_targets_idle_at(self.frame_time);
+            return Ok(());
+        }
         let presented = self.present();
         if presented.is_err() {
             self.last.forget();
@@ -1404,6 +1411,13 @@ impl D3D11Renderer {
         self.frame_time = Instant::now();
         self.within = None;
         let part = self.changed_part(scene, background_appearance)?;
+        let unchanged = part.is_some_and(|part| part.changed.is_empty());
+        if std::mem::take(&mut self.on_screen) && unchanged {
+            self.filter_target(FilterTarget::Whole)?;
+            self.last.hold();
+            self.on_screen = true;
+            return Ok(());
+        }
         if part.is_none() {
             self.lacks = [None; BUFFER_COUNT];
         }
@@ -1414,7 +1428,7 @@ impl D3D11Renderer {
         let depth_scale = quad_depth_scale(scene.quads.len());
         // A frame that draws only a part leaves the rest of the swap chain's buffer as it is.
         self.pre_draw(part.is_none().then_some(&clear_color), depth_scale)?;
-        if part.is_some_and(|part| part.changed.is_empty()) {
+        if unchanged {
             self.filter_target(FilterTarget::Whole)?;
             self.show_whole()?;
             self.discard_depth_buffer();
@@ -1760,6 +1774,7 @@ impl D3D11Renderer {
             !self.skip_draws,
             "render_to_image unavailable while recovering from a lost device"
         );
+        self.on_screen = false;
         self.render(scene, background_appearance)?;
 
         let devices = self.devices.as_ref().context("devices missing")?;

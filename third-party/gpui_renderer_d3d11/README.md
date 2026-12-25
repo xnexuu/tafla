@@ -23,6 +23,8 @@ that revision.
   on every glyph goes to new textures. The old ones stay three seconds longer, for surfaces that
   fade out and are painted from earlier frames, and are then dropped between two frames. Without the
   callback nothing is dropped.
+- `src/directx_renderer.rs` does not present a frame that is already on the screen. GPUI asks for
+  that on every refresh of the display while input changes the window and for a second after.
 - `src/partial_redraw_tests.rs` (new) checks that such frames match frames drawn whole.
 - `Cargo.toml` states what upstream inherits from its workspace.
 - `src/backdrop_test_fixture.rs` is a copy of `crates/gpui/src/backdrop_test_fixture.rs`, and

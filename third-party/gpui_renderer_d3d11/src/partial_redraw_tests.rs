@@ -617,6 +617,66 @@ fn frames_after_a_window_resizes_or_rests_are_right() -> Result<()> {
     })
 }
 
+fn presents(renderer: &D3D11Renderer) -> Result<u32> {
+    let resources = renderer.resources.as_ref().context("resources missing")?;
+    Ok(unsafe { resources.swap_chain.GetLastPresentCount() }?)
+}
+
+#[::core::prelude::v1::test]
+fn a_frame_already_on_the_screen_is_not_presented_again() -> Result<()> {
+    with_composed_test_renderer(false, |renderer| {
+        renderer.refresh_after = Duration::MAX;
+        renderer.resize(device(WIDTH, HEIGHT));
+        let scene =
+            |x: f32| finished(|scene| scene.insert_primitive(quad(rect(x, 20., 12., 12.), red())));
+        let draw = |renderer: &mut D3D11Renderer, x: f32, appearance| -> Result<u32> {
+            let before = presents(renderer)?;
+            renderer.draw(&scene(x), appearance)?;
+            Ok(presents(renderer)? - before)
+        };
+        let opaque = WindowBackgroundAppearance::Opaque;
+        for x in [20., 21., 22.] {
+            assert_eq!(draw(renderer, x, opaque)?, 1);
+        }
+        for _ in 0..20 {
+            assert_eq!(draw(renderer, 22., opaque)?, 0);
+        }
+        assert_eq!(draw(renderer, 23., opaque)?, 1);
+        assert_eq!(draw(renderer, 23., opaque)?, 0);
+
+        renderer.render_to_image(&scene(23.), opaque)?;
+        assert_eq!(draw(renderer, 23., opaque)?, 1);
+        assert_eq!(draw(renderer, 23., opaque)?, 0);
+
+        let clear = WindowBackgroundAppearance::Transparent;
+        assert_eq!(draw(renderer, 23., clear)?, 1);
+
+        renderer.resize(device(WIDTH + 8., HEIGHT));
+        let before = presents(renderer)?;
+        renderer.draw(&scene(23.), clear)?;
+        assert_eq!(presents(renderer)? - before, 1);
+        Ok(())
+    })
+}
+
+#[::core::prelude::v1::test]
+fn a_frame_after_ones_that_were_not_presented_is_right() -> Result<()> {
+    Pair::run(|pair| {
+        for step in 0..40 {
+            let scene = finished(|scene| {
+                let at = rect((step / 4) as f32 * 12., 20., 10., 10.);
+                scene.insert_primitive(quad(at, red()));
+            });
+            for _ in 0..3 {
+                pair.partial
+                    .draw(&scene, WindowBackgroundAppearance::Opaque)?;
+            }
+            pair.check(&scene, step % 2 == 0)?;
+        }
+        Ok(())
+    })
+}
+
 #[::core::prelude::v1::test]
 fn many_overlapping_blurs_do_not_take_forever() -> Result<()> {
     Pair::run(|pair| {
