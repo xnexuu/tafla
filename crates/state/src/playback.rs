@@ -2298,19 +2298,21 @@ impl Playback {
     /// tracks, or its tracks play and no press on another collection is pending. Both answer
     /// the press in the frame it lands, before anything new plays.
     pub fn engaged(&self, origin: &Origin, cx: &App) -> bool {
-        match self.sought.as_ref().filter(|_| self.fetch.is_some()) {
-            Some((sought, _)) => sought == origin,
+        match self.sought_origin() {
+            Some(sought) => sought == origin,
             None => self.playing_from(origin, cx) == Some(true),
         }
     }
 
+    /// The collection a press is still fetching the tracks of.
+    pub fn sought_origin(&self) -> Option<&Origin> {
+        let (sought, _) = self.sought.as_ref().filter(|_| self.fetch.is_some())?;
+        Some(sought)
+    }
+
     /// Whether a press on `origin` is waiting for its tracks.
     fn awaits(&self, origin: &Origin) -> bool {
-        self.fetch.is_some()
-            && self
-                .sought
-                .as_ref()
-                .is_some_and(|(sought, _)| sought == origin)
+        self.sought_origin() == Some(origin)
     }
 
     /// Fetches `origin` ahead of a press, as when the pointer rests on its play button, so the
@@ -2482,8 +2484,8 @@ impl Playback {
         // The collection fetch is done. A track will set Loading again if it can start.
         if self.is_loading() && self.track.is_none() {
             self.state = PlaybackState::Idle;
-            cx.notify();
         }
+        cx.notify();
         if shuffled && !tracks.is_empty() {
             self.queue
                 .update(cx, |queue, cx| queue.set_shuffle(true, cx));
@@ -6046,6 +6048,32 @@ pub(crate) mod tests {
             self.hear(|id| BackendEvent::Ended { id });
             self.wait(Duration::from_secs(2));
         }
+    }
+
+    #[gpui::test]
+    fn a_press_waiting_for_its_tracks_is_named_until_it_ends(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["one"], cx);
+        let first = Origin::album(ItemId::provider("first"));
+        let second = Origin::album(ItemId::provider("second"));
+        let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counted = heard.clone();
+        let _watch = deck
+            .cx
+            .update(|cx| cx.observe(&deck.playback, move |_, _| counted.set(counted.get() + 1)));
+        for origin in [&first, &second] {
+            deck.act(|playback, _| {
+                playback.sought = Some((origin.clone(), false));
+                playback.fetch = Some(Task::ready(()));
+                assert_eq!(playback.sought_origin(), Some(origin));
+            });
+        }
+
+        deck.act(|playback, cx| playback.collected(second.clone(), Ok((Vec::new(), None)), cx));
+
+        deck.cx.read_entity(&deck.playback, |playback, _| {
+            assert_eq!(playback.sought_origin(), None);
+        });
+        assert_eq!(heard.get(), 1);
     }
 
     #[gpui::test]
