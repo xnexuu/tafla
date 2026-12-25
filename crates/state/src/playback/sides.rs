@@ -4,10 +4,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Task};
+use logic::queue::collected;
 use music::connect::{Command, Repeat};
 use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId};
 
-use super::{Intent, Playback, PlaybackEvent, PlaybackState, Start, retire, song_target};
+use super::{Intent, Origin, Playback, PlaybackEvent, PlaybackState, Start, retire, song_target};
 use crate::queue::Queue;
 use crate::session::sides::SideStatus;
 use crate::side_songs;
@@ -225,9 +226,11 @@ impl Playback {
     pub(super) fn turn_sides_away(
         &self,
         tracks: &mut Vec<Track>,
+        origin: &mut Option<Origin>,
         picked: Option<&TrackId>,
         cx: &mut Context<Self>,
     ) {
+        *origin = collected(&*tracks, origin.take());
         if !tracks.iter().any(Track::is_side) {
             return;
         }

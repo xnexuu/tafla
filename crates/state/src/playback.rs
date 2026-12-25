@@ -546,7 +546,11 @@ impl Origin {
     /// Whether `load` can fetch this collection from its provider. Local files are listed only
     /// by the library, which starts them from its own table.
     fn fetched(&self) -> bool {
-        !matches!(self.whence, Whence::Local)
+        !matches!(self.whence, Whence::Local) && !self.seedless()
+    }
+
+    fn seedless(&self) -> bool {
+        self.whence == Whence::Radio && self.id.is_empty()
     }
 
     /// Loads the collection once for playback or queue placement, retaining radio continuation.
@@ -1761,6 +1765,7 @@ impl Playback {
             return;
         }
         self.fetch = None;
+        let origin = logic::queue::collected(&tracks, origin);
         let station = origin.as_ref().and_then(Station::lasting);
         if self.begin(tracks, index, origin, cx) {
             self.station = station;
@@ -1802,6 +1807,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) {
         self.fetch = None;
+        let origin = logic::queue::collected(&tracks, origin);
         let station = origin.as_ref().and_then(Station::lasting);
         let Some(track) = self
             .queue
@@ -1957,7 +1963,8 @@ impl Playback {
         cx: &mut Context<Self>,
     ) {
         let mut tracks = tracks;
-        self.turn_sides_away(&mut tracks, None, cx);
+        let mut origin = origin;
+        self.turn_sides_away(&mut tracks, &mut origin, None, cx);
         let count = tracks.len();
         let named = match tracks.as_slice() {
             [only] => Some((only.name.clone(), song_target(only))),
@@ -2107,7 +2114,8 @@ impl Playback {
             return playing.then_some(placement);
         }
         let mut tracks = tracks;
-        self.turn_sides_away(&mut tracks, None, cx);
+        let mut origin = origin;
+        self.turn_sides_away(&mut tracks, &mut origin, None, cx);
         if tracks.is_empty() {
             return None;
         }
@@ -2388,6 +2396,7 @@ impl Playback {
             return;
         }
         let origin = match &wanted {
+            Wanted::Collection(origin) if origin.seedless() => return,
             Wanted::Collection(origin) => Some(origin.clone()),
             Wanted::Songs(_) => None,
         };
@@ -2727,7 +2736,8 @@ impl Playback {
         let picked = tracks.get(index).and_then(|track| track.id.clone());
         let before = tracks.len();
         let mut tracks = tracks;
-        self.turn_sides_away(&mut tracks, picked.as_ref(), cx);
+        let mut origin = origin;
+        self.turn_sides_away(&mut tracks, &mut origin, picked.as_ref(), cx);
         let index = match tracks.len() == before {
             true => index,
             false => match tracks.iter().position(|track| track.id == picked) {

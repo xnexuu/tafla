@@ -238,6 +238,7 @@ impl<O> Entry<O> {
     }
 
     fn with_uid(uid: String, track: Track, origin: Option<O>, kind: QueueKind) -> Self {
+        let origin = collected([&track], origin);
         Self {
             uid,
             track: Arc::new(track),
@@ -269,7 +270,22 @@ pub struct Removed<O> {
     played: bool,
 }
 
+pub fn collected<'a, O>(
+    tracks: impl IntoIterator<Item = &'a Track>,
+    origin: Option<O>,
+) -> Option<O> {
+    origin.filter(|_| !tracks.into_iter().any(Track::is_side))
+}
+
 impl<O> Removed<O> {
+    pub fn uid(&self) -> &str {
+        &self.entry.uid
+    }
+
+    pub fn track(&self) -> &Track {
+        &self.entry.track
+    }
+
     /// The name of the removed track.
     pub fn name(&self) -> &str {
         &self.entry.track.name
@@ -515,6 +531,8 @@ fn tagged<O: Clone>(
     origin: Option<O>,
     kind: QueueKind,
 ) -> impl Iterator<Item = Entry<O>> {
+    let tracks: Vec<Track> = tracks.into_iter().collect();
+    let origin = collected(&tracks, origin);
     tracks
         .into_iter()
         .map(move |track| Entry::new(track, origin.clone(), kind))
@@ -695,11 +713,24 @@ impl<O: Clone + PartialEq> Order<O> {
     /// Restores a saved queue. A queue saved by an older version has one origin for all of it,
     /// which goes to every track except the ones queued by hand.
     pub fn revive(&mut self, resume: Resume<O>) -> Option<Track> {
+        let beside: HashSet<usize> = resume
+            .past
+            .iter()
+            .chain(&resume.current)
+            .chain(&resume.upcoming)
+            .filter(|stub| stub.id.side().is_some())
+            .filter_map(|stub| stub.from)
+            .collect();
+        let mixed = resume.holds_sides();
+        let shared = resume.origin.filter(|_| !mixed);
         let origins = resume.origins;
         let entry = |stub: Stub| {
             let kind = stub.kind;
             let recommended = stub.recommended;
-            let origin = stub.from.and_then(|index| origins.get(index).cloned());
+            let origin = stub
+                .from
+                .filter(|index| !beside.contains(index))
+                .and_then(|index| origins.get(index).cloned());
             Entry {
                 recommended,
                 ..Entry::new(hydrate(stub), origin, kind)
@@ -713,7 +744,7 @@ impl<O: Clone + PartialEq> Order<O> {
             entry.kind = QueueKind::Queued;
         }
         self.suggested += 1;
-        if let Some(origin) = resume.origin {
+        if let Some(origin) = shared {
             self.past
                 .iter_mut()
                 .chain(self.current.as_mut())
@@ -1013,6 +1044,14 @@ impl<O: Clone + PartialEq> Order<O> {
     pub fn holds_sides(&self) -> bool {
         self.tracks()
             .any(|track| track.id.as_ref().is_some_and(|id| id.side().is_some()))
+    }
+
+    pub fn drop_upcoming(&mut self, uids: &[String]) {
+        let before = self.upcoming.len();
+        self.upcoming.retain(|entry| !uids.contains(&entry.uid));
+        if before != self.upcoming.len() {
+            self.changed();
+        }
     }
 
     pub fn take_sides(&mut self, leaves: impl Fn(&str) -> bool) -> Vec<Removed<O>> {
@@ -2561,6 +2600,28 @@ mod tests {
             .expect("shuffle lined the played song up again");
         let uid = order.uid(QueuePosition::Upcoming(again)).unwrap();
         assert_eq!(order.position(uid), Some(QueuePosition::Upcoming(again)));
+    }
+
+    #[test]
+    fn a_list_a_side_song_came_from_is_lost_however_it_was_saved() {
+        let side = || track("9").into_side("soundcloud");
+        let mut order = Order::new(false);
+        order.start(vec![track("a"), track("b")], 0, Some("main"));
+        order.insert([side()], Some("beside"), super::QueuePlacement::End);
+        order.insert([track("c")], Some("other"), super::QueuePlacement::End);
+        let mut saved = order.record("spotify").unwrap();
+        assert_eq!(saved.origins, ["other", "main"]);
+        assert_eq!(saved.upcoming[0].from, None);
+
+        saved.upcoming[0].from = Some(0);
+        let mut again = Order::new(false);
+        again.revive(saved.clone());
+        assert_eq!(again.record("spotify").unwrap().origins, ["main"]);
+
+        saved.origin = Some("everything");
+        saved.origins.clear();
+        again.revive(saved);
+        assert_eq!(again.context_origin(), None);
     }
 
     fn with_smart_pick() -> Order<()> {
