@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
@@ -39,6 +39,11 @@ pub enum SideStatus {
 pub struct Owner<'a> {
     pub provider: &'a dyn MusicProvider,
     pub id: String,
+}
+
+pub fn quit_within(wait: Duration) -> Instant {
+    static LEAVE_BY: OnceLock<Instant> = OnceLock::new();
+    *LEAVE_BY.get_or_init(|| Instant::now() + wait)
 }
 
 pub(super) fn admitted(kind: &str) -> bool {
@@ -240,10 +245,11 @@ impl Session {
 
     fn finish_restores(&self) {
         let closed = self.clients.close();
+        let by = quit_within(QUIT_WAIT).into();
         let finished = self
             .io
             .handle()
-            .block_on(async { tokio::time::timeout(QUIT_WAIT, closed).await });
+            .block_on(async { tokio::time::timeout_at(by, closed).await });
         if finished.is_err() {
             log::warn!("session: quitting before a service answered the sign-in");
         }

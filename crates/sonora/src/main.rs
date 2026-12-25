@@ -406,10 +406,11 @@ fn finish_renewals(runtime: &tokio::runtime::Handle) {
             log::warn!("sonora: quitting before {service} answered the sign-in renewal");
         }
     };
+    let by = state::quit_within(RENEWAL_WAIT).into();
     let (spotify, soundcloud) = runtime.block_on(async {
         futures::join!(
-            tokio::time::timeout(RENEWAL_WAIT, spotify::finish_renewals()),
-            tokio::time::timeout(RENEWAL_WAIT, soundcloud::finish_renewals()),
+            tokio::time::timeout_at(by, spotify::finish_renewals()),
+            tokio::time::timeout_at(by, soundcloud::finish_renewals()),
         )
     });
     saved(spotify, "spotify");

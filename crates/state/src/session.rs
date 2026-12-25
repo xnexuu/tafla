@@ -29,7 +29,7 @@ mod clients;
 pub(crate) mod sides;
 
 pub use clients::Live;
-pub use sides::{Owner, SideStatus};
+pub use sides::{Owner, SideStatus, quit_within};
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How often the sign-in window is asked whether the user is through.
