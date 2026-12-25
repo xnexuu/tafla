@@ -624,7 +624,7 @@ impl SoundCloudClient {
     }
 
     async fn renew_after(&self, spent: &str) -> Result<Renewal> {
-        let _held = self.inner.account.renewing.lock().await;
+        let _held = self.inner.account.begin_renewal().await?;
         let (before, jar, datadome) = {
             let mut credentials = self.inner.credentials.write().await;
             self.persist(&mut credentials);

@@ -401,11 +401,19 @@ fn destination(linked: &Linked) -> Option<Destination> {
 /// Blocks until Spotify's sign-in is safe on disk, for at most [`RENEWAL_WAIT`]. Exiting between
 /// Spotify sending a new refresh token and Tafla saving it signs the account out.
 fn finish_renewals(runtime: &tokio::runtime::Handle) {
-    let finished = runtime
-        .block_on(async { tokio::time::timeout(RENEWAL_WAIT, spotify::finish_renewals()).await });
-    if finished.is_err() {
-        log::warn!("sonora: quitting before spotify answered the sign-in renewal");
-    }
+    let saved = |finished: Result<(), _>, service: &str| {
+        if finished.is_err() {
+            log::warn!("sonora: quitting before {service} answered the sign-in renewal");
+        }
+    };
+    let (spotify, soundcloud) = runtime.block_on(async {
+        futures::join!(
+            tokio::time::timeout(RENEWAL_WAIT, spotify::finish_renewals()),
+            tokio::time::timeout(RENEWAL_WAIT, soundcloud::finish_renewals()),
+        )
+    });
+    saved(spotify, "spotify");
+    saved(soundcloud, "soundcloud");
 }
 
 fn show_window(cx: &mut App) {

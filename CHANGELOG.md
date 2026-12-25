@@ -165,6 +165,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Clearing the queue stops its radio or station from filling it again, and Undo brings it back.
 - Artist pages list albums and singles together, newest first.
 - Shutting down the computer while Spotify renews your sign-in no longer signs you out.
+- Shutting down the computer while SoundCloud renews your sign-in no longer signs you out.
 
 ## [0.55.1] - 2026-12-20
 
