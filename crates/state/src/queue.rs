@@ -219,6 +219,16 @@ impl Queue {
         Toasts::post(toast, cx);
     }
 
+    pub(crate) fn drop_sides(&mut self, leaves: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
+        let removed = self.edit(cx, |order| order.take_sides(leaves));
+        if removed.is_empty() {
+            return;
+        }
+        let snapshot = Rc::new(RefCell::new(Some(removed)));
+        let toast = Self::removal_toast(snapshot, cx);
+        Toasts::post(toast, cx);
+    }
+
     pub fn reset(&mut self, cx: &mut Context<Self>) -> Option<Track> {
         self.edit(cx, Order::reset)
     }

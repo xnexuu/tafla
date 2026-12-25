@@ -1,6 +1,7 @@
 #[cfg(windows)]
 mod apple_remote;
 mod fade;
+mod sides;
 #[cfg(windows)]
 pub use apple_remote::{AppleCommand, AppleNow};
 
@@ -22,7 +23,7 @@ use music::vault::Vault;
 use music::{
     Analyzer, Ask, Contributor, Features, ItemId, Meter, MusicApi, PlaybackConfig,
     PlaybackEvent as BackendEvent, PlaybackEvents, PlaybackFactory, Player, Quality, RadioSeed,
-    Route, Spectrum, Track, TrackId, TrackSignal, Transcode, Transition, Tuning, Unplayable,
+    Spectrum, Track, TrackId, TrackSignal, Transcode, Transition, Tuning, Unplayable,
 };
 use ui::{Pin, PinKind};
 
@@ -71,6 +72,7 @@ enum Intent {
     Pause,
 }
 
+use self::sides::{Reach, Service, Sides};
 use crate::on_air::OnAir;
 use crate::outage::Outage;
 use crate::queue::{Queue, QueuePlacement, Regain};
@@ -785,8 +787,8 @@ impl Unread {
 pub struct PositionTick;
 
 /// Everything the UI knows about what is playing, and the only thing that drives an engine.
-/// Holds one engine for the streaming provider and one for local files, a `Queue` for what
-/// comes next, and a clock for the position between the engine's reports. Views act through
+/// Holds one engine for the streaming provider, one for local files and one for each other
+/// service whose songs are queued, a `Queue` for what comes next, and a clock for the position between the engine's reports. Views act through
 /// its methods; the engine answers through `on_backend_event`; nothing else touches a `Player`.
 pub struct Playback {
     #[cfg(windows)]
@@ -802,6 +804,7 @@ pub struct Playback {
     on_air: OnAir,
     engine: Option<Box<dyn Player>>,
     local_engine: Option<Box<dyn Player>>,
+    sides: Sides,
     session: Entity<Session>,
     queue: Entity<Queue>,
     settings: Entity<AppSettings>,
@@ -1043,6 +1046,12 @@ impl Playback {
             {
                 this.start_engine(playback, cx);
             }
+            this.tend_sides(cx);
+        })
+        .detach();
+        cx.observe(&settings, |this, settings, cx| {
+            let allowed = settings.read(cx).all_services();
+            this.allow_sides(allowed, cx);
         })
         .detach();
         cx.observe(&queue, |this, _, cx| {
@@ -1072,6 +1081,7 @@ impl Playback {
         let (equalizer, meter) = (equalizer.read(cx).reader(), equalizer.read(cx).meter());
         let repeat = settings.read(cx).repeat();
         let radio = settings.read(cx).radio();
+        let sides = Sides::new(settings.read(cx).all_services());
 
         let mut playback = Self {
             #[cfg(windows)]
@@ -1083,6 +1093,7 @@ impl Playback {
             track: None,
             engine: None,
             local_engine: None,
+            sides,
             session,
             queue,
             settings,
@@ -1460,14 +1471,10 @@ impl Playback {
         self.load_after(track, Start::Pick, cx);
     }
 
-    /// The engine a track id belongs to: local files have their own, and a song of another service
-    /// has none.
+    /// The engine a track id belongs to: local files have their own, and so has every other
+    /// service, which has none until one of its songs is needed.
     fn engine_for(&self, id: &TrackId) -> Option<&dyn Player> {
-        match id.route() {
-            Route::Main => self.engine.as_deref(),
-            Route::Local => self.local_engine.as_deref(),
-            Route::Side(_) => None,
-        }
+        self.engine_of(&Service::of(id))
     }
 
     fn active_engine(&self) -> Option<&dyn Player> {
@@ -1520,23 +1527,6 @@ impl Playback {
         cx.notify();
     }
 
-    /// Pauses every engine the new track does not belong to, so no two sound at once. A
-    /// station that played there is stopped, or its broadcast would keep downloading.
-    fn silence_other(&self, id: &TrackId) {
-        let (main, local) = (self.engine.as_deref(), self.local_engine.as_deref());
-        let others = match id.route() {
-            Route::Main => [None, local],
-            Route::Local => [main, None],
-            Route::Side(_) => [main, local],
-        };
-        for engine in others.into_iter().flatten() {
-            match self.listen_mode().holds_place() {
-                true => engine.pause(),
-                false => engine.stop(),
-            }
-        }
-    }
-
     /// Fetches a track ahead, as when the pointer rests on its row, so playing it starts at
     /// once. Asked once per track; the current track is never preloaded.
     pub fn preload(&mut self, track: &Track) {
@@ -1563,8 +1553,8 @@ impl Playback {
             .track
             .as_ref()
             .and_then(|track| track.id.as_ref())
-            .map_or(Route::Main, TrackId::route);
-        let segue = segue && id.route() == playing;
+            .map_or(Service::Main, Service::of);
+        let segue = segue && Service::of(id) == playing;
         if self
             .preloaded
             .as_ref()
@@ -1618,13 +1608,25 @@ impl Playback {
             true => at,
             false => Duration::ZERO,
         };
-        if id.of_main() {
-            match self.refused {
-                Some(Refusal::Keys) => return self.refuse(cx),
-                Some(Refusal::SignIn) => return self.gate(cx),
-                Some(Refusal::Plan(upgrade)) => return self.unsubscribed(upgrade, cx),
-                None => {}
+        if id.of_main()
+            && let Some(refusal) = self.refused
+        {
+            if self.on_side()
+                && let Some(engine) = self.active_engine()
+            {
+                engine.pause();
             }
+            match refusal {
+                Refusal::Keys => self.refuse(cx),
+                Refusal::SignIn => self.gate(cx),
+                Refusal::Plan(upgrade) => self.unsubscribed(upgrade, cx),
+            }
+            self.sides.stop_awaiting();
+            if self.other_ahead(Some(&Service::Main), cx) {
+                self.intent = Intent::Play;
+                self.carry_on(&Service::Main, cx);
+            }
+            return;
         }
         if !track.playable {
             return self.unavailable(track, cx);
@@ -1632,14 +1634,29 @@ impl Playback {
         if let Some(reason) = self.reason(&id, cx) {
             return Self::unreachable(reason, start, cx);
         }
-        if self.engine_for(&id).is_none() {
+        let waking = match id.side() {
+            Some(side) => match self.reach_side(&side.slot, start == Start::Pick, cx) {
+                Reach::Ready => false,
+                Reach::Waking => true,
+                Reach::Out => {
+                    self.silence_other(&id, cx);
+                    self.say_unplayable(track, start, cx);
+                    return self.pass_side(Some(id), cx);
+                }
+            },
+            None => false,
+        };
+        if self.engine_for(&id).is_none() && !waking {
             return;
         }
         #[cfg(windows)]
         self.quiet_apple(cx);
-        self.silence_other(&id);
+        self.silence_other(&id, cx);
+        let changed = self.sides.loads(Service::of(&id));
+        self.sides.stop_awaiting();
         if !matches!(start, Start::Segue | Start::Retry) {
             self.failures = 0;
+            self.sides.settled();
         }
         if start == Start::Pick {
             self.throttles = 0;
@@ -1676,6 +1693,9 @@ impl Playback {
         self.intent = Intent::Play;
         self.resume_ready = false;
         cx.notify();
+        if waking {
+            return self.await_side(id, cx);
+        }
 
         let wait = self
             .blocked_until
@@ -1685,6 +1705,9 @@ impl Playback {
 
         self.load = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
+            if id.side().is_some() {
+                Self::wait_for_quiet(&this, cx).await;
+            }
             this.update(cx, |this, cx| {
                 let at = this.unsent.take().unwrap_or(at);
                 if this.intent == Intent::Pause {
@@ -1695,7 +1718,8 @@ impl Playback {
                 };
                 this.line_up(engine, cx);
                 engine.within(this.collection_for(&id, cx).as_ref());
-                if let Err(error) = engine.load(&id, at, start == Start::Segue) {
+                let seamless = start == Start::Segue && !changed;
+                if let Err(error) = engine.load(&id, at, seamless) {
                     let reason = crate::blamed(&error, cx);
                     this.note_failure(&id, cx);
                     this.failed(reason, cx);
@@ -2811,7 +2835,7 @@ impl Playback {
 
     /// Lines the next track up behind the current one once it is near its end, so a gapless
     /// engine can join them. An engine that fetched it already only queues it here.
-    fn preload_next(&mut self, position: Duration, cx: &Context<Self>) {
+    fn preload_next(&mut self, position: Duration, cx: &mut Context<Self>) {
         let Some(duration) = self.track.as_ref().map(|track| track.duration) else {
             return;
         };
@@ -2835,8 +2859,9 @@ impl Playback {
 
     /// Asks the engine to fetch the next track, borrowing it from the queue.
     /// With `segue` it also queues that track for gapless playback near the end of the current track.
-    fn preload_upcoming(&mut self, segue: bool, cx: &Context<Self>) {
+    fn preload_upcoming(&mut self, segue: bool, cx: &mut Context<Self>) {
         self.recall_unwanted(cx);
+        self.rouse_next(cx);
         let queue = self.queue.clone();
         let Some(next) = self.following(queue.read(cx)) else {
             self.preloaded = None;
@@ -2867,8 +2892,8 @@ impl Playback {
             Repeat::All if queue.ahead() == 0 => queue
                 .past()
                 .chain(queue.current())
-                .find(|track| track.playable),
-            _ => queue.upcoming().next(),
+                .find(|track| track.playable && !self.sides.barred(track)),
+            _ => queue.upcoming().find(|track| !self.sides.barred(track)),
         }
     }
 
@@ -3077,6 +3102,9 @@ impl Playback {
         if let Some(engine) = &self.engine {
             engine.repeat(repeat);
         }
+        for engine in self.sides.players() {
+            engine.repeat(repeat);
+        }
         self.suggest_similar(false, cx);
         cx.notify();
     }
@@ -3227,12 +3255,17 @@ impl Playback {
         }
     }
 
-    /// Ends a queue that has run out with repeat off, moving its last song to history so Play
-    /// can start it over. Does nothing while a track is loaded or more is queued.
+    /// Ends a queue that has run out with repeat off, or whose songs still ahead all belong to a
+    /// service that cannot play now, moving its last song to history so Play can start it over.
+    /// Does nothing while a track is loaded or more is queued.
     fn finish_queue(&mut self, cx: &mut Context<Self>) {
-        if self.repeat == Repeat::Off && self.track.is_none() && !self.queue.read(cx).has_next() {
+        let over = self.repeat == Repeat::Off && !self.queue.read(cx).has_next();
+        if self.track.is_none() && (over || self.dry(cx)) {
             self.fetch = None;
             for engine in [&self.engine, &self.local_engine].into_iter().flatten() {
+                engine.stop();
+            }
+            for engine in self.sides.players() {
                 engine.stop();
             }
             self.queue.update(cx, |queue, cx| queue.finish(cx));
@@ -3302,32 +3335,31 @@ impl Playback {
 
     fn follow_queue(&mut self, start: Start, cx: &mut Context<Self>) {
         let Some(track) = self.playable_next(cx) else {
-            return self.finish_queue(cx);
+            let wraps = self.repeat == Repeat::All && !self.sides.unused();
+            if !wraps || !self.move_on(None, cx) {
+                self.finish_queue(cx);
+            }
+            return;
         };
         self.load_after(&track, start, cx);
     }
 
-    /// The next playable track the queue has, dropping the ones that are not. Reaching the
-    /// suggestions means radio has taken over from the station the queue was playing.
+    /// The next playable track the queue has, dropping the ones that are not and those of a
+    /// service that cannot play now. Reaching the suggestions means radio has taken over from the
+    /// station the queue was playing.
     fn playable_next(&mut self, cx: &mut Context<Self>) -> Option<Track> {
-        loop {
-            let suggested = self.queue.read(cx).next_is_suggested();
-            let track = self.queue.update(cx, |queue, cx| queue.next(cx))?;
-            if suggested {
-                self.leave_station(cx);
-            }
-            if track.playable {
-                return Some(track);
-            }
-        }
+        self.next_that_fits(None, cx)
     }
 
     fn follow_after(&mut self, track: Track, start: Start, cx: &mut Context<Self>) {
-        let track = match track.playable {
+        let track = match self.reaches(&track, cx) {
             true => Some(track),
             false => self.playable_next(cx),
         };
         let Some(track) = track else {
+            if !self.sides.unused() {
+                self.finish_queue(cx);
+            }
             return;
         };
         self.load_after(&track, start, cx);
@@ -3460,7 +3492,7 @@ impl Playback {
         }
         self.fetch = None;
         let start = self.burst();
-        let Some(track) = self.queue.update(cx, |queue, cx| queue.previous(cx)) else {
+        let Some(track) = self.previous_that_fits(cx) else {
             return;
         };
         self.load_after(&track, start, cx);
@@ -3554,6 +3586,14 @@ impl Playback {
             log::info!("playback: paused too long to trust the engine, reloading the track");
             return self.reload_and_seek(self.position, cx);
         }
+        if self.on_side() {
+            if self.active_engine().is_none() {
+                return self.reload_and_seek(self.position, cx);
+            }
+            if let Some(id) = self.track.as_ref().and_then(|track| track.id.clone()) {
+                self.silence_other(&id, cx);
+            }
+        }
         if let Some(engine) = self.active_engine() {
             engine.play();
             cx.notify();
@@ -3564,7 +3604,7 @@ impl Playback {
         let Some(track) = self.track.clone() else {
             return;
         };
-        if self.active_engine().is_none() {
+        if self.active_engine().is_none() && !self.on_side() {
             return;
         }
         self.load_from(&track, at, Start::Pick, cx);
@@ -3588,6 +3628,16 @@ impl Playback {
         else {
             return;
         };
+        if let Some(side) = id.side() {
+            if !matches!(self.reach_side(&side.slot, false, cx), Reach::Ready) {
+                self.state = PlaybackState::Paused;
+                self.position = at;
+                self.clock.reset(at, false);
+                return cx.notify();
+            }
+            self.silence_other(id, cx);
+        }
+        self.sides.loads(Service::of(id));
         let Some(engine) = self.engine_for(id) else {
             return;
         };
@@ -3641,6 +3691,7 @@ impl Playback {
         self.stored = at;
         self.resume_at = Some(at);
         self.prepare_resume(cx);
+        self.rouse_queue(cx);
     }
 
     /// Writes the position to settings for resuming, every few seconds or when `force`d.
@@ -3681,6 +3732,11 @@ impl Playback {
         self.take_over(cx);
         self.intent = Intent::Pause;
         self.pressed = Some(Instant::now());
+        if self.sides.awaits() {
+            let at = self.unsent.take().unwrap_or(self.position);
+            self.load = None;
+            return self.hold(at, cx);
+        }
         if let Some(engine) = self.active_engine() {
             engine.pause();
             cx.notify();
@@ -3747,6 +3803,8 @@ impl Playback {
         if self.track.is_some() {
             self.hold(Duration::ZERO, cx);
             self.remember(true, cx);
+        } else if !self.sides.unused() {
+            self.finish_queue(cx);
         }
     }
 
@@ -3754,6 +3812,7 @@ impl Playback {
     /// it from there.
     fn hold(&mut self, at: Duration, cx: &mut Context<Self>) {
         self.mend = None;
+        self.sides.stop_awaiting();
         self.intent = Intent::Pause;
         self.state = PlaybackState::Paused;
         self.position = at;
@@ -3863,7 +3922,7 @@ impl Playback {
             cx.notify();
             return;
         }
-        if self.active_engine().is_none() {
+        if self.active_engine().is_none() && !self.sides.awaits() {
             return;
         }
         // The clock parks at the target; the engine's Seeked starts it again once audio from
@@ -3996,6 +4055,10 @@ impl Playback {
                 announcements.update(cx, |announcements, cx| announcements.check_now(cx));
             }
         }
+        let hopeless = plan.step == Step::GiveUp || plan.wait >= Duration::from_secs(60);
+        if hopeless && online && self.leave_service(cx) {
+            return;
+        }
         if plan.step == Step::GiveUp {
             if let Some(engine) = self.active_engine() {
                 engine.pause();
@@ -4024,7 +4087,10 @@ impl Playback {
             Step::Again => self.load_from(&track, at, Start::Retry, cx),
             Step::Restart => {
                 self.mending = true;
-                self.restart_engine(cx);
+                match self.service().filter(|_| self.on_side()) {
+                    Some(side) => self.restart_output(&side, None, cx),
+                    None => self.restart_engine(cx),
+                }
                 self.mending = false;
             }
             Step::Next => self.pass_over(cx),
@@ -4326,13 +4392,16 @@ impl Playback {
         self.seek(seek_target(at, total, forward), cx);
     }
 
-    /// Sends the gain for the current level to both engines.
+    /// Sends the gain for the current level to every engine.
     fn apply_gain(&self) {
         let level = self.output_gain();
         if let Some(engine) = self.engine.as_ref() {
             engine.set_gain(level);
         }
         if let Some(engine) = self.local_engine.as_ref() {
+            engine.set_gain(level);
+        }
+        for engine in self.sides.players() {
             engine.set_gain(level);
         }
     }
@@ -4627,7 +4696,10 @@ impl Playback {
 
     fn retune_transition(&mut self, cx: &mut Context<Self>) {
         let tuning = self.tuning();
-        for engine in [&self.engine, &self.local_engine].into_iter().flatten() {
+        let engines = [&self.engine, &self.local_engine]
+            .into_iter()
+            .filter_map(|engine| engine.as_deref());
+        for engine in engines.chain(self.sides.players()) {
             if engine.transition_at_start().is_none() {
                 engine.retune(tuning);
             }
@@ -4691,7 +4763,7 @@ impl Playback {
     /// stands, since what it fetched is at the old one.
     fn retune(&mut self, refetch: bool, cx: &mut Context<Self>) {
         let tuning = self.tuning();
-        // both engines drop what they fetched or lined up ahead at the old ask
+        // every engine drops what it fetched or lined up ahead at the old ask
         if refetch {
             self.preloaded = None;
         }
@@ -4700,12 +4772,16 @@ impl Playback {
             .as_ref()
             .is_some_and(|engine| !engine.retune(tuning))
         {
-            self.restart_output(true, None, cx);
+            self.restart_output(&Service::Local, None, cx);
         }
-        match self.engine.as_ref().map(|engine| engine.retune(tuning)) {
-            Some(false) => self.restart_output(false, None, cx),
-            Some(true) if refetch => self.reopen(false, None, false, cx),
-            _ => {}
+        let sides = self.sides.slots().into_iter().map(Service::Side);
+        for service in std::iter::once(Service::Main).chain(sides) {
+            let retuned = self.engine_of(&service).map(|engine| engine.retune(tuning));
+            match retuned {
+                Some(false) => self.restart_output(&service, None, cx),
+                Some(true) if refetch => self.reopen(&service, None, false, cx),
+                _ => {}
+            }
         }
         cx.notify();
     }
@@ -4725,7 +4801,7 @@ impl Playback {
 
     /// Rebuilds the streaming engine, resuming where it was unless a local track is playing.
     fn restart_engine(&mut self, cx: &mut Context<Self>) {
-        self.restart_output(false, None, cx);
+        self.restart_output(&Service::Main, None, cx);
         cx.notify();
     }
 
@@ -4742,8 +4818,11 @@ impl Playback {
     /// Rebuilds every running engine on the audio device it should play on now, as when the
     /// device is chosen in settings.
     pub(crate) fn restart_outputs(&mut self, cx: &mut Context<Self>) {
-        self.restart_output(false, None, cx);
-        self.restart_output(true, None, cx);
+        self.restart_output(&Service::Main, None, cx);
+        self.restart_output(&Service::Local, None, cx);
+        for slot in self.sides.slots() {
+            self.restart_output(&Service::Side(slot), None, cx);
+        }
     }
 
     /// Rebuilds the streaming engine when it plays through a program that stays on the device it
@@ -4757,7 +4836,7 @@ impl Playback {
             return;
         }
         log::info!("playback: the system default output moved, restarting the streaming engine");
-        self.restart_output(false, None, cx);
+        self.restart_output(&Service::Main, None, cx);
     }
 
     /// Rebuilds the streaming engine when it plays through a program that takes the chosen
@@ -4771,42 +4850,40 @@ impl Playback {
             return;
         }
         log::info!("playback: the chosen output came or went, restarting the streaming engine");
-        self.restart_output(false, None, cx);
+        self.restart_output(&Service::Main, None, cx);
     }
 
-    /// Rebuilds the local or the streaming engine, if it is running, on the audio device it
+    /// Rebuilds the engine of `service`, if it is running, on the audio device it
     /// should play on now. The engine of the current track reloads it where the clock stood,
-    /// playing if it was and held paused there if it was not; the other one, or one with nothing
+    /// playing if it was and held paused there if it was not; any other one, or one with nothing
     /// loaded, comes back empty, so its stream still reopens at the device's new rate. A failed
     /// track is left as it is.
     fn restart_output(
         &mut self,
-        local: bool,
+        service: &Service,
         heard: Option<(TrackId, Duration)>,
         cx: &mut Context<Self>,
     ) {
-        self.reopen(local, heard, true, cx);
+        self.reopen(service, heard, true, cx);
     }
 
-    /// Reloads the current track where it stands on the local or the streaming engine, as
+    /// Reloads the current track where it stands on the engine of `service`, as
     /// [`Self::restart_output`] says, rebuilding that engine first when `rebuild` is set.
     fn reopen(
         &mut self,
-        local: bool,
+        service: &Service,
         heard: Option<(TrackId, Duration)>,
         rebuild: bool,
         cx: &mut Context<Self>,
     ) {
-        let running = match local {
-            true => self.local_engine.is_some(),
-            false => self.engine.is_some(),
-        };
-        if !running {
+        if self.engine_of(service).is_none() {
             return;
         }
-        let playback = match local {
-            true => self.session.read(cx).local_playback(),
-            false => self.session.read(cx).playback(),
+        let session = self.session.read(cx);
+        let playback = match service {
+            Service::Local => session.local_playback(),
+            Service::Main => session.playback(),
+            Service::Side(slot) => session.side_playback(slot),
         };
         let Some(playback) = playback else {
             return;
@@ -4814,7 +4891,7 @@ impl Playback {
         let current = self
             .track
             .clone()
-            .filter(|track| track.id.is_some() && local == self.local_active());
+            .filter(|_| self.service().as_ref() == Some(service));
         // what the output had played beats the clock, which kept running while the device
         // switched and would put the reload past the start of a track that just began
         let at = heard
@@ -4837,15 +4914,19 @@ impl Playback {
             self.resume_at = (playing == Some(false)).then_some(at);
         }
 
-        match (rebuild, local) {
+        match (rebuild, service) {
             (false, _) => self.prepare_resume(cx),
-            (true, true) => {
+            (true, Service::Side(slot)) => {
+                log::info!("playback: restarting the audio engine of {slot}");
+                self.rebuild_side(slot, cx);
+            }
+            (true, Service::Local) => {
                 log::info!("playback: restarting the audio engine");
                 self.local_task = None;
                 retire(self.local_engine.take());
                 self.start_local_engine(playback, cx);
             }
-            (true, false) => {
+            (true, Service::Main) => {
                 log::info!("playback: restarting the audio engine");
                 self.task = None;
                 retire(self.engine.take());
@@ -4871,15 +4952,28 @@ impl Playback {
         if self.track.is_none() {
             return false;
         }
+        if let Some(Service::Side(slot)) = self.service() {
+            return self.revive_side(&slot, cx);
+        }
         self.awaiting_reconnect = self
             .session
             .update(cx, |session, cx| session.reconnect_if_stale(cx));
+        if self.awaiting_reconnect {
+            self.wait_for_main(cx);
+        }
         self.awaiting_reconnect
     }
 
     /// Moves playback onto a fresh engine, as after a reconnect, and resumes where it was if it
-    /// was playing, loading to play, or waiting to.
+    /// was playing, loading to play, or waiting to. A song of another service plays on.
     fn rebind(&mut self, playback: Arc<dyn PlaybackFactory>, cx: &mut Context<Self>) {
+        if self.on_side() {
+            self.awaiting_reconnect = false;
+            self.task = None;
+            self.engine = None;
+            self.preloaded.take_if(|held| held.id.of_main());
+            return self.start_engine(playback, cx);
+        }
         self.mend = None;
         let resume = match self.state {
             PlaybackState::Playing => true,
@@ -4923,25 +5017,30 @@ impl Playback {
     fn start_engine(&mut self, playback: Arc<dyn PlaybackFactory>, cx: &mut Context<Self>) {
         let (engine, events) = playback.start(self.config());
 
-        self.listen(events, false, cx);
+        self.listen(events, Service::Main, cx);
         engine.repeat(self.repeat);
         self.engine = Some(engine);
+        self.sides.main_replaced();
         self.refused = None;
         if !self.local_active() {
             self.state = PlaybackState::Idle;
             self.position = Duration::ZERO;
             self.clock.reset(Duration::ZERO, false);
         }
-        self.prepare_resume(cx);
+        if !self.on_side() {
+            self.prepare_resume(cx);
+        }
         cx.notify();
     }
 
     fn start_local_engine(&mut self, playback: Arc<dyn PlaybackFactory>, cx: &mut Context<Self>) {
         let (engine, events) = playback.start(self.config());
 
-        self.listen(events, true, cx);
+        self.listen(events, Service::Local, cx);
         self.local_engine = Some(engine);
-        self.prepare_resume(cx);
+        if !self.on_side() {
+            self.prepare_resume(cx);
+        }
     }
 
     /// Shows `fresh` as the playing track when it is a newer copy of the same one, leaving the
@@ -5020,31 +5119,38 @@ impl Playback {
     }
 
     /// Pumps an engine's events into `on_backend_event` until the engine is dropped.
-    fn listen(&mut self, mut events: Box<dyn PlaybackEvents>, local: bool, cx: &mut Context<Self>) {
+    fn listen(
+        &mut self,
+        mut events: Box<dyn PlaybackEvents>,
+        from: Service,
+        cx: &mut Context<Self>,
+    ) {
+        let source = from.clone();
         let task = Some(cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
                 if this
-                    .update(cx, |this, cx| this.on_backend_event(event, local, cx))
+                    .update(cx, |this, cx| this.on_backend_event(event, &source, cx))
                     .is_err()
                 {
                     break;
                 }
             }
         }));
-        match local {
-            true => self.local_task = task,
-            false => self.task = task,
+        match from {
+            Service::Local => self.local_task = task,
+            Service::Main => self.task = task,
+            Service::Side(slot) => self.sides.listen(&slot, task),
         }
     }
 
     /// Applies what an engine reports. Events from the engine not playing the current track,
     /// or about another track, are dropped, so a late event from a previous load cannot move
     /// the clock.
-    fn on_backend_event(&mut self, event: BackendEvent, local: bool, cx: &mut Context<Self>) {
+    fn on_backend_event(&mut self, event: BackendEvent, from: &Service, cx: &mut Context<Self>) {
         // an engine whose output has to reopen is rebuilt whether it plays the current track
         // or sits idle, since a dead engine would take the next track and play nothing
         if let BackendEvent::OutputChanged { heard } = event {
-            self.restart_output(local, heard, cx);
+            self.restart_output(from, heard, cx);
             return;
         }
         // kept for whichever track it names, since a queued track reports before it plays
@@ -5055,12 +5161,16 @@ impl Playback {
         // another app asked the engine for something, which Devices carries out as it does a
         // command over Connect. It reads playback while it runs, so it waits for this update.
         if let BackendEvent::Commanded(command) = event {
+            if !self.heeds(&command, from, cx) {
+                return;
+            }
             if let Some(devices) = self.devices.as_ref().and_then(|devices| devices.upgrade()) {
                 cx.defer(move |cx| devices.update(cx, |devices, cx| devices.run(command, cx)));
             }
             return;
         }
-        if local != self.local_active() {
+        self.overhear(&event, from);
+        if self.service().unwrap_or(Service::Main) != *from || self.sides.awaits() {
             return;
         }
         self.clock.keep_pace(self.pace().into(), Instant::now());
@@ -5137,6 +5247,7 @@ impl Playback {
                 self.paused_at = None;
                 self.failures = 0;
                 self.throttles = 0;
+                self.sides.settled();
                 self.mend = None;
                 self.recovery.playing(cx.background_executor().now());
                 if self
@@ -5167,7 +5278,7 @@ impl Playback {
                 self.remember(true, cx);
                 cx.emit(PlaybackEvent::Paused);
                 self.follow_up_seek(cx);
-                if !local {
+                if *from == Service::Main {
                     self.apply_transition(cx);
                 }
             }
@@ -5285,14 +5396,19 @@ impl Playback {
                 self.state = PlaybackState::Idle;
                 self.position = Duration::ZERO;
                 self.clock.reset(Duration::ZERO, false);
-                let exhausted = self.failures >= FAILURE_LIMIT;
+                let leaves = self.failures >= FAILURE_LIMIT && self.may_leave(from, cx);
+                let exhausted = self.failures >= FAILURE_LIMIT && !leaves;
                 match exhausted {
                     true => {
                         log::warn!("playback: {FAILURE_LIMIT} tracks failed in a row, stopping");
                         let stopped = match cause {
                             Unplayable::TimedOut => Some("toast-playback-timed-out"),
                             Unplayable::Unverified => Some("toast-playback-unverified"),
-                            Unplayable::Failed if self.module_suspect(cx) => None,
+                            Unplayable::Failed
+                                if *from == Service::Main && self.module_suspect(cx) =>
+                            {
+                                None
+                            }
                             Unplayable::Failed => Some("toast-playback-stopped"),
                         };
                         match stopped {
@@ -5320,22 +5436,33 @@ impl Playback {
                 }
                 cx.emit(PlaybackEvent::EndedPlayback);
                 match (exhausted || self.intent == Intent::Pause, self.repeat) {
+                    _ if leaves => {
+                        self.move_on(Some(from), cx);
+                    }
                     (true, _) => self.hold_next(cx),
                     (false, Repeat::One) => self.segue_queue(cx),
                     (false, _) => self.advance(failed, cx),
                 }
             }
+            BackendEvent::Refused | BackendEvent::Gated | BackendEvent::Unsubscribed { .. }
+                if self.on_side() =>
+            {
+                self.side_refused(&event, cx);
+            }
             BackendEvent::Refused => {
                 self.refuse(cx);
                 cx.emit(PlaybackEvent::EndedPlayback);
+                self.carry_on(from, cx);
             }
             BackendEvent::Gated => {
                 self.gate(cx);
                 cx.emit(PlaybackEvent::EndedPlayback);
+                self.carry_on(from, cx);
             }
             BackendEvent::Unsubscribed { upgrade } => {
                 self.unsubscribed(upgrade, cx);
                 cx.emit(PlaybackEvent::EndedPlayback);
+                self.carry_on(from, cx);
             }
             BackendEvent::Blocked => self.network_blocked(cx),
         }
@@ -5351,7 +5478,7 @@ impl Playback {
                 .is_some_and(|sonora| sonora.drm.read(cx).borrowed())
     }
 
-    /// Drops the streaming engine and everything derived from its session on sign-out. A local
+    /// Drops the streaming engines and everything derived from their sessions on sign-out. A local
     /// track keeps playing.
     fn teardown(&mut self, cx: &mut Context<Self>) {
         #[cfg(windows)]
@@ -5361,8 +5488,9 @@ impl Playback {
         self.outage = Outage::default();
         self.signals.retain(|(id, _)| !id.of_main());
         self.on_air.forget_covers();
+        self.drop_side_engines();
 
-        if !self.local_active() {
+        if self.service() != Some(Service::Local) {
             self.mend = None;
             self.settling = None;
             self.load = None;
@@ -5427,12 +5555,7 @@ impl Playback {
         let Some(track) = self.track.clone() else {
             return;
         };
-        let provider = self
-            .session
-            .read(cx)
-            .provider_name()
-            .unwrap_or("this provider")
-            .to_owned();
+        let provider = self.service_name(cx);
         let at = self.position;
         self.throttles = self.throttles.saturating_add(1);
         if self.intent == Intent::Pause {
@@ -5444,6 +5567,9 @@ impl Playback {
                 track.name
             );
             Toasts::about(Outcome::Failed, "toast-still-throttled", provider, cx);
+            if self.leave_service(cx) {
+                return;
+            }
             return self.hold(at, cx);
         }
         let wait = throttle_wait(self.throttles);
@@ -5463,14 +5589,12 @@ impl Playback {
     /// connects from. Every other track would fail the same way, so the queue stays put, and
     /// pressing play tries again once the listener has changed networks.
     fn network_blocked(&mut self, cx: &mut Context<Self>) {
-        let provider = self
-            .session
-            .read(cx)
-            .provider_name()
-            .unwrap_or("this provider")
-            .to_owned();
+        let provider = self.service_name(cx);
         log::warn!("playback: {provider} refuses requests from this network, waiting for play");
         Toasts::about(Outcome::Failed, "toast-network-blocked", provider, cx);
+        if self.leave_service(cx) {
+            return;
+        }
         self.hold(self.position, cx);
     }
 
@@ -5803,10 +5927,12 @@ pub(crate) mod tests {
     use super::*;
     use crate::recovery::SETTLE;
 
-    type Calls = Arc<Mutex<Vec<String>>>;
-    type Gains = Arc<Mutex<Vec<f32>>>;
+    pub(crate) type Calls = Arc<Mutex<Vec<String>>>;
+    pub(crate) type Gains = Arc<Mutex<Vec<f32>>>;
 
     struct Remote {
+        named: &'static str,
+        joins: Arc<Mutex<Vec<bool>>>,
         calls: Calls,
         gathers: bool,
         jam: Arc<AtomicBool>,
@@ -5816,12 +5942,16 @@ pub(crate) mod tests {
 
     impl Remote {
         fn note(&self, call: String) {
-            self.calls.lock().unwrap().push(call);
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("{}{call}", self.named));
         }
     }
 
     impl Player for Remote {
-        fn load(&self, id: &TrackId, at: Duration, _: bool) -> Result<()> {
+        fn load(&self, id: &TrackId, at: Duration, seamless: bool) -> Result<()> {
+            self.joins.lock().unwrap().push(seamless);
             self.note(format!("load {id} {}", at.as_secs()));
             Ok(())
         }
@@ -5874,6 +6004,10 @@ pub(crate) mod tests {
             self.note("pause".to_owned());
         }
 
+        fn give_way(&self) {
+            self.note("give way".to_owned());
+        }
+
         fn stop(&self) {
             self.note("stop".to_owned());
         }
@@ -5896,17 +6030,37 @@ pub(crate) mod tests {
         }
     }
 
-    struct Maker {
-        gains: Gains,
-        calls: Calls,
-        gathers: bool,
-        jam: Arc<AtomicBool>,
+    struct Told(futures::channel::mpsc::UnboundedReceiver<BackendEvent>);
+
+    #[async_trait::async_trait]
+    impl PlaybackEvents for Told {
+        async fn next(&mut self) -> Option<BackendEvent> {
+            self.0.next().await
+        }
+    }
+
+    pub(crate) type Voice =
+        Arc<Mutex<Option<futures::channel::mpsc::UnboundedSender<BackendEvent>>>>;
+
+    pub(crate) struct Maker {
+        pub(crate) named: &'static str,
+        pub(crate) voice: Option<Voice>,
+        pub(crate) joins: Arc<Mutex<Vec<bool>>>,
+        pub(crate) gains: Gains,
+        pub(crate) calls: Calls,
+        pub(crate) gathers: bool,
+        pub(crate) jam: Arc<AtomicBool>,
     }
 
     impl PlaybackFactory for Maker {
         fn start(&self, config: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
-            self.calls.lock().unwrap().push("start".to_owned());
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("{}start", self.named));
             let remote = Remote {
+                named: self.named,
+                joins: self.joins.clone(),
                 calls: self.calls.clone(),
                 gathers: self.gathers,
                 jam: self.jam.clone(),
@@ -5914,7 +6068,15 @@ pub(crate) mod tests {
                 gains: self.gains.clone(),
             };
             self.gains.lock().unwrap().push(config.gain);
-            (Box::new(remote), Box::new(Silent))
+            let events: Box<dyn PlaybackEvents> = match &self.voice {
+                Some(voice) => {
+                    let (sender, receiver) = futures::channel::mpsc::unbounded();
+                    *voice.lock().unwrap() = Some(sender);
+                    Box::new(Told(receiver))
+                }
+                None => Box::new(Silent),
+            };
+            (Box::new(remote), events)
         }
     }
 
@@ -5992,7 +6154,8 @@ pub(crate) mod tests {
 
     pub(crate) struct Deck<'a> {
         pub(crate) playback: Entity<Playback>,
-        calls: Calls,
+        pub(crate) joins: Arc<Mutex<Vec<bool>>>,
+        pub(crate) log: Calls,
         jam: Arc<AtomicBool>,
         gains: Gains,
         pub(crate) cx: &'a mut TestAppContext,
@@ -6008,7 +6171,11 @@ pub(crate) mod tests {
             let calls = Calls::default();
             let jam = Arc::new(AtomicBool::default());
             let gains = Gains::default();
+            let joins = Arc::<Mutex<Vec<bool>>>::default();
             let maker = Arc::new(Maker {
+                named: "",
+                voice: None,
+                joins: joins.clone(),
                 gains: gains.clone(),
                 calls: calls.clone(),
                 gathers,
@@ -6055,7 +6222,8 @@ pub(crate) mod tests {
             });
             let mut deck = Self {
                 playback,
-                calls,
+                joins,
+                log: calls,
                 jam,
                 gains,
                 cx,
@@ -6104,7 +6272,7 @@ pub(crate) mod tests {
         pub(crate) fn hear(&mut self, event: impl FnOnce(Option<TrackId>) -> BackendEvent) {
             self.act(|playback, cx| {
                 let id = playback.track().and_then(|track| track.id.clone());
-                playback.on_backend_event(event(id), false, cx);
+                playback.on_backend_event(event(id), &Service::Main, cx);
             });
         }
 
@@ -6129,7 +6297,7 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn calls(&self) -> Vec<String> {
-            std::mem::take(&mut *self.calls.lock().unwrap())
+            std::mem::take(&mut *self.log.lock().unwrap())
         }
 
         fn told(&mut self) -> Vec<String> {
@@ -6151,7 +6319,8 @@ pub(crate) mod tests {
         }
     }
 
-    const SONGS: [&str; 12] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    pub(crate) const SONGS: [&str; 12] =
+        ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
 
     fn spotify<'a>(cx: &'a mut TestAppContext) -> Deck<'a> {
         let mut deck = Deck::new(true, &SONGS, cx);
