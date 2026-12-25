@@ -54,6 +54,17 @@ pub struct Resume<O> {
     /// Legacy boundary, read only to migrate queues saved before per-song provenance.
     #[serde(skip_serializing)]
     pub manual: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Waiting>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Waiting {
+    pub song: Stub,
+    pub at: usize,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub played: bool,
 }
 
 /// A track as a saved queue keeps it: what the queue and the player bar show of it, which is
@@ -125,6 +136,19 @@ impl<O> Resume<O> {
             .unwrap_or(&self.provider)
     }
 
+    pub fn without_sides(mut self, main: &str) -> Self {
+        let main_only = |stub: &Stub| stub.id.side().is_none();
+        self.past.retain(main_only);
+        self.upcoming.retain(main_only);
+        if self.current.as_ref().is_some_and(|stub| !main_only(stub)) {
+            self.position = 0.;
+            self.current = (!self.upcoming.is_empty()).then(|| self.upcoming.remove(0));
+        }
+        self.waiting.clear();
+        self.provider = Self::scope(main, false);
+        self
+    }
+
     fn holds_sides(&self) -> bool {
         self.past
             .iter()
@@ -146,6 +170,7 @@ impl<O> Default for Resume<O> {
             upcoming: Vec::new(),
             station: None,
             manual: 0,
+            waiting: Vec::new(),
         }
     }
 }
@@ -268,6 +293,13 @@ pub struct Removed<O> {
     batch: u64,
     /// Whether the track came out of the queue history rather than what is still to come.
     played: bool,
+    seat: Option<Seat>,
+}
+
+struct Seat {
+    place: usize,
+    after: Option<String>,
+    before: Option<String>,
 }
 
 pub fn collected<'a, O>(
@@ -284,6 +316,10 @@ impl<O> Removed<O> {
 
     pub fn track(&self) -> &Track {
         &self.entry.track
+    }
+
+    pub fn played(&self) -> bool {
+        self.played
     }
 
     /// The name of the removed track.
@@ -388,6 +424,7 @@ fn record<'a, O: Clone + PartialEq + 'a>(
         upcoming,
         station: None,
         manual: 0,
+        waiting: Vec::new(),
     };
     resume.provider = Resume::<O>::scope(provider, resume.holds_sides());
     resume
@@ -560,6 +597,7 @@ fn unknown<O>(upcoming: &mut VecDeque<Entry<O>>, source: &[Entry<O>]) -> Vec<Ent
 /// `source` keeps only the original collection order for reset and unshuffle. Every edit that
 /// changes the order moves [`Order::revision`] on, which is how an owner learns to redraw and
 /// save.
+#[derive(Clone)]
 pub struct Order<O> {
     past: Vec<Entry<O>>,
     current: Option<Entry<O>>,
@@ -693,6 +731,103 @@ impl<O: Clone + PartialEq> Order<O> {
                 self.upcoming.iter(),
             )
         })
+    }
+
+    pub fn record_with(&self, provider: &str, waiting: &[Removed<O>]) -> Option<Resume<O>> {
+        let forgotten = self.past.len().saturating_sub(KEPT_PAST);
+        let kept = |taken: &&Removed<O>| !taken.played || taken.index >= forgotten;
+        let waiting: Vec<Waiting> = waiting
+            .iter()
+            .filter(kept)
+            .take(KEPT_PAST + KEPT_UPCOMING)
+            .filter_map(|taken| {
+                Some(Waiting {
+                    song: Stub {
+                        kind: taken.entry.kind,
+                        recommended: taken.entry.recommended,
+                        ..stub(&taken.entry.track)?
+                    },
+                    at: match taken.played {
+                        true => taken.index - forgotten,
+                        false => taken.index,
+                    },
+                    played: taken.played,
+                })
+            })
+            .collect();
+        let resume = self.record(provider);
+        if waiting.is_empty() {
+            return resume;
+        }
+        Some(Resume {
+            waiting,
+            ..resume.unwrap_or_else(|| Resume {
+                provider: Resume::<O>::scope(provider, false),
+                ..Resume::default()
+            })
+        })
+    }
+
+    pub fn wait_again(&self, waiting: Vec<Waiting>) -> Vec<Removed<O>> {
+        let known: HashSet<&str> = self.source.iter().map(|entry| entry.uid.as_str()).collect();
+        let line: Vec<&str> = self
+            .past
+            .iter()
+            .chain(&self.current)
+            .chain(&self.upcoming)
+            .map(|entry| entry.uid.as_str())
+            .collect();
+        let ahead = self.past.len() + usize::from(self.current.is_some());
+        let anchor = |uid: &&&str| known.contains(**uid);
+        let mut last: Option<(usize, String)> = None;
+        waiting
+            .into_iter()
+            .enumerate()
+            .map(|(place, waiting)| {
+                let (kind, recommended) = (waiting.song.kind, waiting.song.recommended);
+                let entry = Entry {
+                    recommended,
+                    ..Entry::new(hydrate(waiting.song), None, kind)
+                };
+                let at = match waiting.played {
+                    true => waiting.at.min(self.past.len()),
+                    false => ahead + waiting.at.min(self.upcoming.len()),
+                };
+                let collected = kind == QueueKind::Context && !recommended;
+                let seat = collected.then(|| Seat {
+                    place,
+                    after: last
+                        .take()
+                        .filter(|(beside, _)| *beside == at)
+                        .map(|(_, uid)| uid)
+                        .or_else(|| {
+                            let after = line[..at].iter().rev().find(anchor);
+                            after.map(|uid| (*uid).to_owned())
+                        }),
+                    before: line[at..].iter().find(anchor).map(|uid| (*uid).to_owned()),
+                });
+                if collected {
+                    last = Some((at, entry.uid.clone()));
+                }
+                Removed {
+                    entry,
+                    index: waiting.at,
+                    batch: self.suggested,
+                    played: waiting.played,
+                    seat,
+                }
+            })
+            .collect()
+    }
+
+    pub fn go_back(&mut self, earlier: Self) {
+        *self = Self {
+            revision: self.revision,
+            round: self.round + 1,
+            suggested: self.suggested + 1,
+            ..earlier
+        };
+        self.changed();
     }
 
     /// The collection this order is kept going from as a provider's station, if any.
@@ -1047,9 +1182,17 @@ impl<O: Clone + PartialEq> Order<O> {
     }
 
     pub fn drop_upcoming(&mut self, uids: &[String]) {
-        let before = self.upcoming.len();
+        let before = self.upcoming.len() + self.source.len();
         self.upcoming.retain(|entry| !uids.contains(&entry.uid));
-        if before != self.upcoming.len() {
+        let heard: HashSet<&str> = self
+            .past
+            .iter()
+            .chain(&self.current)
+            .map(|entry| entry.uid.as_str())
+            .collect();
+        self.source
+            .retain(|entry| heard.contains(entry.uid.as_str()) || !uids.contains(&entry.uid));
+        if before != self.upcoming.len() + self.source.len() {
             self.changed();
         }
     }
@@ -1061,6 +1204,21 @@ impl<O: Clone + PartialEq> Order<O> {
                 .and_then(TrackId::side)
                 .is_some_and(|side| leaves(&side.slot))
         };
+        let mut seats: HashMap<String, Seat> = HashMap::new();
+        for (place, entry) in self.source.iter().enumerate() {
+            if leaves(entry) {
+                let uid = |entry: &Entry<O>| entry.uid.clone();
+                let seat = Seat {
+                    place,
+                    after: self.source[..place].last().map(uid),
+                    before: self.source[place..]
+                        .iter()
+                        .find(|entry| !leaves(entry))
+                        .map(uid),
+                };
+                seats.insert(uid(entry), seat);
+            }
+        }
         let mut removed = Vec::new();
         let batch = self.suggested;
         let mut take = |entry: &Entry<O>, kept: &mut usize, played: bool| {
@@ -1073,6 +1231,7 @@ impl<O: Clone + PartialEq> Order<O> {
                 index: *kept,
                 batch,
                 played,
+                seat: seats.remove(&entry.uid),
             });
             false
         };
@@ -1130,6 +1289,7 @@ impl<O: Clone + PartialEq> Order<O> {
                 index: kept,
                 batch: self.suggested,
                 played: false,
+                seat: None,
             });
             false
         });
@@ -1691,13 +1851,39 @@ impl<O: Clone + PartialEq> Order<O> {
             index,
             batch: self.suggested,
             played,
+            seat: None,
         })
+    }
+
+    fn reseat(&mut self, seat: Seat, entry: Entry<O>) {
+        let found = |uid: &Option<String>| {
+            let uid = uid.as_ref()?;
+            self.source.iter().position(|entry| entry.uid == *uid)
+        };
+        let alone = seat.after.is_none() && seat.before.is_none() && self.source.is_empty();
+        let at = found(&seat.after)
+            .map(|at| at + 1)
+            .or_else(|| found(&seat.before))
+            .or(alone.then_some(0));
+        if let Some(at) = at
+            && self.source.iter().all(|held| held.uid != entry.uid)
+        {
+            self.source.insert(at, entry);
+        }
     }
 
     /// Restores removals newest first, clamping positions to today's queue. Occurrences already
     /// played and recommendations from a replaced batch are not restored. A song taken from the
     /// history goes back there unless the queue holds that occurrence again by then.
-    pub fn put_back(&mut self, removed: Vec<Removed<O>>) {
+    pub fn put_back(&mut self, mut removed: Vec<Removed<O>>) {
+        let mut seated: Vec<(Seat, Entry<O>)> = removed
+            .iter_mut()
+            .filter_map(|taken| Some((taken.seat.take()?, taken.entry.clone())))
+            .collect();
+        seated.sort_by_key(|(seat, _)| seat.place);
+        for (seat, entry) in seated {
+            self.reseat(seat, entry);
+        }
         // A reset or shuffle may have restored the same occurrence already. Identities
         // distinguish those from separate additions of the same song.
         let restoring: HashSet<_> = removed
@@ -1712,6 +1898,7 @@ impl<O: Clone + PartialEq> Order<O> {
             index,
             batch,
             played,
+            ..
         } in removed.into_iter().rev()
         {
             if played {
@@ -2451,6 +2638,117 @@ mod tests {
         let before = order.revision();
         assert!(order.take_sides(|_| true).is_empty());
         assert_eq!(order.revision(), before);
+    }
+
+    fn order_of(order: &super::Order<()>) -> (Vec<String>, Vec<String>) {
+        let names = |tracks: Vec<&music::Track>| tracks.iter().map(|it| it.name.clone()).collect();
+        (
+            names(order.tracks().collect()),
+            names(order.collection().collect()),
+        )
+    }
+
+    const SIDES: [&str; 6] = [
+        "side:soundcloud:1",
+        "a",
+        "side:soundcloud:2",
+        "side:soundcloud:3",
+        "b",
+        "side:soundcloud:4",
+    ];
+
+    #[test]
+    fn songs_that_waited_go_back_into_the_unshuffled_order() {
+        let mut order = super::Order::<()>::new(true);
+        order.start(SIDES.map(track).to_vec(), 1, None);
+        let taken = order.take_sides(|_| true);
+        assert_eq!(order_of(&order).1, ["a", "b"]);
+        order.put_back(taken);
+        assert_eq!(order_of(&order).1, SIDES);
+        order.set_shuffle(false);
+        assert_eq!(order_of(&order).0, SIDES[1..]);
+
+        let taken = order.take_sides(|_| true);
+        let uids: Vec<String> = taken.iter().map(|it| it.uid().to_owned()).collect();
+        order.put_back(taken);
+        order.drop_upcoming(&uids);
+        order.reset();
+        assert_eq!(order_of(&order).0, ["a", "b"]);
+
+        let taken = {
+            order.start(SIDES.map(track).to_vec(), 1, None);
+            order.take_sides(|_| true)
+        };
+        order.start(["x", "y"].map(track).to_vec(), 0, None);
+        order.put_back(taken);
+        assert_eq!(order_of(&order).1, ["x", "y"]);
+    }
+
+    #[test]
+    fn waiting_songs_are_saved_beside_a_record_older_versions_read() {
+        let mut order = super::Order::<()>::new(false);
+        order.start(SIDES.map(track).to_vec(), 1, None);
+        let taken = order.take_sides(|_| true);
+        let plain = order.record("spotify").unwrap();
+        let saved = order.record_with("spotify", &taken).unwrap();
+        assert_eq!(saved.read_scope("spotify"), Some(false));
+
+        let mut json = serde_json::to_value(&saved).unwrap();
+        let back: super::Resume<()> = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back, saved);
+        assert!(json.as_object_mut().unwrap().remove("waiting").is_some());
+        assert_eq!(json, serde_json::to_value(&plain).unwrap());
+
+        let mut again = super::Order::<()>::new(false);
+        let waiting = back.waiting.clone();
+        again.revive(back);
+        let waiting = again.wait_again(waiting);
+        assert_eq!(
+            waiting.iter().filter(|taken| taken.played()).count(),
+            1,
+            "a song already played is told apart"
+        );
+        again.put_back(waiting);
+        assert_eq!(order_of(&again), order_of_all());
+
+        order.start(vec![track(SIDES[0])], 0, None);
+        let taken = order.take_sides(|_| true);
+        let saved = order.record_with("spotify", &taken).unwrap();
+        assert_eq!((saved.main(), saved.waiting.len()), ("spotify", 1));
+        assert!(saved.current.is_none() && saved.upcoming.is_empty());
+    }
+
+    fn order_of_all() -> (Vec<String>, Vec<String>) {
+        let all = SIDES.map(str::to_owned).to_vec();
+        (all.clone(), all)
+    }
+
+    #[test]
+    fn a_record_without_its_side_songs_goes_on_from_the_next_main_one() {
+        let at = |current: usize| {
+            let mut order = super::Order::<()>::new(false);
+            order.start(SIDES.map(track).to_vec(), current, None);
+            let mut saved = order.record("spotify").unwrap();
+            saved.position = 40.;
+            let left = saved.without_sides("spotify");
+            assert_eq!(left.read_scope("spotify"), Some(false));
+            let names = |stubs: &[super::Stub]| -> Vec<String> {
+                stubs.iter().map(|stub| stub.name.clone()).collect()
+            };
+            let current = left.current.as_ref().map(|stub| stub.name.clone());
+            (
+                names(&left.past),
+                current,
+                names(&left.upcoming),
+                left.position,
+            )
+        };
+        let own = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        assert_eq!(at(1), (own(&[]), Some("a".into()), own(&["b"]), 40.));
+        assert_eq!(at(2), (own(&["a"]), Some("b".into()), own(&[]), 0.));
+        assert_eq!(at(5), (own(&["a", "b"]), None, own(&[]), 0.));
     }
 
     #[test]
