@@ -267,7 +267,7 @@ impl Moment {
             return self.at;
         }
         self.at
-            .saturating_add(self.stamp.elapsed())
+            .saturating_add(self.stamp.elapsed().mul_f32(self.shown.rate))
             .min(Duration::from_millis(self.shown.duration_ms))
     }
 
@@ -286,6 +286,7 @@ pub(super) struct Shown {
     pub(super) loading: bool,
     pub(super) track: Option<Song>,
     pub(super) duration_ms: u64,
+    pub(super) rate: f32,
     pub(super) volume: f32,
     pub(super) can: Can,
     pub(super) list: Option<String>,

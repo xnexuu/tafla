@@ -87,6 +87,7 @@ fn moment() -> Moment {
         loading: false,
         track: None,
         duration_ms: 180_000,
+        rate: 1.5,
         volume: 1.,
         can: Can {
             play: true,
@@ -238,7 +239,7 @@ async fn a_paired_phone_hears_news_and_is_obeyed() {
     let state = read(&mut line).await;
     assert_eq!(state["type"], "state");
     let position = state["position_ms"].as_u64().unwrap();
-    assert!((65_000..75_000).contains(&position), "{position}");
+    assert!((95_000..105_000).contains(&position), "{position}");
     assert_eq!(kind(&mut line).await, "queue");
 
     say(&mut line, json!({"type": "ping"})).await;
@@ -612,6 +613,7 @@ fn a_phone_sees_and_steers_what_plays(cx: &mut TestAppContext) {
     assert_eq!(state["track"]["title"], "one");
     assert_eq!(state["playing"], true);
     assert_eq!(state["duration_ms"], 180_000);
+    assert_eq!(state["rate"], 1.);
     assert_eq!(state["can"]["seek"], true);
     assert_eq!(state["can"]["play"], true);
     let titles: Vec<_> = queue["items"]
@@ -623,6 +625,12 @@ fn a_phone_sees_and_steers_what_plays(cx: &mut TestAppContext) {
     assert_eq!(titles, ["two", "three", "four"]);
     assert_eq!(queue["more"], 0);
     room.until("a phone is counted", |phone| phone.phones() == 1);
+
+    room.deck.act(|playback, cx| {
+        playback.keep_pace(1.25);
+        playback.settle_pace(cx);
+    });
+    let (line, _) = room.state(line, |state| state["rate"] == 1.25);
 
     let line = room.say(line, json!({"type": "pause"}));
     let (line, _) = room.state(line, |state| state["playing"] == false);

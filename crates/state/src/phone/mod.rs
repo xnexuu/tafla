@@ -625,6 +625,10 @@ impl Phone {
                 cover,
             }),
             duration_ms: wire::millis(total),
+            rate: match steered {
+                true => 1.,
+                false => playback.pace(),
+            },
             volume: playback.shown_volume(cx).clamp(0., 1.),
             can: self.can(cx),
             list: self.playing_list(cx),
