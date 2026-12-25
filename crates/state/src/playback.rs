@@ -3218,6 +3218,15 @@ impl Playback {
         self.track.is_some() || self.queue.read(cx).has_previous()
     }
 
+    pub fn can_previous(&self, cx: &App) -> bool {
+        let queue = self.shown_queue(cx);
+        let sections = &queue.sections;
+        match self.shown_listen_mode(cx).live() {
+            true => sections.past > 0 || sections.upcoming > 0,
+            false => !queue.editable() || sections.current || sections.past > 0,
+        }
+    }
+
     /// Whether the previous button restarts the track rather than going back: a few seconds
     /// past its lead-in, or nothing to go back to.
     fn restarts(&self, cx: &App) -> bool {

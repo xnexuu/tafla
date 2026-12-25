@@ -295,14 +295,9 @@ pub(crate) fn previous(
     waiting: Option<&Waiting>,
     cx: &App,
 ) -> Button {
-    let queue = playback.read(cx).shown_queue(cx);
-    let sections = &queue.sections;
     // a lone station has nowhere to go back to, since going back never restarts one
     let live = playback.read(cx).shown_listen_mode(cx).live();
-    let enabled = match live {
-        true => sections.past > 0 || sections.upcoming > 0,
-        false => !queue.editable() || sections.current || sections.past > 0,
-    };
+    let enabled = playback.read(cx).can_previous(cx);
     let playback = playback.clone();
 
     let button = Button::new("previous")
