@@ -219,9 +219,11 @@ impl<O> Entry<O> {
         self.track.id.as_ref()
     }
 
-    /// Whether it is a file on this disk, which means nothing to anyone else.
-    fn is_local(&self) -> bool {
-        self.id().is_some_and(TrackId::is_local)
+    /// Whether it is a file on this disk or a song of another service, which mean nothing to
+    /// anyone else.
+    fn stays_here(&self) -> bool {
+        self.id()
+            .is_some_and(|id| id.is_local() || id.side().is_some())
     }
 }
 
@@ -974,6 +976,52 @@ impl<O: Clone + PartialEq> Order<O> {
         current_removed
     }
 
+    pub fn holds_sides(&self) -> bool {
+        self.tracks()
+            .any(|track| track.id.as_ref().is_some_and(|id| id.side().is_some()))
+    }
+
+    pub fn take_sides(&mut self, leaves: impl Fn(&str) -> bool) -> Vec<Removed<O>> {
+        let leaves = |entry: &Entry<O>| {
+            entry
+                .id()
+                .and_then(TrackId::side)
+                .is_some_and(|side| leaves(&side.slot))
+        };
+        let mut removed = Vec::new();
+        let batch = self.suggested;
+        let mut take = |entry: &Entry<O>, kept: &mut usize, played: bool| {
+            if !leaves(entry) {
+                *kept += 1;
+                return true;
+            }
+            removed.push(Removed {
+                entry: entry.clone(),
+                index: *kept,
+                batch,
+                played,
+            });
+            false
+        };
+        let mut kept = 0;
+        self.past.retain(|entry| take(entry, &mut kept, true));
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|entry| !take(entry, &mut 0, false))
+        {
+            self.current = None;
+        }
+        let mut kept = 0;
+        self.upcoming.retain(|entry| take(entry, &mut kept, false));
+        let before = self.source.len();
+        self.source.retain(|entry| !leaves(entry));
+        if !removed.is_empty() || before != self.source.len() {
+            self.changed();
+        }
+        removed
+    }
+
     pub fn is_empty(&self) -> bool {
         self.current.is_none() && self.upcoming.is_empty()
     }
@@ -1226,12 +1274,12 @@ impl<O: Clone + PartialEq> Order<O> {
 
     /// What a Sonora Session sees of the upcoming tracks, in play order: every one queued by hand
     /// and the next `window` of the collection's, each with whether it was queued by hand. Local
-    /// files and suggestions are never shared.
+    /// files, songs of another service and suggestions are never shared.
     pub fn shared_upcoming(&self, window: usize) -> impl Iterator<Item = (&Track, bool)> {
         let mut left = window;
         self.upcoming
             .iter()
-            .filter(|entry| entry.kind != QueueKind::Suggested && !entry.is_local())
+            .filter(|entry| entry.kind != QueueKind::Suggested && !entry.stays_here())
             .filter(move |entry| match entry.kind {
                 QueueKind::Queued => true,
                 _ if left == 0 => false,
@@ -1245,8 +1293,8 @@ impl<O: Clone + PartialEq> Order<O> {
 
     /// Makes `tracks` what plays after the current track, as a Sonora Session shares it, each
     /// with whether it was queued by hand. The session only sees the start of the collection, so
-    /// the songs here past the last one it names play on after them. Local files and suggestions
-    /// are never shared, so the ones here stay last.
+    /// the songs here past the last one it names play on after them. Local files, songs of another
+    /// service and suggestions are never shared, so the ones here stay last.
     pub fn share_upcoming(&mut self, tracks: Vec<(Track, bool)>) {
         let origin = self.origin().cloned();
         let last = tracks
@@ -1262,7 +1310,7 @@ impl<O: Clone + PartialEq> Order<O> {
         // occurrence ids and markers, so the source still knows the one and not the other
         let mut reused: HashMap<TrackId, VecDeque<(String, bool)>> = HashMap::new();
         for entry in self.upcoming.drain(..) {
-            if entry.kind == QueueKind::Suggested || entry.is_local() {
+            if entry.kind == QueueKind::Suggested || entry.stays_here() {
                 kept.push(entry);
                 continue;
             }
@@ -2284,6 +2332,52 @@ mod tests {
         assert_eq!(ids(order.connect_previous().collect()), ["a"]);
         assert!(!super::reported(&entry("side:soundcloud:123")));
         assert!(!local(&side));
+    }
+
+    #[test]
+    fn a_song_of_another_service_is_never_shared_and_stays_in_the_queue() {
+        let side = "side:soundcloud:123";
+        let mut order = super::Order::<()>::new(false);
+        order.start(["a", side, "b", "c"].map(track).to_vec(), 0, None);
+        order.insert([track(side)], None, QueuePlacement::Next);
+        let shared: Vec<_> = order
+            .shared_upcoming(9)
+            .filter_map(|(track, _)| track.id.as_ref().map(ToString::to_string))
+            .collect();
+        assert_eq!(shared, ["b", "c"]);
+
+        order.share_upcoming(vec![(track("b"), false), (track("c"), false)]);
+        let upcoming: Vec<_> = order
+            .upcoming()
+            .filter_map(|track| track.id.as_ref().map(ToString::to_string))
+            .collect();
+        assert_eq!(upcoming, ["b", "c", side, side]);
+    }
+
+    #[test]
+    fn the_songs_of_a_service_leave_the_queue_and_come_back_in_place() {
+        let (ours, theirs) = ("side:soundcloud:1", "side:tidal:1");
+        let mut order = super::Order::<()>::new(false);
+        let songs = [ours, "a", ours, "b", theirs, ours, "c"];
+        order.start(songs.map(track).to_vec(), 2, None);
+        let ids = |order: &super::Order<()>| -> Vec<String> {
+            order
+                .tracks()
+                .filter_map(|track| track.id.as_ref().map(ToString::to_string))
+                .collect()
+        };
+        let taken = order.take_sides(|slot| slot == "soundcloud");
+        assert_eq!(taken.len(), 3);
+        assert_eq!(ids(&order), ["a", "b", theirs, "c"]);
+        assert!(order.current().is_none() && order.holds_sides());
+        order.put_back(taken);
+        assert_eq!(ids(&order), songs);
+
+        assert_eq!(order.take_sides(|_| true).len(), 4);
+        assert!(!order.holds_sides());
+        let before = order.revision();
+        assert!(order.take_sides(|_| true).is_empty());
+        assert_eq!(order.revision(), before);
     }
 
     #[test]
