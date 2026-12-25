@@ -121,7 +121,7 @@ mod tests {
     use gpui::{
         ScrollDelta, ScrollEvent, ScrollHandle, TestAppContext, VisualTestContext, point, px,
     };
-    use ui::{Scrollbar, Scroller};
+    use ui::{Menu, MenuItem, Scrollbar, Scroller};
 
     use super::*;
 
@@ -195,5 +195,72 @@ mod tests {
         page.update(cx, |_, cx| cx.notify());
         frames(cx);
         assert!(page.read_with(cx, |page, _| page.built) > built);
+    }
+
+    struct Listing {
+        bar: Entity<Scrollbar>,
+        part: Option<Entity<Part<Self>>>,
+        built: usize,
+    }
+
+    impl Listing {
+        fn build(&mut self, _: &mut Window, _: &mut Context<Self>) -> AnyElement {
+            self.built += 1;
+            Menu::new("long")
+                .w(px(200.))
+                .max_h(px(100.))
+                .scrollbar(self.bar.clone())
+                .items((0..40_usize).map(|row| MenuItem::new(("row", row), "Row")))
+                .into_any_element()
+        }
+    }
+
+    impl Render for Listing {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let page = cx.entity();
+            let part = self
+                .part
+                .get_or_insert_with(|| cx.new(|cx| Part::new(&page, Self::build, cx)))
+                .clone();
+            div().size_full().child(Part::shown(&part, cx))
+        }
+    }
+
+    #[gpui::test]
+    fn a_menu_inside_a_part_follows_the_wheel(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(ui::Theme::dark());
+            cx.set_reduce_motion(true);
+        });
+        let (page, cx) = cx.add_window_view(|_, cx| {
+            let me = cx.entity_id();
+            Listing {
+                bar: cx.new(|_| Scrollbar::inset().watching(me)),
+                part: None,
+                built: 0,
+            }
+        });
+        let frames = |cx: &mut VisualTestContext| {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(2));
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+                cx.run_until_parked();
+            }
+        };
+        let scroll = |cx: &mut VisualTestContext| {
+            cx.simulate_event(ScrollEvent {
+                position: point(px(50.), px(50.)),
+                delta: ScrollDelta::Lines(point(0., -2.)),
+                ..Default::default()
+            });
+            frames(cx);
+            page.read_with(cx, |page, cx| (page.built, page.bar.read(cx).offset()))
+        };
+        frames(cx);
+        let (built, from) = scroll(cx);
+        let (again, to) = scroll(cx);
+
+        assert!(to > from, "stayed at {to:?}");
+        assert!(again > built + 5, "drew {} frames", again - built);
     }
 }

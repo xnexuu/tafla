@@ -347,6 +347,10 @@ impl Scrollbar {
         self
     }
 
+    pub fn watch(&mut self, view: EntityId) {
+        self.glide.watch(view);
+    }
+
     pub fn track_inset(mut self, inset: Pixels) -> Self {
         self.track_inset = inset;
         self

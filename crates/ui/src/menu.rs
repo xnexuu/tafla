@@ -953,6 +953,11 @@ impl RenderOnce for Menu {
         let picked = cursor.and_then(|place| items[place].press.clone());
         let picked_stays = cursor.is_some_and(|place| items[place].stays);
 
+        if let Some(scrollbar) = scrollbar.as_ref() {
+            let view = window.current_view();
+            scrollbar.update(cx, |scrollbar, _| scrollbar.watch(view));
+        }
+
         if let (Some(scrollbar), Some(guard)) = (scrollbar.as_ref(), hover_guard.clone()) {
             let outer = outer.clone();
             scrollbar.update(cx, |scrollbar, _| {
