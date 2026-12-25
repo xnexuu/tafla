@@ -24,6 +24,8 @@ type Taken = Removed<Origin>;
 /// reference, so the tracks are let go once the toast is, and taking them empties it.
 type Snapshot<T> = Rc<RefCell<Option<T>>>;
 
+pub(crate) type Regain = Rc<dyn Fn(&mut App)>;
+
 /// A toast the queue posted with an Undo, and a weak handle on what that Undo puts back.
 struct Reported<T> {
     toast: usize,
@@ -202,15 +204,16 @@ impl Queue {
 
     /// Drops everything queued, keeping the suggestions, and posts a toast whose Undo puts it
     /// back. Every clear gets a toast and an Undo of its own.
-    pub fn clear_upcoming(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn clear_upcoming(&mut self, regain: Option<Regain>, cx: &mut Context<Self>) {
         let removed = self.edit(cx, Order::clear_upcoming);
-        if removed.is_empty() {
+        if removed.is_empty() && regain.is_none() {
             return;
         }
         let snapshot = Rc::new(RefCell::new(Some(removed)));
         let toast = Self::undo_toast(
             Toast::new(Outcome::Plain, "toast-queue-cleared"),
             snapshot,
+            regain,
             cx,
         );
         Toasts::post(toast, cx);
@@ -337,11 +340,16 @@ impl Queue {
             removed => Toast::new(Outcome::Plain, "toast-queue-removed-tracks")
                 .count(removed.map_or(0, <[Taken]>::len)),
         };
-        Self::undo_toast(toast, snapshot, cx)
+        Self::undo_toast(toast, snapshot, None, cx)
     }
 
     /// Builds the same one-shot Undo for clearing a queue and removing individual songs.
-    fn undo_toast(toast: Toast, snapshot: Snapshot<Vec<Taken>>, cx: &mut Context<Self>) -> Toast {
+    fn undo_toast(
+        toast: Toast,
+        snapshot: Snapshot<Vec<Taken>>,
+        regain: Option<Regain>,
+        cx: &mut Context<Self>,
+    ) -> Toast {
         let queue = cx.entity().downgrade();
         toast.undo(move |cx| {
             let Some(removed) = snapshot.borrow_mut().take() else {
@@ -350,6 +358,9 @@ impl Queue {
             queue
                 .update(cx, |queue, cx| queue.put_back(removed, cx))
                 .ok();
+            if let Some(regain) = &regain {
+                regain(cx);
+            }
         })
     }
 

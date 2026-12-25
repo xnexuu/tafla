@@ -275,7 +275,7 @@ impl QueuePanel {
     }
 
     /// The controls that change this app's own queue, at the end of the panel's title row.
-    fn controls(&self, sections: &Sections, cx: &mut Context<Self>) -> Div {
+    fn controls(&self, cx: &mut Context<Self>) -> Div {
         let theme = *cx.theme();
 
         div()
@@ -344,9 +344,10 @@ impl QueuePanel {
                     .small()
                     .label(t!("queue-clear"))
                     .tint(theme.muted_foreground)
-                    .disabled(sections.upcoming == 0)
+                    .disabled(!self.playback.read(cx).can_clear(cx))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.queue.update(cx, |queue, cx| queue.clear_upcoming(cx));
+                        this.playback
+                            .update(cx, |playback, cx| playback.clear_queued(cx));
                     })),
             )
     }
@@ -1100,7 +1101,7 @@ impl Render for QueuePanel {
             window.request_animation_frame();
         }
 
-        let controls = (!remote).then(|| self.controls(&sections, cx));
+        let controls = (!remote).then(|| self.controls(cx));
         div()
             .flex()
             .flex_col()
