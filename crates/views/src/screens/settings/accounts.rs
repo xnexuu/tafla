@@ -21,7 +21,7 @@ use super::{Group, SettingsView, Slot};
 use crate::shared::device_code::device_code;
 use crate::shared::local;
 use crate::shared::marks::ProviderMark;
-use crate::shared::popups::{AccountPicker, CookiePrompt, CredentialsPrompt};
+use crate::shared::popups::{AccountPicker, CookiePrompt, CredentialsPrompt, refusal};
 use crate::shared::row_button::RowButton as _;
 use crate::shared::sign_in::SignInChoice as _;
 use crate::shared::text;
@@ -1212,6 +1212,7 @@ impl SettingsView {
                 this.credentials.fill(&connection, cx);
                 this.editing_credentials = true;
                 this.credentials_for = Some(slug);
+                this.credentials_sent = false;
                 cx.notify();
             }))
             .into_any_element()
@@ -1289,7 +1290,7 @@ impl SettingsView {
             self.close_theme_delete(cx);
             return true;
         }
-        if self.credentials_for.is_some() {
+        if self.asks_credentials() {
             self.abandon_credentials(cx);
             return true;
         }
@@ -1371,13 +1372,32 @@ impl SettingsView {
     pub(super) fn open_credentials(&mut self, slug: &'static str, cx: &mut Context<Self>) {
         self.editing_credentials = false;
         self.credentials_for = Some(slug);
+        self.credentials_sent = false;
         cx.notify();
     }
 
     pub(super) fn clear_credentials(&mut self, cx: &mut Context<Self>) {
         self.credentials_for = None;
+        self.credentials_sent = false;
         self.editing_credentials = false;
         self.credentials.clear(cx);
+    }
+
+    pub(super) fn settle_credentials(&mut self, cx: &mut Context<Self>) {
+        if !self.credentials_sent || self.session.read(cx).is_pending() {
+            return;
+        }
+        self.credentials_sent = false;
+        let refused = self
+            .credentials_for
+            .is_some_and(|slug| refusal(slug, cx).is_some());
+        if !refused {
+            self.clear_credentials(cx);
+        }
+    }
+
+    pub(super) fn asks_credentials(&self) -> bool {
+        self.credentials_for.is_some() && !self.credentials_sent
     }
 
     pub(super) fn abandon_credentials(&mut self, cx: &mut Context<Self>) {
@@ -1393,7 +1413,7 @@ impl SettingsView {
         let Some(method) = self.credentials.filled(slug, editing, cx) else {
             return;
         };
-        self.clear_credentials(cx);
+        self.credentials_sent = true;
         self.session
             .update(cx, |session, cx| session.sign_in(slug, method, cx));
     }

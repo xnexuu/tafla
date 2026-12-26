@@ -33,6 +33,7 @@ challenge-window-title = Show { $provider } you are not a robot
 login-problem-region = Spotify will not open a session from the country you are in. Sign in from your home country, or change the country on your Spotify account.
 login-problem-credentials = Your saved session for this service is no longer valid. Sign in again to continue.
 login-problem-password = The server did not accept that username and password. Check them and try again.
+login-problem-server = Tafla could not connect to that server. Check the address and the port, that the server is running, and, for an https address, that its certificate is trusted.
 login-problem-network = Tafla could not reach the music service. Check your internet connection and try again.
 login-problem-blocked = The music service is refusing connections from your network. If you use a VPN, try another server or turn it off.
 login-problem-cancelled = The sign-in was not approved in the browser, or ran out of time. Start again to finish.

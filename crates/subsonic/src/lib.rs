@@ -9,7 +9,7 @@ mod wire;
 
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Error, Result};
 use async_trait::async_trait;
 use music::features::{
     ArtistBios, CollectionRadio, Downloads, Keeps, PlainDownloads, Playcounts, PlaylistArrival,
@@ -18,8 +18,10 @@ use music::features::{
 };
 use music::{
     Arrival, Catalog, Connection, Features, Libraries, Library, MusicApi as _, MusicProvider,
-    PlaybackFactory, ProviderSession, RadioSeed, Shape, SignIn, credentials,
+    PlaybackFactory, ProviderSession, RadioSeed, Shape, SignIn, SignInFailure, SignInProblem,
+    credentials,
 };
+use opensubsonic::SubsonicErrorCode;
 
 pub use client::SubsonicClient;
 pub use lyrics::SubsonicLyrics;
@@ -92,10 +94,7 @@ impl SubsonicProvider {
             &signature,
             libraries.iter().map(|library| library.id).collect(),
         )?;
-        let profile = client
-            .profile()
-            .await
-            .context("cannot reach the subsonic server")?;
+        let profile = client.profile().await.map_err(refused)?;
         let covers = client.takes_playlist_covers().await;
         let smart = client.takes_smart_playlists().await;
         let shares = client.takes_shares().await;
@@ -223,6 +222,18 @@ fn select_libraries(slug: &str, libraries: Vec<Library>) -> Result<()> {
     let mut remembered = auth::load(slug).context("no subsonic account is stored")?;
     remembered.libraries = libraries;
     auth::store(slug, &remembered)
+}
+
+fn refused(error: Error) -> Error {
+    let code = error
+        .downcast_ref::<opensubsonic::Error>()
+        .and_then(opensubsonic::Error::api_error_code);
+    match code {
+        Some(SubsonicErrorCode::WrongCredentials | SubsonicErrorCode::InvalidApiKey) => {
+            error.context(SignInFailure(SignInProblem::Password))
+        }
+        _ => error,
+    }
 }
 
 impl Default for SubsonicProvider {
@@ -365,5 +376,34 @@ impl MusicProvider for SubsonicProvider {
 
     fn sign_out(&self) {
         auth::forget(self.slug);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use music::{SignInFailure, SignInProblem};
+    use opensubsonic::SubsonicApiError;
+
+    use super::refused;
+
+    #[test]
+    fn only_a_refused_password_is_called_one() {
+        let answered = |code| {
+            let answer = opensubsonic::Error::Api(SubsonicApiError {
+                code,
+                message: "refused".to_owned(),
+                help_url: None,
+            });
+            refused(anyhow::Error::new(answer).context("cannot reach the subsonic server"))
+        };
+        for code in [40, 44] {
+            assert_eq!(
+                answered(code).downcast_ref::<SignInFailure>(),
+                Some(&SignInFailure(SignInProblem::Password))
+            );
+        }
+        for code in [0, 41, 42, 43, 50] {
+            assert!(answered(code).downcast_ref::<SignInFailure>().is_none());
+        }
     }
 }

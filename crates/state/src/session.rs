@@ -1256,6 +1256,7 @@ impl Session {
         });
 
         let provider = self.providers[index].clone();
+        let own_server = matches!(method, SignIn::Credentials { .. });
         let request = self
             .io
             .spawn(async move { provider.sign_in(method, prompt, input_rx).await });
@@ -1270,6 +1271,7 @@ impl Session {
                 this.window = None;
                 match authorized {
                     Ok(session) => this.signed_in(session, index, cx),
+                    Err(error) if own_server => this.failed(&unanswered(error), cx),
                     Err(error) => this.failed(&error, cx),
                 }
             })
@@ -2028,6 +2030,13 @@ fn held_up(error: Error) -> Error {
     }
 }
 
+fn unanswered(error: Error) -> Error {
+    match Failure::new(&error).offline() {
+        true => error.context(SignInFailure(SignInProblem::Server)),
+        false => error,
+    }
+}
+
 /// The failure a session kept offline on purpose reports, which reads as a lost network.
 fn offline_mode() -> Failure {
     Failure {
@@ -2065,7 +2074,7 @@ mod tests {
         SignInProblem,
     };
 
-    use super::{Failure, Session, SessionState, held_up};
+    use super::{Failure, Session, SessionState, held_up, unanswered};
     use crate::{AppSettings, Io};
 
     struct Service {
@@ -2194,5 +2203,19 @@ mod tests {
 
         let unknown = held_up(anyhow!("the answer names no account"));
         assert_eq!(Failure::new(&unknown).problem, None);
+    }
+
+    #[test]
+    fn a_server_that_never_answers_is_told_from_a_lost_network() {
+        let problem = |error| Failure::new(&unanswered(error)).problem;
+        assert_eq!(
+            problem(anyhow!("could not reach the jellyfin server")),
+            Some(SignInProblem::Server)
+        );
+        assert_eq!(
+            problem(anyhow!("no answer").context(SignInFailure(SignInProblem::Password))),
+            Some(SignInProblem::Password)
+        );
+        assert_eq!(problem(anyhow!("the username is empty")), None);
     }
 }

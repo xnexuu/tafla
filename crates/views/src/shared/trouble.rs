@@ -169,6 +169,7 @@ fn reason(problem: SignInProblem) -> &'static str {
         SignInProblem::Region => "login-problem-region",
         SignInProblem::Credentials => "login-problem-credentials",
         SignInProblem::Password => "login-problem-password",
+        SignInProblem::Server => "login-problem-server",
         SignInProblem::Network => "login-problem-network",
         SignInProblem::Blocked => "login-problem-blocked",
         SignInProblem::Cancelled => "login-problem-cancelled",

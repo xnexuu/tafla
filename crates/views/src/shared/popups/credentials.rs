@@ -5,7 +5,10 @@ use gpui::{
 };
 use i18n::t;
 use music::SignIn;
+use state::{Failure, Sonora};
 use ui::{Button, Field, Form, Input, Modal};
+
+use crate::shared::trouble::trouble;
 
 type Action = Rc<dyn Fn(&(), &mut Window, &mut App)>;
 
@@ -110,6 +113,11 @@ impl Credentials {
         }
         empty.is_empty()
     }
+}
+
+pub(crate) fn refusal(slug: &str, cx: &App) -> Option<Failure> {
+    let session = Sonora::global(cx).session.read(cx);
+    session.providers().find(|info| info.slug == slug)?.error
 }
 
 /// The dialog that asks for a server's address, the account on it and a name for the
@@ -236,11 +244,13 @@ impl RenderOnce for CredentialsPrompt {
             }
         };
         let (submitted, clicked) = (sign_in.clone(), sign_in);
+        let refusal = refusal(provider, cx).map(|failure| trouble(failure, false, cx));
 
         Modal::new("server-prompt", title)
             .when_some(detail, |modal, detail| modal.detail(detail))
             .close_button()
             .stays()
+            .when_some(refusal, Modal::child)
             .child(
                 Form::new("server-form")
                     .field(
