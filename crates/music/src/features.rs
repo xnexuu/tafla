@@ -525,6 +525,10 @@ pub trait PlainPages: Send + Sync {
     async fn more_songs(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)>;
 
     async fn plain_song(&self, track_id: &str) -> Result<Track>;
+
+    async fn plain_lists(&self) -> Result<Vec<Playlist>>;
+
+    async fn plain_likes(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)>;
 }
 
 #[async_trait]

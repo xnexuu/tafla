@@ -30,7 +30,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::auth;
-use crate::client::{NotThere, PAGES, SoundCloudClient, next_href};
+use crate::client::{NotThere, PAGES, SoundCloudClient, listing, next_href};
 use crate::wire::{self, SYSTEM};
 
 /// How many ids one `tracks?ids=` batch takes, the most api-v2 answers at once.
@@ -434,28 +434,9 @@ impl MusicApi for SoundCloudClient {
     /// The listener's own playlists, then the playlists, stations and mixes they liked. The
     /// releases they made or liked are albums instead.
     async fn playlists(&self) -> Result<Vec<Playlist>> {
-        let me = self.user();
-        let made = format!("users/{me}/playlists_without_albums");
-        let (own, library) = futures::try_join!(
-            self.all(&made, &[], |page| {
-                wire::rows(page)
-                    .iter()
-                    .filter_map(|set| wire::playlist(set, me))
-                    .collect()
-            }),
-            self.library(),
-        )
-        .context("cannot load the playlists")?;
-        let mut seen = HashSet::new();
-        Ok(own
-            .into_iter()
-            .chain(
-                library
-                    .iter()
-                    .filter_map(|item| wire::liked_playlist(item, me)),
-            )
-            .filter(|playlist| seen.insert(playlist.id.clone()))
-            .collect())
+        let (made, library) =
+            futures::try_join!(self.made(), self.library()).context("cannot load the playlists")?;
+        Ok(self.gathered(made, &library))
     }
 
     async fn create_playlist(&self, name: &str) -> Result<String> {
@@ -990,6 +971,24 @@ impl PlainPages for SoundCloudClient {
 
     async fn plain_song(&self, track_id: &str) -> Result<Track> {
         self.track(track_id).await
+    }
+
+    async fn plain_lists(&self) -> Result<Vec<Playlist>> {
+        let made = self.made().await.context("cannot load the playlists")?;
+        let library = self.library().await?;
+        Ok(self.gathered(made, &library))
+    }
+
+    async fn plain_likes(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
+        let page = match from {
+            Some(next) => self.get(next, &[]).await,
+            None => {
+                let path = format!("users/{}/track_likes", self.user());
+                self.get(&path, &listing(&[])).await
+            }
+        };
+        let page = page.context("cannot load the likes")?;
+        Ok((wire::liked_tracks(&page), next_href(&page)))
     }
 }
 
@@ -1529,6 +1528,26 @@ impl SoundCloudClient {
         self.all("me/library/all", &[], |page| wire::rows(page).to_vec())
             .await
             .context("cannot load the library")
+    }
+
+    async fn made(&self) -> Result<Vec<Playlist>> {
+        let me = self.user();
+        let path = format!("users/{me}/playlists_without_albums");
+        let read = |page: &Value| {
+            let sets = wire::rows(page).iter();
+            sets.filter_map(|set| wire::playlist(set, me)).collect()
+        };
+        self.all(&path, &[], read).await
+    }
+
+    fn gathered(&self, made: Vec<Playlist>, library: &[Value]) -> Vec<Playlist> {
+        let liked = library.iter();
+        let liked = liked.filter_map(|item| wire::liked_playlist(item, self.user()));
+        let mut seen = HashSet::new();
+        made.into_iter()
+            .chain(liked)
+            .filter(|playlist| seen.insert(playlist.id.clone()))
+            .collect()
     }
 
     /// The shelves of SoundCloud's own home page, which it calls selections.

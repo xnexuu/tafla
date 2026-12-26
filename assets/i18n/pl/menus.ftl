@@ -46,6 +46,7 @@ menu-unfollow-person = Przestań obserwować tę osobę
 menu-follow-checking = Sprawdzamy, czy obserwujesz…
 menu-go-to-album = Przejdź do albumu
 menu-go-to-artist = Przejdź do wykonawcy
+menu-go-to-playlist = Przejdź do playlisty
 menu-go-to-folder = Przejdź do folderu
 menu-move-to-folder = Przenieś do folderu
 menu-folder-top = Bez folderu

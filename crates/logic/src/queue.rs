@@ -1651,6 +1651,14 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
         self.changed();
     }
 
+    pub fn extend_source(&mut self, tracks: Vec<Track>) {
+        let at = self.context_end();
+        let entries: Vec<Entry<O>> = tagged(tracks, None, QueueKind::Context).collect();
+        self.source.extend(entries.iter().cloned());
+        self.insert_entries(at, entries);
+        self.changed();
+    }
+
     /// Counts the times the order was laid out afresh from a collection, by a start, a reset or
     /// a new loop. None of them keeps a recommendation, so each needs new ones.
     pub fn round(&self) -> u64 {

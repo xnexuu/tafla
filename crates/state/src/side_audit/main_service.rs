@@ -548,6 +548,8 @@ records! {
         fn plain_songs(playlist_id: &str) -> Result<PlaylistDetail> = done();
         fn more_songs(continuation: &str) -> Result<(Vec<Track>, Option<String>)> = done();
         fn plain_song(track_id: &str) -> Result<Track> = nothing();
+        fn plain_lists() -> Result<Vec<Playlist>> = done();
+        fn plain_likes(from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> = done();
     }
 }
 

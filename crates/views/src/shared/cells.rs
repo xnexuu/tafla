@@ -23,6 +23,7 @@ use ui::{
 use crate::chrome::jam;
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::{ArtistLinks as _, Credits};
+use crate::shared::kept::PlaceMark;
 use crate::shared::menus::{CardMenu, Item};
 
 const PLAY: &str = "icons/play-filled.svg";
@@ -490,6 +491,7 @@ pub(crate) struct TextCell {
     value: SharedString,
     tabular: bool,
     local: bool,
+    mark: Option<PlaceMark>,
 }
 
 impl TextCell {
@@ -503,6 +505,7 @@ impl TextCell {
             value: value.into(),
             tabular: false,
             local: false,
+            mark: None,
         }
     }
 
@@ -518,6 +521,11 @@ impl TextCell {
     /// shelves.
     pub(crate) fn local(mut self, local: bool) -> Self {
         self.local = local;
+        self
+    }
+
+    pub(crate) fn mark(mut self, mark: PlaceMark) -> Self {
+        self.mark = Some(mark);
         self
     }
 }
@@ -538,15 +546,17 @@ impl RenderOnce for TextCell {
             value,
             tabular,
             local,
+            mark,
         } = self;
         let base = base.when(tabular, |this| this.font_features(ui::tabular()));
-        match local {
+        match local || mark.is_some() {
             true => base
                 .flex()
                 .items_center()
                 .gap_1p5()
                 .child(said(div().min_w_0().truncate(), id, value, tipped))
-                .child(LocalBadge::new(row))
+                .when(local, |this| this.child(LocalBadge::new(row)))
+                .children(mark)
                 .into_any_element(),
             false => said(base, id, value, tipped),
         }

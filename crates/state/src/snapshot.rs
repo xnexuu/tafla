@@ -50,6 +50,36 @@ pub(crate) struct KeptLikes {
     pub liked: Vec<String>,
 }
 
+#[derive(Deserialize, Serialize)]
+pub(crate) struct KeptLists {
+    pub owner: String,
+    pub lists: Vec<KeptList>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct KeptHearts {
+    pub owner: String,
+    pub rows: Vec<KeptHeart>,
+    pub bottom: Option<String>,
+    pub swept: Option<i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct KeptHeart {
+    pub track: Track,
+    pub seen: Option<i64>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct KeptList {
+    pub id: String,
+    pub name: String,
+    pub by: String,
+    pub cover: Option<String>,
+    pub count: u32,
+    pub owned: bool,
+}
+
 /// What a shelf looked like at the end of its last successful load. `parts` names the parts a
 /// snapshot was found for, which are the ones the next load replaces rather than appends to.
 pub(crate) struct Remembered {
@@ -197,6 +227,48 @@ impl Snapshots {
         }
     }
 
+    pub fn lists(&self, slot: &str) -> Option<KeptLists> {
+        self.cache
+            .read(&lists_key(slot), |value| serde_json::from_str(value).ok())
+            .inspect_err(|error| log::warn!("library: cannot read the kept lists: {error:#}"))
+            .ok()?
+            .flatten()
+    }
+
+    pub fn keep_lists(&self, slot: &str, kept: &KeptLists) {
+        let written = serde_json::to_string(kept)
+            .map_err(anyhow::Error::from)
+            .and_then(|value| self.cache.write(&lists_key(slot), &value, stamp()));
+        if let Err(error) = written {
+            log::warn!("library: cannot keep the lists of {slot}: {error:#}");
+        }
+    }
+
+    pub fn hearts(&self, slot: &str) -> Option<KeptHearts> {
+        self.cache
+            .read(&hearts_key(slot), |value| serde_json::from_str(value).ok())
+            .inspect_err(|error| log::warn!("library: cannot read the kept hearts: {error:#}"))
+            .ok()?
+            .flatten()
+    }
+
+    pub fn keep_hearts(&self, slot: &str, kept: &KeptHearts) {
+        let written = serde_json::to_string(kept)
+            .map_err(anyhow::Error::from)
+            .and_then(|value| self.cache.write(&hearts_key(slot), &value, stamp()));
+        if let Err(error) = written {
+            log::warn!("library: cannot keep the hearts of {slot}: {error:#}");
+        }
+    }
+
+    pub fn forget_shelf(&self, slot: &str) {
+        for key in [lists_key(slot), hearts_key(slot)] {
+            if let Err(error) = self.cache.forget(&key) {
+                log::warn!("library: cannot drop the shelf of {slot}: {error:#}");
+            }
+        }
+    }
+
     /// The rows of a list, empty when none were kept.
     fn rows<T: DeserializeOwned>(&self, provider: &str, kind: Kind, part: LibraryPart) -> Vec<T> {
         self.read(provider, kind, part)
@@ -241,6 +313,14 @@ fn key(provider: &str, kind: Kind, part: LibraryPart) -> String {
 
 fn likes_key(slot: &str) -> String {
     format!("{slot}/likes-beside")
+}
+
+fn lists_key(slot: &str) -> String {
+    format!("{slot}/lists-beside")
+}
+
+fn hearts_key(slot: &str) -> String {
+    format!("{slot}/hearts-beside")
 }
 
 fn stamp() -> i64 {

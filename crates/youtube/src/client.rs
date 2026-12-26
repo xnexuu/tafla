@@ -723,9 +723,9 @@ impl PlainSearch for YouTubeClient {
 #[async_trait]
 impl MixedSearch for YouTubeClient {
     async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>> {
-        let (songs, others) =
-            tokio::join!(self.plain_search(query), search::others(&self.api, query));
-        let songs = songs?.into_iter().map(SearchRow::Song);
+        let songs = self.plain_search(query).await?;
+        let songs = songs.into_iter().map(SearchRow::Song);
+        let others = search::others(&self.api, query).await;
         let others = others.unwrap_or_else(|error| {
             log::warn!("youtube: cannot search for more than songs: {error:#}");
             Vec::new()
@@ -774,6 +774,18 @@ impl PlainPages for YouTubeClient {
         let read = radio::listed(&self.api, track_id).await;
         read.map_err(search::turned_away)?
             .context("youtube answered without the song")
+    }
+
+    async fn plain_lists(&self) -> Result<Vec<Playlist>> {
+        self.playlists().await.map_err(search::turned_away)
+    }
+
+    async fn plain_likes(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
+        if let Some(from) = from {
+            return self.more_songs(from).await;
+        }
+        let liked = self.plain_songs(LIKED_SONGS).await?;
+        Ok((liked.tracks, liked.continuation))
     }
 }
 

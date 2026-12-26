@@ -17,6 +17,8 @@ pub(crate) struct Paces {
     reigns: HashMap<&'static str, u64>,
     answers: Answers<Track>,
     rows: Answers<Hit>,
+    #[cfg(test)]
+    pub(crate) sends: Vec<(&'static str, Instant)>,
 }
 
 #[derive(Default)]
@@ -74,6 +76,8 @@ impl Paces {
     }
 
     pub fn send(&mut self, slot: &'static str, now: Instant) {
+        #[cfg(test)]
+        self.sends.push((slot, now));
         self.slots.entry(slot).or_default().sent = Some(now);
     }
 

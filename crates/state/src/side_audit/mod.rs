@@ -9,7 +9,7 @@ use gpui::{App, AppContext as _, Context, Entity, TestAppContext};
 use logic::transfer::shop::Shop;
 use music::{
     ArtistRef, ItemId, LyricsHit, LyricsProvider, LyricsQuery, MediaKind, PlaybackEvent,
-    PlaybackFactory, Track, TrackId, UserProfile,
+    PlaybackFactory, Playlist, SideListing, Track, TrackId, UserProfile,
 };
 use scrobble::{Account, Link, Play, Secret, Service as Submits};
 use storage::{Cache, Database};
@@ -50,6 +50,15 @@ const MIX: &str = "mix";
 const LIST: &str = "5150515";
 
 type Action = (&'static str, &'static [&'static str], fn(&mut Stage, Track));
+
+fn listing(slot: &str) -> SideListing {
+    let list = Playlist {
+        id: ItemId::provider(LIST),
+        name: "Lantern list".to_owned(),
+        ..Playlist::default()
+    };
+    SideListing::playlist(&slot.into(), list).unwrap()
+}
 
 const ACTIONS: &[Action] = &[
     (
@@ -497,6 +506,24 @@ const ACTIONS: &[Action] = &[
     ("playback.apply_transition", &[], |stage, song| {
         stage.playing(&song);
         stage.playback(|it, cx| it.apply_transition(cx))
+    }),
+    ("playback.play_listing", &[], |stage, song| {
+        stage.playing(&song);
+        let listing = listing(stage.slot);
+        stage.playback(|it, cx| it.play_listing(&listing, cx));
+        stage.settle();
+    }),
+    ("playback.toggle_listing", &[], |stage, song| {
+        stage.playing(&song);
+        let listing = listing(stage.slot);
+        stage.playback(|it, cx| it.toggle_listing(&listing, cx));
+        stage.settle();
+    }),
+    ("playback.enqueue_listing", &[], |stage, song| {
+        stage.playing(&song);
+        let listing = listing(stage.slot);
+        stage.playback(|it, cx| it.enqueue_listing(&listing, QueuePlacement::End, cx));
+        stage.settle();
     }),
     ("playback.enqueue_side_likes", &[], |stage, song| {
         stage.playing(&song);

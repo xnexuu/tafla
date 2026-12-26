@@ -142,11 +142,20 @@ impl PlaceMark {
             TrackId::Provider(_) => (session.provider_slug()?, session.provider_name()?),
             TrackId::Side(side) => (&*side.slot, session.service_at(&side.slot)?),
         };
-        Some(Self {
+        Some(Self::from(row, slot, name))
+    }
+
+    pub(crate) fn slot(row: usize, slot: &str, cx: &App) -> Self {
+        let session = Sonora::global(cx).session.read(cx);
+        Self::from(row, slot, session.service_at(slot).unwrap_or(slot))
+    }
+
+    fn from(row: usize, slot: &str, name: &str) -> Self {
+        Self {
             row,
             icon: ProviderMark::of(slot).logo(),
             label: t!("side-from", name = name),
-        })
+        }
     }
 }
 
@@ -164,6 +173,18 @@ impl RenderOnce for PlaceMark {
 
 pub(crate) fn absent(track: &Track, cx: &App) -> Option<Absent> {
     Sonora::global(cx).session.read(cx).absent(track)
+}
+
+pub(crate) fn lapsed(track: &Track, cx: &App) -> Option<SharedString> {
+    let slot = &track.id.as_ref()?.side()?.slot;
+    let session = Sonora::global(cx).session.read(cx);
+    if !session.side_refused(slot) {
+        return None;
+    }
+    let name = session.service_at(slot).unwrap_or(slot);
+    let mut args = FluentArgs::new();
+    args.set("name", name.value());
+    Some(i18n::lookup("side-lapsed", Some(&args)))
 }
 
 pub(crate) fn why(absent: Absent) -> SharedString {

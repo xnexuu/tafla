@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 
 use gpui::SharedString;
 use music::{Arrival, Track};
+use state::Age;
 use ui::Sort;
 
 use super::TrackField;
@@ -63,6 +64,13 @@ pub(super) fn by_arrival(arrival: Arrival, direction: Sort, rows: &mut [usize]) 
     let newest_first = matches!(arrival, Arrival::NewestFirst);
     let descending = matches!(direction, Sort::Descending);
     if newest_first != descending {
+        rows.reverse();
+    }
+}
+
+pub(super) fn by_age(ages: &[Age], direction: Sort, rows: &mut [usize]) {
+    rows.sort_by_key(|&row| ages.get(row));
+    if matches!(direction, Sort::Descending) {
         rows.reverse();
     }
 }

@@ -245,7 +245,7 @@ impl<'a> Desk<'a> {
     fn undo(&mut self) {
         let toasts = self.rig.deck.cx.update(Toasts::entity);
         let run = toasts.read_with(self.rig.deck.cx, |toasts, _| {
-            let mut shown = toasts.shown().iter();
+            let mut shown = toasts.shown().iter().filter(|it| it.key != "side-liked");
             shown.find_map(|toast| Some((toast.id, toast.action.clone()?)))
         });
         let (id, action) = run.expect("a toast with a button");
@@ -432,6 +432,7 @@ fn a_press_belongs_to_the_account_it_was_made_on(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_check_opens_only_when_the_listener_asks_for_it(cx: &mut TestAppContext) {
+    let _window = crate::challenge::window();
     let mut desk = Desk::new(cx);
     desk.cloud.fail(Fault::Challenged);
     desk.press(SIDE);
@@ -444,7 +445,6 @@ fn a_check_opens_only_when_the_listener_asks_for_it(cx: &mut TestAppContext) {
     );
     assert!(desk.notes().contains(&told), "{:?}", desk.notes());
 
-    challenge::serve();
     desk.cloud.fail(Fault::Challenged);
     desk.undo();
     let mut asked = None;
@@ -598,4 +598,32 @@ fn a_selection_of_both_services_is_liked_on_each_one_song_at_a_time(cx: &mut Tes
     desk.act(|library, cx| library.save_tracks(songs[..1].to_vec(), false, cx));
     let keys: Vec<_> = desk.notes().into_iter().map(|(key, _)| key).collect();
     assert!(keys.contains(&"side-unliked".to_owned()), "{keys:?}");
+}
+
+#[gpui::test]
+fn a_song_the_service_calls_unliked_leaves_the_shared_list_too(cx: &mut TestAppContext) {
+    for (read, gone) in [
+        (LikesRead::Song(false), 1),
+        (LikesRead::All(vec!["2".to_owned()]), 1),
+        (LikesRead::Newest(vec!["2".to_owned()]), 0),
+        (LikesRead::Song(true), 0),
+    ] {
+        let case = format!("{read:?}");
+        let mut desk = Desk::knowing(read, cx);
+        let told = std::rc::Rc::new(std::cell::Cell::new(0));
+        let library = desk.library.clone();
+        desk.rig.deck.cx.update(|cx| {
+            let told = told.clone();
+            cx.subscribe(&library, move |_, heart: &SideHeart, _| {
+                assert_eq!((heart.stage, heart.liked), (HeartStage::Told, false));
+                assert_eq!(heart.track.id, Some(SIDE.into()));
+                told.set(told.get() + 1);
+            })
+            .detach();
+        });
+        desk.rig.side_plays(0);
+        desk.until(|desk| !desk.cloud.told().is_empty());
+        desk.wait(SECOND);
+        assert_eq!(told.get(), gone, "{case}");
+    }
 }

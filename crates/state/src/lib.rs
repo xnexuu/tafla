@@ -63,6 +63,7 @@ mod sheets;
 #[cfg(test)]
 mod side_audit;
 mod side_pages;
+mod side_shelves;
 mod side_songs;
 mod signal;
 mod smart;
@@ -178,6 +179,9 @@ pub use settings::{
     remember_mini_player, remember_window, window_placement,
 };
 pub use side_pages::{SideCredit, SidePage, SidePages, SidePlace, SideStop};
+pub use side_shelves::{
+    Age, LIKES_ROUND, ShelfPick, SidePart, SideShelf, SideShelves, ages, whole_liked,
+};
 pub use side_songs::{SIDE_SONGS, SideSet, SideTrouble};
 pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use smart::SmartShuffle;
@@ -419,6 +423,7 @@ pub struct Sonora {
     pub scan: Entity<Scan>,
     pub scrobbling: Entity<Scrobbling>,
     pub settings: Entity<AppSettings>,
+    pub side_shelves: Entity<SideShelves>,
     pub signal: Entity<Signal>,
     pub statistics: Entity<Statistics>,
     pub transfer: Entity<Transfer>,
@@ -472,6 +477,8 @@ pub fn init(
     })
     .detach();
     let cache = storage::Cache::standard();
+    let side_shelves =
+        cx.new(|cx| SideShelves::new(session.clone(), cache.clone(), io.clone(), cx));
     let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache, cx));
     library.update(cx, |library, cx| library.follow_network(&network, cx));
     let queue = cx.new(|cx| Queue::new(session.clone(), settings.clone(), cx));
@@ -494,7 +501,11 @@ pub fn init(
     playback.update(cx, |playback, cx| playback.follow_network(&network, cx));
     let copies = cx.new(|cx| Copies::new(session.clone(), &playback, cx));
     playback.update(cx, |playback, _| playback.offer_copies(copies.clone()));
-    library.update(cx, |library, cx| library.follow(&playback, cx));
+    library.update(cx, |library, cx| {
+        library.follow(&playback, cx);
+        library.learn_from(&side_shelves, cx);
+    });
+    side_shelves.update(cx, |shelves, cx| shelves.follow_hearts(&library, cx));
     effects.update(cx, |effects, cx| effects.follow(&playback, cx));
     let outputs = cx.new(|cx| Outputs::new(settings.clone(), playback.clone(), cx));
     let sponsorblock = cx.new(|cx| {
@@ -761,6 +772,7 @@ pub fn init(
         scan,
         scrobbling,
         settings,
+        side_shelves,
         signal,
         statistics,
         transfer,

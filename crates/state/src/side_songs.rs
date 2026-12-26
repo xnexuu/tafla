@@ -8,12 +8,12 @@ use anyhow::Result;
 use futures::future::{self, BoxFuture, Either};
 use gpui::{App, AsyncApp, Entity};
 use music::features::{
-    LikesRead, MixedSearch, PlainLikes, PlainLists, PlainSearch, SearchRow, SongPages,
+    LikesRead, MixedSearch, PlainLikes, PlainLists, PlainPages, PlainSearch, SearchRow, SongPages,
 };
 use music::link::{self, Linked};
 use music::{
-    Features, MusicApi, PlaylistDetail, SideId, SideListing, SignInFailure, SignInProblem,
-    Throttled, Track, TrackId, challenge, trouble,
+    Features, MusicApi, SideId, SideListing, SignInFailure, SignInProblem, Throttled, Track,
+    TrackId, challenge, trouble,
 };
 use tokio::task::AbortHandle;
 
@@ -160,14 +160,24 @@ pub(crate) async fn find(
     if !takes(&linked) {
         return Err(Miss::Elsewhere);
     }
-    let reader = reader(&session, slot, cx).await.map_err(Miss::Trouble)?;
     let service = session.read_with(cx, |session, _| {
         session.account(slot).map_or(slot, |(name, _)| name)
     });
-    read(cx, async move { reader.linked(linked).await })
+    let work = |reader: Reader| async move { reader.linked(linked).await };
+    let reign = session.read_with(cx, |session, _| session.paces.reign(slot));
+    let mut found = aloud(&session, slot, reign, work, cx)
         .await
-        .and_then(|found| found.placed(slot, service))
-        .map_err(Miss::Trouble)
+        .map_err(Miss::Trouble)?;
+    while let Some(from) = found.next.take().filter(|_| !overflows(&found.tracks)) {
+        let asked = from.clone();
+        let work = |reader: Reader| async move { reader.more_songs(&asked).await };
+        let (more, next) = aloud(&session, slot, reign, work, cx)
+            .await
+            .map_err(Miss::Trouble)?;
+        found.next = next.filter(|next| *next != from && !more.is_empty());
+        found.tracks.extend(more);
+    }
+    found.placed(slot, service).map_err(Miss::Trouble)
 }
 
 pub(crate) async fn likes(
@@ -176,8 +186,24 @@ pub(crate) async fn likes(
     cx: &mut AsyncApp,
 ) -> Result<(Vec<Track>, bool), SideTrouble> {
     session.update(cx, |session, cx| session.wake_side_now(slot, cx));
-    let reader = reader(&session, slot, cx).await?;
-    let tracks = read(cx, async move { reader.liked().await }).await?;
+    let reign = session.read_with(cx, |session, _| session.paces.reign(slot));
+    let mut tracks = Vec::new();
+    let mut from: Option<String> = None;
+    loop {
+        let asked = from.clone();
+        let work = |reader: Reader| async move { reader.likes_from(asked.as_deref()).await };
+        let (more, next) = match aloud(&session, slot, reign, work, cx).await {
+            Ok(read) => read,
+            Err(trouble) if tracks.is_empty() => return Err(trouble),
+            Err(_) => break,
+        };
+        let empty = more.is_empty();
+        tracks.extend(more);
+        from = next.filter(|next| Some(next) != from.as_ref() && !empty);
+        if from.is_none() || overflows(&tracks) {
+            break;
+        }
+    }
     let cut = overflows(&tracks);
     Ok((beside(tracks, slot)?, cut))
 }
@@ -245,6 +271,29 @@ pub(crate) async fn read_likes(
     .await
 }
 
+pub(crate) async fn lists(
+    session: &Entity<Session>,
+    slot: &'static str,
+    manner: Manner,
+    reign: u64,
+    cx: &mut AsyncApp,
+) -> Result<Vec<SideListing>, SideTrouble> {
+    let work = |reader: Reader| async move { reader.lists().await };
+    paced(session, slot, Terms::of(manner, reign), |_| {}, work, cx).await
+}
+
+pub(crate) async fn likes_from(
+    session: &Entity<Session>,
+    slot: &'static str,
+    from: Option<String>,
+    manner: Manner,
+    reign: u64,
+    cx: &mut AsyncApp,
+) -> Result<(Vec<Track>, Option<String>), SideTrouble> {
+    let work = |reader: Reader| async move { reader.likes_from(from.as_deref()).await };
+    paced(session, slot, Terms::of(manner, reign), |_| {}, work, cx).await
+}
+
 pub(crate) struct Terms {
     pub(crate) manner: Manner,
     pub(crate) reign: Option<u64>,
@@ -282,45 +331,74 @@ where
         patience,
     } = terms;
     let checked = manner == Manner::Checked;
-    let resting = |cx: &mut AsyncApp| {
-        let trouble = session.read_with(cx, |session, cx| {
-            let now = cx.background_executor().now();
-            session.paces.resting(slot, now)
-        });
-        trouble.filter(|_| !checked)
-    };
-    if let Some(trouble) = resting(cx) {
+    let resting = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.resting(slot, now)
+    });
+    if let Some(trouble) = resting.filter(|_| !checked) {
         return Err(trouble);
     }
     if manner != Manner::Quiet {
         session.update(cx, |session, cx| session.excuse_side(slot, cx));
     }
     let reader = reach(session, slot, !checked, patience, cx).await?;
-    let named = reader.slot;
     reached(cx);
-    let turn = session.update(cx, |session, _| session.paces.turn(named));
+    in_turn(session, reader, reign, checked, patience, work, cx).await
+}
+
+async fn aloud<T, F>(
+    session: &Entity<Session>,
+    slot: &str,
+    reign: u64,
+    work: impl FnOnce(Reader) -> F,
+    cx: &mut AsyncApp,
+) -> Result<T, SideTrouble>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T>> + Send + 'static,
+{
+    let reader = reach(session, slot, false, PATIENCE, cx).await?;
+    in_turn(session, reader, Some(reign), true, READING, work, cx).await
+}
+
+async fn in_turn<T, F>(
+    session: &Entity<Session>,
+    reader: Reader,
+    reign: Option<u64>,
+    loud: bool,
+    patience: Duration,
+    work: impl FnOnce(Reader) -> F,
+    cx: &mut AsyncApp,
+) -> Result<T, SideTrouble>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T>> + Send + 'static,
+{
+    let slot = reader.slot;
+    let turn = session.update(cx, |session, _| session.paces.turn(slot));
     let _turn = turn.lock_owned().await;
-    if let Some(trouble) = resting(cx) {
+    let (resting, wait) = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        let paces = &session.paces;
+        (paces.resting(slot, now), paces.wait(slot, now))
+    });
+    if let Some(trouble) = resting.filter(|_| !loud) {
         return Err(trouble);
     }
-    let wait = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.wait(named, now)
-    });
     if !wait.is_zero() {
         cx.background_executor().timer(wait).await;
     }
     let io = session.update(cx, |session, cx| {
-        if reign.is_some_and(|reign| session.paces.reign(named) != reign) {
+        if reign.is_some_and(|reign| session.paces.reign(slot) != reign) {
             return None;
         }
         let now = cx.background_executor().now();
-        session.paces.send(named, now);
+        session.paces.send(slot, now);
         Some(Io::global(cx))
     });
     let work = work(reader);
     let request = io.ok_or(SideTrouble::Lapsed)?.spawn(async move {
-        match checked {
+        match loud {
             true => (work.await, false),
             false => challenge::quietly(work).await,
         }
@@ -334,7 +412,7 @@ where
                 true => SideTrouble::Checked,
                 false => SideTrouble::of(&error),
             };
-            log::warn!("side songs: {named} did not answer, {trouble:?}: {error:#}");
+            log::warn!("side songs: {slot} did not answer, {trouble:?}: {error:#}");
             Err(trouble)
         }
         Either::Left((Err(_), _)) | Either::Right(_) => Err(SideTrouble::Unreachable),
@@ -342,8 +420,8 @@ where
     session.update(cx, |session, cx| {
         let now = cx.background_executor().now();
         match &answer {
-            Ok(_) => session.paces.recovered(named),
-            Err(trouble) => session.paces.refused(named, *trouble, now),
+            Ok(_) => session.paces.recovered(slot),
+            Err(trouble) => session.paces.refused(slot, *trouble, now),
         }
     });
     answer
@@ -425,14 +503,6 @@ pub(crate) struct Reader {
     pub(crate) features: Features,
 }
 
-async fn reader(
-    session: &Entity<Session>,
-    slot: &str,
-    cx: &mut AsyncApp,
-) -> Result<Reader, SideTrouble> {
-    reach(session, slot, false, PATIENCE, cx).await
-}
-
 pub(crate) async fn reach(
     session: &Entity<Session>,
     slot: &str,
@@ -466,29 +536,12 @@ pub(crate) async fn reach(
     })
 }
 
-async fn read<T: Send + 'static>(
-    cx: &mut AsyncApp,
-    work: impl Future<Output = Result<T>> + Send + 'static,
-) -> Result<T, SideTrouble> {
-    let io = cx.update(|cx| Io::global(cx));
-    let read = io
-        .spawn(async move { tokio::time::timeout(READING, work).await })
-        .await;
-    match read {
-        Ok(Ok(Ok(found))) => Ok(found),
-        Ok(Ok(Err(error))) => {
-            log::warn!("side songs: cannot read them: {error:#}");
-            Err(SideTrouble::of(&error))
-        }
-        Ok(Err(_)) | Err(_) => Err(SideTrouble::Unreachable),
-    }
-}
-
 struct Listed {
     id: String,
     name: String,
     cover: Option<String>,
     tracks: Vec<Track>,
+    next: Option<String>,
     alone: bool,
 }
 
@@ -543,6 +596,31 @@ impl Reader {
         }
     }
 
+    async fn lists(&self) -> Result<Vec<SideListing>> {
+        let slot: Arc<str> = self.slot.into();
+        let lists = match self.features.get::<dyn PlainPages>() {
+            Some(plain) => plain.plain_lists().await?,
+            None => self.api.playlists().await?,
+        };
+        let lists = lists.into_iter();
+        Ok(lists
+            .filter_map(|list| SideListing::playlist(&slot, list))
+            .collect())
+    }
+
+    async fn likes_from(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
+        let plain = self.features.get::<dyn PlainLists>();
+        match (self.features.get::<dyn PlainPages>(), plain, from) {
+            (Some(plain), ..) => plain.plain_likes(from).await,
+            (None, Some(plain), Some(from)) => plain.plain_continuation(from).await,
+            (None, Some(plain), None) => {
+                let found = plain.plain_playlist(plain.liked()).await?;
+                Ok((found.tracks, found.continuation))
+            }
+            (None, None, _) => Ok((self.liked().await?, None)),
+        }
+    }
+
     pub(crate) async fn search(&self, query: &str) -> Result<Vec<Track>> {
         match self.features.get::<dyn PlainSearch>() {
             Some(plain) => plain.plain_search(query).await,
@@ -572,31 +650,37 @@ impl Reader {
                     name: track.name.clone(),
                     cover: None,
                     tracks: vec![track],
+                    next: None,
                     alone: true,
                 })
             }
             Linked::Album(id) => {
-                let found = self.api.album(&id).await?;
+                let found = match self.features.get::<dyn PlainPages>() {
+                    Some(plain) => plain.plain_album(&id).await?,
+                    None => self.api.album(&id).await?,
+                };
                 Ok(Listed {
                     id,
                     name: found.album.name,
                     cover: found.album.cover,
                     tracks: found.tracks,
+                    next: None,
                     alone: false,
                 })
             }
             Linked::Playlist(id) => {
                 let plain = self.features.get::<dyn PlainLists>();
-                let mut found = match &plain {
-                    Some(plain) => plain.plain_playlist(&id).await?,
-                    None => self.api.playlist(&id).await?,
+                let found = match (self.features.get::<dyn PlainPages>(), plain) {
+                    (Some(plain), _) => plain.plain_songs(&id).await?,
+                    (None, Some(plain)) => plain.plain_playlist(&id).await?,
+                    (None, None) => self.api.playlist(&id).await?,
                 };
-                self.rest(&mut found, plain.as_deref()).await?;
                 Ok(Listed {
                     id,
                     name: found.playlist.name,
                     cover: found.playlist.cover,
                     tracks: found.tracks,
+                    next: found.continuation,
                     alone: false,
                 })
             }
@@ -608,30 +692,16 @@ impl Reader {
         }
     }
 
-    async fn rest(&self, found: &mut PlaylistDetail, plain: Option<&dyn PlainLists>) -> Result<()> {
-        let mut next = found.continuation.take();
-        while let Some(from) = next.take().filter(|_| !overflows(&found.tracks)) {
-            let (more, after) = match plain {
-                Some(plain) => plain.plain_continuation(&from).await?,
-                None => self.api.playlist_continuation(&from).await?,
-            };
-            next = after.filter(|after| *after != from && !more.is_empty());
-            found.tracks.extend(more);
+    async fn more_songs(&self, from: &str) -> Result<(Vec<Track>, Option<String>)> {
+        let plain = self.features.get::<dyn PlainLists>();
+        match (self.features.get::<dyn PlainPages>(), plain) {
+            (Some(plain), _) => plain.more_songs(from).await,
+            (None, Some(plain)) => plain.plain_continuation(from).await,
+            (None, None) => self.api.playlist_continuation(from).await,
         }
-        Ok(())
     }
 
     async fn liked(&self) -> Result<Vec<Track>> {
-        if let Some(plain) = self.features.get::<dyn PlainLists>() {
-            let mut found = plain.plain_playlist(plain.liked()).await?;
-            if let Err(error) = self.rest(&mut found, Some(&*plain)).await {
-                if found.tracks.is_empty() {
-                    return Err(error);
-                }
-                log::warn!("side songs: the likes stopped part way: {error:#}");
-            }
-            return Ok(found.tracks);
-        }
         let mut pages = self.api.saved_tracks_paged().await?;
         let mut tracks = Vec::new();
         while let Some(page) = pages.recv().await {
@@ -713,7 +783,7 @@ mod tests {
     use cli::wire::{Company, Failure, Reply};
     use gpui::{AppContext as _, TestAppContext};
     use logic::transfer::shop::{Fault, Shop};
-    use music::TrackId;
+    use music::{PlaylistDetail, TrackId};
     use storage::{Cache, Database};
     use tokio::sync::oneshot;
 
@@ -1224,5 +1294,83 @@ mod tests {
             "a song that cannot play takes no place"
         );
         assert_eq!(beside(songs(0), SLOT), Err(SideTrouble::Unplayable));
+    }
+
+    #[gpui::test]
+    fn everything_asked_of_one_service_goes_out_in_turn_and_a_second_apart(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::side_pages::tests::{Bench, ONE, TWO, offers_all};
+
+        let mut bench = Bench::new(cx);
+        let (one, shop) = (offers_all(&bench.one), bench.shops[1].clone());
+        bench.session(|session, _| session.serve_side_with(ONE, shop, one));
+        let (session, _) = bench.deck.owners();
+        let song = |id: &str| SideId {
+            slot: ONE.into(),
+            id: id.to_owned(),
+        };
+        bench.open(music::MediaKind::Artist, "side:one:1");
+        let asks = bench.deck.cx.update(|cx| {
+            let mut asks = Vec::new();
+            macro_rules! ask {
+                (|$session:ident, $cx:ident| $ask:expr) => {{
+                    let $session = session.clone();
+                    asks.push(cx.spawn(async move |$cx| $ask.await.is_ok()));
+                }};
+            }
+            ask!(|session, cx| search_all(&session, ONE, "noc", false, |_| {}, cx));
+            ask!(|session, cx| search(&session, ONE, "dawn", false, |_| {}, cx));
+            ask!(|session, cx| lists(&session, ONE, Manner::Quiet, 0, cx));
+            ask!(|session, cx| likes_from(&session, ONE, None, Manner::Quiet, 0, cx));
+            let (liked, read) = (song("5"), song("6"));
+            ask!(|session, cx| like(&session, liked, true, 0, Manner::Pressed, cx));
+            ask!(|session, cx| read_likes(&session, read, 0, cx));
+            ask!(|session, cx| likes(session, ONE, cx));
+            ask!(|session, cx| find(
+                session,
+                ONE,
+                String::new(),
+                Linked::Playlist("7".to_owned()),
+                cx
+            ));
+            ask!(|session, cx| lists(&session, TWO, Manner::Quiet, 0, cx));
+            asks
+        });
+        let done = std::rc::Rc::new(std::cell::Cell::new(0));
+        for ask in asks {
+            let done = done.clone();
+            bench.deck.cx.update(|cx| {
+                cx.spawn(async move |_| {
+                    assert!(ask.await);
+                    done.set(done.get() + 1);
+                })
+                .detach()
+            });
+        }
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while done.get() < 9 || bench.read(|pages, _| pages.is_filling()) {
+            assert!(std::time::Instant::now() < end, "{} are done", done.get());
+            bench.deck.wait(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        let sends = session.read_with(bench.deck.cx, |session, _| session.paces.sends.clone());
+        let to = |slot: &str| -> Vec<std::time::Instant> {
+            let sends = sends.iter().filter(|(sent, _)| *sent == slot);
+            sends.map(|(_, at)| *at).collect()
+        };
+        let ours = to(ONE);
+        let made = bench.one.made();
+        assert_eq!(ours.len(), made.len(), "{made:?}");
+        assert_eq!(made.len(), 18, "{made:?}");
+        for pair in ours.windows(2) {
+            assert!(pair[1] - pair[0] >= Duration::from_secs(1));
+        }
+        assert_eq!(bench.one.busiest.load(Ordering::SeqCst), 1);
+        assert_eq!((to(TWO).len(), bench.two.made().len()), (1, 1));
+        assert!(to(TWO)[0] - ours[0] < Duration::from_secs(1));
+        assert!(bench.main.made().is_empty());
+        assert!(bench.shops.iter().all(|shop| shop.count("") == 0));
     }
 }

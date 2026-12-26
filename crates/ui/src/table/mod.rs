@@ -1796,6 +1796,30 @@ impl<S: TableSource> TableState<S> {
         under_head..(reach + self.viewport.height - self.viewport.covered)
     }
 
+    pub fn row_step(&self, window: &Window, cx: &App) -> Pixels {
+        let metrics = cx.theme().metrics;
+        snapped(self.delegate.row_height(metrics), window)
+    }
+
+    pub fn under(&self, pointer: Option<Pixels>, window: &Window, cx: &App) -> Option<usize> {
+        let step = self.row_step(window, cx);
+        let head = snapped(cx.theme().metrics.header, window);
+        let seen = self.seen(head, Pixels::ZERO);
+        let reach = self.viewport.top - self.viewport.lead;
+        let at = pointer
+            .map(|pointer| reach + pointer - self.viewport.covered_top)
+            .filter(|at| seen.contains(at));
+        let first = || (self.viewport.top > Pixels::ZERO).then_some(seen.start);
+        let slot = ((at.or_else(first)? - head) / step).floor().max(0.) as usize;
+        if slot >= self.delegate.slots() {
+            return None;
+        }
+        match self.delegate.at_slot(slot) {
+            Slot::Row(display) => Some(display),
+            Slot::Heading(_) => None,
+        }
+    }
+
     /// How far a glide under way still has to travel. A walk that will glide counts from where
     /// the scroll is headed rather than where it stands, so a page key pressed again mid-flight
     /// carries on from the page it was already going to.

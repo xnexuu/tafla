@@ -14,6 +14,7 @@ pub(crate) const LOCAL_MARK: &str = "icons/file-music.svg";
 pub(crate) struct Joined<'a, T> {
     head: &'a [T],
     tail: &'a [T],
+    beside: &'a [T],
 }
 
 impl<T> Clone for Joined<'_, T> {
@@ -26,28 +27,43 @@ impl<T> Copy for Joined<'_, T> {}
 
 impl<'a, T> Joined<'a, T> {
     pub(crate) fn new(head: &'a [T], tail: &'a [T]) -> Self {
-        Self { head, tail }
+        Self {
+            head,
+            tail,
+            beside: &[],
+        }
+    }
+
+    pub(crate) fn beside(mut self, beside: &'a [T]) -> Self {
+        self.beside = beside;
+        self
+    }
+
+    pub(crate) fn parts(self) -> [&'a [T]; 3] {
+        [self.head, self.tail, self.beside]
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.head.len() + self.tail.len()
+        self.head.len() + self.tail.len() + self.beside.len()
     }
 
     pub(crate) fn get(&self, row: usize) -> Option<&'a T> {
-        match self.head.get(row) {
-            Some(item) => Some(item),
-            None => self.tail.get(row - self.head.len()),
+        let mut row = row;
+        for part in self.parts() {
+            match part.get(row) {
+                Some(item) => return Some(item),
+                None => row -= part.len(),
+            }
         }
+        None
     }
 
     pub(crate) fn first(&self) -> Option<&'a T> {
         self.get(0)
     }
 
-    pub(crate) fn iter(
-        &self,
-    ) -> std::iter::Chain<std::slice::Iter<'a, T>, std::slice::Iter<'a, T>> {
-        self.head.iter().chain(self.tail.iter())
+    pub(crate) fn iter(&self) -> std::iter::Flatten<std::array::IntoIter<&'a [T], 3>> {
+        self.parts().into_iter().flatten()
     }
 
     /// Whether both lists hold something, the only time a page mixes the two.
@@ -71,7 +87,7 @@ impl<'a, T> From<&'a [T]> for Joined<'a, T> {
 
 impl<'a, T> IntoIterator for Joined<'a, T> {
     type Item = &'a T;
-    type IntoIter = std::iter::Chain<std::slice::Iter<'a, T>, std::slice::Iter<'a, T>>;
+    type IntoIter = std::iter::Flatten<std::array::IntoIter<&'a [T], 3>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

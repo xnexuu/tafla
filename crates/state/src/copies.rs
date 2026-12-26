@@ -8,10 +8,11 @@ use music::{SongRef, Track, TrackId};
 use ui::clock;
 
 use crate::{
-    Outcome, Playback, QueuePlacement, Session, SessionEvent, SideSeat, SideTrouble, Target, Toast,
-    Toasts, side_songs,
+    Outcome, Playback, QueuePlacement, Session, SessionEvent, Shelf, SideSeat, SideTrouble, Sonora,
+    Target, Toast, Toasts, side_songs,
 };
 
+const NEAR: Duration = Duration::from_secs(3);
 const OFFERED: Duration = Duration::from_secs(20);
 
 pub struct Copies {
@@ -66,25 +67,57 @@ impl Copies {
     }
 
     pub fn offered(&self, track: &Track, cx: &App) -> bool {
-        self.stuck(track)
-            && !self.session.read(cx).search_sides().is_empty()
-            && SongRef::of(track).is_some()
+        !track.is_side() && self.stuck(track, cx)
+    }
+
+    pub fn helps(&self, track: &Track, cx: &App) -> bool {
+        self.offered(track, cx) || self.held(track, cx).is_some()
+    }
+
+    pub fn held(&self, track: &Track, cx: &App) -> Option<Track> {
+        if !self.stuck(track, cx) {
+            return None;
+        }
+        let sonora = cx.try_global::<Sonora>()?;
+        let sides = sonora.side_shelves.read(cx).liked().iter();
+        let main = sonora.library.read(cx).state(Shelf::Streaming).tracks();
+        let mut known = main.iter().chain(sides);
+        known
+            .find(|known| self.stands_in(track, known, cx))
+            .cloned()
+    }
+
+    fn stands_in(&self, track: &Track, copy: &Track, cx: &App) -> bool {
+        let coded = track.meta.isrc.is_some() && track.meta.isrc == copy.meta.isrc;
+        copy.playable
+            && copy.id != track.id
+            && (coded || track.duration.abs_diff(copy.duration) <= NEAR)
+            && !self.stuck(copy, cx)
+            && self.seated(copy, cx)
+            && matching::same(track, copy).is_some()
+    }
+
+    fn seated(&self, copy: &Track, cx: &App) -> bool {
+        let session = self.session.read(cx);
+        match copy.id.as_ref() {
+            Some(TrackId::Side(side)) => {
+                let seats = session.search_sides();
+                seats.iter().any(|seat| *seat.slot == *side.slot)
+            }
+            Some(TrackId::Provider(_)) => session.client().is_some(),
+            _ => false,
+        }
     }
 
     pub fn of(&self, track: &Track, cx: &App) -> Vec<&Track> {
         let Some(found) = track.id.as_ref().and_then(|id| self.found.get(id)) else {
             return Vec::new();
         };
-        let seats = self.session.read(cx).search_sides();
-        let seated = |copy: &&Track| {
-            let side = copy.id.as_ref().and_then(TrackId::side);
-            side.is_some_and(|side| seats.iter().any(|seat| *seat.slot == *side.slot))
-        };
-        found.iter().filter(seated).collect()
+        found.iter().filter(|copy| self.seated(copy, cx)).collect()
     }
 
     pub fn offer(this: &Entity<Self>, toast: Toast, track: &Track, cx: &App) -> Toast {
-        if !this.read(cx).offered(track, cx) {
+        if !this.read(cx).helps(track, cx) {
             return toast;
         }
         let (copies, track) = (this.downgrade(), track.clone());
@@ -100,10 +133,7 @@ impl Copies {
     }
 
     pub fn look(&mut self, track: &Track, cx: &mut Context<Self>) {
-        if !self.offered(track, cx) {
-            return;
-        }
-        let Some(id) = track.id.clone() else {
+        let Some(id) = track.id.clone().filter(|_| self.stuck(track, cx)) else {
             return;
         };
         if let Some(look) = self.looks.get_mut(&id) {
@@ -114,6 +144,15 @@ impl Copies {
         }
         if let Some(copy) = self.of(track, cx).first().copied().cloned() {
             Toasts::post(self.telling(&copy, cx), cx);
+            return;
+        }
+        if let Some(copy) = self.held(track, cx) {
+            Toasts::post(self.telling(&copy, cx), cx);
+            self.found.entry(id).or_default().push(copy);
+            cx.notify();
+            return;
+        }
+        if track.is_side() {
             return;
         }
         let seats = self.session.read(cx).search_sides();
@@ -195,11 +234,14 @@ impl Copies {
         cx.notify();
     }
 
-    fn stuck(&self, track: &Track) -> bool {
-        track
-            .id
-            .as_ref()
-            .is_some_and(|id| id.of_main() && (!track.playable || self.refused.contains(id)))
+    fn stuck(&self, track: &Track, cx: &App) -> bool {
+        let session = self.session.read(cx);
+        let grey = match track.id.as_ref() {
+            Some(TrackId::Side(side)) => !track.playable || session.side_refused(&side.slot),
+            Some(id) => id.of_main() && (!track.playable || self.refused.contains(id)),
+            None => false,
+        };
+        grey && !session.search_sides().is_empty() && SongRef::of(track).is_some()
     }
 
     fn give_up(&mut self, cx: &mut Context<Self>) {
@@ -212,8 +254,11 @@ impl Copies {
     }
 
     fn telling(&self, copy: &Track, cx: &App) -> Toast {
-        let slot = copy.id.as_ref().and_then(TrackId::side);
-        let service = slot.and_then(|side| self.session.read(cx).service_at(&side.slot));
+        let session = self.session.read(cx);
+        let service = match copy.id.as_ref().and_then(TrackId::side) {
+            Some(side) => session.service_at(&side.slot),
+            None => session.provider_name(),
+        };
         let act = |act: fn(&mut Playback, Track, &mut Context<Playback>)| {
             let (playback, copy) = (self.playback.clone(), copy.clone());
             move |cx: &mut App| {
@@ -437,6 +482,36 @@ mod tests {
             session.lose_side(ONE, cx)
         });
         assert_eq!(counter.known(&greyed()), ["side:two:b"]);
+    }
+
+    #[gpui::test]
+    fn no_other_service_is_told_of_a_greyed_side_song(cx: &mut TestAppContext) {
+        let mut counter = Counter::new(&[(0, dawn("a"))], &[(0, dawn("b"))], cx);
+        counter.look(&greyed().into_side(ONE));
+        assert_eq!(counter.asked().concat(), Vec::<String>::new());
+        assert!(counter.toasts().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_liked_twin_stands_in_for_a_greyed_song_unless_it_is_grey_too(cx: &mut TestAppContext) {
+        let mut counter = Counter::new(&[], &[], cx);
+        let copies = counter.copies.clone();
+        let mut stands = |song: &Track, copy: &Track| {
+            let deck = &mut counter.bench.deck;
+            deck.cx
+                .update(|cx| copies.read(cx).stands_in(song, copy, cx))
+        };
+        let (grey, side) = (greyed(), dawn("a").into_side(ONE));
+        assert!(stands(&grey, &side));
+        assert!(stands(&greyed().into_side(ONE), &dawn("dawn")));
+        assert!(!stands(&grey, &greyed().into_side(ONE)));
+        assert!(!stands(&grey, &dawn("a").into_side("nobody")));
+        assert!(!stands(
+            &grey,
+            &track("a", "Dawn (Live)", "Ann", 180).into_side(ONE)
+        ));
+        assert!(!stands(&grey, &grey));
+        assert_eq!(counter.asked().concat(), Vec::<String>::new());
     }
 
     #[gpui::test]

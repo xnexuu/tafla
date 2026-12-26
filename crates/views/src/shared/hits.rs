@@ -207,7 +207,9 @@ impl HitActions for Hit {
                 true => playback.toggle_play(cx),
                 false => playback.start_set(set, cx),
             }),
-            Hit::Listing(_) => self.open_page(cx),
+            Hit::Listing(listing) => {
+                playback.update(cx, |playback, cx| playback.toggle_listing(listing, cx))
+            }
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
                 if let Some(origin) = self.origin() {
                     playback.update(cx, |playback, cx| playback.toggle_origin(&origin, cx));
@@ -246,11 +248,8 @@ impl HitActions for Hit {
             Hit::Song(track) => track.id.as_ref() == Some(playing),
             Hit::Radio(station) => station.track().id.as_ref() == Some(playing),
             Hit::Set(set) => playback.started_set(set) && set.holds(playing),
-            Hit::Artist(_)
-            | Hit::Album(_)
-            | Hit::Playlist(_)
-            | Hit::Station(_)
-            | Hit::Listing(_) => false,
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => false,
+            Hit::Listing(listing) => playback.listing_playing(listing).is_some(),
         }
     }
 

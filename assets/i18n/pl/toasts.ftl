@@ -229,6 +229,10 @@ side-from = Z { $name ->
     [SoundCloud] SoundClouda
    *[other] { $name }
 }
+side-lists-reading = Wczytywanie playlist z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}…
 side-likes-reading = Wczytywanie polubionych z { $name ->
     [SoundCloud] SoundClouda
    *[other] { $name }
@@ -238,7 +242,9 @@ side-likes-queued = Polubione z { $name ->
    *[other] { $name }
 } są już w kolejce
 side-liked = { $name } ma ten utwór w polubionych
-side-liked-note = Szukaj go w tym serwisie. Na liście „Polubione utwory” w Tafli go nie będzie
+side-liked-note = Jest też na liście „Polubione utwory”
+side-liked-open = Otwórz listę
+side-liked-note-there = Szukaj go w tym serwisie. Na liście „Polubione utwory” w Tafli go nie będzie
 side-unliked = Usunięto { $name } z polubionych
 side-unliked-songs = Usunięto { $count ->
     [one] { $count } utwór

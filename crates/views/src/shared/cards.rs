@@ -110,7 +110,12 @@ pub(crate) fn playlist_card(
         .when_some(pin, Pinnable::pin)
 }
 
-pub(crate) fn listing_card(id: impl Into<ElementId>, listing: &SideListing) -> Card {
+pub(crate) fn listing_card(
+    id: impl Into<ElementId>,
+    listing: &SideListing,
+    playback: &Entity<Playback>,
+    cx: &App,
+) -> Card {
     let year = match listing.kind {
         MediaKind::Album => year_label(listing.year, listing.release),
         MediaKind::Artist => Some(i18n::lookup("artist-eyebrow", None)),
@@ -127,6 +132,7 @@ pub(crate) fn listing_card(id: impl Into<ElementId>, listing: &SideListing) -> C
     };
     let caption = spoken_caption(caption);
     let page = listing_page(listing);
+    let plays = listing.kind != MediaKind::Track;
 
     Card::new(id, SharedString::from(listing.name.clone()))
         .aria_description(caption.clone())
@@ -138,6 +144,17 @@ pub(crate) fn listing_card(id: impl Into<ElementId>, listing: &SideListing) -> C
         .underline()
         .meta(ui::ClippedText::new("meta", caption))
         .press(move |_, _, cx| navigate(page.clone(), cx))
+        .when(plays, |card| {
+            let playing = playback.read(cx).listing_engaged(listing);
+            let (toggled, played) = (playback.clone(), listing.clone());
+            card.play(playing, move |_, _, cx| {
+                toggled.update(cx, |playback, cx| playback.toggle_listing(&played, cx));
+            })
+            .menu(CardMenu::opener(
+                Item::Beside(listing.clone()),
+                playback.clone(),
+            ))
+        })
 }
 
 /// A station of the provider's own. It has no page, as in the provider's own app, so a press

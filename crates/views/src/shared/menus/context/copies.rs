@@ -7,6 +7,7 @@ use ui::{Menu, MenuItem, Scrollbar};
 
 use super::keeping::heading;
 use super::{ItemMenu, queue_item};
+use crate::shared::beside::HeartTip;
 use crate::shared::copies::Service;
 
 const COPIES_WIDTH: Pixels = px(272.);
@@ -53,6 +54,9 @@ impl ItemMenu {
         let found = known.of(track, cx);
         if !found.is_empty() {
             return Some(self.copies_item(found.into_iter(), cx));
+        }
+        if let Some(held) = known.held(track, cx) {
+            return Some(self.copies_item(std::iter::once(&held), cx));
         }
         known.offered(track, cx).then(|| {
             let track = track.clone();
@@ -111,6 +115,7 @@ impl ItemMenu {
                 )
                 .description(service.name.clone()),
             );
+            rows.extend(heart_item(copy, at, cx));
             let nested = pool.and_then(|pool| pool.0.get(at));
             let filled = nested.and_then(|menu| Some((menu, menu.playlists_for(copy, cx)?)));
             if let Some((menu, playlists)) = filled {
@@ -130,4 +135,30 @@ impl ItemMenu {
             .icon("icons/play.svg")
             .submenu(menu, self.copies_submenu.clone())
     }
+}
+
+fn heart_item(copy: &Track, at: usize, cx: &App) -> Option<MenuItem> {
+    let sonora = Sonora::global(cx);
+    let library = sonora.library.read(cx);
+    let id = copy.id.as_ref().filter(|id| !id.is_local())?;
+    if !library.takes_heart(id, cx) {
+        return None;
+    }
+    let saved = library.saved(id);
+    let tip = HeartTip::of(Some(id), saved, cx);
+    let service = tip.service.unwrap_or_default();
+    let mut args = i18n::FluentArgs::new();
+    args.set("name", i18n::Value::value(&*service));
+    let item =
+        MenuItem::new(("copy-heart", at), i18n::lookup(tip.key, Some(&args))).icon(match saved {
+            true => "icons/heart-filled.svg",
+            false => "icons/heart.svg",
+        });
+    if library.pending(id) {
+        return Some(item.disabled());
+    }
+    let (library, copy) = (sonora.library.clone(), copy.clone());
+    Some(item.on_click(move |_, _, cx| {
+        library.update(cx, |library, cx| library.toggle(copy.clone(), cx));
+    }))
 }

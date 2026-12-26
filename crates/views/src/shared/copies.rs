@@ -105,7 +105,7 @@ pub(crate) fn length(track: &Track, also: Option<AlsoOn>, cx: &App) -> impl Into
 
 pub(crate) fn turned_away(track: &Track, cx: &mut App) -> bool {
     let sonora = Sonora::global(cx);
-    if track.playable || !sonora.copies.read(cx).offered(track, cx) {
+    if track.playable || !sonora.copies.read(cx).helps(track, cx) {
         return false;
     }
     let playback = sonora.playback.clone();

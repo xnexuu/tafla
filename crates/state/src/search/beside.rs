@@ -1165,7 +1165,7 @@ pub(crate) mod tests {
 
     #[gpui::test]
     fn a_check_waits_until_the_listener_asks_for_it(cx: &mut TestAppContext) {
-        challenge::serve();
+        let _window = crate::challenge::window();
         let mut bench = Bench::new(cx);
         let wall = [Some(Fault::Challenged), Some(Fault::Challenged)];
         bench.one.fail("search", wall);

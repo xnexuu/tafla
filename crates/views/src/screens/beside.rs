@@ -398,13 +398,14 @@ impl BesideView {
             return None;
         }
         let pages = self.pages.clone();
+        let playback = self.playback.clone();
         let subject = self.shown.as_ref().map(|place| place.at.to_string());
         let rail = CardRail::new(tag, 0, title, self.width.get())
             .subject(subject)
             .cards(count, move |at, _, cx| {
                 let listing = read(pages.read(cx)).get(at)?;
                 let id = SharedString::from(format!("{tag}-{}", listing.at));
-                Some(cards::listing_card(id, listing))
+                Some(cards::listing_card(id, listing, &playback, cx))
             });
         let inset = cx.theme().metrics.inset;
         Some(div().pt_6().mx(-inset).child(rail).into_any_element())
@@ -468,8 +469,8 @@ impl BesideView {
                 .items_center()
                 .gap(theme.metrics.pad)
                 .text_color(theme.muted_foreground)
-                .child(Label::new(said).spoken("beside-trouble"))
-                .child(self.retry("beside-partly-retry").small())
+                .child(Label::new(said).spoken("beside-trouble").min_w_0())
+                .child(self.retry("beside-partly-retry").small().flex_none())
                 .into_any_element(),
         )
     }

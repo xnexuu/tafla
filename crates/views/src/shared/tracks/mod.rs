@@ -30,8 +30,8 @@ use gpui::{
 use music::{Album, Arrival, ArtistRef, Contributor, Track, TrackId};
 use router::Destination;
 use state::{
-    ArtistDetail, Detail, History, Library, LibraryPart, Network, Origin, Playback, Progress,
-    Reorder, Shelf, Sonora,
+    Age, ArtistDetail, Detail, History, Library, LibraryPart, Network, Origin, Playback, Progress,
+    Reorder, Shelf, SidePlace, Sonora,
 };
 use ui::{
     ArrowRing, Button, Cell, ColumnSpec, DragOrigin, Menu, Metrics, Pending, Pin, Playing,
@@ -63,6 +63,7 @@ pub(crate) struct PlaybackStatus(
     pub Option<bool>,
     pub Option<Origin>,
     pub Option<Origin>,
+    pub Option<SidePlace>,
 );
 
 impl PlaybackStatus {
@@ -85,6 +86,7 @@ pub(crate) fn playback_status(playback: &Entity<Playback>, cx: &App) -> Playback
         playing,
         playback.shown_origin(cx),
         playback.sought_origin().cloned(),
+        playback.seeks_listing().cloned(),
     )
 }
 
@@ -130,6 +132,10 @@ pub(crate) trait Tracks: 'static {
     /// a date the track carries when its neighbours from the same provider have none.
     fn added_at(&self, track: &Track, _cx: &App) -> Option<i64> {
         track.added_at
+    }
+
+    fn ages(&self, _cx: &App) -> Option<Vec<Age>> {
+        None
     }
 }
 
@@ -365,6 +371,7 @@ pub(crate) struct TrackSource {
     spread: RefCell<Option<Spread>>,
     repeats: HashSet<(String, String)>,
     many_places: bool,
+    sifts: Option<fn(&Track, &App) -> bool>,
     /// The first row the playing track sits on, kept for the rows and the track it was found for.
     playing: RefCell<Option<(Stamp, TrackId, Option<usize>)>>,
     /// Keys the Random sort, so the shuffle holds still until the page is opened again or
@@ -462,6 +469,7 @@ impl TrackSource {
             spread: RefCell::new(None),
             repeats: HashSet::new(),
             many_places: false,
+            sifts: None,
             playing: RefCell::new(None),
             seed: RandomState::new(),
             counted: RefCell::default(),
@@ -647,8 +655,18 @@ impl TrackSource {
     }
 
     pub(crate) fn count_places(&mut self, cx: &App) {
-        self.many_places =
-            self.playlist.is_some() && kept::many_places(self.provider.tracks(cx).iter());
+        self.many_places = (self.playlist.is_some() || self.mixes_places(cx))
+            && kept::many_places(self.provider.tracks(cx).iter());
+    }
+
+    fn mixes_places(&self, cx: &App) -> bool {
+        let [.., beside] = self.provider.tracks(cx).parts();
+        !beside.is_empty()
+    }
+
+    pub(crate) fn sifted(mut self, sifts: fn(&Track, &App) -> bool) -> Self {
+        self.sifts = Some(sifts);
+        self
     }
 
     fn name_of(&self, track: &Track, cx: &App) -> SharedString {
@@ -789,6 +807,7 @@ impl TrackSource {
     fn plays_now(&self, track: &Track, cx: &App) -> bool {
         track.playable
             && !self.playback.read(cx).side_closed(track, cx)
+            && kept::lapsed(track, cx).is_none()
             && self
                 .playback
                 .read(cx)
@@ -860,7 +879,9 @@ impl TrackSource {
                 ..HighlightStyle::default()
             },
         };
-        let status = match self.marks_local(cx) && track.id.as_ref().is_some_and(TrackId::is_local)
+        let status = match !self.many_places
+            && self.marks_local(cx)
+            && track.id.as_ref().is_some_and(TrackId::is_local)
         {
             true => Some(LocalBadge::new(cell.row).into_any_element()),
             false => self.place_mark(cell, track, cx),
@@ -946,7 +967,7 @@ impl TrackSource {
         let state = library.read(cx);
         let shown = match Shelf::of_track(&id) {
             Some(shelf) => !self.shelved || self.catalog(shelf, cx),
-            None => state.takes_heart(&id, cx),
+            None => !self.shelved && state.takes_heart(&id, cx),
         };
         if !shown {
             return None;
@@ -1100,6 +1121,13 @@ impl TableSource for TrackSource {
         }
     }
 
+    fn listed(&self, row: usize, cx: &App) -> bool {
+        let Some(sifts) = self.sifts else {
+            return true;
+        };
+        self.peek(row, cx).is_some_and(|track| sifts(track, cx))
+    }
+
     fn matches(&self, row: usize, query: &str, cx: &App) -> bool {
         self.peek(row, cx).is_some_and(|track| {
             if !self.sieve.keeps(track) {
@@ -1122,7 +1150,7 @@ impl TableSource for TrackSource {
             {
                 return false;
             }
-            let reached = shelf.is_some_and(|shelf| self.reach.keeps_shelf(shelf));
+            let reached = self.reach.keeps_shelf(shelf.unwrap_or(Shelf::Streaming));
             if self.reach.active() && (track.id.is_none() || !reached) {
                 return false;
             }
@@ -1167,7 +1195,7 @@ impl TableSource for TrackSource {
                 on: self.sieve.downloaded,
             }));
         }
-        if self.playlist.is_some() {
+        if self.playlist.is_some() || self.mixes_places(cx) {
             axes.push(Filter::Flag(FlagAxis {
                 key: "filter-repeated",
                 label: t!("filter-repeated"),
@@ -1241,6 +1269,9 @@ impl TableSource for TrackSource {
         let track = self.provider.tracks(cx).get(row)?;
         if let Some(absent) = kept::absent(track, cx) {
             return Some(kept::why(absent));
+        }
+        if let Some(lapsed) = kept::lapsed(track, cx) {
+            return Some(lapsed);
         }
         let playback = self.playback.read(cx);
         if playback.side_closed(track, cx) {
@@ -1427,6 +1458,11 @@ impl TableSource for TrackSource {
     /// than through the library on every comparison.
     fn sort(&self, field: TrackField, direction: Sort, rows: &mut [usize], cx: &App) {
         let tracks = self.provider.tracks(cx);
+        if field == TrackField::AddedAt
+            && let Some(ages) = self.provider.ages(cx)
+        {
+            return sort::by_age(&ages, direction, rows);
+        }
         match (field, self.provider.arrival(cx)) {
             (TrackField::AddedAt, Some(arrival)) => sort::by_arrival(arrival, direction, rows),
             (TrackField::AddedAt, None) => sort::ranked(rows, direction, |row| {

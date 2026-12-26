@@ -10,8 +10,8 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, SpringConfig, Window, canvas, div, point,
     px,
 };
-use router::{Destination, SettingsPage, navigate};
-use state::{Outcome, Target, Toasts};
+use router::{Destination, LibraryTab, SettingsPage, navigate};
+use state::{Outcome, ShelfPick, SidePart, Sonora, Target, Toasts};
 use ui::{ActiveTheme as _, Springs, Sprung, Toast};
 
 /// The toast width in multiples of the font size.
@@ -601,6 +601,12 @@ impl ToastStack {
             Some(action) => card.action(i18n::lookup(&action.key, None), move |_, _, cx| {
                 action.run(cx);
                 if let Some(target) = action.target.clone() {
+                    if target == Target::Liked {
+                        let shelves = Sonora::global(cx).side_shelves.clone();
+                        shelves.update(cx, |shelves, cx| {
+                            shelves.choose(SidePart::Likes, ShelfPick::All, cx)
+                        });
+                    }
                     navigate(destination(target), cx);
                 }
                 if let Some(url) = &action.url {
@@ -883,6 +889,7 @@ fn destination(target: Target) -> Destination {
         Target::Album(id) => Destination::Album(id),
         Target::Artist(id) => Destination::Artist(id),
         Target::Playlist(id) => Destination::Playlist(id),
+        Target::Liked => Destination::Library(LibraryTab::Songs),
         Target::PlaybackSettings => Destination::Settings(SettingsPage::Playback),
         Target::ProviderSettings => Destination::Settings(SettingsPage::Accounts),
         Target::MusicFolders => Destination::Settings(SettingsPage::MusicFolders),

@@ -10,7 +10,7 @@ use gpui::{
 };
 use i18n::t;
 use input::{OpenSearch, SEARCH_CONTEXT, SearchQueue};
-use music::{Album, Playlist, SavedArtist, Station, Track};
+use music::{Album, Playlist, SavedArtist, SideListing, Station, Track};
 use router::Destination;
 use state::{
     AlbumHit, AppSettings, AppStyle, ArtistHit, Genres, Hit, HitSource, Kind, Listed, Network,
@@ -68,6 +68,7 @@ enum HitMenu {
     Radio(Listed),
     Station(Box<Station>),
     Set(Arc<SideSet>),
+    Listing(Arc<SideListing>),
 }
 
 impl HitMenu {
@@ -87,7 +88,8 @@ impl HitMenu {
             Hit::Playlist(list) => Some(Self::Playlist(list.clone())),
             Hit::Artist(artist) if artist.id.is_some() => Some(Self::Artist(artist.clone())),
             Hit::Set(set) => Some(Self::Set(set.clone())),
-            Hit::Artist(_) | Hit::Listing(_) => None,
+            Hit::Listing(listing) => Some(Self::Listing(listing.clone())),
+            Hit::Artist(_) => None,
         }
     }
 }
@@ -1085,11 +1087,10 @@ impl SearchView {
             Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => {
                 self.current(hit, cx) && self.playback_status.1 == Some(true)
             }
-            Hit::Artist(_)
-            | Hit::Album(_)
-            | Hit::Playlist(_)
-            | Hit::Station(_)
-            | Hit::Listing(_) => self.playback.read(cx).engaged(&hit.origin()?, cx),
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
+                self.playback.read(cx).engaged(&hit.origin()?, cx)
+            }
+            Hit::Listing(listing) => self.playback.read(cx).listing_engaged(listing),
         };
         let me = me.clone();
         let hit = self.started(hit, cx);
@@ -1725,6 +1726,12 @@ impl SearchView {
                     self.track_menu
                         .for_table_tracks(&set.tracks, TrackColumns::default(), cx)
                 }
+                HitMenu::Listing(listing) => Item::Beside(listing.as_ref().clone()).menu(
+                    &self.track_menu,
+                    self.playback.clone(),
+                    false,
+                    cx,
+                ),
                 HitMenu::Radio(listed) => station_menu(listed, cx),
                 HitMenu::Station(station) => Item::Station(station.as_ref().clone()).menu(
                     &self.track_menu,

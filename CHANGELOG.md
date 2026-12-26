@@ -76,6 +76,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Search shows songs, artists, albums and playlists of every service you signed in to.
 - The same song from several services shows once in search, and you pick where it plays from.
 - Look for a song Spotify cannot play on your other services.
+- See the songs you liked on every signed-in service in one list, with All services in one on.
+- Find your playlists from other services in the library, and play or queue them from there.
 - Open the artist or album of a song from another service, and the playlists found there.
 
 ### Changed

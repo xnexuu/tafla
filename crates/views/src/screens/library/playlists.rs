@@ -1,14 +1,14 @@
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 use ui::{ActiveTheme as _, Filter, FilterChange, FlagAxis, RangeAxis, Unit};
 
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Entity, TextAlign};
 use i18n::t;
 use music::ItemId;
-use music::Playlist;
+use music::{Playlist, SideListing};
 use state::{
     Collection, Folder, Library, LibraryPart, LibraryState, Network, Origin, Playback, Shelf,
-    Sonora,
+    ShelfPick, SidePart, Sonora,
 };
 use ui::rank::{ESSENTIAL, HANDY, NICE, SPARE};
 use ui::{Cell, ColumnSpec, Menu, Pin, PinKind, Sort, TableSource, Width};
@@ -19,13 +19,13 @@ use crate::shared::cells::{
     self, ArtworkCell, DATE, IndexCell, LinkCell, NUMBER, TRAILING, TextCell,
 };
 use crate::shared::format;
-use crate::shared::kept;
+use crate::shared::kept::{self, PlaceMark};
 use crate::shared::menus::{Item, ItemMenu};
 use crate::shared::pins::Pinned as _;
 use crate::shared::text::{folded, holds};
 
 use super::albums::stops;
-use super::{sort_folded, sort_folded_by};
+use super::{Section, services, sort_folded_by};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PlaylistField {
@@ -150,6 +150,105 @@ impl PlaylistSource {
         self.library.read(cx).outline(Shelf::of(id)).folder(id)
     }
 
+    fn beside<'a>(&self, cx: &'a App) -> &'a [SideListing] {
+        match services::beside(self.library.read(cx), Section::Playlists, cx) {
+            true => Sonora::global(cx).side_shelves.read(cx).rows(),
+            false => &[],
+        }
+    }
+
+    pub(super) fn listing<'a>(&self, row: usize, cx: &'a App) -> Option<&'a SideListing> {
+        let ahead = self.playlists(cx).len() + self.tops(cx).len();
+        self.beside(cx).get(row.checked_sub(ahead)?)
+    }
+
+    fn keeps_listing(&self, listing: &SideListing, query: &str, cx: &App) -> bool {
+        let sonora = Sonora::global(cx);
+        let service = || sonora.session.read(cx).service_name(&listing.at.slot);
+        (!self.owned || listing.owned)
+            && self.reach.keeps_shelf(Shelf::Streaming)
+            && !self.downloaded
+            && self.spans(listing.count)
+            && (holds(&listing.name, query)
+                || holds(&listing.owner, query)
+                || service().is_some_and(|name| holds(name, query)))
+    }
+
+    fn spans(&self, count: u32) -> bool {
+        self.tracks_span
+            .is_none_or(|(low, high)| count > 0 && in_span(count as f32, low, high))
+    }
+
+    fn picks(&self, row: usize, cx: &App) -> bool {
+        let pick = Sonora::global(cx)
+            .side_shelves
+            .read(cx)
+            .pick(SidePart::Lists);
+        if let Some(listing) = self.listing(row, cx) {
+            return picked(pick, Err(&listing.at.slot));
+        }
+        let folder = self.folder(row, cx).map(|folder| &folder.id);
+        let id = folder.or_else(|| Some(&self.playlist(row, cx)?.id));
+        id.is_none_or(|id| picked(pick, Ok(Shelf::of(id))))
+    }
+
+    fn listing_cell(
+        &self,
+        cell: Cell<PlaylistField>,
+        listing: &SideListing,
+        cx: &App,
+    ) -> AnyElement {
+        let theme = *cx.theme();
+        let muted = theme.muted_foreground;
+        match cell.field {
+            PlaylistField::Index => {
+                let played = listing.clone();
+                IndexCell::new(&cell)
+                    .playing(self.playback.read(cx).listing_playing(listing))
+                    .toggles(&self.playback, move |playback, cx| {
+                        playback.play_listing(&played, cx)
+                    })
+                    .into_any_element()
+            }
+            PlaylistField::Cover => {
+                ArtworkCell::new(&cell, listing.cover.clone()).into_any_element()
+            }
+            PlaylistField::Name => TextCell::new(&cell, listing.name.clone())
+                .text_color(theme.foreground)
+                .mark(PlaceMark::slot(cell.row, &listing.at.slot, cx))
+                .into_any_element(),
+            PlaylistField::Owner => TextCell::new(&cell, listing.owner.clone())
+                .text_color(muted)
+                .into_any_element(),
+            PlaylistField::TrackCount if listing.count > 0 => {
+                TextCell::new(&cell, listing.count.to_string())
+                    .text_color(muted)
+                    .into_any_element()
+            }
+            PlaylistField::TrackCount | PlaylistField::Modified => cell.frame().into_any_element(),
+        }
+    }
+
+    fn text<'a>(&self, row: usize, field: PlaylistField, cx: &'a App) -> Option<&'a str> {
+        let owner = field == PlaylistField::Owner;
+        if let Some(playlist) = self.playlist(row, cx) {
+            return Some(match owner {
+                true => &playlist.owner,
+                false => &playlist.name,
+            });
+        }
+        let listing = self.listing(row, cx)?;
+        Some(match owner {
+            true => &listing.owner,
+            false => &listing.name,
+        })
+    }
+
+    fn count(&self, row: usize, cx: &App) -> Option<u32> {
+        let listed = self.playlist(row, cx).map(|playlist| playlist.track_count);
+        listed.or_else(|| Some(self.listing(row, cx)?.count))
+    }
+
     fn playlist<'a>(&self, row: usize, cx: &'a App) -> Option<&'a Playlist> {
         self.playlists(cx).get(row)
     }
@@ -158,10 +257,7 @@ impl PlaylistSource {
     fn keeps(&self, playlist: &Playlist, query: &str, cx: &App) -> bool {
         (!self.owned || playlist.owned)
             && self.reach.keeps(&playlist.id)
-            && self.tracks_span.is_none_or(|(low, high)| {
-                let count = playlist.track_count as f32;
-                playlist.track_count > 0 && count >= low - 0.5 && count <= high + 0.5
-            })
+            && self.spans(playlist.track_count)
             && (!(self.downloaded || Network::downloads_only(Shelf::of(&playlist.id), cx))
                 || downloaded(&playlist.id, cx))
             && (holds(&playlist.name, query) || holds(&playlist.owner, query))
@@ -242,11 +338,10 @@ impl PlaylistSource {
     /// Every track count the playlists have, in order and without repeats. A playlist that
     /// reports no tracks is left out, since most providers report zero when they do not know.
     fn counts(&self, cx: &App) -> Vec<f32> {
-        stops(
-            self.playlists(cx)
-                .iter()
-                .map(|playlist| playlist.track_count as f32),
-        )
+        let beside = self.beside(cx).iter().map(|listing| listing.count);
+        let own = self.playlists(cx).into_iter();
+        let own = own.map(|playlist| playlist.track_count);
+        stops(own.chain(beside).map(|count| count as f32))
     }
 
     /// Whether offline mode keeps every playlist to its downloads, which holds only while there
@@ -270,11 +365,14 @@ impl TableSource for PlaylistSource {
     }
 
     fn rows(&self, cx: &App) -> usize {
-        self.tops(cx).len() + self.playlists(cx).len()
+        self.tops(cx).len() + self.playlists(cx).len() + self.beside(cx).len()
     }
 
     /// A playlist inside a folder is listed on that folder's page instead.
     fn listed(&self, row: usize, cx: &App) -> bool {
+        if !self.picks(row, cx) {
+            return false;
+        }
         self.playlist(row, cx).is_none_or(|playlist| {
             !self
                 .library
@@ -296,6 +394,9 @@ impl TableSource for PlaylistSource {
         if let Some(folder) = self.folder(row, cx) {
             return self.keeps_folder(folder, query, cx);
         }
+        if let Some(listing) = self.listing(row, cx) {
+            return self.keeps_listing(listing, query, cx);
+        }
         self.playlist(row, cx)
             .is_some_and(|playlist| self.keeps(playlist, query, cx))
     }
@@ -304,27 +405,38 @@ impl TableSource for PlaylistSource {
     /// date of their own. The table puts them ahead of the playlists through `leads`.
     fn sort(&self, field: PlaylistField, direction: Sort, rows: &mut [usize], cx: &App) {
         let listed = self.playlists(cx).len();
-        rows.sort_by_key(|&row| row >= listed);
-        let (playlists, folders) = rows.split_at_mut(rows.partition_point(|&row| row < listed));
+        let beside = listed + self.tops(cx).len();
+        let range = |row: usize| match row {
+            row if row < listed => 0,
+            row if row >= beside => 1,
+            _ => 2,
+        };
+        rows.sort_by_key(|&row| range(row));
+        let (lists, folders) = rows.split_at_mut(rows.partition_point(|&row| range(row) < 2));
         if field == PlaylistField::Name {
             let name = |row: &usize| self.folder(*row, cx).map(|folder| folder.name.as_str());
             sort_folded_by(folders, direction, name);
         }
         match field {
-            PlaylistField::Name => {
-                sort_folded(playlists, direction, self.playlists(cx), |p| &p.name)
+            PlaylistField::Name | PlaylistField::Owner => {
+                sort_folded_by(lists, direction, |row| self.text(*row, field, cx))
             }
-            PlaylistField::Owner => {
-                sort_folded(playlists, direction, self.playlists(cx), |p| &p.owner)
-            }
-            _ => match direction {
-                Sort::Ascending => {
-                    playlists.sort_by(|&a, &b| self.compare_playlists(field, a, b, cx))
-                }
-                Sort::Descending => {
-                    playlists.sort_by(|&a, &b| self.compare_playlists(field, b, a, cx))
-                }
+            PlaylistField::TrackCount => match direction {
+                Sort::Ascending => lists.sort_by_key(|&row| self.count(row, cx)),
+                Sort::Descending => lists.sort_by_key(|&row| Reverse(self.count(row, cx))),
             },
+            _ => {
+                let own = lists.partition_point(|&row| row < listed);
+                let playlists = &mut lists[..own];
+                match direction {
+                    Sort::Ascending => {
+                        playlists.sort_by(|&a, &b| self.compare_playlists(field, a, b, cx))
+                    }
+                    Sort::Descending => {
+                        playlists.sort_by(|&a, &b| self.compare_playlists(field, b, a, cx))
+                    }
+                }
+            }
         }
     }
 
@@ -397,6 +509,9 @@ impl TableSource for PlaylistSource {
     }
 
     fn playing(&self, row: usize, cx: &App) -> bool {
+        if let Some(listing) = self.listing(row, cx) {
+            return self.playback.read(cx).listing_playing(listing).is_some();
+        }
         self.playlist(row, cx).is_some_and(|playlist| {
             let origin = Origin::playlist(playlist.id.clone());
             self.playback.read(cx).playing_from(&origin, cx).is_some()
@@ -420,9 +535,10 @@ impl TableSource for PlaylistSource {
 
     fn context_menu(&self, rows: &[usize], _visible: &[PlaylistField], cx: &App) -> Option<Menu> {
         let row = *rows.first()?;
-        let item = match self.folder(row, cx) {
-            Some(folder) => Item::Folder(folder_pin(folder, cx)),
-            None => Item::Playlist(self.at(row, cx)?),
+        let item = match (self.folder(row, cx), self.listing(row, cx)) {
+            (Some(folder), _) => Item::Folder(folder_pin(folder, cx)),
+            (None, Some(listing)) => Item::Beside(listing.clone()),
+            (None, None) => Item::Playlist(self.at(row, cx)?),
         };
         Some(item.menu(&self.menu, self.playback.clone(), false, cx))
     }
@@ -437,6 +553,9 @@ impl TableSource for PlaylistSource {
 
         if let Some(folder) = self.folder(cell.row, cx) {
             return self.folder_cell(cell, folder, cx);
+        }
+        if let Some(listing) = self.listing(cell.row, cx) {
+            return self.listing_cell(cell, listing, cx);
         }
         let Some(playlist) = self.playlist(cell.row, cx) else {
             return cell.frame().into_any_element();
@@ -493,6 +612,20 @@ impl TableSource for PlaylistSource {
     }
 }
 
+fn picked(pick: ShelfPick, place: Result<Shelf, &str>) -> bool {
+    match (pick, place) {
+        (ShelfPick::All, _) => true,
+        (ShelfPick::Main, Ok(shelf)) => !shelf.local(),
+        (ShelfPick::Local, Ok(shelf)) => shelf.local(),
+        (ShelfPick::Side(slot), Err(own)) => slot == own,
+        _ => false,
+    }
+}
+
+fn in_span(count: f32, low: f32, high: f32) -> bool {
+    count >= low - 0.5 && count <= high + 0.5
+}
+
 /// Whether a playlist was downloaded whole, or is on its way.
 fn downloaded(id: &ItemId, cx: &App) -> bool {
     Sonora::global(cx)
@@ -500,4 +633,27 @@ fn downloaded(id: &ItemId, cx: &App) -> bool {
         .read(cx)
         .set(Collection::Playlist, id)
         .is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_chip_lists_only_what_is_of_that_service() {
+        let places = [
+            Ok(Shelf::Streaming),
+            Ok(Shelf::Local),
+            Err("soundcloud"),
+            Err("youtube"),
+        ];
+        for (pick, shown) in [
+            (ShelfPick::All, [true; 4]),
+            (ShelfPick::Main, [true, false, false, false]),
+            (ShelfPick::Local, [false, true, false, false]),
+            (ShelfPick::Side("youtube"), [false, false, false, true]),
+        ] {
+            assert_eq!(places.map(|place| picked(pick, place)), shown, "{pick:?}");
+        }
+    }
 }

@@ -29,6 +29,7 @@ pub enum Target {
     Album(SharedString),
     Artist(SharedString),
     Playlist(SharedString),
+    Liked,
     /// The Playback tab of settings, where the Widevine module and Soloist are managed.
     PlaybackSettings,
     /// The streaming services page of settings, where a provider is signed in again.

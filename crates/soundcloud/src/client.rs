@@ -738,7 +738,7 @@ enum Payload<'a> {
 }
 
 /// A listing's query with paging asked for.
-fn listing<'a>(query: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+pub(crate) fn listing<'a>(query: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
     let mut asked = query.to_vec();
     if !asked.iter().any(|(name, _)| *name == "limit") {
         asked.push(("limit", PAGE));

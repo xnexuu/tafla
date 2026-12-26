@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use gpui::{App, Context, Entity, Task};
+use gpui::{App, AsyncApp, Context, Entity, Task};
 use music::features::{AccountPages, BannerShape, PlainPages};
 use music::{
     AlbumDetail, Artist, ArtistCatalogue, MediaKind, PlaylistDetail, ReleaseType, SideId,
@@ -20,6 +20,16 @@ pub struct SidePlace {
     pub kind: MediaKind,
     pub at: SideId,
     pub of_song: Option<usize>,
+}
+
+impl From<&SideListing> for SidePlace {
+    fn from(listing: &SideListing) -> Self {
+        Self {
+            kind: listing.kind,
+            at: listing.at.clone(),
+            of_song: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,11 +151,13 @@ impl Held {
             (Found::Songs(songs, next), Some(page)) => {
                 self.read += songs.len().max(STEP);
                 page.tracks.extend(songs);
-                page.count = page.count.max(page.tracks.len());
                 self.next = match next == self.next {
                     true => Next::Done,
                     false => next,
                 };
+                if page.count > 0 || self.next == Next::Done {
+                    page.count = page.count.max(page.tracks.len());
+                }
             }
             (Found::Releases(..) | Found::Songs(..), None) => {}
         }
@@ -364,8 +376,11 @@ impl SidePages {
         held.task = Some(cx.spawn(async move |this, cx| {
             while let Ok(Some((at, next))) = this.update(cx, |this, _| this.step(&place)) {
                 let terms = Terms::of(manner, reign);
-                let (kind, song) = (place.kind, place.of_song);
-                let work = |reader| read(reader, kind, song, at, next);
+                let asked = SidePlace {
+                    at,
+                    ..place.clone()
+                };
+                let work = |reader| read(reader, asked, next);
                 let read = side_songs::paced(&session, slot, terms, |_| {}, work, cx);
                 let found = read.await;
                 manner = Manner::Quiet;
@@ -409,13 +424,48 @@ impl SidePages {
     }
 }
 
-async fn read(
-    reader: Reader,
-    kind: MediaKind,
-    of_song: Option<usize>,
-    at: SideId,
+pub(crate) struct SideReading {
+    place: SidePlace,
     next: Next,
-) -> Result<Found> {
+}
+
+impl SideReading {
+    pub(crate) fn new(place: SidePlace) -> Self {
+        Self {
+            place,
+            next: Next::Page,
+        }
+    }
+
+    pub(crate) fn done(&self) -> bool {
+        matches!(self.next, Next::Done | Next::Releases)
+    }
+
+    pub(crate) async fn step(
+        &mut self,
+        session: &Entity<Session>,
+        terms: Terms,
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<Track>, SideTrouble> {
+        let slot = self.place.at.slot.clone();
+        let (asked, from) = (self.place.clone(), self.next.clone());
+        let work = |reader| read(reader, asked, from);
+        let found = side_songs::paced(session, &slot, terms, |_| {}, work, cx).await?;
+        let (tracks, next) = match found {
+            Found::Page(page, _, next) => (page.tracks, next),
+            Found::Songs(tracks, next) => (tracks, next),
+            Found::Releases(..) => (Vec::new(), Next::Done),
+        };
+        self.next = match next == self.next {
+            true => Next::Done,
+            false => next,
+        };
+        Ok(tracks)
+    }
+}
+
+async fn read(reader: Reader, place: SidePlace, next: Next) -> Result<Found> {
+    let SidePlace { kind, at, of_song } = place;
     match next {
         Next::Releases => return releases(reader, at).await,
         Next::Songs(from) => return songs(reader, at, from).await,
@@ -538,7 +588,10 @@ async fn playlist(reader: Reader, at: SideId) -> Result<Found> {
         name: list.name,
         cover,
         by: named(vec![owner]),
-        count: tracks.len().max(list.track_count as usize),
+        count: match (list.track_count, &found.continuation) {
+            (0, Some(_)) => 0,
+            (told, _) => tracks.len().max(told as usize),
+        },
         tracks,
         ..SidePage::default()
     };
@@ -585,7 +638,7 @@ fn listed<T>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -593,6 +646,7 @@ mod tests {
 
     use gpui::{AppContext as _, TestAppContext};
     use logic::transfer::shop::{Fault, Shop, track};
+    use music::features::{LikesRead, MixedSearch, PlainLikes, PlainSearch, SearchRow};
     use music::{
         Album, ArtistRef, Features, InputSource, ItemId, MusicProvider, PlaybackConfig,
         PlaybackEvents, PlaybackFactory, Player, Playlist, PromptSink, ProviderSession, SignIn,
@@ -604,9 +658,9 @@ mod tests {
     use crate::SideStatus;
     use crate::playback::tests::Deck;
 
-    const MAIN: &str = "main";
-    const ONE: &str = "one";
-    const TWO: &str = "two";
+    pub(crate) const MAIN: &str = "main";
+    pub(crate) const ONE: &str = "one";
+    pub(crate) const TWO: &str = "two";
     const OPEN: usize = 1 << 10;
     const STEP_IN: Duration = Duration::from_millis(100);
 
@@ -658,18 +712,19 @@ mod tests {
         }
     }
 
-    struct Stand {
+    pub(crate) struct Stand {
         name: &'static str,
         calls: Mutex<Vec<String>>,
         faults: Mutex<VecDeque<Option<Fault>>>,
         gate: Semaphore,
         now: AtomicUsize,
-        busiest: AtomicUsize,
+        pub(crate) busiest: AtomicUsize,
         steps: usize,
+        pub(crate) loved: Mutex<Vec<(u32, Option<i64>)>>,
     }
 
     impl Stand {
-        fn new(name: &'static str) -> Arc<Self> {
+        pub(crate) fn new(name: &'static str) -> Arc<Self> {
             Arc::new(Self {
                 name,
                 calls: Mutex::default(),
@@ -678,22 +733,23 @@ mod tests {
                 now: AtomicUsize::new(0),
                 busiest: AtomicUsize::new(0),
                 steps: 12,
+                loved: Mutex::default(),
             })
         }
 
-        fn made(&self) -> Vec<String> {
+        pub(crate) fn made(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
         }
 
-        fn fails(&self, faults: impl IntoIterator<Item = Option<Fault>>) {
+        pub(crate) fn fails(&self, faults: impl IntoIterator<Item = Option<Fault>>) {
             self.faults.lock().unwrap().extend(faults);
         }
 
-        fn shut(&self) {
+        pub(crate) fn shut(&self) {
             self.gate.forget_permits(OPEN);
         }
 
-        fn open(&self) {
+        pub(crate) fn open(&self) {
             self.gate.add_permits(OPEN);
         }
 
@@ -814,21 +870,77 @@ mod tests {
             self.ask("song", id).await?;
             Ok(self.songs(id.parse()?, 1).remove(0))
         }
+
+        async fn plain_lists(&self) -> Result<Vec<Playlist>> {
+            self.ask("lists", "").await?;
+            Ok(vec![self.list()])
+        }
+
+        async fn plain_likes(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
+            self.ask("likes", from.unwrap_or("first")).await?;
+            let at = from.map_or(Ok(0), str::parse::<usize>)?;
+            let loved = self.loved.lock().unwrap().clone();
+            if !loved.is_empty() {
+                let page = loved.iter().skip(at).take(3).map(|(id, date)| Track {
+                    added_at: *date,
+                    ..track(&id.to_string(), &format!("{} {id}", self.name), "A", 200)
+                });
+                let next = (at + 3 < loved.len()).then(|| (at + 3).to_string());
+                return Ok((page.collect(), next));
+            }
+            let next = (at + 1 < self.steps).then(|| (at + 1).to_string());
+            Ok((self.songs(at * 50, 50), next))
+        }
     }
 
-    struct Bench<'a> {
-        deck: Deck<'a>,
+    pub(crate) struct Bench<'a> {
+        pub(crate) deck: Deck<'a>,
         pages: Entity<SidePages>,
-        main: Arc<Stand>,
-        one: Arc<Stand>,
-        two: Arc<Stand>,
-        shops: [Arc<Shop>; 3],
+        pub(crate) main: Arc<Stand>,
+        pub(crate) one: Arc<Stand>,
+        pub(crate) two: Arc<Stand>,
+        pub(crate) shops: [Arc<Shop>; 3],
     }
 
-    fn offers(stand: &Arc<Stand>) -> Features {
+    pub(crate) fn offers(stand: &Arc<Stand>) -> Features {
         Features::default()
             .fact(AccountPages::Artists)
             .with::<dyn PlainPages>(stand.clone())
+    }
+
+    #[async_trait::async_trait]
+    impl PlainLikes for Stand {
+        async fn read_likes(&self, id: &str) -> Result<LikesRead> {
+            self.ask("liked", id).await?;
+            Ok(LikesRead::Song(true))
+        }
+
+        async fn set_liked(&self, id: &str, liked: bool) -> Result<()> {
+            self.ask("heart", &format!("{id} {liked}")).await
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl PlainSearch for Stand {
+        async fn plain_search(&self, query: &str) -> Result<Vec<Track>> {
+            self.ask("find", query).await?;
+            Ok(self.songs(0, 3))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MixedSearch for Stand {
+        async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>> {
+            self.ask("search", query).await?;
+            Ok(vec![SearchRow::Playlist(self.list())])
+        }
+    }
+
+    pub(crate) fn offers_all(stand: &Arc<Stand>) -> Features {
+        offers(stand)
+            .with::<dyn PlainLikes>(stand.clone())
+            .with::<dyn PlainSearch>(stand.clone())
+            .with::<dyn MixedSearch>(stand.clone())
     }
 
     fn place(kind: MediaKind, text: &str) -> SidePlace {
@@ -840,7 +952,7 @@ mod tests {
     }
 
     impl<'a> Bench<'a> {
-        fn new(cx: &'a mut TestAppContext) -> Self {
+        pub(crate) fn new(cx: &'a mut TestAppContext) -> Self {
             cx.executor().allow_parking();
             let mut deck = Deck::new(false, &["first"], cx);
             let (session, settings) = deck.owners();
@@ -872,7 +984,7 @@ mod tests {
             bench
         }
 
-        fn seat(&mut self) {
+        pub(crate) fn seat(&mut self) {
             let (session, _) = self.deck.owners();
             let sides = [(ONE, &self.one, 1), (TWO, &self.two, 2)];
             session.update(self.deck.cx, |session, cx| {
@@ -885,16 +997,16 @@ mod tests {
             self.deck.cx.run_until_parked();
         }
 
-        fn act(&mut self, act: impl FnOnce(&mut SidePages, &mut Context<SidePages>)) {
+        pub(crate) fn act(&mut self, act: impl FnOnce(&mut SidePages, &mut Context<SidePages>)) {
             self.pages.update(self.deck.cx, act);
         }
 
-        fn open(&mut self, kind: MediaKind, text: &str) {
+        pub(crate) fn open(&mut self, kind: MediaKind, text: &str) {
             let place = place(kind, text);
             self.act(|pages, cx| pages.open(place, cx));
         }
 
-        fn read<T>(&mut self, read: impl FnOnce(&SidePages, &App) -> T) -> T {
+        pub(crate) fn read<T>(&mut self, read: impl FnOnce(&SidePages, &App) -> T) -> T {
             self.deck.cx.read_entity(&self.pages, read)
         }
 
@@ -921,7 +1033,7 @@ mod tests {
             self.read(|pages, _| pages.page().map(|page| page.name.clone()))
         }
 
-        fn session(&mut self, act: impl FnOnce(&mut Session, &mut Context<Session>)) {
+        pub(crate) fn session(&mut self, act: impl FnOnce(&mut Session, &mut Context<Session>)) {
             let (session, _) = self.deck.owners();
             session.update(self.deck.cx, |session, cx| {
                 act(session, cx);
@@ -930,7 +1042,7 @@ mod tests {
             self.deck.cx.run_until_parked();
         }
 
-        fn allow(&mut self, on: bool) {
+        pub(crate) fn allow(&mut self, on: bool) {
             let (_, settings) = self.deck.owners();
             settings.update(self.deck.cx, |settings, cx| {
                 settings.set_all_services(on, cx);
@@ -1089,7 +1201,7 @@ mod tests {
 
     #[gpui::test]
     fn a_service_in_trouble_says_so_on_the_page_and_opens_no_window(cx: &mut TestAppContext) {
-        challenge::serve();
+        let _window = crate::challenge::window();
         let mut bench = Bench::new(cx);
         bench.one.fails([Some(Fault::Challenged)]);
         bench.open(MediaKind::Artist, "side:one:1");
@@ -1145,7 +1257,7 @@ mod tests {
 
     #[gpui::test]
     fn a_press_opens_a_check_for_one_request_only(cx: &mut TestAppContext) {
-        challenge::serve();
+        let _window = crate::challenge::window();
         let mut bench = Bench::new(cx);
         let check = Some(Fault::Challenged);
         bench.one.fails([check, None, check]);

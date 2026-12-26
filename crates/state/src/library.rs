@@ -30,6 +30,7 @@ use crate::{
     Unkept, join, mosaic,
 };
 use beside::Beside;
+pub(crate) use beside::SideHeart;
 use filling::tell_unkept;
 
 mod beside;

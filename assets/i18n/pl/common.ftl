@@ -190,6 +190,15 @@ library-no-catalog-songs = Nie znaleziono utworów
 library-no-catalog-albums = Nie znaleziono albumów
 library-no-catalog-artists = Nie znaleziono wykonawców
 library-no-matches = Brak wyników
+library-services = Serwisy na tej liście
+library-service-no-songs = Nie masz jeszcze polubionych utworów w { $name ->
+    [SoundCloud] SoundCloudzie
+   *[other] { $name }
+}
+library-service-no-playlists = Nie masz jeszcze playlist w { $name ->
+    [SoundCloud] SoundCloudzie
+   *[other] { $name }
+}
 library-not-loaded = Biblioteka się nie wczytała
 library-scanning = Przeglądam twoje foldery…
 library-scanning-progress = Czytam twoją muzykę… { $read } z { $found }

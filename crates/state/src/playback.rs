@@ -1842,9 +1842,11 @@ impl Playback {
             return;
         }
         self.fetch = None;
+        let from = origin.clone();
         let origin = logic::queue::collected(&tracks, origin);
         let station = origin.as_ref().and_then(Station::lasting);
         if self.begin(tracks, index, origin, cx) {
+            self.mark_likes(from.as_ref(), cx);
             self.station = station;
             self.note_station(cx);
         }
@@ -2121,6 +2123,7 @@ impl Playback {
         if self.steered(cx).is_some() {
             return;
         }
+        self.sides.stop_filling();
         let waiting = self.topping.is_some() && self.track.is_none();
         let regain = self.leave_supply(cx).map(|supply| -> Regain {
             let playback = cx.entity().downgrade();
@@ -2523,6 +2526,7 @@ impl Playback {
                 this.enqueue = None;
                 match loaded {
                     Ok((tracks, next)) => {
+                        let tracks = this.joined_likes(origin.as_ref(), tracks, cx);
                         let count = tracks.len();
                         let starts = this.queue.read(cx).current().is_none();
                         let placed = this.place(tracks, origin.clone(), placement, cx);
@@ -2570,7 +2574,7 @@ impl Playback {
             return (devices.read(cx).origin(cx).as_ref() == Some(origin))
                 .then_some(remote.state.playing);
         }
-        match self.origin(cx) == Some(origin) {
+        match self.origin(cx) == Some(origin) || self.liked_origin(cx).as_ref() == Some(origin) {
             true => self.control(),
             false => None,
         }
@@ -2785,9 +2789,12 @@ impl Playback {
             let absences = self.session.read(cx).absences(&tracks);
             self.tell_absences(absences, cx);
         }
+        let tracks = self.joined_likes(Some(&origin), tracks, cx);
         let index = self.opener(&tracks, cx).unwrap_or_default();
         let station = next.map(|next| Station::of(origin.clone(), next));
+        let from = origin.clone();
         if self.begin(tracks, index, Some(origin), cx) {
+            self.mark_likes(Some(&from), cx);
             self.station = station;
             self.note_station(cx);
         }
@@ -2904,6 +2911,7 @@ impl Playback {
             Some(running) => running,
             None => self.collect(origin.clone(), client, Duration::ZERO, cx),
         });
+        self.sides.stop_seeking();
         self.sought = Some((origin, shuffled));
         cx.notify();
     }
@@ -3474,7 +3482,8 @@ impl Playback {
             }
             _ if self.radio
                 && !self.queue.read(cx).has_next()
-                && self.sought_origin().is_none() =>
+                && self.sought_origin().is_none()
+                && self.seeks_listing().is_none() =>
             {
                 let seed = ended
                     .or_else(|| self.track.clone())
@@ -3512,7 +3521,7 @@ impl Playback {
     }
 
     fn drop_fetch(&mut self) {
-        if self.sought_origin().is_none() {
+        if self.sought_origin().is_none() && self.seeks_listing().is_none() {
             self.fetch = None;
         }
     }
@@ -3533,6 +3542,7 @@ impl Playback {
         let heard = self.queue.read(cx).ids();
         let marks = self.ai_marks(shelf, cx);
         self.sought = None;
+        self.sides.stop_seeking();
         self.fetch = Some(Io::global(cx).load(
             async move {
                 let seed = id.to_string();
