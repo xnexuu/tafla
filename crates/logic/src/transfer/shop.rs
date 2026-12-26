@@ -7,8 +7,8 @@ use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use music::features::{IsrcLookup, PlaylistVisibility};
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Isrc, ItemId,
-    MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled, Track, TrackId,
+    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Engagement, Isrc,
+    ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled, Track, TrackId,
     UserProfile,
 };
 
@@ -154,6 +154,9 @@ impl MusicApi for Shop {
         no()
     }
     async fn credits(&self, _: &str) -> Result<Vec<Credit>> {
+        no()
+    }
+    async fn engagement(&self, _: &str) -> Result<Engagement> {
         no()
     }
     async fn playlists(&self) -> Result<Vec<Playlist>> {
