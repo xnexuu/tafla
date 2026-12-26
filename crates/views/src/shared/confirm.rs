@@ -4,9 +4,11 @@ use i18n::t;
 use music::TrackId;
 use music::features::FileDeletion;
 use state::{Io, Outcome, Shelf, Sonora, Toasts, equalizer_profile_label};
-use ui::{Button, Modal, ModalFocus};
+use ui::{ActiveTheme as _, Button, Modal, ModalFocus};
 
 use crate::shared::overlay::Overlay;
+
+const CHOICES: f32 = 4.;
 
 /// An action that asks first, either because it cannot be taken back or because it leaves the
 /// app for the browser. A removal that its toast can undo runs straight away and comes through
@@ -281,6 +283,9 @@ impl Render for Confirm {
         Modal::new("confirm-remove", title)
             .focus(self.focus.handle())
             .detail(detail)
+            .when(other.is_some(), |modal| {
+                modal.w(cx.theme().metrics.cover * CHOICES)
+            })
             .action(
                 Button::new("cancel-confirm")
                     .ghost()

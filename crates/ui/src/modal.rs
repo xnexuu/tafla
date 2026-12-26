@@ -559,6 +559,7 @@ impl RenderOnce for Modal {
                                 )
                                 .children(aside),
                             false => foot
+                                .flex_wrap()
                                 .justify_end()
                                 .when_some(aside, |row, aside| {
                                     row.child(div().flex_1().min_w_0().child(aside))
