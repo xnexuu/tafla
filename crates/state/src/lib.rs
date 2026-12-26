@@ -469,6 +469,7 @@ pub fn init(
             cx,
         )
     });
+    playback.update(cx, |playback, cx| playback.follow_network(&network, cx));
     effects.update(cx, |effects, cx| effects.follow(&playback, cx));
     let outputs = cx.new(|cx| Outputs::new(settings.clone(), playback.clone(), cx));
     let sponsorblock = cx.new(|cx| {

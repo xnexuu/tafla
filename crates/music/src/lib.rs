@@ -1313,6 +1313,7 @@ pub enum Unplayable {
     /// The host the track came from never answered in time, so the connection is suspect rather
     /// than the track.
     TimedOut,
+    Unreachable,
     /// The provider licenses the track only to apps Widevine has verified. See
     /// [`UnverifiedHost`].
     Unverified,
@@ -1321,9 +1322,11 @@ pub enum Unplayable {
 impl Unplayable {
     /// Reads the reason out of a failed load.
     pub fn of(error: &anyhow::Error) -> Self {
+        let reason = format!("{error:#}");
         match error.is::<UnverifiedHost>() {
             true => Self::Unverified,
-            false if trouble::timed_out(&format!("{error:#}")) => Self::TimedOut,
+            false if trouble::unreached(&reason) => Self::Unreachable,
+            false if trouble::timed_out(&reason) => Self::TimedOut,
             false => Self::Failed,
         }
     }

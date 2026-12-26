@@ -31,6 +31,8 @@ const LOST: &[&str] = &[
     "offline",
 ];
 
+const UNSENT: &str = "error sending request";
+
 /// The fragments a failure carries when the host never answered in time. Windows says neither
 /// "timed out" nor its code in words, so its own phrasing and error number are here too.
 const SLOW: &[&str] = &[
@@ -83,6 +85,10 @@ pub fn timed_out(reason: &str) -> bool {
     SLOW.iter().any(|fragment| reason.contains(fragment))
 }
 
+pub fn unreached(reason: &str) -> bool {
+    reason.to_lowercase().contains(UNSENT) || offline(reason) && !timed_out(reason)
+}
+
 /// Whether a failure reads as the provider asking the app to slow down, which a retry after a
 /// short wait usually clears. Like `offline`, it matches the flattened reason's text.
 pub fn busy(reason: &str) -> bool {
@@ -119,5 +125,22 @@ mod tests {
         }
         assert!(passing("cannot reach the server: connection refused"));
         assert!(!passing("the arl was refused; sign in to deezer.com again"));
+    }
+
+    #[test]
+    fn a_request_that_never_left_is_told_from_a_slow_answer() {
+        for lost in [
+            "cannot stream the track: error sending request for url (https://a/): dns error",
+            "error sending request for url (https://a/): operation timed out",
+            "Connection refused (os error 10061)",
+        ] {
+            assert!(unreached(lost), "{lost}");
+        }
+        for other in [
+            "Spotify audio-key request timed out",
+            "the media server answered 403 Forbidden",
+        ] {
+            assert!(!unreached(other), "{other}");
+        }
     }
 }

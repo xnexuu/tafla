@@ -74,7 +74,9 @@ enum Intent {
 use crate::on_air::OnAir;
 use crate::outage::Outage;
 use crate::queue::{Queue, QueuePlacement, Regain};
-use crate::recovery::{Gather, Notice, Recovery, SILENCE, Step};
+use crate::recovery::{
+    Gather, NETWORK_AGAIN, NetworkWait, Notice, Recovery, SILENCE, Step, Verdict,
+};
 use crate::transition::{TransitionKind, TransitionPick, follows_on_the_album};
 use crate::usage::Trouble;
 use serde::{Deserialize, Serialize};
@@ -82,7 +84,8 @@ use serde::{Deserialize, Serialize};
 use crate::devices::{collection_of, lined_up, recent_queue};
 use crate::{
     AppSettings, Audition, Devices, Effects, Elsewhere, Equalizer, Io, Network, Outcome, QueueKind,
-    QueuePosition, Session, SessionEvent, SessionState, Shelf, Sonora, Target, Toast, Toasts,
+    QueuePosition, Reconnected, Session, SessionEvent, SessionState, Shelf, Sonora, Target, Toast,
+    Toasts,
 };
 
 /// How many dropped songs are read at once.
@@ -909,6 +912,9 @@ pub struct Playback {
     resume_ready: bool,
     /// Whether playback stopped on a stale session and continues once it reconnects.
     awaiting_reconnect: bool,
+    network: Option<Entity<Network>>,
+    awaiting_network: bool,
+    network_wait: NetworkWait,
     /// The position last written to settings for resuming.
     stored: Duration,
     sleep: Option<Sleep>,
@@ -1145,6 +1151,9 @@ impl Playback {
             pressed: None,
             resume_ready: false,
             awaiting_reconnect: false,
+            network: None,
+            awaiting_network: false,
+            network_wait: NetworkWait::default(),
             stored: Duration::ZERO,
             sleep: None,
             sleep_task: None,
@@ -1178,6 +1187,26 @@ impl Playback {
     /// Takes the device network, which tells whether another device has playback to steer.
     pub(crate) fn set_devices(&mut self, devices: WeakEntity<Devices>) {
         self.devices = Some(devices);
+    }
+
+    pub(crate) fn follow_network(&mut self, network: &Entity<Network>, cx: &mut Context<Self>) {
+        cx.subscribe(network, |this, _, _: &Reconnected, cx| {
+            this.network_back(cx)
+        })
+        .detach();
+        self.network = Some(network.clone());
+    }
+
+    fn lost(&self, cx: &App) -> bool {
+        self.network
+            .as_ref()
+            .is_some_and(|network| network.read(cx).gone())
+    }
+
+    fn switched_off(&self, cx: &App) -> bool {
+        self.network
+            .as_ref()
+            .is_some_and(|network| network.read(cx).switched_off())
     }
 
     /// Runs `act` as this app's own doing, on the engine here even while another device has
@@ -1621,8 +1650,10 @@ impl Playback {
         if !track.playable {
             return self.unavailable(track, cx);
         }
-        if let Some(reason) = self.reason(&id, cx) {
-            return Self::unreachable(reason, start, cx);
+        if let Some(reason) = self.reason(&id, cx)
+            && (self.switched_off(cx) || start == Start::Pick && !self.internal)
+        {
+            return self.turn_down(track, at, reason, start, cx);
         }
         if self.engine_for(&id).is_none() {
             return;
@@ -1632,6 +1663,7 @@ impl Playback {
         self.silence_other(&id);
         if !matches!(start, Start::Segue | Start::Retry) {
             self.failures = 0;
+            self.network_wait = NetworkWait::default();
         }
         if start == Start::Pick {
             self.throttles = 0;
@@ -1663,6 +1695,8 @@ impl Playback {
         self.seek_target = None;
         self.settling = None;
         self.unsent = Some(at);
+        self.awaiting_reconnect = false;
+        self.awaiting_network = false;
         self.recovery.paused();
         self.outage.paused();
         self.intent = Intent::Play;
@@ -2722,16 +2756,56 @@ impl Playback {
         ) {
             return;
         }
-        self.fetch = None;
+        if let Some(reason) = self.barred_ahead(cx) {
+            return reason.toast(cx);
+        }
+        let tuning_in = self.tuned_in.strong_count() > 0 && !self.queue.read(cx).has_next();
+        if !tuning_in {
+            self.fetch = None;
+        }
         let start = self.burst();
         // Next on the last song of a repeating queue wraps like the end of the song does
-        if self.repeat_in_effect() == Repeat::All && self.queue.read(cx).ahead() == 0 {
+        if self.repeat_in_effect() == Repeat::All && self.runs_out(cx) {
             if let Some(track) = self.queue.update(cx, |queue, cx| queue.rewind(cx)) {
                 self.follow_after(track, start, cx);
             }
             return;
         }
         self.follow_queue(start, cx);
+    }
+
+    fn runs_out(&self, cx: &App) -> bool {
+        let queue = self.queue.read(cx);
+        queue.ahead() == 0
+            || self.switched_off(cx)
+                && queue
+                    .upcoming()
+                    .all(|song| !song.playable || self.unreachable_reason(song, cx).is_some())
+    }
+
+    fn barred_ahead(&self, cx: &App) -> Option<Unreachable> {
+        let queue = self.queue.read(cx);
+        match self.repeat_in_effect() == Repeat::All && self.runs_out(cx) {
+            true => self.barred(queue.past().chain(queue.current()), cx),
+            false => self.barred(queue.upcoming(), cx),
+        }
+    }
+
+    fn barred<'a>(&self, songs: impl Iterator<Item = &'a Track>, cx: &App) -> Option<Unreachable> {
+        if self.track.is_none() {
+            return None;
+        }
+        let mut songs = songs.filter(|song| song.playable);
+        let first = songs.next()?;
+        let reason = self.unreachable_reason(first, cx)?;
+        let open = match self.switched_off(cx) {
+            true => songs.any(|song| self.unreachable_reason(song, cx).is_none()),
+            false => self
+                .preloaded
+                .as_ref()
+                .is_some_and(|held| first.id.as_ref() == Some(&held.id)),
+        };
+        (!open).then_some(reason)
     }
 
     /// Leaves `ids` out of what is still to come, keeping the current track and what already
@@ -3188,17 +3262,20 @@ impl Playback {
                 Some(track) => self.load_after(&track, Start::Segue, cx),
                 None => self.segue_queue(cx),
             },
-            Repeat::All if self.queue.read(cx).ahead() == 0 => {
-                self.fetch = None;
+            Repeat::All if self.runs_out(cx) => {
+                self.drop_fetch();
                 if let Some(track) = self.queue.update(cx, |queue, cx| queue.rewind(cx)) {
                     self.follow_after(track, Start::Segue, cx);
                 }
             }
             // The station's next stretch is on its way; playing resumes when it lands.
             _ if self.topping.is_some() && !self.queue.read(cx).has_next() => {
-                self.fetch = None;
+                self.drop_fetch();
             }
-            _ if self.radio && !self.queue.read(cx).has_next() => {
+            _ if self.radio
+                && !self.queue.read(cx).has_next()
+                && self.sought_origin().is_none() =>
+            {
                 let seed = ended
                     .or_else(|| self.track.clone())
                     .filter(|seed| seed.id.as_ref().is_some_and(|id| self.stations(id, cx)));
@@ -3215,7 +3292,7 @@ impl Playback {
     /// can start it over. Does nothing while a track is loaded or more is queued.
     fn finish_queue(&mut self, cx: &mut Context<Self>) {
         if self.repeat == Repeat::Off && self.track.is_none() && !self.queue.read(cx).has_next() {
-            self.fetch = None;
+            self.drop_fetch();
             for engine in [&self.engine, &self.local_engine].into_iter().flatten() {
                 engine.stop();
             }
@@ -3225,8 +3302,14 @@ impl Playback {
     }
 
     fn segue_queue(&mut self, cx: &mut Context<Self>) {
-        self.fetch = None;
+        self.drop_fetch();
         self.follow_queue(Start::Segue, cx);
+    }
+
+    fn drop_fetch(&mut self) {
+        if self.sought_origin().is_none() {
+            self.fetch = None;
+        }
     }
 
     /// Appends the seed's radio to the queue and moves on, or just moves on if it fails.
@@ -3297,14 +3380,18 @@ impl Playback {
             if suggested {
                 self.leave_station(cx);
             }
-            if track.playable {
+            if track.playable && !self.passes_over(&track, cx) {
                 return Some(track);
             }
         }
     }
 
+    fn passes_over(&self, track: &Track, cx: &App) -> bool {
+        self.switched_off(cx) && self.unreachable_reason(track, cx).is_some()
+    }
+
     fn follow_after(&mut self, track: Track, start: Start, cx: &mut Context<Self>) {
-        let track = match track.playable {
+        let track = match track.playable && !self.passes_over(&track, cx) {
             true => Some(track),
             false => self.playable_next(cx),
         };
@@ -3439,6 +3526,15 @@ impl Playback {
         if self.restarts(cx) {
             return self.seek(self.restart_at(), cx);
         }
+        let behind = self
+            .queue
+            .read(cx)
+            .past()
+            .filter(|song| song.playable)
+            .last();
+        if let Some(reason) = self.barred(behind.into_iter(), cx) {
+            return reason.toast(cx);
+        }
         self.fetch = None;
         let start = self.burst();
         let Some(track) = self.queue.update(cx, |queue, cx| queue.previous(cx)) else {
@@ -3466,6 +3562,18 @@ impl Playback {
         };
         if position == QueuePosition::Current {
             return self.toggle_play(cx);
+        }
+        let queue = self.queue.read(cx);
+        let picked = match position {
+            QueuePosition::Past(index) => queue.past().nth(index),
+            QueuePosition::Current => None,
+            QueuePosition::Upcoming(index) => queue.upcoming().nth(index),
+        };
+        let reason = picked
+            .filter(|_| self.track.is_some())
+            .and_then(|song| self.unreachable_reason(song, cx));
+        if let Some(reason) = reason {
+            return reason.toast(cx);
         }
         self.fetch = None;
         self.starts += 1;
@@ -3508,6 +3616,12 @@ impl Playback {
     fn play_on(&mut self, cx: &mut Context<Self>) {
         if self.steer_playing(true, cx) {
             return;
+        }
+        if self.awaits_network() {
+            return self.ask_again(cx);
+        }
+        if let Some(track) = self.left_on(cx).cloned() {
+            return self.load_after(&track, Start::Pick, cx);
         }
         if self.can_restart_queue(cx) {
             if let Some(track) = self.queue.update(cx, |queue, cx| queue.rewind(cx)) {
@@ -3656,6 +3770,9 @@ impl Playback {
         if self.steer_playing(false, cx) {
             return;
         }
+        let waiting = self.awaiting_network || self.awaiting_reconnect;
+        self.awaiting_network = false;
+        self.awaiting_reconnect = false;
         if !self.listen_mode().holds_place() {
             return self.stop_live(cx);
         }
@@ -3665,6 +3782,9 @@ impl Playback {
         if let Some(engine) = self.active_engine() {
             engine.pause();
             cx.notify();
+        }
+        if waiting {
+            self.hold(self.position, cx);
         }
     }
 
@@ -3735,6 +3855,8 @@ impl Playback {
     /// it from there.
     fn hold(&mut self, at: Duration, cx: &mut Context<Self>) {
         self.mend = None;
+        self.awaiting_network = false;
+        self.network_wait = NetworkWait::default();
         self.intent = Intent::Pause;
         self.state = PlaybackState::Paused;
         self.position = at;
@@ -3765,13 +3887,24 @@ impl Playback {
         self.has_active_playback().then(|| self.wants_playing())
     }
 
-    /// Whether a play press with no track loaded starts the finished queue over instead of
-    /// doing nothing.
+    /// Whether a play press with no track loaded starts the finished queue over, or the song it
+    /// was left on, instead of doing nothing.
     pub fn can_restart_queue(&self, cx: &App) -> bool {
-        self.fetch.is_none()
+        let finished = self.fetch.is_none()
             && self.track.is_none()
             && self.queue.read(cx).current().is_none()
-            && self.queue.read(cx).has_previous()
+            && self.queue.read(cx).has_previous();
+        finished || self.left_on(cx).is_some()
+    }
+
+    fn left_on<'a>(&self, cx: &'a App) -> Option<&'a Track> {
+        let idle = self.track.is_none()
+            && self.fetch.is_none()
+            && self.topping.is_none()
+            && self.refused.is_none();
+        let song = self.queue.read(cx).current().filter(|_| idle)?;
+        self.engine_for(song.id.as_ref()?)?;
+        Some(song)
     }
 
     /// Starts `origin` once its tracks are loaded. Local files are left to the library table.
@@ -3830,6 +3963,11 @@ impl Playback {
         }
         if !self.listen_mode().holds_place() {
             return;
+        }
+        if self.awaits_network() {
+            self.position = position;
+            self.clock.reset(position, false);
+            return cx.notify();
         }
         if self.resume_at.is_some() {
             self.resume_at = Some(position);
@@ -3960,7 +4098,7 @@ impl Playback {
         let room = self.queue.read(cx).has_next()
             && self.sleep != Some(Sleep::EndOfTrack)
             && self.repeat_in_effect() != Repeat::One;
-        let online = !Network::lost(cx);
+        let online = !self.lost(cx);
         let plan = self.recovery.stalled(now, room, online);
         log::info!("playback: the song is stuck, next: {plan:?}");
         let song = self.track.as_ref().and_then(|track| track.id.as_ref());
@@ -3998,7 +4136,7 @@ impl Playback {
         let Some(track) = self.track.clone().filter(|_| self.waits_to_play()) else {
             return;
         };
-        if Network::lost(cx) {
+        if self.lost(cx) {
             return self.plan_recovery(at, cx);
         }
         match step {
@@ -4020,6 +4158,90 @@ impl Playback {
             })
             .ok();
         }));
+    }
+
+    fn wait_for_network(&mut self, cause: Unplayable, cx: &mut Context<Self>) -> bool {
+        let lost = self.lost(cx);
+        let unplugged = match cause {
+            Unplayable::Unreachable => true,
+            Unplayable::TimedOut => lost || self.network_wait.waited(),
+            Unplayable::Failed => lost,
+            Unplayable::Unverified => false,
+        };
+        let streams = !self.local_active() || lost && self.listen_mode().live();
+        if !unplugged || !streams || self.track.is_none() || self.switched_off(cx) {
+            return false;
+        }
+        let verdict = self
+            .network_wait
+            .failed(lost, cx.background_executor().now());
+        if verdict == Verdict::Blame {
+            return false;
+        }
+        let at = self.live_position();
+        log::warn!("playback: the song is out of reach at {at:?}, waiting for the network");
+        if let Some(network) = self.network.clone() {
+            network.update(cx, |network, cx| {
+                network.lose("a song could not be reached", cx)
+            });
+        }
+        if verdict == Verdict::Pause || self.intent == Intent::Pause {
+            self.hold(at, cx);
+            return true;
+        }
+        if verdict == (Verdict::Wait { first: true }) {
+            Unreachable::Offline.toast(cx);
+        }
+        self.await_network(at, cx);
+        true
+    }
+
+    fn await_network(&mut self, at: Duration, cx: &mut Context<Self>) {
+        self.awaiting_network = true;
+        self.state = PlaybackState::Loading;
+        self.position = at;
+        self.clock.reset(at, false);
+        self.resume_at = None;
+        self.resume_ready = false;
+        self.mend = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NETWORK_AGAIN).await;
+            this.update(cx, |this, cx| this.ask_again(cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    fn awaits_network(&self) -> bool {
+        self.awaiting_network && self.waits_to_play()
+    }
+
+    fn ask_again(&mut self, cx: &mut Context<Self>) {
+        let Some(track) = self.track.clone().filter(|_| self.awaits_network()) else {
+            return;
+        };
+        let at = self.position;
+        let restoring = !self.local_active()
+            && matches!(
+                self.session.read(cx).state(),
+                SessionState::Offline(_) | SessionState::Restoring
+            );
+        if restoring && !self.lost(cx) {
+            let now = cx.background_executor().now();
+            return match self.network_wait.failed(true, now) {
+                Verdict::Wait { .. } => self.await_network(at, cx),
+                Verdict::Pause | Verdict::Blame => self.hold(at, cx),
+            };
+        }
+        self.mend = None;
+        self.load_from(&track, at, Start::Retry, cx);
+    }
+
+    fn network_back(&mut self, cx: &mut Context<Self>) {
+        if self.awaits_network() {
+            return self.ask_again(cx);
+        }
+        if self.mend.is_some() && self.recovery.plugged_in() {
+            self.recover(Step::Again, self.position, cx);
+        }
     }
 
     fn pass_over(&mut self, cx: &mut Context<Self>) {
@@ -4867,6 +5089,7 @@ impl Playback {
             _ => false,
         } || self.awaiting_reconnect;
         self.awaiting_reconnect = false;
+        self.awaiting_network = false;
         let at = self.live_position();
         self.task = None;
         self.engine = None;
@@ -5118,6 +5341,12 @@ impl Playback {
                 self.failures = 0;
                 self.throttles = 0;
                 self.mend = None;
+                self.awaiting_network = false;
+                if std::mem::take(&mut self.network_wait).waited()
+                    && let Some(network) = self.network.clone()
+                {
+                    network.update(cx, |network, cx| network.confirmed(cx));
+                }
                 self.recovery.playing(cx.background_executor().now());
                 if self
                     .track
@@ -5140,6 +5369,7 @@ impl Playback {
                 self.state = PlaybackState::Paused;
                 self.paused_at = Some(SystemTime::now());
                 self.mend = None;
+                self.awaiting_network = false;
                 self.recovery.paused();
                 self.outage.paused();
                 self.position = at;
@@ -5245,6 +5475,7 @@ impl Playback {
                 self.state = PlaybackState::Loading;
                 log::warn!("playback: the provider went stale, waiting for a reconnect");
             }
+            BackendEvent::Unavailable { cause, .. } if self.wait_for_network(cause, cx) => {}
             BackendEvent::Unavailable { cause, .. } => {
                 let failed = self.track.take();
                 if let Some(id) = failed.as_ref().and_then(|track| track.id.as_ref()) {
@@ -5270,7 +5501,9 @@ impl Playback {
                     true => {
                         log::warn!("playback: {FAILURE_LIMIT} tracks failed in a row, stopping");
                         let stopped = match cause {
-                            Unplayable::TimedOut => Some("toast-playback-timed-out"),
+                            Unplayable::TimedOut | Unplayable::Unreachable => {
+                                Some("toast-playback-timed-out")
+                            }
                             Unplayable::Unverified => Some("toast-playback-unverified"),
                             Unplayable::Failed if self.module_suspect(cx) => None,
                             Unplayable::Failed => Some("toast-playback-stopped"),
@@ -5289,7 +5522,9 @@ impl Playback {
                     false => Toasts::linked(
                         Outcome::Failed,
                         match cause {
-                            Unplayable::TimedOut => "toast-track-timed-out",
+                            Unplayable::TimedOut | Unplayable::Unreachable => {
+                                "toast-track-timed-out"
+                            }
                             Unplayable::Unverified => "toast-track-unverified",
                             Unplayable::Failed => "toast-track-unplayable",
                         },
@@ -5382,6 +5617,8 @@ impl Playback {
             self.seek_target = None;
             self.resume_ready = false;
             self.awaiting_reconnect = false;
+            self.awaiting_network = false;
+            self.network_wait = NetworkWait::default();
             self.stored = Duration::ZERO;
             self.sleep = None;
             self.sleep_task = None;
@@ -5475,6 +5712,31 @@ impl Playback {
         }
     }
 
+    fn turn_down(
+        &mut self,
+        track: &Track,
+        at: Duration,
+        reason: Unreachable,
+        start: Start,
+        cx: &mut Context<Self>,
+    ) {
+        Self::unreachable(reason, start, cx);
+        let own = self
+            .track
+            .as_ref()
+            .is_none_or(|loaded| loaded.id == track.id);
+        if !own || self.state == PlaybackState::Playing {
+            return;
+        }
+        self.track = Some(track.clone());
+        if self.switched_off(cx) || self.active_engine().is_none() {
+            return self.hold(at, cx);
+        }
+        self.intent = Intent::Play;
+        self.network_wait = NetworkWait::begun(cx.background_executor().now());
+        self.await_network(at, cx);
+    }
+
     /// Why `track` cannot play here while the network is gone, or `None` when it can. A local
     /// file and a download the provider opens offline always play.
     pub fn unreachable_reason(&self, track: &Track, cx: &App) -> Option<Unreachable> {
@@ -5482,7 +5744,7 @@ impl Playback {
     }
 
     fn reason(&self, id: &TrackId, cx: &App) -> Option<Unreachable> {
-        if id.is_local() || !Network::lost(cx) {
+        if id.is_local() || !self.lost(cx) {
             return None;
         }
         // a station streams like any song, but nothing of it is ever downloaded
@@ -5496,7 +5758,7 @@ impl Playback {
                     let provider = self.session.read(cx).provider_name();
                     Unreachable::Download(provider.unwrap_or("this provider").to_owned().into())
                 }
-                false if Network::offline(cx) => Unreachable::OfflineMode,
+                false if self.switched_off(cx) => Unreachable::OfflineMode,
                 false => Unreachable::Offline,
             },
         )
@@ -5571,7 +5833,7 @@ impl Playback {
     }
 
     fn note_failure(&mut self, id: &TrackId, cx: &App) {
-        if !Network::lost(cx) && self.is_spotify_song(id, cx) {
+        if !self.lost(cx) && self.is_spotify_song(id, cx) {
             self.outage.failed(id, cx.background_executor().now());
         }
     }
@@ -5585,7 +5847,7 @@ impl Playback {
         else {
             return;
         };
-        if !Network::lost(cx) && self.is_spotify_song(&id, cx) {
+        if !self.lost(cx) && self.is_spotify_song(&id, cx) {
             self.outage
                 .ended(&id, heard, length, cx.background_executor().now());
         }
@@ -6154,6 +6416,37 @@ pub(crate) mod tests {
     }
 
     impl Deck<'_> {
+        fn network(&mut self) -> Entity<Network> {
+            let (session, settings) = self.owners();
+            let io = self.cx.update(|cx| Io::global(cx));
+            let network = self.cx.new(|cx| Network::new(session, settings, io, cx));
+            self.act(|playback, cx| playback.follow_network(&network, cx));
+            network
+        }
+
+        fn goes_offline(&mut self, network: &Entity<Network>) {
+            network.update(self.cx, |network, cx| network.lose("timed out", cx));
+            self.cx.run_until_parked();
+        }
+
+        fn comes_back(&mut self, network: &Entity<Network>) {
+            network.update(self.cx, |network, cx| network.found(cx));
+            self.wait(Duration::ZERO);
+        }
+
+        fn is_out_of_reach(&mut self) {
+            self.hear(|id| BackendEvent::Unavailable {
+                id,
+                cause: Unplayable::Unreachable,
+            });
+        }
+
+        fn current(&mut self) -> Option<TrackId> {
+            let queue = self.queue();
+            self.cx
+                .read_entity(&queue, |queue, _| queue.current()?.id.clone())
+        }
+
         fn reports_spotify(&mut self) -> bool {
             self.cx
                 .read_entity(&self.playback, |playback, cx| playback.spotify_trouble(cx))
@@ -6468,6 +6761,245 @@ pub(crate) mod tests {
         deck.wait(Duration::from_secs(120));
         assert!(deck.calls().is_empty());
         assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn a_song_out_of_reach_goes_on_once_the_network_is_back(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.plays(0);
+        deck.reaches(40);
+        deck.calls();
+        deck.is_out_of_reach();
+        assert_eq!(deck.state(), (PlaybackState::Loading, 40));
+        assert!(deck.calls().is_empty());
+        deck.comes_back(&network);
+        assert_eq!(deck.calls(), ["load a 40"]);
+        deck.plays(40);
+        assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn a_wait_for_the_network_asks_by_itself_and_ends_in_a_pause(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let _network = deck.network();
+        deck.calls();
+        let mut loads = 0;
+        while deck.state().0 == PlaybackState::Loading {
+            deck.is_out_of_reach();
+            deck.wait(Duration::from_secs(60));
+            loads += deck.calls().len();
+            assert!(loads < 40, "the wait never ends");
+        }
+        assert_eq!(loads, 30);
+        assert_eq!(deck.state(), (PlaybackState::Paused, 0));
+        assert_eq!(deck.current(), Some(TrackId::from("a")));
+    }
+
+    #[gpui::test]
+    fn a_pause_during_the_wait_for_the_network_holds(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.plays(0);
+        deck.reaches(40);
+        deck.is_out_of_reach();
+        deck.calls();
+        deck.act(|playback, cx| playback.pause(cx));
+        assert_eq!(deck.calls(), ["pause"]);
+        assert_eq!(deck.state(), (PlaybackState::Paused, 40));
+        deck.comes_back(&network);
+        deck.wait(Duration::from_secs(120));
+        assert!(deck.calls().is_empty());
+        deck.act(|playback, cx| playback.resume(cx));
+        deck.wait(Duration::ZERO);
+        assert_eq!(deck.calls(), ["load a 40"]);
+    }
+
+    #[gpui::test]
+    fn the_next_song_is_tried_while_the_app_reads_as_offline(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.plays(0);
+        deck.goes_offline(&network);
+        deck.calls();
+        deck.hear(|id| BackendEvent::Ended { id });
+        deck.wait(Duration::ZERO);
+        assert_eq!(deck.calls(), ["load b 0"]);
+        deck.is_out_of_reach();
+        assert_eq!(deck.state(), (PlaybackState::Loading, 0));
+        deck.comes_back(&network);
+        assert_eq!(deck.calls(), ["load b 0"]);
+    }
+
+    #[gpui::test]
+    fn a_song_that_fails_with_the_network_there_is_left(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        for _ in 0..3 {
+            deck.is_out_of_reach();
+            assert_eq!(deck.current(), Some(TrackId::from("a")));
+            deck.comes_back(&network);
+        }
+        deck.is_out_of_reach();
+        assert_eq!(deck.current(), Some(TrackId::from("b")));
+    }
+
+    #[gpui::test]
+    fn a_station_waits_only_for_a_network_known_to_be_gone(cx: &mut TestAppContext) {
+        for (gone, state) in [(true, PlaybackState::Loading), (false, PlaybackState::Idle)] {
+            let mut deck = Deck::new(false, &["a"], cx);
+            let network = deck.network();
+            let station = TrackId::Station("radio".into());
+            deck.shows(station.clone(), PlaybackState::Loading);
+            if gone {
+                deck.goes_offline(&network);
+            }
+            deck.act(|playback, cx| {
+                let failed = BackendEvent::Unavailable {
+                    id: Some(station),
+                    cause: Unplayable::Unreachable,
+                };
+                playback.on_backend_event(failed, true, cx);
+            });
+            assert_eq!(deck.state().0, state);
+        }
+    }
+
+    #[gpui::test]
+    fn play_pressed_while_offline_is_kept_for_later(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.goes_offline(&network);
+        deck.act(|playback, cx| playback.hold(Duration::from_secs(30), cx));
+        deck.calls();
+        deck.act(|playback, cx| playback.resume(cx));
+        assert_eq!(deck.state(), (PlaybackState::Loading, 30));
+        assert!(deck.calls().is_empty());
+        deck.comes_back(&network);
+        assert_eq!(deck.calls(), ["load a 30"]);
+    }
+
+    #[gpui::test]
+    fn a_skip_while_offline_leaves_the_queue_and_the_sound_alone(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.plays(0);
+        deck.goes_offline(&network);
+        deck.calls();
+        deck.act(|playback, cx| playback.next(cx));
+        deck.wait(Duration::from_secs(1));
+        assert!(deck.calls().is_empty());
+        assert_eq!(deck.current(), Some(TrackId::from("a")));
+        assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn offline_mode_passes_over_songs_that_are_not_here(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["x"], cx);
+        let here = TrackId::Local(PathBuf::from("c.flac"));
+        let tracks = [TrackId::from("a"), TrackId::from("b"), here.clone()]
+            .map(|id| Track {
+                id: Some(id),
+                playable: true,
+                ..Track::default()
+            })
+            .to_vec();
+        deck.act(|playback, cx| playback.start(tracks, 0, None, cx));
+        deck.plays(0);
+        let (_, settings) = deck.owners();
+        settings.update(deck.cx, |settings, cx| settings.set_offline_mode(true, cx));
+        let _network = deck.network();
+        deck.hear(|id| BackendEvent::Ended { id });
+        assert_eq!(deck.current(), Some(here));
+    }
+
+    #[gpui::test]
+    fn a_stuck_song_is_asked_for_as_soon_as_the_network_is_back(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        let network = deck.network();
+        deck.plays(0);
+        deck.goes_offline(&network);
+        deck.stalls(9);
+        deck.calls();
+        deck.wait(Duration::from_secs(8));
+        assert!(deck.calls().is_empty());
+        deck.comes_back(&network);
+        assert_eq!(deck.calls(), ["load a 9"]);
+    }
+
+    #[gpui::test]
+    fn play_starts_the_song_a_repeating_queue_was_left_on(cx: &mut TestAppContext) {
+        for repeat in [Repeat::One, Repeat::All] {
+            let mut deck = Deck::new(false, &["a"], cx);
+            deck.act(|playback, cx| {
+                playback.set_repeat(repeat, cx);
+                playback.set_sleep(Some(Sleep::EndOfTrack), cx);
+            });
+            deck.plays(0);
+            deck.hear(|id| BackendEvent::Ended { id });
+            deck.calls();
+            deck.act(|playback, cx| {
+                assert!(playback.track().is_none());
+                assert!(playback.can_restart_queue(cx));
+                playback.toggle_play(cx);
+            });
+            deck.wait(Duration::ZERO);
+            assert_eq!(deck.calls(), ["load a 0"]);
+        }
+    }
+
+    #[gpui::test]
+    fn a_pause_during_a_reconnect_holds(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let (session, _) = deck.owners();
+        deck.act(|playback, cx| {
+            playback.state = PlaybackState::Loading;
+            playback.awaiting_reconnect = true;
+            playback.pause(cx);
+        });
+        assert_eq!(deck.state().0, PlaybackState::Paused);
+        deck.calls();
+        session.update(deck.cx, |_, cx| cx.emit(SessionEvent::Reconnected));
+        deck.wait(Duration::ZERO);
+        assert_eq!(deck.calls(), ["start", "hold a 0"]);
+
+        deck.shows(TrackId::Station("radio".into()), PlaybackState::Loading);
+        deck.act(|playback, cx| {
+            playback.awaiting_reconnect = true;
+            playback.pause(cx);
+            assert!(!playback.awaiting_reconnect);
+        });
+    }
+
+    #[gpui::test]
+    fn a_pressed_collection_outlives_the_song_that_ends(cx: &mut TestAppContext) {
+        for songs in [&SONGS[..], &["a"]] {
+            let mut deck = Deck::new(false, songs, cx);
+            let pressed = Origin::album(ItemId::provider("pressed"));
+            deck.plays(0);
+            deck.act(|playback, _| {
+                playback.sought = Some((pressed.clone(), false));
+                playback.fetch = Some(Task::ready(()));
+            });
+            deck.hear(|id| BackendEvent::Ended { id });
+            deck.act(|playback, _| assert_eq!(playback.sought_origin(), Some(&pressed)));
+        }
+    }
+
+    #[gpui::test]
+    fn next_keeps_a_radio_that_is_still_loading(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["seed"], cx);
+        let radio = Rc::new(TunedIn {
+            id: TrackId::from("seed"),
+            title: String::new(),
+            origin: Origin::radio(&TrackId::from("seed")),
+        });
+        deck.act(|playback, cx| {
+            playback.tuned_in = Rc::downgrade(&radio);
+            playback.fetch = Some(Task::ready(()));
+            playback.next(cx);
+            assert!(playback.fetch.is_some());
+        });
     }
 
     #[gpui::test]
