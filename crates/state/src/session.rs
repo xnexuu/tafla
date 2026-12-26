@@ -166,6 +166,7 @@ pub struct Session {
     /// The providers a restore has already given up on, so falling back never comes round to
     /// one of them again. A sign-in that lands empties it.
     passed: Vec<usize>,
+    falling_back: bool,
     error: Option<(usize, Failure)>,
     settings: Entity<AppSettings>,
     client: Option<Arc<dyn MusicApi>>,
@@ -260,6 +261,7 @@ impl Session {
             awaiting: None,
             resume: None,
             passed: Vec::new(),
+            falling_back: false,
             error: None,
             settings,
             client: None,
@@ -932,6 +934,14 @@ impl Session {
         )
     }
 
+    pub fn first_sign_in(&self) -> bool {
+        matches!(self.state, SessionState::Authorizing(_))
+            && !self.falling_back
+            && !self.local_only
+            && self.resume.is_none()
+            && self.client.is_none()
+    }
+
     /// Tears the live session down and opens the stored sign-in again, after a change to what
     /// the stored account reads — the Subsonic library it is scoped to. The library, search,
     /// genres and home all reload on the sign-in that follows, and nothing the old client
@@ -1165,6 +1175,7 @@ impl Session {
             // A sign-in only starts from a settled state, and nothing renders in between.
             self.state = SessionState::SignedOut;
             self.start_sign_in(slug, SignIn::Anonymous, SecretInput::Browser, cx);
+            self.falling_back = true;
         }
     }
 
@@ -1204,6 +1215,7 @@ impl Session {
             _ => None,
         };
         self.error = None;
+        self.falling_back = false;
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
         cx.notify();
@@ -2044,10 +2056,126 @@ fn overlaps(a: &Path, b: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::anyhow;
-    use music::{SignInFailure, SignInProblem};
+    use std::sync::Arc;
 
-    use super::{Failure, held_up};
+    use anyhow::anyhow;
+    use gpui::{AppContext as _, Entity, TestAppContext};
+    use music::{
+        InputSource, MusicProvider, PromptSink, ProviderSession, SignIn, SignInFailure,
+        SignInProblem,
+    };
+
+    use super::{Failure, Session, SessionState, held_up};
+    use crate::{AppSettings, Io};
+
+    struct Service {
+        slug: &'static str,
+        stored: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Service {
+        fn name(&self) -> &'static str {
+            self.slug
+        }
+
+        fn slug(&self) -> &'static str {
+            self.slug
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            vec![SignIn::Default, SignIn::Anonymous]
+        }
+
+        fn stored(&self) -> bool {
+            self.stored
+        }
+
+        async fn restore(&self) -> anyhow::Result<Option<ProviderSession>> {
+            Ok(None)
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> anyhow::Result<ProviderSession> {
+            std::future::pending().await
+        }
+
+        fn sign_out(&self) {}
+    }
+
+    struct Run {
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        _root: tempfile::TempDir,
+    }
+
+    fn run(stored: bool, cx: &mut TestAppContext) -> Run {
+        rustls::crypto::ring::default_provider()
+            .install_default()
+            .ok();
+        let root = tempfile::tempdir().unwrap();
+        let io = Io::new().unwrap();
+        cx.update(|cx| cx.set_global(io.clone()));
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let service =
+            |slug, stored| -> Arc<dyn MusicProvider> { Arc::new(Service { slug, stored }) };
+        let providers = vec![service("first", stored), service("second", false)];
+        let files = service("files", false);
+        let session = cx.new(|cx| Session::new(providers, files, settings.clone(), io, cx));
+        Run {
+            session,
+            settings,
+            _root: root,
+        }
+    }
+
+    #[gpui::test]
+    fn a_file_opened_with_no_account_brings_the_player_for_this_run_only(cx: &mut TestAppContext) {
+        let fresh = run(false, cx);
+        fresh
+            .session
+            .update(cx, |session, cx| session.play_files_signed_out(cx));
+        fresh.session.read_with(cx, |session, _| {
+            assert!(session.local_only());
+            assert!(matches!(session.state(), SessionState::SignedIn(_)));
+        });
+        fresh
+            .settings
+            .read_with(cx, |settings, _| assert_eq!(settings.provider(), None));
+
+        let kept = run(true, cx);
+        kept.session.update(cx, |session, cx| {
+            session.play_files_signed_out(cx);
+            assert!(!session.local_only());
+        });
+    }
+
+    #[gpui::test]
+    fn only_a_sign_in_with_nothing_behind_it_is_the_first(cx: &mut TestAppContext) {
+        let fresh = run(false, cx);
+        fresh.session.update(cx, |session, cx| {
+            assert!(!session.first_sign_in());
+            session.sign_in("first", SignIn::Default, cx);
+            assert!(session.first_sign_in());
+            session.cancel_sign_in(cx);
+            assert!(!session.first_sign_in());
+
+            session.use_local(cx);
+            session.sign_in("first", SignIn::Default, cx);
+            assert!(!session.first_sign_in());
+        });
+
+        let lost = run(true, cx);
+        lost.session.update(cx, |session, cx| {
+            session.fall_back(0, None, cx);
+            assert!(session.is_pending());
+            assert!(!session.first_sign_in());
+        });
+    }
 
     #[test]
     fn a_service_that_is_down_keeps_the_account_and_is_tried_again() {

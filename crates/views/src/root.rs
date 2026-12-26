@@ -1485,7 +1485,9 @@ impl Render for Root {
         let show_sign_in = match self.session.read(cx).state() {
             SessionState::SignedOut | SessionState::Failed(_) => true,
             SessionState::Restoring | SessionState::SignedIn(_) | SessionState::Offline(_) => false,
-            SessionState::Authorizing(_) => self.signing_in,
+            SessionState::Authorizing(_) => {
+                self.signing_in || self.session.read(cx).first_sign_in()
+            }
         };
         self.signing_in = show_sign_in;
         self.follow_focus_fallback(cx);
