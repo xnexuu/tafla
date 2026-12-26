@@ -7,12 +7,13 @@ use i18n::t;
 use music::{Track, TrackId};
 use router::{Destination, navigate};
 use state::{Hit, Kind, Origin, Peek, Playback, Sonora, Spot};
-use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable, Text, Theme, clock, tabular};
+use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable, Text, clock, tabular};
 
 use crate::shared::ahead::{CardAhead as _, rest};
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::beside;
 use crate::shared::cards;
+use crate::shared::kept;
 use crate::shared::pins::drag_of_hit;
 use crate::shared::shelved::routed;
 use crate::shared::station_menu::tune_all;
@@ -28,11 +29,13 @@ pub(crate) trait HitCard {
     fn card(&self, place: usize, compact: bool, current: bool, cx: &App) -> Card;
 
     /// The line under the hit's name as plain text.
-    fn meta(&self, compact: bool) -> SharedString;
+    fn meta(&self, compact: bool, cx: &App) -> SharedString;
 
     /// Whether the hit carries the local file badge. A local hit does unless the session plays
     /// local files alone, when every hit is local and the badge would tell nothing apart.
     fn marks_local(&self, cx: &App) -> bool;
+
+    fn kept_here(&self, cx: &App) -> bool;
 }
 
 /// What choosing a search hit does.
@@ -72,7 +75,7 @@ impl HitCard for Hit {
     fn card(&self, place: usize, compact: bool, current: bool, cx: &App) -> Card {
         let theme = cx.theme();
         let local = self.marks_local(cx);
-        let meta = subtitle(self, place, compact, theme);
+        let meta = subtitle(self, place, compact, cx);
         let card = match self {
             Hit::Song(track) => Card::new(("song", place), track.name.clone())
                 .cover(track.cover.as_deref().map(str::to_owned))
@@ -124,7 +127,7 @@ impl HitCard for Hit {
             .when_some(self.peek(), |card, peek| card.reads_ahead(peek))
     }
 
-    fn meta(&self, compact: bool) -> SharedString {
+    fn meta(&self, compact: bool, cx: &App) -> SharedString {
         match self {
             Hit::Song(track) => SharedString::from(track.artists.clone()),
             Hit::Album(album) => SharedString::from(album.artists.clone()),
@@ -135,6 +138,7 @@ impl HitCard for Hit {
                     count => t!("search-saved", count = count),
                 },
             },
+            Hit::Playlist(_) if self.kept_here(cx) => t!("kind-tafla-playlist"),
             Hit::Playlist(list) => match list.owner.is_empty() {
                 true => Kind::Playlist.noun(),
                 false => SharedString::from(list.owner.clone()),
@@ -159,7 +163,11 @@ impl HitCard for Hit {
     }
 
     fn marks_local(&self, cx: &App) -> bool {
-        !Sonora::global(cx).session.read(cx).local_only() && self.is_local()
+        !Sonora::global(cx).session.read(cx).local_only() && self.is_local() && !self.kept_here(cx)
+    }
+
+    fn kept_here(&self, cx: &App) -> bool {
+        matches!(self, Hit::Playlist(_)) && self.is_local() && kept::mixing(cx)
     }
 }
 
@@ -275,7 +283,8 @@ impl KindName for Kind {
 }
 
 /// The line under a hit's name, where every artist, owner and album links to its page.
-fn subtitle(hit: &Hit, place: usize, compact: bool, theme: &Theme) -> AnyElement {
+fn subtitle(hit: &Hit, place: usize, compact: bool, cx: &App) -> AnyElement {
+    let theme = cx.theme();
     if let (Hit::Album(album), false) = (hit, compact) {
         return cards::released(
             format!("album-artist-{place}"),
@@ -309,7 +318,7 @@ fn subtitle(hit: &Hit, place: usize, compact: bool, theme: &Theme) -> AnyElement
             list.owner.clone().into(),
         ),
         Hit::Artist(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
-            return ui::ClippedText::new("meta", hit.meta(compact)).into_any_element();
+            return ui::ClippedText::new("meta", hit.meta(compact, cx)).into_any_element();
         }
     };
 

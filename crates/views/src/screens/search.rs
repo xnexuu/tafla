@@ -1084,7 +1084,7 @@ impl SearchView {
                 InlineLinks::artists(
                     "best-artist-link",
                     artists,
-                    hit.meta(false),
+                    hit.meta(false, cx),
                     theme.muted_foreground,
                 )
                 .text_size(theme.text(Text::Small))
