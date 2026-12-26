@@ -51,6 +51,7 @@ const HURRY: Duration = Duration::from_secs(5);
 const HURRY_SETTLE: Duration = Duration::from_secs(2);
 const BUFFERING_PATIENCE: Duration = Duration::from_secs(30);
 const ASK_GAP: Duration = Duration::from_secs(1);
+const YIELD_GRACE: Duration = Duration::from_secs(5);
 const AUTOMIX_OVERLAP: Duration = Duration::from_secs(45);
 
 const TRACK_PREFIX: &str = "spotify:track:";
@@ -941,6 +942,17 @@ impl Desk {
         if (self.drift.take().is_some() || sounds) && self.ready {
             self.command(Sent::Other, json!({"command": "pause"}));
         }
+    }
+
+    fn interrupt(&mut self) {
+        let Some(at) = self.yielded.filter(|_| self.sounds()) else {
+            return;
+        };
+        if self.since(at) < YIELD_GRACE {
+            return self.command(Sent::Other, json!({"command": "pause"}));
+        }
+        self.yielded = None;
+        self.emit(PlaybackEvent::Commanded(Command::Pause));
     }
 
     fn sounds(&self) -> bool {
@@ -2006,6 +2018,7 @@ impl Desk {
     fn hand(&mut self, heard: Heard) {
         let Some(track) = heard.uri.strip_prefix(TRACK_PREFIX) else {
             // an episode or an ad has no place in Sonora's queue
+            self.interrupt();
             return self.ended();
         };
         log::debug!("soloist: another app started {}", heard.uri);
@@ -3819,6 +3832,50 @@ mod tests {
             desk.outbox.clear();
             desk.order(Order::GiveWay);
             assert_eq!(desk.outbox.len(), pauses);
+        }
+    }
+
+    #[test]
+    fn an_episode_picked_elsewhere_never_sounds_over_another_services_song() {
+        let episode = |desk: &mut Desk| {
+            desk.message(
+                &json!({
+                    "type": "track_changed",
+                    "is_active": true,
+                    "item": {"uri": "spotify:episode:talk"}
+                })
+                .to_string(),
+            );
+            desk.message(r#"{"type":"playback_changed","status":"playing"}"#);
+        };
+        for (gives_way, waits, asked, paused) in [
+            (true, YIELD_GRACE, 1, 0),
+            (true, Duration::from_secs(1), 0, 1),
+            (false, YIELD_GRACE, 0, 0),
+        ] {
+            let (mut desk, mut received) = playing("current", &[], 30_000);
+            let now = Instant::now();
+            desk.pretend = Some(now);
+            desk.order(match gives_way {
+                true => Order::GiveWay,
+                false => Order::Pause,
+            });
+            desk.message(r#"{"type":"playback_changed","status":"paused"}"#);
+            desk.outbox.clear();
+            while received.try_recv().is_ok() {}
+            desk.pretend = Some(now + waits);
+            episode(&mut desk);
+            let commands = std::iter::from_fn(|| received.try_recv().ok())
+                .filter(|event| matches!(event, PlaybackEvent::Commanded(Command::Pause)))
+                .count();
+            let case = format!("{gives_way} {waits:?}");
+            assert_eq!(commands, asked, "{case}");
+            let pauses = desk
+                .outbox
+                .iter()
+                .filter(|command| command["command"] == "pause")
+                .count();
+            assert_eq!(pauses, paused, "{case}");
         }
     }
 

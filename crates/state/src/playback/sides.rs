@@ -1627,6 +1627,7 @@ pub(crate) mod tests {
         }
         assert!(!heeds(&mut rig, edit(), Service::Main));
         assert!(heeds(&mut rig, Command::Repeat(Repeat::All), Service::Main));
+        assert!(heeds(&mut rig, Command::Pause, Service::Main));
         assert!(rig.deck.calls().is_empty());
         assert_eq!(rig.shows().1, PlaybackState::Playing);
 
