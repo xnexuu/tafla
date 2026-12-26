@@ -516,10 +516,12 @@ impl ToastStack {
             .when_some(toast.name.clone(), Toast::strong)
             .when(toast.single_line, Toast::single_line)
             .when_some(
-                toast
-                    .detail
-                    .clone()
-                    .or_else(|| toast.note.as_ref().map(|key| i18n::lookup(key, None))),
+                toast.detail.clone().or_else(|| {
+                    toast
+                        .note
+                        .as_ref()
+                        .map(|key| i18n::lookup(key, Some(&args)))
+                }),
                 Toast::detail,
             )
             .when_some(toast.action.as_ref(), |card, action| {

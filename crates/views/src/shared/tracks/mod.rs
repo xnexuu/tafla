@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use ui::{ActiveTheme as _, Filter, FilterChange, FlagAxis, RangeAxis, Unit};
 
+use crate::shared::beside::HeartTip;
 use crate::shared::cells::{
     AdderCell, ArtistsCell, ArtistsUnder, ArtworkCell, IndexCell, LinkCell, LocalBadge, TextCell,
     TitleCell,
@@ -901,13 +902,17 @@ impl TrackSource {
         let library = self.is_liked.as_ref()?;
         let id = track.id.clone()?;
         // on a saved shelf every listed track is a favorite, so the heart would say nothing
-        let shelf = Shelf::of_track(&id)?;
-        if self.shelved && !self.catalog(shelf, cx) {
+        let state = library.read(cx);
+        let shown = match Shelf::of_track(&id) {
+            Some(shelf) => !self.shelved || self.catalog(shelf, cx),
+            None => state.takes_heart(&id, cx),
+        };
+        if !shown {
             return None;
         }
         let theme = *cx.theme();
-        let state = library.read(cx);
         let saved = state.saved(&id);
+        let tip = HeartTip::of(Some(&id), saved, cx);
         let pending = state.pending(&id);
         let library = library.clone();
         let source = self.provider.clone();
@@ -925,10 +930,8 @@ impl TrackSource {
                     true => "icons/heart-filled.svg",
                     false => "icons/heart.svg",
                 })
-                .tooltip(match saved {
-                    true => "menu-remove-from-library",
-                    false => "menu-add-to-library",
-                })
+                .tooltip(tip.key)
+                .when_some(tip.service, Button::tooltip_name)
                 .tint(match saved {
                     true => theme.primary,
                     false => theme.muted_foreground.opacity(SETTLED),

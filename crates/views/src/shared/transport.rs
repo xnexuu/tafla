@@ -7,7 +7,7 @@ use ui::{ActiveTheme as _, Button, IconSwap, Side};
 
 use crate::chrome::NextPeek;
 use crate::shared::ambient;
-use crate::shared::beside::ServiceMark;
+use crate::shared::beside::{HeartTip, ServiceMark, savable};
 
 pub(crate) const PLAY_SIDE: f32 = 1.25;
 const PLAY_GLYPH: f32 = 0.65;
@@ -25,6 +25,7 @@ pub(crate) struct LikeButton {
     playback: Entity<Playback>,
     frosted: bool,
     service: Option<ServiceMark>,
+    tip: HeartTip,
 }
 
 /// The shuffle, previous, play, next and repeat buttons of a player. `big` is only true in
@@ -42,13 +43,25 @@ impl LikeButton {
     pub(crate) fn new(track: Option<&music::Track>, playback: &Entity<Playback>, cx: &App) -> Self {
         let id = track.and_then(|track| track.id.as_ref());
         let library = Sonora::global(cx).library.read(cx);
+        let saved = id.is_some_and(|id| library.saved(id));
         Self {
-            known: id.is_some(),
-            saved: id.is_some_and(|id| library.saved(id)),
+            known: match track.filter(|track| track.is_side()) {
+                Some(track) => savable(track, cx),
+                None => id.is_some(),
+            },
+            saved,
+            tip: HeartTip::of(id, saved, cx),
             station: ListenMode::of(track).live(),
             playback: playback.clone(),
             frosted: false,
             service: track.and_then(|track| ServiceMark::of(track, cx)),
+        }
+    }
+
+    pub(crate) fn places(track: Option<&music::Track>, cx: &App) -> usize {
+        match track.is_some_and(|track| track.is_side() && savable(track, cx)) {
+            true => 2,
+            false => 1,
         }
     }
 
@@ -61,9 +74,10 @@ impl LikeButton {
 
 impl RenderOnce for LikeButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        if let Some(service) = self.service {
-            return service.into_any_element();
-        }
+        let service = match (self.service, self.known) {
+            (Some(service), false) => return service.into_any_element(),
+            (service, _) => service,
+        };
         let theme = *cx.theme();
         let library = Sonora::global(cx).library.clone();
         let playback = self.playback;
@@ -71,7 +85,7 @@ impl RenderOnce for LikeButton {
         // a station's heart keeps its room so the controls beside it stay where they are
         let station = self.station;
 
-        Button::new("toggle-liked-track")
+        let heart = Button::new("toggle-liked-track")
             .ghost()
             .backgroundless()
             .small()
@@ -79,10 +93,8 @@ impl RenderOnce for LikeButton {
                 true => "icons/heart-filled.svg",
                 false => "icons/heart.svg",
             })
-            .tooltip_above(match saved {
-                true => "menu-remove-from-library",
-                false => "menu-add-to-library",
-            })
+            .tooltip_above(self.tip.key)
+            .when_some(self.tip.service, Button::tooltip_name)
             .tint(match saved {
                 true => theme.primary,
                 false => theme.muted_foreground,
@@ -97,8 +109,18 @@ impl RenderOnce for LikeButton {
                 if let Some(track) = playback.read(cx).shown_track(cx) {
                     library.update(cx, |library, cx| library.toggle(track, cx));
                 }
-            })
-            .into_any_element()
+            });
+        match service {
+            Some(service) => div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .child(heart)
+                .child(service)
+                .into_any_element(),
+            None => heart.into_any_element(),
+        }
     }
 }
 

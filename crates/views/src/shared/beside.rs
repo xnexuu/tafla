@@ -59,11 +59,54 @@ pub(crate) fn marked(card: Card, hit: &Hit, cx: &App) -> Card {
     }
 }
 
-pub(crate) fn savable(track: &Track) -> bool {
-    track
-        .id
-        .as_ref()
-        .is_some_and(|id| !id.is_station() && id.side().is_none())
+pub(crate) fn savable(track: &Track, cx: &App) -> bool {
+    let library = Sonora::global(cx).library.read(cx);
+    let id = track.id.as_ref();
+    id.is_some_and(|id| library.takes_heart(id, cx))
+}
+
+pub(crate) struct HeartTip {
+    pub(crate) key: &'static str,
+    pub(crate) service: Option<SharedString>,
+}
+
+impl HeartTip {
+    pub(crate) fn plain(saved: bool) -> Self {
+        Self {
+            key: match saved {
+                true => "menu-remove-from-library",
+                false => "menu-add-to-library",
+            },
+            service: None,
+        }
+    }
+
+    pub(crate) fn of(id: Option<&TrackId>, saved: bool, cx: &App) -> Self {
+        let session = Sonora::global(cx).session.read(cx);
+        let side = id.and_then(TrackId::side);
+        match side.and_then(|side| session.service_at(&side.slot)) {
+            Some(name) => Self {
+                key: match saved {
+                    true => "menu-side-unlike",
+                    false => "menu-side-like",
+                },
+                service: Some(name.into()),
+            },
+            None => Self::plain(saved),
+        }
+    }
+
+    pub(crate) fn shared<'a>(
+        ids: impl IntoIterator<Item = &'a TrackId>,
+        saved: bool,
+        cx: &App,
+    ) -> Self {
+        let mut ids = ids.into_iter();
+        let first = ids.next();
+        let slot = |id: &TrackId| id.side().map(|side| side.slot.clone());
+        let one = first.is_some_and(|first| ids.all(|id| slot(id) == slot(first)));
+        Self::of(first.filter(|_| one), saved, cx)
+    }
 }
 
 pub(crate) fn has_page(track: &Track) -> bool {
@@ -163,20 +206,17 @@ mod tests {
     const SIDE: &str = "side:soundcloud:1";
 
     #[test]
-    fn a_side_song_offers_no_heart_page_or_pin() {
-        for (id, saved, page, pins) in [
-            ("1", true, true, true),
-            ("local:/a.mp3", true, true, true),
-            (SIDE, false, false, false),
+    fn a_side_song_offers_no_page_or_pin() {
+        for (id, page, pins) in [
+            ("1", true, true),
+            ("local:/a.mp3", true, true),
+            (SIDE, false, false),
         ] {
             let track = track(id);
-            assert_eq!(savable(&track), saved, "{id}");
             assert_eq!(has_page(&track), page, "{id}");
             assert_eq!(track.pin().is_some(), pins, "{id}");
             assert_eq!(Item::Track(track).pin().is_some(), pins, "{id}");
         }
-        assert!(!savable(&track("station:http://radio")));
-        assert!(!savable(&Track::default()));
         assert!(!has_page(&Track::default()));
     }
 

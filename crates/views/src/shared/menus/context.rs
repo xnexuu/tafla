@@ -26,7 +26,7 @@ use ui::{
     PinKind, Scrollbar, SubmenuState,
 };
 
-use crate::shared::beside::tell_left_out;
+use crate::shared::beside::{HeartTip, tell_left_out};
 use crate::shared::blend::LOCAL_MARK;
 use crate::shared::confirm::Confirm;
 use crate::shared::copy_text;
@@ -619,7 +619,15 @@ impl ItemMenu {
                         reposts.update(cx, |reposts, cx| reposts.toggle(&id, cx));
                     })
             });
-        let tiles = track_tiles((&own, left_out), &ids, shelf, imported, pinnable, cx);
+        let tiles = track_tiles(
+            tracks,
+            (&own, left_out),
+            &ids,
+            shelf,
+            imported,
+            pinnable,
+            cx,
+        );
 
         sections(
             item_shell("track-context-menu", tiles)
@@ -784,6 +792,7 @@ struct Tile {
     icon: &'static str,
     /// The Fluent key of the tooltip, which is also the name a screen reader announces.
     tip: &'static str,
+    service: Option<SharedString>,
     active: bool,
     /// Draws a download ring instead of the icon.
     ring: Option<Ring>,
@@ -806,6 +815,7 @@ impl Tile {
             id,
             icon,
             tip,
+            service: None,
             active: false,
             ring: None,
             on_click: None,
@@ -852,6 +862,7 @@ impl RenderOnce for Tiles {
                     id,
                     icon,
                     tip,
+                    service,
                     active,
                     ring,
                     on_click,
@@ -862,6 +873,7 @@ impl RenderOnce for Tiles {
                     .min_w_0()
                     .rounded(tucked)
                     .tooltip_above(tip)
+                    .when_some(service, Button::tooltip_name)
                     .toggled(active)
                     .when(active, |button| {
                         button.fill(theme.secondary_active, theme.secondary_hover)
@@ -918,13 +930,7 @@ fn pin_tile(pin: Pin, cx: &App) -> Tile {
 
 /// The heart tile, filled and lit while `saved`.
 fn heart_tile(saved: bool) -> Tile {
-    heart_tile_tipped(
-        saved,
-        match saved {
-            true => "menu-remove-from-library",
-            false => "menu-add-to-library",
-        },
-    )
+    heart_tile_tipped(saved, HeartTip::plain(saved).key)
 }
 
 fn heart_tile_tipped(saved: bool, tip: &'static str) -> Tile {
@@ -942,6 +948,7 @@ fn heart_tile_tipped(saved: bool, tip: &'static str) -> Tile {
 /// The tiles of a track menu. Several tracks are favorited unless every one of them is already,
 /// in which case they are all taken out, and the library and download tiles work the same way.
 fn track_tiles(
+    all: &[Track],
     (tracks, left_out): (&[Track], usize),
     ids: &[TrackId],
     shelf: Shelf,
@@ -949,8 +956,10 @@ fn track_tiles(
     pin: Option<Pin>,
     cx: &App,
 ) -> Vec<Tile> {
+    let heart = track_heart(all, cx);
     if tracks.is_empty() {
-        return pin.map(|pin| pin_tile(pin, cx)).into_iter().collect();
+        let pin = pin.map(|pin| pin_tile(pin, cx));
+        return heart.into_iter().chain(pin).collect();
     }
     let sonora = Sonora::global(cx);
     let library = sonora.library.clone();
@@ -972,27 +981,6 @@ fn track_tiles(
     let every = |test: fn(&Library, &TrackId) -> bool| {
         !named.is_empty() && named.iter().all(|id| test(state, id))
     };
-
-    let favorable = actionable(Library::pending);
-    let saved = every(Library::saved);
-    let heart = heart_tile(saved).when(!favorable.is_empty(), |tile| {
-        let library = library.clone();
-        tile.on_click(move |_, cx| {
-            tell_left_out(left_out, cx);
-            library.update(cx, |library, cx| {
-                if saved {
-                    library.save_tracks(favorable.clone(), false, cx);
-                    return;
-                }
-                let tracks = favorable
-                    .iter()
-                    .filter(|track| !track.id.as_ref().is_some_and(|id| library.saved(id)))
-                    .cloned()
-                    .collect();
-                library.save_tracks(tracks, true, cx);
-            });
-        })
-    });
 
     let shelved = editable.then(|| {
         let held = actionable(Library::pending_track_library);
@@ -1022,12 +1010,57 @@ fn track_tiles(
         .then(|| track_download_tile((tracks, left_out), ids, cx))
         .flatten();
 
-    [heart]
+    heart
         .into_iter()
         .chain(shelved)
         .chain(download)
         .chain(pin.map(|pin| pin_tile(pin, cx)))
         .collect()
+}
+
+fn track_heart(tracks: &[Track], cx: &App) -> Option<Tile> {
+    let library = Sonora::global(cx).library.clone();
+    let state = library.read(cx);
+    let taken: Vec<Track> = tracks
+        .iter()
+        .filter(|track| {
+            let side = track.id.as_ref().filter(|_| track.is_side());
+            side.is_none_or(|id| state.takes_heart(id, cx))
+        })
+        .cloned()
+        .collect();
+    if taken.is_empty() {
+        return None;
+    }
+    let left_out = tracks.len() - taken.len();
+    let named = || taken.iter().filter_map(|track| track.id.as_ref());
+    let saved = named().next().is_some() && named().all(|id| state.saved(id));
+    let tip = HeartTip::shared(named(), saved, cx);
+    let favorable: Vec<Track> = taken
+        .iter()
+        .filter(|track| track.id.as_ref().is_some_and(|id| !state.pending(id)))
+        .cloned()
+        .collect();
+    let mut tile = heart_tile_tipped(saved, tip.key);
+    tile.service = tip.service;
+    Some(tile.when(!favorable.is_empty(), |tile| {
+        let library = library.clone();
+        tile.on_click(move |_, cx| {
+            tell_left_out(left_out, cx);
+            library.update(cx, |library, cx| {
+                if saved {
+                    library.save_tracks(favorable.clone(), false, cx);
+                    return;
+                }
+                let tracks = favorable
+                    .iter()
+                    .filter(|track| !track.id.as_ref().is_some_and(|id| library.saved(id)))
+                    .cloned()
+                    .collect();
+                library.save_tracks(tracks, true, cx);
+            });
+        })
+    }))
 }
 
 /// The download tile, drawn the way a detail page's download button is. It shows the plain
