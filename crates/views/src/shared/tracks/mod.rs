@@ -16,6 +16,7 @@ use crate::shared::cells::{
     TitleCell,
 };
 use crate::shared::confirm::{Confirm, Kind};
+use crate::shared::copies;
 use crate::shared::format;
 use crate::shared::kept::{self, PlaceMark};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
@@ -263,7 +264,7 @@ impl TrackTable for Entity<TableState<TrackSource>> {
 
 fn turned_away(table: &Entity<TableState<TrackSource>>, row: usize, cx: &mut App) -> bool {
     let track = table.read(cx).delegate().source().at(row, cx);
-    track.is_some_and(|track| kept::turned_away(&track, cx))
+    track.is_some_and(|track| kept::turned_away(&track, cx) || copies::turned_away(&track, cx))
 }
 
 /// The songs the filters keep in display order, and where among them the song on source row

@@ -7,12 +7,13 @@ use i18n::t;
 use music::{Track, TrackId};
 use router::{Destination, navigate};
 use state::{Hit, Kind, Origin, Peek, Playback, Sonora, Spot};
-use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable, Text, clock, tabular};
+use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable};
 
 use crate::shared::ahead::{CardAhead as _, rest};
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::beside;
 use crate::shared::cards;
+use crate::shared::copies;
 use crate::shared::kept;
 use crate::shared::pins::drag_of_hit;
 use crate::shared::shelved::routed;
@@ -82,15 +83,7 @@ impl HitCard for Hit {
                 .fallback("icons/music.svg")
                 .when(current, |card| card.tint(theme.primary))
                 .when(track.explicit, |card| card.explicit())
-                .trailing(
-                    div()
-                        .flex_none()
-                        .whitespace_nowrap()
-                        .text_size(theme.text(Text::Small))
-                        .text_color(theme.muted_foreground)
-                        .font_features(tabular())
-                        .child(clock(track.duration)),
-                ),
+                .trailing(copies::length(track, None, cx)),
             Hit::Artist(artist) => Card::new(("artist", place), artist.name.clone())
                 .cover(artist.cover.clone())
                 .fallback(ui::PinKind::Artist.icon())

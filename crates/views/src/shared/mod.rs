@@ -10,6 +10,7 @@ pub(crate) mod blend;
 pub(crate) mod cards;
 pub(crate) mod cells;
 pub(crate) mod confirm;
+pub(crate) mod copies;
 pub(crate) mod countdown;
 pub(crate) mod cover_turn;
 pub(crate) mod cover_viewer;

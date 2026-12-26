@@ -30,6 +30,7 @@ use crate::shared::ahead::CardAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::beside;
 use crate::shared::cards;
+use crate::shared::copies::{self, AlsoOn};
 use crate::shared::hits::{HitActions as _, HitCard as _, KindName as _};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
 use crate::shared::page::Page;
@@ -895,7 +896,7 @@ impl SearchView {
             Some(Offer::Link(_) | Offer::Beside(_)) => None,
             None => self.selected_hit(window, cx),
         };
-        let Some(hit) = hit else {
+        let Some(hit) = hit.map(|hit| self.started(&hit, cx)) else {
             return;
         };
         let tracks = hit.queues();
@@ -909,10 +910,23 @@ impl SearchView {
         self.close_panel(cx);
     }
 
+    fn started(&self, hit: &Hit, cx: &App) -> Hit {
+        let copy = self.search.read(cx).stand_in(hit);
+        copy.unwrap_or_else(|| hit.clone())
+    }
+
+    fn also_on(&self, hit: &Hit, cx: &App) -> Option<AlsoOn> {
+        let Hit::Song(track) = hit else {
+            return None;
+        };
+        AlsoOn::of(track, &self.search.read(cx).copies(track), cx)
+    }
+
     /// What choosing a hit does: a song or station pauses and resumes when it is the one
     /// loaded and starts otherwise, and anything else opens its page. Either way the hit moves
     /// to the top of the search history.
     fn open_hit(&mut self, hit: Hit, cx: &mut Context<Self>) {
+        let hit = self.started(&hit, cx);
         match hit {
             Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
                 hit.toggle(&self.playback, cx)
@@ -1026,6 +1040,10 @@ impl SearchView {
         let current = self.current(hit, cx);
 
         hit.card(place, compact, current, cx)
+            .when_some(
+                self.also_on(hit, cx).zip(length_of(hit)),
+                |card, (also, track)| card.trailing(copies::length(track, Some(also), cx)),
+            )
             .when(hit.opens(), |card| card.press(pressed(hit, me)))
             .when_some(self.transport(hit, me, cx), |card, (playing, play)| {
                 card.play(playing, play)
@@ -1045,7 +1063,8 @@ impl SearchView {
 
     /// Whether `hit` is the song or station loaded in the player now, playing or paused.
     fn current(&self, hit: &Hit, cx: &App) -> bool {
-        hit.holds(self.playback.read(cx), self.playback_status.0.as_ref())
+        self.started(hit, cx)
+            .holds(self.playback.read(cx), self.playback_status.0.as_ref())
     }
 
     /// The play button of a hit. Playing from it files the hit in the search history, as opening
@@ -1060,7 +1079,7 @@ impl SearchView {
             }
         };
         let me = me.clone();
-        let hit = hit.clone();
+        let hit = self.started(hit, cx);
         let play: Play = Box::new(move |_, window, cx| {
             me.update(cx, |this, cx| {
                 hit.toggle(&this.playback, cx);
@@ -1098,6 +1117,7 @@ impl SearchView {
                 card.fallback(ui::PinKind::Station.icon())
             })
             .eyebrow(kind.noun())
+            .when_some(self.also_on(hit, cx), Card::trailing)
             .size(Text::Title)
             .weight(FontWeight::BOLD)
             .bare_meta(
@@ -1538,7 +1558,7 @@ fn pressed(
 
     move |_, window, cx| {
         me.update(cx, |this, cx| {
-            hit.enter(&this.playback, cx);
+            this.started(&hit, cx).enter(&this.playback, cx);
             if matches!(
                 hit,
                 Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_)
@@ -1614,6 +1634,13 @@ fn artist_of(hit: &ArtistHit, cx: &App) -> SavedArtist {
         })
 }
 
+fn length_of(hit: &Hit) -> Option<&Track> {
+    match hit {
+        Hit::Song(track) => Some(track),
+        _ => None,
+    }
+}
+
 fn cover(hit: &Hit) -> Option<String> {
     match hit {
         Hit::Song(track) => track.cover.as_deref().map(str::to_owned),
@@ -1637,7 +1664,11 @@ impl SearchView {
     fn hit_menu(&self, cx: &Context<Self>) -> Option<Popup> {
         self.context_menu.as_ref().map(|(target, position)| {
             let menu = match target {
-                HitMenu::Song(track) => self.track_menu.for_track(track, cx),
+                HitMenu::Song(track) => {
+                    let copies = self.search.read(cx).copies(track);
+                    let copies = copies.into_iter().cloned().collect();
+                    self.track_menu.for_song(track, copies, cx)
+                }
                 HitMenu::Album(hit) => Item::Album(album_of(hit, cx)).menu(
                     &self.track_menu,
                     self.playback.clone(),

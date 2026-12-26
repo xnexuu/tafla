@@ -53,6 +53,8 @@ menu-make-playlist-private = Make private
 menu-play-artist = Play artist
 menu-play-album = Play album
 menu-play-playlist = Play playlist
+menu-play-from = Play from
+menu-find-copy = Find on another service
 menu-play-station = Play station
 
 # playlist editor

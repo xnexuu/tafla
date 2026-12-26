@@ -3,10 +3,11 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod copies;
 mod keeping;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Entity, Pixels, SharedString, Window, div, px};
+use gpui::{App, ClickEvent, ElementId, Entity, Pixels, SharedString, Window, div, px};
 use i18n::t;
 use music::features::{
     FolderEdits, PlaylistVisibility, PublicService, Radio, ServerShares, SmartPlaylists, Stations,
@@ -173,6 +174,8 @@ pub(crate) struct ItemMenu {
     folder_search: MenuSearch,
     recent: Rc<RefCell<Vec<String>>>,
     picked: Rc<RefCell<Option<keeping::Picked>>>,
+    copies_submenu: SubmenuState,
+    copies: Rc<[Track]>,
 }
 
 fn recent_playlists(cx: &App) -> Vec<String> {
@@ -187,6 +190,7 @@ fn remember_filled(playlist: &ItemId, cx: &mut App) {
 
 impl ItemMenu {
     pub fn new(playlist_scrollbar: Entity<Scrollbar>, cx: &mut App) -> Self {
+        copies::install(cx);
         Self {
             playlist_submenu: SubmenuState::default(),
             folder_submenu: SubmenuState::default(),
@@ -197,10 +201,18 @@ impl ItemMenu {
             folder_search: MenuSearch::new("menu-search-folders", cx),
             recent: Rc::new(RefCell::new(recent_playlists(cx))),
             picked: Rc::default(),
+            copies_submenu: SubmenuState::default(),
+            copies: Rc::default(),
         }
     }
 
     pub fn reset(&self, cx: &App) {
+        self.reset_own(cx);
+        copies::reset(cx);
+    }
+
+    fn reset_own(&self, cx: &App) {
+        self.copies_submenu.reset();
         self.playlist_submenu.reset();
         self.folder_submenu.reset();
         self.playlist_search.reset();
@@ -448,6 +460,7 @@ impl ItemMenu {
             .filter(|track| track.playable)
             .cloned()
             .collect();
+        let elsewhere = (!many).then(|| self.elsewhere(track, cx)).flatten();
         let next = queue_item(
             "play-next",
             t!("menu-play-next", count = count.max(1)),
@@ -639,7 +652,7 @@ impl ItemMenu {
                     .chain(library_action)
                     .chain(repost)
                     .collect(),
-                vec![next, queue, last],
+                elsewhere.into_iter().chain([next, queue, last]).collect(),
                 album.into_iter().chain(artist).chain(radio).collect(),
                 details
                     .into_iter()
@@ -703,7 +716,7 @@ fn playlist_item(
 /// A queue item for the playable tracks of a selection, on one placement path for one song and
 /// several. It is disabled when there are none, or when they would queue behind a station.
 fn queue_item(
-    id: &'static str,
+    id: impl Into<ElementId>,
     label: SharedString,
     icon: &'static str,
     queued: &[Track],

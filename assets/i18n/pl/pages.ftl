@@ -247,6 +247,11 @@ search-artists = Wykonawcy
 search-albums-playlists = Albumy i playlisty
 search-songs-stations = Utwory i stacje radiowe
 search-services = Serwisy w tych wynikach
+search-also-on = Jest też w: { $name }
+search-plays-from = Zagra z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}
 search-services-all = Wszystkie
 search-service-count = { $name } · { $count }
 search-service-asking = Trwa wyszukiwanie w { $name ->

@@ -65,6 +65,8 @@ menu-make-playlist-private = Ustaw jako prywatną
 menu-play-artist = Odtwórz wykonawcę
 menu-play-album = Odtwórz album
 menu-play-playlist = Odtwórz playlistę
+menu-play-from = Odtwórz z
+menu-find-copy = Znajdź w innym serwisie
 menu-play-station = Odtwórz stację
 
 # playlist editor
