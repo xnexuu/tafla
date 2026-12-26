@@ -9,6 +9,7 @@ mod catalog;
 mod challenge;
 mod comments;
 mod control;
+mod copies;
 mod cover;
 mod detail;
 mod devices;
@@ -92,6 +93,7 @@ pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
 pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};
 pub use control::Control;
+pub use copies::{Copies, described};
 pub use cover::Cover;
 pub use detail::{Collection, Detail, DetailEvent, Header, Reorder};
 pub use devices::Devices;
@@ -364,6 +366,7 @@ pub struct Sonora {
     pub control: Entity<Control>,
     /// The comments on the song playing, for the right sidebar's Comments panel.
     pub comments: Entity<Comments>,
+    pub copies: Entity<Copies>,
     pub cover: Entity<Cover>,
     pub devices: Entity<Devices>,
     pub downloads: Entity<Downloads>,
@@ -484,6 +487,8 @@ pub fn init(
         )
     });
     playback.update(cx, |playback, cx| playback.follow_network(&network, cx));
+    let copies = cx.new(|cx| Copies::new(session.clone(), &playback, cx));
+    playback.update(cx, |playback, _| playback.offer_copies(copies.clone()));
     library.update(cx, |library, cx| library.follow(&playback, cx));
     effects.update(cx, |effects, cx| effects.follow(&playback, cx));
     let outputs = cx.new(|cx| Outputs::new(settings.clone(), playback.clone(), cx));
@@ -707,6 +712,7 @@ pub fn init(
     );
 
     cx.set_global(Sonora {
+        copies,
         ahead,
         announcements,
         sponsorblock,

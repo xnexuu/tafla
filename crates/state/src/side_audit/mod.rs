@@ -27,9 +27,9 @@ use crate::sheets::Sheets;
 use crate::sponsorblock::SponsorBlock;
 use crate::statistics::{Look, Period};
 use crate::{
-    AiFilter, Comments, Control, Cover, Devices, DiscordBadge, DiscordName, Hit, Io, Links, Lyrics,
-    Network, Origin, Playback, Portraits, QueuePlacement, QueuePosition, RadioStations, Repeat,
-    Reposts, Scrobbling, Search, Shelf, SideSet, SideStatus, Statistics,
+    AiFilter, Comments, Control, Copies, Cover, Devices, DiscordBadge, DiscordName, Hit, Io, Links,
+    Lyrics, Network, Origin, Playback, Portraits, QueuePlacement, QueuePosition, RadioStations,
+    Repeat, Reposts, Scrobbling, Search, Shelf, SideSet, SideStatus, Statistics,
 };
 use drawer::{Drawer, Silent};
 use main_service::{MAIN, Main, MainLyrics, Service};
@@ -266,6 +266,18 @@ const ACTIONS: &[Action] = &[
     }),
     ("canvas.want", &["canvas"], |stage, song| {
         stage.act(|stage, cx| stage.canvas.update(cx, |it, cx| it.want(&id(&song), cx)))
+    }),
+    ("copies.look", &[], |stage, song| {
+        stage.act(|stage, cx| {
+            let gone = Track {
+                playable: false,
+                ..song.clone()
+            };
+            stage.copies.update(cx, |it, cx| it.look(&gone, cx))
+        });
+    }),
+    ("playback.play_here", &[], |stage, song| {
+        stage.playback(|it, cx| it.play_here(song.clone(), cx))
     }),
     ("playback.play", &[], |stage, song| {
         stage.playback(|it, cx| it.play(&song, cx))
@@ -592,6 +604,7 @@ const WATCHED: &[(&str, &str)] = &[
     ("listening", include_str!("../listening/mod.rs")),
     ("reposts", include_str!("../reposts.rs")),
     ("canvas", include_str!("../canvas.rs")),
+    ("copies", include_str!("../copies.rs")),
     ("playback", include_str!("../playback.rs")),
     ("playback", include_str!("../playback/sides.rs")),
     ("control", include_str!("../control.rs")),
@@ -747,6 +760,7 @@ struct Stage<'a> {
     discord: Entity<Discord>,
     reposts: Entity<Reposts>,
     canvas: Entity<TrackCanvas>,
+    copies: Entity<Copies>,
     playback: Entity<crate::Playback>,
     control: Entity<Control>,
     links: Entity<Links>,
@@ -917,6 +931,7 @@ impl<'a> Stage<'a> {
             )
         });
         let reposts = cx.new(|cx| Reposts::new(session.clone(), io.clone(), cx));
+        let copies = cx.new(|cx| Copies::new(session.clone(), &playback, cx));
         let canvas = cx.new(|cx| TrackCanvas::new(session.clone(), io.clone(), cx));
         let network = cx.new(|cx| Network::new(session.clone(), settings.clone(), io.clone(), cx));
         let comments = cx.new(|cx| {
@@ -966,6 +981,7 @@ impl<'a> Stage<'a> {
             discord,
             reposts,
             canvas,
+            copies,
             playback,
             control,
             links,
@@ -1631,6 +1647,11 @@ fn the_same_actions_are_heard_for_a_song_of_the_main_account(cx: &mut TestAppCon
         stage.idles();
         assert!(missed.is_empty(), "{name} was not heard as {missed:?}");
         let near = stage.told_the_other_side();
+        if *name == "copies.look" {
+            assert_eq!(near.len(), 1, "{near:#?}");
+            assert!(near[0].starts_with("plain_search: "), "{near:#?}");
+            continue;
+        }
         assert!(near.is_empty(), "{name} told a side {near:#?}");
     }
 }

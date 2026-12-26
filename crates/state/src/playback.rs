@@ -87,9 +87,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::devices::{collection_of, lined_up, recent_queue};
 use crate::{
-    AppSettings, Audition, Devices, Effects, Elsewhere, Equalizer, Io, Network, Outcome, QueueKind,
-    QueuePosition, Reconnected, Session, SessionEvent, SessionState, Shelf, Sonora, Sounded,
-    Target, Toast, Toasts,
+    AppSettings, Audition, Copies, Devices, Effects, Elsewhere, Equalizer, Io, Network, Outcome,
+    QueueKind, QueuePosition, Reconnected, Session, SessionEvent, SessionState, Shelf, Sonora,
+    Sounded, Target, Toast, Toasts,
 };
 
 /// How many dropped songs are read at once.
@@ -958,6 +958,7 @@ pub struct Playback {
     opening: bool,
     /// The device network, asked whether another device has playback to steer.
     devices: Option<WeakEntity<Devices>>,
+    copies: Option<Entity<Copies>>,
     /// Whether the call being carried out is this app's own doing, which never steers.
     local: bool,
     /// How many seeks the listener asked for, here or from another device, which a Sonora Session
@@ -1212,6 +1213,7 @@ impl Playback {
             pending_open: None,
             opening: false,
             devices: None,
+            copies: None,
             local: false,
             seeks: 0,
             starts: 0,
@@ -5869,6 +5871,11 @@ impl Playback {
                 if let Some(id) = failed.as_ref().and_then(|track| track.id.as_ref()) {
                     self.note_failure(id, cx);
                 }
+                if let Some(copies) = self.copies.as_ref().filter(|_| cause == Unplayable::Failed)
+                    && let Some(track) = &failed
+                {
+                    copies.update(cx, |copies, _| copies.refused(track));
+                }
                 self.fails += 1;
                 self.given_up = failed.as_ref().and_then(|track| track.id.clone());
                 let target = failed.as_ref().and_then(song_target);
@@ -5912,19 +5919,22 @@ impl Playback {
                             }
                         }
                     }
-                    false => Toasts::linked(
-                        Outcome::Failed,
-                        match cause {
+                    false => {
+                        let key = match cause {
                             Unplayable::TimedOut | Unplayable::Unreachable => {
                                 "toast-track-timed-out"
                             }
                             Unplayable::Unverified => "toast-track-unverified",
                             Unplayable::Failed => "toast-track-unplayable",
-                        },
-                        name,
-                        target,
-                        cx,
-                    ),
+                        };
+                        let toast = Toast::new(Outcome::Failed, key).name(name).target(target);
+                        let lost = failed.as_ref().filter(|_| cause == Unplayable::Failed);
+                        let toast = match lost {
+                            Some(track) => self.with_copies(toast, track, cx),
+                            None => toast,
+                        };
+                        Toasts::post(toast, cx);
+                    }
                 }
                 cx.emit(PlaybackEvent::EndedPlayback);
                 match (exhausted || self.intent == Intent::Pause, self.repeat) {
@@ -6046,13 +6056,41 @@ impl Playback {
     /// this region, and says so in a toast that links to its song page.
     fn unavailable(&mut self, track: &Track, cx: &mut Context<Self>) {
         self.failed(format!("{} is not available to stream", track.name), cx);
-        Toasts::linked(
-            Outcome::Failed,
-            "toast-track-unavailable",
-            track.name.clone(),
-            song_target(track),
-            cx,
-        );
+        self.tell_unavailable(track, cx);
+    }
+
+    pub fn tell_unavailable(&self, track: &Track, cx: &mut Context<Self>) {
+        let toast = Toast::new(Outcome::Failed, "toast-track-unavailable")
+            .name(track.name.clone())
+            .target(song_target(track));
+        Toasts::post(self.with_copies(toast, track, cx), cx);
+    }
+
+    pub(crate) fn offer_copies(&mut self, copies: Entity<Copies>) {
+        self.copies = Some(copies);
+    }
+
+    fn with_copies(&self, toast: Toast, track: &Track, cx: &App) -> Toast {
+        match &self.copies {
+            Some(copies) => Copies::offer(copies, toast, track, cx),
+            None => toast,
+        }
+    }
+
+    pub fn play_here(&mut self, track: Track, cx: &mut Context<Self>) {
+        let id = track.id.clone();
+        let placed = self.place(vec![track], None, QueuePlacement::Next, cx);
+        if placed != Some(QueuePlacement::Next) {
+            return;
+        }
+        let next = QueuePosition::Upcoming(0);
+        let queued = self.queue.read(cx).upcoming().next();
+        if queued.is_none_or(|queued| queued.id != id) {
+            return;
+        }
+        if let Some(uid) = self.queue_uid(next, cx) {
+            self.play_queue(&uid, cx);
+        }
     }
 
     /// Asks for the current track again after the provider turned it down for now. The wait
