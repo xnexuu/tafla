@@ -14,7 +14,7 @@ use music::output::OutputId;
 use music::takeover;
 
 use crate::overload::{OutputLevel, Overload};
-use crate::{AppSettings, Outputs, Playback, Reloaded};
+use crate::{AppSettings, Outcome, Outputs, Playback, Reloaded, Toast, Toasts};
 
 mod dice;
 mod headphones;
@@ -23,7 +23,8 @@ mod steps;
 use dice::Dice;
 use headphones::Headset;
 pub use headphones::{Fetch, Worn};
-use steps::Step;
+use steps::History;
+pub(crate) use steps::Place;
 
 /// How long after the last glided edit the curve is stored, so a drag or a run of wheel steps
 /// reaches the settings once, when it pauses.
@@ -81,14 +82,6 @@ pub struct DeviceRule {
     pub sound: Sound,
 }
 
-/// The playing profile's curves from before each edit and from before each undo, newest last.
-/// It is kept in memory only and emptied when another profile plays.
-#[derive(Default)]
-struct History {
-    undo: Vec<Step>,
-    redo: Vec<Step>,
-}
-
 impl RuleDevice {
     /// The output's key, or `None` for every other output. Two rules are for the same device
     /// when their keys are equal, whatever names they were seen with.
@@ -97,17 +90,6 @@ impl RuleDevice {
             Self::Output(output) => Some(&output.id),
             Self::Other => None,
         }
-    }
-}
-
-impl History {
-    /// Remembers `step`, what an edit is about to replace, and forgets what was undone.
-    fn record(&mut self, step: Step) {
-        if self.undo.len() == UNDO_STEPS {
-            self.undo.remove(0);
-        }
-        self.undo.push(step);
-        self.redo.clear();
     }
 }
 
@@ -272,13 +254,14 @@ impl Equalizer {
         if curve == *self.writer.curve() {
             return;
         }
-        self.history.record(self.step(false, cx));
+        self.store_glided(cx);
+        self.history.record(self.step(cx));
         self.replace_curve(curve, cx);
     }
 
     /// Whether there is an edit to undo, and whether there is an undo to redo.
     pub fn history(&self) -> (bool, bool) {
-        (!self.history.undo.is_empty(), !self.history.redo.is_empty())
+        self.history.open()
     }
 
     /// Puts a curve in place that moves one filter a little from the playing one, the way a
@@ -289,7 +272,7 @@ impl Equalizer {
         }
         // A glide waiting to be stored belongs to the gesture that started it.
         if self.glide_store.is_none() {
-            self.history.record(self.step(false, cx));
+            self.history.record(self.step(cx));
         }
         self.writer.set_curve(curve, Edit::Glide);
         self.overload.settle(Instant::now());
@@ -398,6 +381,10 @@ impl Equalizer {
     /// Plays profile `index`, cross-fading to its curve.
     pub fn select_profile(&mut self, index: usize, cx: &mut Context<Self>) {
         self.store_glided(cx);
+        if self.settings.read(cx).equalizer_profile() == index {
+            return;
+        }
+        self.history.record(self.step(cx));
         self.settings.update(cx, |settings, cx| {
             settings.select_equalizer_profile(index, cx)
         });
@@ -426,15 +413,16 @@ impl Equalizer {
     fn load_preset(&mut self, preset: Preset, cx: &mut Context<Self>) {
         let curve = preset.curve();
         self.store_glided(cx);
-        self.keep_edited(cx);
-        let settings = self.settings.read(cx);
-        if settings.equalizer_scratch() != Some(settings.equalizer_profile()) {
-            self.settings.update(cx, |settings, cx| {
-                settings.select_equalizer_scratch(&curve, cx)
-            });
-            self.follow_settings(cx);
+        let place = self.settings.read(cx).equalizer_place();
+        if place == Place::BuiltIn && curve == *self.writer.curve() {
+            return;
         }
-        self.set_curve(curve, cx);
+        self.history.record(self.step(cx));
+        self.keep_edited(cx);
+        self.settings.update(cx, |settings, cx| {
+            settings.play_equalizer_scratch(&curve, false, cx)
+        });
+        self.follow_settings(cx);
     }
 
     /// Switches to `sound` and leaves the equalizer on or off. A stored profile that plays
@@ -459,10 +447,42 @@ impl Equalizer {
     /// name unique.
     pub fn add_profile(&mut self, name: &str, curve: Curve, cx: &mut Context<Self>) {
         self.store_glided(cx);
+        self.history.record(self.step(cx));
         self.settings.update(cx, |settings, cx| {
             settings.add_equalizer_profile(name, &curve, cx)
         });
         self.follow_settings(cx);
+    }
+
+    pub fn play_copy(&mut self, name: &str, curve: Curve, cx: &mut Context<Self>) {
+        match self.settings.read(cx).equalizer_copy(name, &curve) {
+            Some(index) => self.select_profile(index, cx),
+            None => self.add_profile(name, curve, cx),
+        }
+    }
+
+    pub fn rename_profile(
+        &mut self,
+        index: usize,
+        from: &str,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.store_glided(cx);
+        let done = self.settings.update(cx, |settings, cx| {
+            settings.rename_equalizer_profile(index, from, name, cx)
+        });
+        let to = self
+            .settings
+            .read(cx)
+            .equalizer_profiles()
+            .nth(index)
+            .map(str::to_owned);
+        if let Some(to) = to.filter(|_| done && !from.is_empty()) {
+            self.history.rename(from, &to);
+        }
+        cx.notify();
+        done
     }
 
     /// Saves the playing curve as a new profile named after `name` and plays it. When the curve
@@ -470,6 +490,13 @@ impl Equalizer {
     /// name unique.
     pub fn save_as(&mut self, name: &str, cx: &mut Context<Self>) {
         self.store_glided(cx);
+        let settings = self.settings.read(cx);
+        if settings.equalizer_place() == Place::Unsaved {
+            let index = settings.equalizer_profile();
+            let from = settings.equalizer_profile_name().to_owned();
+            self.rename_profile(index, &from, name, cx);
+            return;
+        }
         let curve = self.writer.curve().clone();
         self.settings.update(cx, |settings, cx| {
             if settings.equalizer_scratch() == Some(settings.equalizer_profile()) {
@@ -485,10 +512,23 @@ impl Equalizer {
     /// plays, else the profile `AppSettings` picks.
     pub fn remove_profile(&mut self, index: usize, name: &str, cx: &mut Context<Self>) {
         self.store_glided(cx);
-        let playing = self.settings.read(cx).equalizer_profile() == index;
+        let settings = self.settings.read(cx);
+        let playing = settings.equalizer_profile() == index;
+        let unsaved = settings.equalizer_unsaved() == Some(index);
+        let count = settings.equalizer_profiles().count();
+        let before = self.step(cx);
         self.settings.update(cx, |settings, cx| {
             settings.remove_equalizer_profile(index, name, cx)
         });
+        if self.settings.read(cx).equalizer_profiles().count() < count {
+            match unsaved {
+                true => {
+                    self.history.record(before);
+                    self.offer_undo("equalizer-unsaved-removed", cx);
+                }
+                false => self.history.forget(name),
+            }
+        }
         self.follow_settings(cx);
         if let Some(sound) = self.output_sound(cx).filter(|_| playing) {
             self.load_sound(&sound, cx);
@@ -593,7 +633,6 @@ impl Equalizer {
                 .set_tone(settings.equalizer_tone(), Edit::Replace);
         }
         self.fit(cx);
-        self.history = History::default();
         self.overload.settle(Instant::now());
         // Whichever change is heard goes last, so only one replace reaches the ear.
         match on {
@@ -623,9 +662,25 @@ impl Equalizer {
 
     fn keep_edited(&mut self, cx: &mut Context<Self>) {
         let name = i18n::lookup("settings-equalizer-custom", None);
-        self.settings.update(cx, |settings, cx| {
+        let replaced = self.settings.update(cx, |settings, cx| {
             settings.keep_equalizer_scratch(&name, cx)
         });
+        if replaced {
+            self.offer_undo("equalizer-unsaved-replaced", cx);
+        }
+    }
+
+    fn offer_undo(&self, key: &'static str, cx: &mut Context<Self>) {
+        let Some(step) = self.history.latest() else {
+            return;
+        };
+        let equalizer = cx.weak_entity();
+        let toast = Toast::new(Outcome::Info, key).undo(move |cx| {
+            equalizer
+                .update(cx, |equalizer, cx| equalizer.undo_back_to(step, cx))
+                .ok();
+        });
+        Toasts::post(toast, cx);
     }
 }
 
@@ -701,8 +756,9 @@ mod tests {
 
             for limiter in [false, true] {
                 equalizer.update(cx, |equalizer, cx| equalizer.set_limiter(limiter, cx));
-                let heard =
-                    equalizer.read_with(cx, |this, _| (this.preamp_db(), this.own_preamp_db()));
+                let (heard, history) = equalizer.read_with(cx, |this, _| {
+                    ((this.preamp_db(), this.own_preamp_db()), this.history())
+                });
                 for view in ORDERS.into_iter().flatten() {
                     settings.update(cx, |settings, cx| settings.set_equalizer_view(view, cx));
                     settle(cx);
@@ -715,12 +771,252 @@ mod tests {
                     equalizer.read_with(cx, |this, _| {
                         assert_eq!(this.curve(), &curve);
                         assert_eq!((this.preamp_db(), this.own_preamp_db()), heard);
-                        assert_eq!(this.history(), (false, false));
+                        assert_eq!(this.history(), history);
                     });
                     assert_eq!(stored(root.path()), files, "{name} in {view:?}");
                 }
             }
         }
+    }
+
+    struct Desk {
+        root: tempfile::TempDir,
+        settings: Entity<AppSettings>,
+        equalizer: Entity<Equalizer>,
+    }
+
+    impl Desk {
+        fn new(cx: &mut TestAppContext) -> Self {
+            Self::at(tempfile::tempdir().unwrap(), cx)
+        }
+
+        fn at(root: tempfile::TempDir, cx: &mut TestAppContext) -> Self {
+            i18n::set(i18n::resolve("en-US"));
+            let settings = cx.new(|_| AppSettings::scratch(root.path()));
+            let equalizer = cx.new(|cx| Equalizer::new(settings.clone(), cx));
+            Self {
+                root,
+                settings,
+                equalizer,
+            }
+        }
+
+        fn restarted(self, cx: &mut TestAppContext) -> Self {
+            self.settle(cx);
+            Self::at(self.root, cx)
+        }
+
+        fn settle(&self, cx: &mut TestAppContext) {
+            cx.executor().advance_clock(Duration::from_secs(5));
+            cx.run_until_parked();
+        }
+
+        fn run(
+            &self,
+            cx: &mut TestAppContext,
+            change: impl FnOnce(&mut Equalizer, &mut Context<Equalizer>),
+        ) {
+            self.equalizer.update(cx, change);
+            self.settle(cx);
+        }
+
+        fn place(&self, cx: &mut TestAppContext) -> Place {
+            self.settings
+                .read_with(cx, |settings, _| settings.equalizer_place())
+        }
+
+        fn unsaved(&self, cx: &mut TestAppContext) -> Option<Curve> {
+            self.settings.read_with(cx, |settings, _| {
+                settings.equalizer_profile_curve(settings.equalizer_unsaved()?)
+            })
+        }
+
+        fn heard(&self, cx: &mut TestAppContext) -> Curve {
+            let (heard, stored) = self.equalizer.read_with(cx, |this, cx| {
+                (
+                    this.curve().clone(),
+                    this.settings.read(cx).equalizer_curve(),
+                )
+            });
+            assert_eq!(heard, stored);
+            heard
+        }
+
+        fn names(&self, cx: &mut TestAppContext) -> Vec<String> {
+            self.settings.read_with(cx, |settings, _| {
+                settings
+                    .equalizer_profiles()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+        }
+    }
+
+    fn undo_toast(cx: &mut TestAppContext) -> Option<crate::ToastAction> {
+        cx.update(|cx| {
+            let toasts = Toasts::entity(cx);
+            let toast = toasts.read(cx).shown().last().cloned()?;
+            assert_eq!(toast.key, "equalizer-unsaved-replaced");
+            toast.action
+        })
+    }
+
+    #[gpui::test]
+    fn replacing_an_unsaved_sound_says_so_and_can_be_undone(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let [first, second, third] = [5., 7., 8.].map(|gain| Curve::bands(&[gain, 3.]));
+
+        desk.run(cx, |this, cx| this.play_preset(Preset::Rock, cx));
+        desk.run(cx, |this, cx| this.set_curve(first.clone(), cx));
+        assert_eq!(desk.place(cx), Place::Unsaved);
+        desk.run(cx, |this, cx| this.play_preset(Preset::Jazz, cx));
+        assert_eq!(desk.place(cx), Place::BuiltIn);
+        assert_eq!(desk.unsaved(cx), Some(first.clone()));
+        assert!(undo_toast(cx).is_none());
+
+        desk.equalizer.update(cx, |this, cx| {
+            this.glide_curve(second.clone(), cx);
+        });
+        cx.executor().advance_clock(GLIDE_STORE * 2);
+        cx.run_until_parked();
+        assert_eq!(desk.unsaved(cx), Some(second.clone()));
+        let undo = undo_toast(cx).unwrap();
+        desk.run(cx, |this, cx| this.set_curve(third.clone(), cx));
+        assert_eq!(desk.names(cx), ["Custom"]);
+        desk.run(cx, |this, cx| {
+            this.add_profile("Mine", first.clone(), cx);
+            this.play_preset(Preset::Pop, cx);
+        });
+
+        cx.update(|cx| undo.run(cx));
+        assert_eq!(desk.place(cx), Place::BuiltIn);
+        assert_eq!(desk.heard(cx), Preset::Jazz.curve());
+        assert_eq!(desk.unsaved(cx), Some(first.clone()));
+        cx.update(|cx| undo.run(cx));
+        assert_eq!(desk.unsaved(cx), Some(first.clone()));
+
+        desk.run(cx, |this, cx| this.redo(cx));
+        assert_eq!(desk.unsaved(cx), Some(second));
+        desk.run(cx, |this, cx| this.redo(cx));
+        assert_eq!(desk.heard(cx), third);
+        desk.run(cx, |this, cx| (0..4).for_each(|_| this.undo(cx)));
+        assert_eq!(desk.heard(cx), Preset::Rock.curve());
+        assert_eq!(desk.unsaved(cx), None);
+        assert_eq!(desk.names(cx), ["Mine"]);
+    }
+
+    #[gpui::test]
+    fn no_other_way_to_play_a_sound_touches_the_unsaved_one(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let edited = Curve::bands(&[5., 3.]);
+        let own = Curve::bands(&[2.]);
+        desk.run(cx, |this, cx| this.add_profile("Mine", own.clone(), cx));
+        desk.run(cx, |this, cx| this.play_preset(Preset::Rock, cx));
+        desk.run(cx, |this, cx| this.set_curve(edited.clone(), cx));
+
+        let output = |id: &str| OutputId {
+            id: id.to_owned(),
+            name: id.to_owned(),
+        };
+        let rule = |id: &str, sound| DeviceRule {
+            device: RuleDevice::Output(output(id)),
+            sound,
+        };
+        desk.run(cx, |this, cx| {
+            this.set_rule(rule("a", Sound::Profile("Mine".to_owned())), cx);
+            this.set_rule(rule("b", Sound::Preset(Preset::Jazz)), cx);
+        });
+        desk.run(cx, |this, cx| this.follow_output(output("a"), cx));
+        assert_eq!(desk.place(cx), Place::Named("Mine".to_owned()));
+        assert_eq!(desk.unsaved(cx), Some(edited.clone()));
+        desk.run(cx, |this, cx| this.follow_output(output("b"), cx));
+        assert_eq!(desk.heard(cx), Preset::Jazz.curve());
+        desk.run(cx, |this, cx| this.roll(cx));
+        assert_eq!(desk.place(cx), Place::Dice);
+        desk.run(cx, |this, cx| this.add_profile("Pasted", own.clone(), cx));
+        assert_eq!(desk.unsaved(cx), Some(edited.clone()));
+
+        desk.run(cx, |this, cx| {
+            this.play_sound(&Sound::Profile("Mine".to_owned()), cx)
+        });
+        desk.run(cx, |this, cx| this.set_curve(Curve::bands(&[3.]), cx));
+        assert_eq!(desk.place(cx), Place::Named("Mine".to_owned()));
+        assert_eq!(desk.unsaved(cx), Some(edited));
+        assert_eq!(desk.names(cx).len(), 3);
+        assert!(undo_toast(cx).is_none());
+    }
+
+    #[gpui::test]
+    fn an_unsaved_sound_survives_a_restart_until_it_is_saved(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let edited = Curve::bands(&[5., 3.]);
+        desk.run(cx, |this, cx| this.set_curve(edited.clone(), cx));
+
+        let desk = desk.restarted(cx);
+        assert_eq!(desk.place(cx), Place::Unsaved);
+        assert_eq!(desk.heard(cx), edited);
+        desk.run(cx, |this, cx| this.save_as("Custom", cx));
+        assert_eq!(desk.place(cx), Place::Named("Custom".to_owned()));
+
+        let desk = desk.restarted(cx);
+        assert_eq!(desk.unsaved(cx), None);
+        assert_eq!(desk.heard(cx), edited);
+        desk.run(cx, |this, cx| this.play_preset(Preset::Rock, cx));
+        desk.run(cx, |this, cx| this.set_curve(Curve::bands(&[7.]), cx));
+        assert_eq!(desk.names(cx), ["Custom", "Custom 2"]);
+        assert!(undo_toast(cx).is_none());
+
+        let index = desk
+            .settings
+            .read_with(cx, |settings, _| settings.equalizer_unsaved())
+            .unwrap();
+        desk.run(cx, |this, cx| this.remove_profile(index, "Custom 2", cx));
+        assert_eq!(desk.names(cx), ["Custom"]);
+        desk.run(cx, |this, cx| this.undo(cx));
+        assert_eq!(desk.place(cx), Place::Unsaved);
+        assert_eq!(desk.heard(cx), Curve::bands(&[7.]));
+    }
+
+    #[gpui::test]
+    fn undo_follows_a_renamed_sound_and_skips_a_deleted_one(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let [one, two] = [1., 2.].map(|gain| Curve::bands(&[gain]));
+        desk.run(cx, |this, cx| this.add_profile("Old", one.clone(), cx));
+        desk.run(cx, |this, cx| this.set_curve(two.clone(), cx));
+        let index = desk
+            .settings
+            .read_with(cx, |settings, _| settings.equalizer_profile());
+        desk.run(cx, |this, cx| {
+            assert!(this.rename_profile(index, "Old", "New", cx));
+            this.undo(cx);
+        });
+        assert_eq!(desk.place(cx), Place::Named("New".to_owned()));
+        assert_eq!(desk.heard(cx), one);
+
+        desk.run(cx, |this, cx| this.play_preset(Preset::Rock, cx));
+        desk.run(cx, |this, cx| this.remove_profile(index, "New", cx));
+        desk.run(cx, |this, cx| this.undo(cx));
+        assert!(desk.names(cx).is_empty());
+        assert_eq!(desk.place(cx), Place::BuiltIn);
+        assert_eq!(desk.unsaved(cx), None);
+    }
+
+    #[gpui::test]
+    fn converting_the_same_sound_again_plays_the_copy_it_made(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let copy = Curve::bands(&[1., 2., 3.]);
+        for _ in 0..2 {
+            desk.run(cx, |this, cx| {
+                this.play_copy("Mine (ten bands)", copy.clone(), cx)
+            });
+            desk.run(cx, |this, cx| this.play_preset(Preset::Rock, cx));
+        }
+        assert_eq!(desk.names(cx), ["Mine (ten bands)"]);
+        desk.run(cx, |this, cx| {
+            this.play_copy("Mine (ten bands)", Curve::bands(&[4.]), cx)
+        });
+        assert_eq!(desk.names(cx).len(), 2);
     }
 
     #[gpui::test]

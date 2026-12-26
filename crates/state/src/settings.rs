@@ -1655,6 +1655,7 @@ impl AppSettings {
             profiles.push(Profile::flat());
         }
         let values = values.settled(&profiles);
+        equalizer::settle_unsaved(&mut profiles, &values.equalizer.rules);
 
         let themes = themes::load(&themes_path(&path), &[]).themes;
         let families = themes::catalog(&themes);
@@ -4186,6 +4187,7 @@ impl AppSettings {
         };
 
         log::info!("settings: reloaded {}", self.path.display());
+        equalizer::settle_unsaved(&mut self.profiles, &values.equalizer.rules);
         let previous = std::mem::replace(&mut self.values, values);
         self.disk = Some(bytes);
         self.writable = true;

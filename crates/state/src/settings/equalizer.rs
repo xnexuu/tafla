@@ -18,13 +18,14 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{AppSettings, SAVE_DELAY, Values, file, write_settings};
-use crate::equalizer::{DeviceRule, RuleDevice, Sound, Worn};
+use crate::equalizer::{DeviceRule, Place, RuleDevice, Sound, Worn};
 
 /// How a rule for every output no other rule names stores its output.
 const OTHER_OUTPUTS: &str = "other";
 /// The folder beside the settings file that holds one file per named profile.
 pub(super) const PROFILES_DIRECTORY: &str = "equalizer";
 const PROFILE_EXTENSION: &str = "json";
+const SAME_DECIBELS: f64 = 0.05;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -51,6 +52,8 @@ pub(super) struct Profile {
     other_outputs: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     dice: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unsaved: bool,
 }
 
 /// The named profiles as files: what each file was last read or written as, by file stem, so a
@@ -267,6 +270,17 @@ pub(super) fn load_profiles(directory: &Path) -> (Vec<Profile>, ProfileFiles) {
     (profiles, files)
 }
 
+pub(super) fn settle_unsaved(profiles: &mut [Profile], rules: &[DeviceRule]) {
+    let mut taken = false;
+    for profile in profiles {
+        let ruled = rules
+            .iter()
+            .any(|rule| matches!(&rule.sound, Sound::Profile(name) if *name == profile.name));
+        profile.unsaved &= !taken && !ruled && !profile.is_unnamed();
+        taken |= profile.unsaved;
+    }
+}
+
 impl ProfileFiles {
     /// Writes every named profile in `profiles` whose file differs from what it was last read or
     /// written as, then removes the files of profiles that are gone or renamed, so a failed write
@@ -423,6 +437,7 @@ impl Profile {
             .collect();
         profile.other_outputs = profile_field(&mut fields, "other_outputs").unwrap_or(false);
         profile.dice = profile_field(&mut fields, "dice").unwrap_or(false);
+        profile.unsaved = profile_field(&mut fields, "unsaved").unwrap_or(false);
         if profile.filters.len() > MAX_FILTERS {
             log::warn!(
                 "settings: dropping {} equalizer filters past the first {MAX_FILTERS}",
@@ -631,58 +646,114 @@ impl AppSettings {
             .position(|profile| profile.name.is_empty())
     }
 
-    /// Makes the profile with no name the one that plays, adding it holding `curve` when there
-    /// is none, so a preset never lands on a profile someone named.
-    pub fn select_equalizer_scratch(&mut self, curve: &Curve, cx: &mut Context<Self>) {
-        if self.equalizer_scratch().is_none() {
-            self.profiles.push(Profile::of(curve));
-        }
-        self.values.equalizer.profile = String::new();
-        self.store_profiles(cx);
-    }
-
     pub fn equalizer_dice(&self) -> bool {
         self.equalizer_scratch()
             .is_some_and(|at| self.profiles[at].dice)
     }
 
-    pub fn play_equalizer_dice(&mut self, curve: &Curve, cx: &mut Context<Self>) {
-        self.roll_scratch(curve);
+    pub fn play_equalizer_scratch(&mut self, curve: &Curve, dice: bool, cx: &mut Context<Self>) {
+        self.fill_scratch(curve, dice);
         self.store_profiles(cx);
     }
 
-    fn roll_scratch(&mut self, curve: &Curve) {
+    fn fill_scratch(&mut self, curve: &Curve, dice: bool) {
         let at = self.equalizer_scratch().unwrap_or_else(|| {
             self.profiles.push(Profile::default());
             self.profiles.len() - 1
         });
         self.profiles[at].store(curve);
-        self.profiles[at].dice = true;
+        self.profiles[at].dice = dice;
         self.values.equalizer.profile.clear();
     }
 
-    pub fn keep_equalizer_scratch(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.name_edited_scratch(name) {
-            self.store_profiles(cx);
+    pub fn keep_equalizer_scratch(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        let Some((curve, replaced)) = self.hold_edited_scratch(name) else {
+            return false;
+        };
+        self.store_profiles(cx);
+        replaced.is_some_and(|replaced| replaced != curve && !is_built_in(&replaced))
+    }
+
+    fn hold_edited_scratch(&mut self, name: &str) -> Option<(Curve, Option<Curve>)> {
+        let index = self.equalizer_scratch()?;
+        let curve = self.profiles[index].curve();
+        if self.profiles[index].dice || is_built_in(&curve) {
+            return None;
+        }
+        let playing = self.equalizer_profile() == index;
+        let replaced = self
+            .equalizer_unsaved()
+            .map(|held| self.profiles[held].curve());
+        self.profiles[index].store(&Preset::Flat.curve());
+        let held = self.hold_unsaved(name, &curve);
+        if playing {
+            self.values.equalizer.profile = self.profiles[held].name.clone();
+        }
+        Some((curve, replaced))
+    }
+
+    fn hold_unsaved(&mut self, name: &str, curve: &Curve) -> usize {
+        if let Some(held) = self.equalizer_unsaved() {
+            self.profiles[held].store(curve);
+            return held;
+        }
+        self.profiles.push(Profile {
+            name: self.free_profile_name(name, None),
+            unsaved: true,
+            ..Profile::of(curve)
+        });
+        self.profiles.len() - 1
+    }
+
+    pub fn equalizer_unsaved(&self) -> Option<usize> {
+        self.profiles.iter().position(|profile| profile.unsaved)
+    }
+
+    pub fn equalizer_saved(&self) -> bool {
+        self.profiles
+            .get(self.equalizer_profile())
+            .is_none_or(|profile| match profile.is_unnamed() {
+                true => !profile.dice && is_built_in(&profile.curve()),
+                false => !profile.unsaved,
+            })
+    }
+
+    pub(crate) fn equalizer_place(&self) -> Place {
+        match self.profiles.get(self.equalizer_profile()) {
+            Some(profile) if profile.unsaved => Place::Unsaved,
+            Some(profile) if !profile.is_unnamed() => Place::Named(profile.name.clone()),
+            Some(profile) if profile.dice => Place::Dice,
+            _ => Place::BuiltIn,
         }
     }
 
-    fn name_edited_scratch(&mut self, name: &str) -> bool {
-        let Some(index) = self.equalizer_scratch() else {
-            return false;
-        };
-        let curve = self.profiles[index].curve();
-        if self.profiles[index].dice || Preset::matching(&curve).is_some() {
-            return false;
+    pub(crate) fn restore_equalizer(
+        &mut self,
+        place: &Place,
+        curve: &Curve,
+        unsaved: Option<&Curve>,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        match unsaved {
+            Some(unsaved) => {
+                self.hold_unsaved(name, unsaved);
+            }
+            None => self.profiles.retain(|profile| !profile.unsaved),
         }
-        let name = self.free_profile_name(name, None);
-        self.profiles[index].store(&Preset::Flat.curve());
-        self.values.equalizer.profile.clone_from(&name);
-        self.profiles.push(Profile {
-            name,
-            ..Profile::of(&curve)
-        });
-        true
+        let index = match place {
+            Place::Unsaved => self.equalizer_unsaved(),
+            Place::Named(name) => self.equalizer_profile_named(name),
+            Place::BuiltIn | Place::Dice => None,
+        };
+        match index {
+            Some(index) => {
+                self.profiles[index].store(curve);
+                self.values.equalizer.profile = self.profiles[index].name.clone();
+            }
+            None => self.fill_scratch(curve, *place == Place::Dice),
+        }
+        self.store_profiles(cx);
     }
 
     /// Adds a profile after the others and makes it the one that plays. Its name is `name`
@@ -719,12 +790,14 @@ impl AppSettings {
         let Some(profile) = self.profiles.get(index) else {
             return true;
         };
-        if profile.name != from || equalizer_profile_label(&profile.name) == name {
+        let shown = equalizer_profile_label(&profile.name) == name;
+        if profile.name != from || (shown && !profile.unsaved) {
             return true;
         }
         let name = self.free_profile_name(name, Some(index));
         let old = std::mem::replace(&mut self.profiles[index].name, name.clone());
         self.profiles[index].dice = false;
+        self.profiles[index].unsaved = false;
         let values = &mut self.values;
         if values.equalizer.profile == old {
             values.equalizer.profile = name.clone();
@@ -773,13 +846,15 @@ impl AppSettings {
                 Some(index) != except && equalizer_profile_label(&profile.name) == candidate
             })
         };
-        (1..)
-            .map(|number| match number {
-                1 => name.to_owned(),
-                number => format!("{name} {number}"),
-            })
+        numbered(name)
             .find(|candidate| !taken(candidate))
             .unwrap_or_else(|| name.to_owned())
+    }
+
+    pub fn equalizer_copy(&self, name: &str, curve: &Curve) -> Option<usize> {
+        numbered(name)
+            .map_while(|name| self.equalizer_profile_named(&name))
+            .find(|index| alike(&self.profiles[*index].curve(), curve))
     }
 
     /// Where the stored profile named `name` sits. An empty name finds nothing, since presets
@@ -1128,13 +1203,41 @@ fn free_stem(name: &str, taken: impl Fn(&str) -> bool) -> String {
         true => "profile",
         false => safe,
     };
-    (1..)
-        .map(|number| match number {
-            1 => safe.to_owned(),
-            number => format!("{safe} {number}"),
-        })
+    numbered(safe)
         .find(|candidate| !taken(candidate))
         .unwrap_or_else(|| safe.to_owned())
+}
+
+fn numbered(name: &str) -> impl Iterator<Item = String> + '_ {
+    (1..).map(move |number| match number {
+        1 => name.to_owned(),
+        number => format!("{name} {number}"),
+    })
+}
+
+fn is_built_in(curve: &Curve) -> bool {
+    curve.preamp() == Preamp::Auto && Preset::matching(curve).is_some()
+}
+
+fn alike(left: &Curve, right: &Curve) -> bool {
+    let near = |left: f64, right: f64| (left - right).abs() < SAME_DECIBELS;
+    let preamps = match (left.preamp(), right.preamp()) {
+        (Preamp::Manual(left), Preamp::Manual(right)) => near(left, right),
+        (left, right) => left == right,
+    };
+    preamps
+        && left.filters().len() == right.filters().len()
+        && left
+            .filters()
+            .iter()
+            .zip(right.filters())
+            .all(|(left, right)| {
+                near(left.gain(), right.gain())
+                    && left.kind() == right.kind()
+                    && left.frequency() == right.frequency()
+                    && left.width() == right.width()
+                    && left.enabled() == right.enabled()
+            })
 }
 
 fn profile_path(directory: &Path, stem: &str) -> std::path::PathBuf {
@@ -1186,43 +1289,170 @@ mod tests {
         assert!(directory.path().join("Bright 2.json").exists());
     }
 
+    fn opened(root: &Path) -> AppSettings {
+        let store = StateStore::new(Database::at(root.join("state.sqlite")));
+        AppSettings::load_from(root.join("settings.toml"), store)
+    }
+
+    fn put(root: &Path, name: &str, text: &str) {
+        let folder = root.join(PROFILES_DIRECTORY);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(profile_path(&folder, name), text).unwrap();
+    }
+
+    fn files(root: &Path) -> Vec<(String, String)> {
+        let mut files: Vec<_> = fs::read_dir(root.join(PROFILES_DIRECTORY))
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .map(|entry| {
+                (
+                    entry.file_name().into_string().unwrap(),
+                    fs::read_to_string(entry.path()).unwrap(),
+                )
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    fn edit(settings: &mut AppSettings, curve: &Curve) {
+        settings.fill_scratch(curve, false);
+        settings.hold_edited_scratch("Custom").unwrap();
+    }
+
     #[test]
-    fn an_edited_preset_becomes_a_profile_that_no_preset_overwrites() {
+    fn edited_presets_share_one_unsaved_sound() {
         let root = tempfile::tempdir().unwrap();
-        let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
-        let mut settings = AppSettings::load_from(root.path().join("settings.toml"), store);
+        let mut settings = opened(root.path());
         let edited = |gain| Curve::bands(&[gain, 3.]);
-        let scratch = settings.equalizer_scratch().unwrap();
 
-        settings.profiles[scratch].store(&Preset::Rock.curve());
-        assert!(!settings.name_edited_scratch("Custom"), "a preset stays");
+        settings.fill_scratch(&Preset::Rock.curve(), false);
+        assert!(settings.hold_edited_scratch("Custom").is_none());
+        assert!(settings.equalizer_saved());
 
-        for (gain, name) in [(5., "Custom"), (7., "Custom 2")] {
-            settings.values.equalizer.profile.clear();
-            settings.profiles[scratch].store(&edited(gain));
-            assert!(settings.name_edited_scratch("Custom"));
-            assert_eq!(settings.equalizer_profile_name(), name);
-            let playing = settings.equalizer_profile();
-            assert_eq!(
-                settings.equalizer_profile_curve(playing),
-                Some(edited(gain))
-            );
-            assert_eq!(settings.equalizer_scratch(), Some(scratch));
+        for gain in [5., 7.] {
+            edit(&mut settings, &edited(gain));
+            assert_eq!(settings.equalizer_profile_name(), "Custom");
+            assert_eq!(settings.equalizer_curve(), edited(gain));
+            assert_eq!(settings.equalizer_profiles().count(), 2);
+            assert!(!settings.equalizer_saved());
+            let scratch = settings.equalizer_scratch().unwrap();
+            assert!(is_built_in(&settings.profiles[scratch].curve()));
         }
-        let first = settings.equalizer_profile_named("Custom").unwrap();
-        assert_eq!(settings.equalizer_profile_curve(first), Some(edited(5.)));
+
+        let lowered = Preset::Rock.curve().filters().to_vec();
+        let lowered = Curve::new(Preamp::Manual(-4.), lowered).unwrap();
+        edit(&mut settings, &lowered);
+        assert_eq!(settings.equalizer_curve(), lowered);
+    }
+
+    #[test]
+    fn sounds_from_1_15_all_stay_saved_and_their_files_are_left_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let filter = r#"{"kind":"peak","frequency":100.0,"gain":4.0,"q":1.0,"enabled":true}"#;
+        for name in ["Własne", "Własne 2", "Własne 3", "Własne 5"] {
+            let text = format!("{{\"preamp\":-1.5,\"filters\":[{filter}]}}");
+            put(root.path(), name, &text);
+        }
+        fs::write(
+            root.path().join("settings.toml"),
+            "[equalizer]\nenabled = true\nprofile = \"Własne 5\"\n",
+        )
+        .unwrap();
+        let before = files(root.path());
+
+        let mut settings = opened(root.path());
+        assert_eq!(settings.equalizer_unsaved(), None);
+        assert_eq!(settings.equalizer_place(), Place::Named("Własne 5".into()));
+        assert!(settings.equalizer_saved());
+        settings.sync_profiles();
+        assert_eq!(files(root.path()), before);
+
+        settings.fill_scratch(&Curve::bands(&[5., 3.]), false);
+        settings.hold_edited_scratch("Własne").unwrap();
+        settings.sync_profiles();
+        let after = files(root.path());
+        assert!(before.iter().all(|file| after.contains(file)), "{after:?}");
+        assert_eq!(after.len(), before.len() + 1);
+    }
+
+    #[test]
+    fn an_unsaved_sound_is_an_ordinary_one_to_1_15() {
+        let root = tempfile::tempdir().unwrap();
+        let mut settings = opened(root.path());
+        let curve = Curve::bands(&[5., 3.]);
+        edit(&mut settings, &curve);
+        settings.sync_profiles();
+        let [(name, text)] = files(root.path()).try_into().unwrap();
+        assert_eq!(name, "Custom.json");
+
+        let mut fields: serde_json::Map<_, _> = serde_json::from_str(&text).unwrap();
+        assert_eq!(fields.remove("unsaved"), Some(true.into()));
+        let keys: Vec<_> = fields.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["filters", "preamp"]);
+
+        let again = opened(root.path());
+        let held = again.equalizer_unsaved().unwrap();
+        assert_eq!(again.equalizer_profile_curve(held), Some(curve.clone()));
+
+        put(
+            root.path(),
+            "Custom",
+            &serde_json::to_string(&fields).unwrap(),
+        );
+        let rewritten = opened(root.path());
+        assert_eq!(rewritten.equalizer_unsaved(), None);
+        let kept = rewritten.equalizer_profile_named("Custom").unwrap();
+        assert_eq!(rewritten.equalizer_profile_curve(kept), Some(curve));
+    }
+
+    #[test]
+    fn only_one_sound_no_rule_names_can_be_unsaved() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["A", "B", "C"] {
+            put(root.path(), name, r#"{"filters":[],"unsaved":true}"#);
+        }
+        fs::write(
+            root.path().join("settings.toml"),
+            "[equalizer]\nrules = [{ output = \"other\", profile = \"A\" }]\n",
+        )
+        .unwrap();
+        let settings = opened(root.path());
+        assert_eq!(settings.equalizer_rules().len(), 1);
+        assert_eq!(
+            settings.equalizer_unsaved(),
+            settings.equalizer_profile_named("B")
+        );
+    }
+
+    #[test]
+    fn a_copy_is_found_until_it_is_edited() {
+        let root = tempfile::tempdir().unwrap();
+        for (name, gain) in [("Mine (ten bands)", 1.), ("Mine (ten bands) 2", 4.)] {
+            let mut profile = Profile::of(&Curve::bands(&[gain]));
+            profile.name = name.to_owned();
+            put(root.path(), name, &profile.file(name));
+        }
+        let settings = opened(root.path());
+        let copy = |gain| {
+            settings
+                .equalizer_copy("Mine (ten bands)", &Curve::bands(&[gain]))
+                .and_then(|index| settings.equalizer_profiles().nth(index))
+        };
+        assert_eq!(copy(1.), Some("Mine (ten bands)"));
+        assert_eq!(copy(4.00001), Some("Mine (ten bands) 2"));
+        assert_eq!(copy(2.), None);
     }
 
     #[test]
     fn a_roll_stays_unnamed_across_a_restart_until_it_is_edited() {
         let root = tempfile::tempdir().unwrap();
-        let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
-        let mut settings = AppSettings::load_from(root.path().join("settings.toml"), store);
+        let mut settings = opened(root.path());
         let rolled = Curve::bands(&[5., 3.]);
 
-        settings.roll_scratch(&rolled);
-        assert!(settings.equalizer_dice());
-        assert!(!settings.name_edited_scratch("Custom"));
+        settings.fill_scratch(&rolled, true);
+        assert!(settings.equalizer_dice() && !settings.equalizer_saved());
+        assert!(settings.hold_edited_scratch("Custom").is_none());
 
         let scratch = settings.equalizer_scratch().unwrap();
         let stored = serde_json::to_string(&settings.profiles[scratch]).unwrap();
@@ -1232,7 +1462,7 @@ mod tests {
 
         settings.profiles[scratch].store(&Curve::bands(&[6., 3.]));
         assert!(!settings.equalizer_dice());
-        assert!(settings.name_edited_scratch("Custom"));
+        assert!(settings.hold_edited_scratch("Custom").is_some());
         assert_eq!(settings.equalizer_profiles().count(), 2);
     }
 
