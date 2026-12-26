@@ -21,6 +21,14 @@ struct HidingToTray;
 
 impl Global for HidingToTray {}
 
+struct PlayerWindow;
+
+impl Global for PlayerWindow {}
+
+pub fn window_opened(cx: &mut App) {
+    cx.set_global(PlayerWindow);
+}
+
 /// Closes the window into the tray. Sonora keeps running whatever the close to tray setting says,
 /// since the tray it was hidden from brings it back.
 #[cfg(target_os = "linux")]
@@ -46,9 +54,16 @@ pub fn register(lingers: bool, cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx: &mut App| cx.unhide_other_apps());
 
     cx.on_window_closed(move |cx, _| {
-        if !cx.windows().is_empty() {
+        if crate::has_player_window(cx) {
             return;
         }
+        if !cx.has_global::<PlayerWindow>() {
+            if cx.windows().is_empty() {
+                ui::clear_artwork_cache(cx);
+            }
+            return;
+        }
+        cx.remove_global::<PlayerWindow>();
         let hiding = cx.has_global::<HidingToTray>();
         if hiding {
             cx.remove_global::<HidingToTray>();

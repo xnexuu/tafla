@@ -519,6 +519,12 @@ fn main_window(cx: &App) -> Option<gpui::AnyWindowHandle> {
         .find(|window| window.downcast::<Root>().is_some())
 }
 
+fn has_player_window(cx: &App) -> bool {
+    cx.windows().into_iter().any(|window| {
+        window.downcast::<Root>().is_some() || window.downcast::<MiniPlayer>().is_some()
+    })
+}
+
 /// Picks the action from whether the window is visible, `None` when there is no window.
 fn window_action(visible: Option<bool>) -> WindowAction {
     match visible {
@@ -646,6 +652,7 @@ fn open_mini_player(cx: &mut App) {
             #[cfg(windows)]
             stand_in::close(cx);
             state::remember_mini_player(window, display_under, cx);
+            actions::window_opened(cx);
             cx.new(|cx| MiniPlayer::new(window, cx))
         },
     );
@@ -744,6 +751,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             #[cfg(windows)]
             window_title::install(window.window_handle(), cx);
             state::remember_window(window, display_under, cx);
+            actions::window_opened(cx);
             cx.new(|cx| Root::new(session, library, playback, queue, window, cx))
         },
     );
