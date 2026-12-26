@@ -68,8 +68,9 @@ struct Setup {
 
 impl Setup {
     fn standard() -> Self {
+        let bridges = address::Bridges::default();
         Self {
-            find: Arc::new(address::find),
+            find: Arc::new(move || address::find(&bridges)),
             ports: (PORT..PORT + PORTS).collect(),
             tokens: TokenFile::standard(),
             limits: Limits::default(),
