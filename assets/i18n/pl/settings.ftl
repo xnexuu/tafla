@@ -468,9 +468,9 @@ settings-sleep-minutes = { $count } min
    *[other] Utwory Apple Music i wydania wytwórni na SoundCloud
 }
 settings-widevine = Moduł Widevine
-settings-widevine-detail = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Tafla używa modułu pobranego od Google za Twoją zgodą, a gdy go nie ma, kopii, którą ma już przeglądarka na tym komputerze.
-settings-widevine-none = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Żadna przeglądarka tutaj go nie ma, więc Tafla może pobrać go od Google za Twoją zgodą.
-settings-widevine-asking = Czekamy na Twoją odpowiedź
+settings-widevine-detail = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Tafla używa modułu pobranego od Google za twoją zgodą, a gdy go nie ma, kopii, którą ma już przeglądarka na tym komputerze.
+settings-widevine-none = { -protected-tracks } są zaszyfrowane i potrzebują modułu Widevine od Google. Żadna przeglądarka tutaj go nie ma, więc Tafla może pobrać go od Google za twoją zgodą.
+settings-widevine-asking = Czekamy na twoją odpowiedź
 settings-widevine-installed = Znaleziony w przeglądarce
 settings-widevine-fetched = Pobrany od Google
 settings-widevine-missing = Nie zainstalowano
