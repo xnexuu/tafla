@@ -20,7 +20,7 @@ use ui::Input;
 use ui::{
     Activate, Button, Card, Cascade, Deck, Deselect, Dismiss, Dropdown, FocusFallback, InlineLinks,
     Label, Pinnable, Popup, Room, Scrollbar, Scroller, SelectLeft, SelectNext, SelectPrevious,
-    SelectRight, Separator, Submit, Text, Unfold, VAST, scrolled, snapped,
+    SelectRight, Separator, Spinner, Submit, Text, Unfold, VAST, scrolled, snapped,
 };
 
 use crate::chrome::panels::{self, Look};
@@ -1272,10 +1272,20 @@ impl SearchView {
         let seats = self.seats(only, cx);
         let combined = only == Kind::ALL;
         if seats.is_empty() {
-            let empty = Label::new(t!("search-no-matches"))
-                .vacant()
-                .flex_none()
-                .status(SharedString::from(format!("{id}-empty")));
+            let empty = match self.search.read(cx).is_loading() {
+                true => div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .p(cx.theme().metrics.pad * 2.)
+                    .child(Spinner::new(SharedString::from(format!("{id}-loading"))))
+                    .into_any_element(),
+                false => Label::new(t!("search-no-matches"))
+                    .vacant()
+                    .flex_none()
+                    .status(SharedString::from(format!("{id}-empty")))
+                    .into_any_element(),
+            };
             return match lead {
                 Some(lead) => div()
                     .flex()
@@ -1285,7 +1295,7 @@ impl SearchView {
                     .child(lead)
                     .child(empty)
                     .into_any_element(),
-                None => empty.into_any_element(),
+                None => empty,
             };
         }
 
