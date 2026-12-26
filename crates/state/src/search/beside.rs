@@ -1,20 +1,16 @@
 use std::collections::{HashMap, hash_map::Entry};
-use std::mem::DropGuard;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::future::{self, Either};
 use gpui::{AsyncApp, Context, Entity, Task, WeakEntity};
-use music::{Route, Track, challenge};
-use tokio::task::AbortHandle;
+use music::{Route, Track};
 
 use super::{Catalog, Hit, Kind, LIMIT, Search, same_hit};
-use crate::side_songs;
-use crate::{Io, Session, SideSeat, SideTrouble};
+use crate::side_songs::{self, CHECK_PATIENCE, Reader};
+use crate::{Session, SideSeat, SideTrouble};
 
 const HOLD: Duration = Duration::from_millis(1500);
 const PATIENCE: Duration = Duration::from_secs(8);
-const CHECK_PATIENCE: Duration = Duration::from_secs(330);
 const MAIN_SONGS: usize = 8;
 const SIDE_SONGS: usize = 6;
 const OTHERS: usize = 4;
@@ -338,77 +334,28 @@ async fn songs_of(
     loud: bool,
     cx: &mut AsyncApp,
 ) -> Result<Arc<[Track]>, SideTrouble> {
-    let resting = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.resting(slot, now)
-    });
-    if let Some(trouble) = resting.filter(|_| !loud) {
-        return Err(trouble);
-    }
     let patience = match loud {
         true => CHECK_PATIENCE,
         false => PATIENCE,
     };
-    let reader = side_songs::reach(session, slot, !loud, patience, cx).await?;
-    search
-        .update(cx, |search, cx| search.told(slot, SideAnswer::Asking, cx))
-        .ok();
-
-    let turn = session.update(cx, |session, _| session.paces.turn(slot));
-    let _turn = turn.lock_owned().await;
-    let wait = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.wait(slot, now)
-    });
-    if !wait.is_zero() {
-        cx.background_executor().timer(wait).await;
-    }
-    let io = session.update(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.send(slot, now);
-        Io::global(cx)
-    });
+    let reached = |cx: &mut AsyncApp| {
+        search
+            .update(cx, |search, cx| search.told(slot, SideAnswer::Asking, cx))
+            .ok();
+    };
     let asked = query.to_owned();
-    let work = async move { reader.search(&asked).await };
-    let request = io.spawn(async move {
-        match loud {
-            true => (work.await, false),
-            false => challenge::quietly(work).await,
-        }
+    let work = |reader: Reader| async move { reader.search(&asked).await };
+    let answer = side_songs::gently(session, slot, loud, patience, reached, work, cx).await;
+    let tracks = answer.map_err(|trouble| match trouble {
+        SideTrouble::Unplayable => SideTrouble::Unreachable,
+        trouble => trouble,
+    })?;
+    let tracks: Arc<[Track]> = side_songs::placed(tracks, slot, LIMIT).into();
+    let kept = tracks.clone();
+    session.update(cx, |session, _| {
+        session.paces.answered(slot, query.to_owned(), kept);
     });
-    let _abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
-    let limit = cx.background_executor().timer(patience);
-    let answer = match future::select(request, limit).await {
-        Either::Left((Ok(answer), _)) => answer,
-        Either::Left((Err(_), _)) | Either::Right(_) => return Err(SideTrouble::Unreachable),
-    };
-    let found = match answer {
-        (Ok(tracks), _) => Ok(side_songs::placed(tracks, slot, LIMIT)),
-        (Err(error), checked) => {
-            let trouble = match (checked, SideTrouble::of(&error)) {
-                (true, _) => SideTrouble::Checked,
-                (false, SideTrouble::Unplayable) => SideTrouble::Unreachable,
-                (false, trouble) => trouble,
-            };
-            log::warn!("search: {slot} did not answer, {trouble:?}: {error}");
-            Err(trouble)
-        }
-    };
-    session.update(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        match found {
-            Ok(tracks) => {
-                let tracks: Arc<[Track]> = tracks.into();
-                let kept = tracks.clone();
-                session.paces.answered(slot, query.to_owned(), kept);
-                Ok(tracks)
-            }
-            Err(trouble) => {
-                session.paces.refused(slot, trouble, now);
-                Err(trouble)
-            }
-        }
-    })
+    Ok(tracks)
 }
 
 #[cfg(test)]
@@ -419,13 +366,14 @@ mod tests {
     use music::{
         Album, ArtistRef, InputSource, ItemId, MusicProvider, PlaybackConfig, PlaybackEvents,
         PlaybackFactory, Player, PromptSink, ProviderSession, SignIn, TrackId, UserProfile,
+        challenge,
     };
     use storage::{Cache, Database};
     use tokio::sync::Semaphore;
 
     use super::*;
     use crate::playback::tests::Deck;
-    use crate::{Library, Network, PlaylistHit, RadioStations, SideStatus};
+    use crate::{Io, Library, Network, PlaylistHit, RadioStations, SideStatus};
 
     const MAIN: &str = "main";
     const ONE: &str = "one";

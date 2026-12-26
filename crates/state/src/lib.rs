@@ -60,6 +60,7 @@ mod settings;
 mod sheets;
 #[cfg(test)]
 mod side_audit;
+mod side_pages;
 mod side_songs;
 mod signal;
 mod smart;
@@ -170,6 +171,7 @@ pub use settings::{
     ThemeOffer, ThemeVariant, VisualizerScreens, equalizer_profile_label, mini_player_placement,
     remember_mini_player, remember_window, window_placement,
 };
+pub use side_pages::{SideCredit, SidePage, SidePages, SidePlace, SideStop};
 pub use side_songs::{SIDE_SONGS, SideSet, SideTrouble};
 pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use smart::SmartShuffle;

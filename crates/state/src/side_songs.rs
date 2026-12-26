@@ -1,21 +1,25 @@
 use std::future::Future;
+use std::mem::DropGuard;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use futures::future::{self, Either};
 use gpui::{App, AsyncApp, Entity};
 use music::features::{PlainLists, PlainSearch, SongPages};
 use music::link::{self, Linked};
 use music::{
     Features, MusicApi, PlaylistDetail, SignInFailure, SignInProblem, Throttled, Track, TrackId,
-    trouble,
+    challenge, trouble,
 };
+use tokio::task::AbortHandle;
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
 
 pub const SIDE_SONGS: usize = 200;
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const CHECK_PATIENCE: Duration = Duration::from_secs(330);
 const LOOK: Duration = Duration::from_millis(100);
 const READING: Duration = Duration::from_secs(30);
 
@@ -181,8 +185,76 @@ pub(crate) fn tell_cut(service: &str, cx: &mut App) {
 }
 
 pub(crate) struct Reader {
-    api: Arc<dyn MusicApi>,
-    features: Features,
+    pub(crate) api: Arc<dyn MusicApi>,
+    pub(crate) features: Features,
+}
+
+pub(crate) async fn gently<T, W>(
+    session: &Entity<Session>,
+    slot: &'static str,
+    loud: bool,
+    patience: Duration,
+    reached: impl FnOnce(&mut AsyncApp),
+    work: impl FnOnce(Reader) -> W,
+    cx: &mut AsyncApp,
+) -> Result<T, SideTrouble>
+where
+    T: Send + 'static,
+    W: Future<Output = Result<T>> + Send + 'static,
+{
+    let resting = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.resting(slot, now)
+    });
+    if let Some(trouble) = resting.filter(|_| !loud) {
+        return Err(trouble);
+    }
+    let reader = reach(session, slot, !loud, patience, cx).await?;
+    reached(cx);
+
+    let turn = session.update(cx, |session, _| session.paces.turn(slot));
+    let _turn = turn.lock_owned().await;
+    let wait = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.wait(slot, now)
+    });
+    if !wait.is_zero() {
+        cx.background_executor().timer(wait).await;
+    }
+    let io = session.update(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.send(slot, now);
+        Io::global(cx)
+    });
+    let work = work(reader);
+    let request = io.spawn(async move {
+        match loud {
+            true => (work.await, false),
+            false => challenge::quietly(work).await,
+        }
+    });
+    let _abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
+    let limit = cx.background_executor().timer(patience);
+    let answer = match future::select(request, limit).await {
+        Either::Left((Ok(answer), _)) => answer,
+        Either::Left((Err(_), _)) | Either::Right(_) => return Err(SideTrouble::Unreachable),
+    };
+    let found = answer.0.map_err(|error| {
+        let trouble = match answer.1 {
+            true => SideTrouble::Checked,
+            false => SideTrouble::of(&error),
+        };
+        log::warn!("side songs: {slot} did not answer, {trouble:?}: {error}");
+        trouble
+    });
+    session.update(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        match &found {
+            Ok(_) => session.paces.calmed(slot),
+            Err(trouble) => session.paces.refused(slot, *trouble, now),
+        }
+    });
+    found
 }
 
 async fn reader(
