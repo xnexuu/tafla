@@ -7,6 +7,8 @@ use music::{Features, Shape};
 use super::*;
 use crate::{Io, Network};
 
+type Ending<'a> = (Loss, [&'a str; 4], &'a [&'a str], &'a str, &'a [&'a str]);
+
 const M1: &str = "m1";
 const M2: &str = "m2";
 const MINUTE: Duration = Duration::from_secs(60);
@@ -383,7 +385,7 @@ impl<'a> World<'a> {
 
 #[gpui::test]
 fn a_loss_in_the_middle_of_a_song(cx: &mut TestAppContext) {
-    let table: &[(Loss, [&str; 4], &str, PlaybackState, u64, bool)] = &[
+    let table = [
         (
             Loss::Main,
             [M1, S1, M2, S2],
@@ -433,7 +435,7 @@ fn a_loss_in_the_middle_of_a_song(cx: &mut TestAppContext) {
             true,
         ),
     ];
-    for (loss, songs, stays, state, at, gone) in table {
+    for (loss, songs, stays, state, at, gone) in &table {
         let case = format!("{loss:?} lost during {}", songs[0]);
         let mut world = World::new(songs, true, cx);
         world.reaches(40);
@@ -464,7 +466,7 @@ fn a_loss_in_the_middle_of_a_song(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_loss_at_the_end_of_a_song(cx: &mut TestAppContext) {
-    let table: &[(Loss, [&str; 4], &[&str], &str, &[&str])] = &[
+    let table: &[Ending] = &[
         (Loss::Main, [M1, S1, M2, S2], &[S1, S2], M2, &[M2]),
         (Loss::Main, [S1, M1, S2, M2], &[S2], M1, &[M1, M2]),
         (Loss::Side, [M1, S1, M2, S2], &[M2], S1, &[S1, S2]),
