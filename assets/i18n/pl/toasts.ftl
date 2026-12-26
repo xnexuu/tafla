@@ -218,26 +218,17 @@ side-likes-queued = Polubione z { $name ->
     [SoundCloud] SoundClouda
    *[other] { $name }
 } są już w kolejce
-side-liked = Polubiono w { $name ->
-    [SoundCloud] SoundCloudzie
-   *[other] { $name }
-}
-side-liked-note = Utwór jest wśród polubionych w tym serwisie, a nie w polubionych w Tafli
-side-unliked = Cofnięto polubienie: { $name }
-side-unliked-songs = Cofnięto polubienie { $count ->
-    [one] { $count } utworu
-    [few] { $count } utworów
+side-liked = { $name } ma ten utwór w polubionych
+side-liked-note = Szukaj go w tym serwisie. Na liście „Polubione utwory” w Tafli go nie będzie
+side-unliked = Usunięto { $name } z polubionych
+side-unliked-songs = Usunięto { $count ->
+    [one] { $count } utwór
+    [few] { $count } utwory
     [many] { $count } utworów
    *[other] { $count } utworu
-}
-side-like-failed = Polubienie nie dotarło do { $name ->
-    [SoundCloud] SoundClouda
-   *[other] { $name }
-}
-side-unlike-failed = Nie udało się cofnąć polubienia w { $name ->
-    [SoundCloud] SoundCloudzie
-   *[other] { $name }
-}
+} z polubionych
+side-like-failed = { $name }: nie udało się polubić utworu
+side-unlike-failed = { $name }: nie udało się usunąć utworu z polubionych
 side-like-check = Przejdź weryfikację
 side-cut = Ta lista z { $name ->
     [SoundCloud] SoundClouda

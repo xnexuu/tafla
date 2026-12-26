@@ -142,14 +142,14 @@ side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue
 side-liked = Liked on { $name }
-side-liked-note = The song is among your likes on that service, not in Favorites here
-side-unliked = Took back the like on { $name }
-side-unliked-songs = Took back the like on { $count ->
+side-liked-note = Look for the song in your likes on that service. It does not join Favorites in Tafla
+side-unliked = Removed { $name } from your likes
+side-unliked-songs = Removed { $count ->
     [one] { $count } song
    *[other] { $count } songs
-}
-side-like-failed = The like did not reach { $name }
-side-unlike-failed = The like could not be taken back on { $name }
+} from your likes
+side-like-failed = { $name } did not take the like
+side-unlike-failed = { $name } did not remove the song from your likes
 side-like-check = Do the check
 side-cut = This { $name } list has more than { $count } songs, so only the first { $count } were taken
 side-set-cut = { $name } · only the first { $count } songs

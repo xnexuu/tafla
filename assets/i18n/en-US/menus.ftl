@@ -14,7 +14,7 @@ menu-save-library = Library
 menu-add-to-library = Add to Favorites
 menu-remove-from-library = Remove from Favorites
 menu-side-like = Like on { $name }
-menu-side-unlike = Take back the like on { $name }
+menu-side-unlike = Remove from your likes on { $name }
 menu-remove-tracks-from-playlist = { $count ->
     [one] Remove { $count } track from playlist
    *[other] Remove { $count } tracks from playlist

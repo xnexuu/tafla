@@ -19,7 +19,7 @@ menu-side-like = Polub w { $name ->
     [SoundCloud] SoundCloudzie
    *[other] { $name }
 }
-menu-side-unlike = Cofnij polubienie w { $name ->
+menu-side-unlike = Usuń z polubionych w { $name ->
     [SoundCloud] SoundCloudzie
    *[other] { $name }
 }
