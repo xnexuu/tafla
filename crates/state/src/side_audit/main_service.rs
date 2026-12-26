@@ -549,6 +549,10 @@ impl MusicProvider for Service {
         self.name
     }
 
+    fn plays_beside(&self) -> bool {
+        self.slug != MAIN
+    }
+
     fn public_art(&self) -> bool {
         true
     }

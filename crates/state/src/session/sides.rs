@@ -10,7 +10,6 @@ use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
 use crate::{Outcome, Toasts, join, side_songs};
 
-const ADMITTED: [&str; 1] = ["soundcloud"];
 const LET_GO: Duration = Duration::from_secs(5);
 const QUIT_WAIT: Duration = Duration::from_secs(3);
 
@@ -66,6 +65,12 @@ impl Together {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SideSeat {
+    pub slot: &'static str,
+    pub name: &'static str,
+}
+
 pub struct Owner<'a> {
     pub provider: &'a dyn MusicProvider,
     pub id: String,
@@ -74,10 +79,6 @@ pub struct Owner<'a> {
 pub fn quit_within(wait: Duration) -> Instant {
     static LEAVE_BY: OnceLock<Instant> = OnceLock::new();
     *LEAVE_BY.get_or_init(|| Instant::now() + wait)
-}
-
-pub(super) fn admitted(kind: &str) -> bool {
-    ADMITTED.contains(&kind)
 }
 
 impl Side {
@@ -167,18 +168,32 @@ impl Session {
             && self.side_stored(slot)
     }
 
+    pub fn search_sides(&self) -> Vec<SideSeat> {
+        if !self.all_services {
+            return Vec::new();
+        }
+        self.side_accounts
+            .iter()
+            .filter(|slot| self.side_eligible(slot))
+            .filter_map(|slot| {
+                let name = self.service_name(slot)?;
+                Some(SideSeat { slot, name })
+            })
+            .collect()
+    }
+
     pub(super) fn look_up_sides(&mut self) {
         self.side_accounts = self
             .providers
             .iter()
-            .filter(|provider| admitted(provider.kind()))
+            .filter(|provider| provider.plays_beside())
             .filter(|provider| provider.stored() && !provider.stored_guest())
             .map(|provider| provider.slug())
             .collect();
         self.other_accounts = self
             .providers
             .iter()
-            .filter(|provider| !admitted(provider.kind()))
+            .filter(|provider| !provider.plays_beside())
             .any(|provider| provider.stored() && !provider.stored_guest());
     }
 
@@ -188,7 +203,7 @@ impl Session {
 
     pub(crate) fn side_gone(&self, slot: &str) -> bool {
         self.position(slot)
-            .is_some_and(|index| admitted(self.providers[index].kind()))
+            .is_some_and(|index| self.providers[index].plays_beside())
             && !self.side_stored(slot)
     }
 
@@ -204,7 +219,7 @@ impl Session {
     pub fn side_services(&self) -> String {
         let mut names: Vec<&'static str> = Vec::new();
         for provider in &self.providers {
-            if admitted(provider.kind()) && !names.contains(&provider.name()) {
+            if provider.plays_beside() && !names.contains(&provider.name()) {
                 names.push(provider.name());
             }
         }
@@ -558,6 +573,10 @@ mod tests {
             self.slug
         }
 
+        fn plays_beside(&self) -> bool {
+            self.slug == "soundcloud"
+        }
+
         fn sign_in_options(&self) -> Vec<SignIn> {
             vec![SignIn::Secret]
         }
@@ -761,6 +780,29 @@ mod tests {
                 id: "123".into(),
             }))
         }
+    }
+
+    #[gpui::test]
+    fn a_search_asks_the_services_that_can_play_beside_the_main_one(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        let seats = |cx: &mut TestAppContext| {
+            let seats = bench
+                .session
+                .read_with(cx, |session, _| session.search_sides());
+            seats.into_iter().map(|seat| seat.slot).collect::<Vec<_>>()
+        };
+        assert!(seats(cx).is_empty());
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.set(true, cx);
+        assert_eq!(seats(cx), ["soundcloud"]);
+        bench.cloud.guest.store(true, Ordering::SeqCst);
+        bench.act(cx, |session, _| session.look_up_sides());
+        assert!(seats(cx).is_empty());
+        bench.cloud.guest.store(false, Ordering::SeqCst);
+        bench.act(cx, |session, _| session.look_up_sides());
+        bench.act(cx, |session, cx| session.switch("soundcloud", cx));
+        bench.main_is("soundcloud", cx);
+        assert!(seats(cx).is_empty());
     }
 
     #[gpui::test]

@@ -12,8 +12,6 @@ use music::{
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::sides;
-
 const LOOK: Duration = Duration::from_millis(20);
 const TURN_WAIT: Duration = match cfg!(test) {
     true => Duration::from_secs(1),
@@ -98,7 +96,7 @@ struct Ask {
 
 impl Clients {
     pub fn shares(provider: &dyn MusicProvider) -> bool {
-        sides::admitted(provider.kind())
+        provider.plays_beside()
     }
 
     pub fn open(

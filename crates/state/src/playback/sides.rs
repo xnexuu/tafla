@@ -1215,6 +1215,10 @@ pub(crate) mod tests {
             SLOT
         }
 
+        fn plays_beside(&self) -> bool {
+            true
+        }
+
         fn link(&self, link: &str) -> Option<Linked> {
             let (kind, id) = link.strip_prefix("cloud:")?.split_once(':')?;
             match kind {

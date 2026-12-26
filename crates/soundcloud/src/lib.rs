@@ -174,6 +174,10 @@ impl MusicProvider for SoundCloudProvider {
         true
     }
 
+    fn plays_beside(&self) -> bool {
+        true
+    }
+
     fn protected(&self) -> bool {
         // Label releases stream only under Widevine. Where SoundCloud refuses Sonora's module
         // anyway, there is no point in asking the listener to download one.

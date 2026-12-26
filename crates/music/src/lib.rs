@@ -1686,6 +1686,9 @@ pub trait MusicProvider: Send + Sync {
     fn protected(&self) -> bool {
         false
     }
+    fn plays_beside(&self) -> bool {
+        false
+    }
     /// Whether this provider can play through Soloist, Spotify's own headless player, on this
     /// computer. The app offers its setup while such a provider is the current one.
     fn soloist(&self) -> bool {
