@@ -8,6 +8,7 @@ const PLACE_SLACK: f64 = 0.01;
 const WIDTH_SLACK: f64 = 0.005;
 const ROUNDS: usize = 24;
 const HALVINGS: usize = 40;
+const LEAST_RATE: u32 = 44_100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Region {
@@ -55,6 +56,7 @@ impl Bands {
     }
 
     pub(super) fn fitting(curve: &Curve, rate: u32) -> Self {
+        let rate = rate.max(LEAST_RATE);
         let frequencies = frequencies();
         let response = curve.response(rate);
         let wanted: Vec<f64> = frequencies
@@ -262,6 +264,16 @@ mod tests {
         for frequency in super::frequencies() {
             let off = (wanted.db(frequency) - heard.db(frequency)).abs();
             assert!(off < 0.1, "{frequency} Hz is off by {off} dB");
+        }
+    }
+
+    #[test]
+    fn a_conversion_during_a_call_leaves_the_treble_alone() {
+        let shelf = Filter::new(Kind::LowShelf, 100., 6., Width::Q(0.7), true).unwrap();
+        let curve = Curve::new(Preamp::Auto, vec![shelf]).unwrap();
+        for rate in [8_000, 16_000] {
+            let bands = Bands::fitting(&curve, rate);
+            assert!(bands.gains()[5..].iter().all(|gain| gain.abs() < 0.5));
         }
     }
 
