@@ -1,19 +1,17 @@
-use std::collections::{HashMap, hash_map::Entry};
-use std::mem::DropGuard;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::future::{self, Either};
-use gpui::{AsyncApp, Context, Entity, Task, WeakEntity};
-use music::{Route, Track, challenge};
-use tokio::task::AbortHandle;
+use gpui::{AsyncApp, Context, Task};
+use logic::matching;
+use music::{Route, Track, TrackId};
 
 use super::{Catalog, Hit, Kind, LIMIT, Leftover, Search, same_hit};
-use crate::side_songs::{self, CHECK_PATIENCE};
-use crate::{Io, Session, SideSeat, SideTrouble};
+use crate::side_songs;
+use crate::{SideSeat, SideTrouble};
 
 const HOLD: Duration = Duration::from_millis(1500);
-const PATIENCE: Duration = Duration::from_secs(8);
 const MAIN_SONGS: usize = 8;
 const SIDE_SONGS: usize = 6;
 const OTHERS: usize = 4;
@@ -90,22 +88,32 @@ pub(super) struct Beside {
     hold: Option<Task<()>>,
     pub(super) landed: bool,
     lifted: bool,
+    judged: HashSet<TrackId>,
+    twins: Rc<HashMap<TrackId, TrackId>>,
 }
 
 pub struct Caps {
     mixed: bool,
     taken: Vec<(HitSource, Kind, usize)>,
+    twins: Rc<HashMap<TrackId, TrackId>>,
+    shown: HashSet<TrackId>,
 }
 
 impl Caps {
-    fn new(mixed: bool) -> Self {
-        Self {
-            mixed,
-            taken: Vec::new(),
+    pub fn admits(&mut self, hit: &Hit) -> bool {
+        let song = song_of(hit);
+        let host = song.and_then(|(id, _)| self.twins.get(id));
+        if host.is_some_and(|host| self.shown.contains(host)) {
+            return false;
         }
+        let admitted = self.counts(hit);
+        if let Some((id, _)) = song.filter(|_| admitted) {
+            self.shown.insert(id.clone());
+        }
+        admitted
     }
 
-    pub fn admits(&mut self, hit: &Hit) -> bool {
+    fn counts(&mut self, hit: &Hit) -> bool {
         let kind = hit.kind();
         let source = match hit.source() {
             HitSource::Local => HitSource::Main,
@@ -150,7 +158,75 @@ impl Search {
 
     pub fn caps(&self, mixed: bool) -> Option<Caps> {
         let capped = !self.beside.asked.is_empty() && !self.beside.lifted;
-        capped.then(|| Caps::new(mixed))
+        capped.then(|| Caps {
+            mixed,
+            taken: Vec::new(),
+            twins: self.beside.twins.clone(),
+            shown: self
+                .best()
+                .and_then(song_of)
+                .map(|(id, _)| id.clone())
+                .into_iter()
+                .collect(),
+        })
+    }
+
+    pub fn copies(&self, track: &Track) -> Vec<&Track> {
+        let twins = &self.beside.twins;
+        let Some(id) = track.id.as_ref().filter(|_| !twins.is_empty()) else {
+            return Vec::new();
+        };
+        let host = twins.get(id).unwrap_or(id);
+        let songs = self.hits.iter().filter_map(song_of);
+        songs
+            .filter(|(known, _)| *known != id && twins.get(known).unwrap_or(known) == host)
+            .map(|(_, track)| track)
+            .collect()
+    }
+
+    pub fn stand_in(&self, hit: &Hit) -> Option<Hit> {
+        let Hit::Song(track) = hit else {
+            return None;
+        };
+        if track.playable {
+            return None;
+        }
+        let copies = self.copies(track);
+        let copy = copies.into_iter().find(|copy| copy.playable)?;
+        Some(Hit::Song(Box::new(copy.clone())))
+    }
+
+    pub(super) fn pair_up(&mut self) {
+        let mut twins = HashMap::clone(&self.beside.twins);
+        let songs: Vec<(&TrackId, &Track)> = self.hits.iter().filter_map(song_of).collect();
+        let held: HashSet<&TrackId> = songs.iter().map(|(id, _)| *id).collect();
+        self.beside.judged.retain(|id| held.contains(id));
+        let before = twins.len();
+        twins.retain(|twin, host| held.contains(twin) && held.contains(host));
+        let parted = twins.len() < before;
+        for (at, (id, track)) in songs.iter().enumerate() {
+            if !self.beside.judged.insert((*id).clone()) {
+                continue;
+            }
+            let host = songs[..at]
+                .iter()
+                .filter(|(known, _)| !twins.contains_key(known) && known.route() != id.route())
+                .filter(|(known, _)| known.side().is_some() || id.side().is_some())
+                .filter(|(_, held)| matching::same(held, track).is_some())
+                .min_by_key(|(known, held)| match known.route() {
+                    Route::Main if held.playable => 0,
+                    Route::Local => 1,
+                    Route::Main => 2,
+                    Route::Side(_) => 3,
+                });
+            if let Some((host, _)) = host {
+                twins.insert((*id).clone(), (*host).clone());
+            }
+        }
+        self.beside.twins = Rc::new(twins);
+        if parted {
+            self.moves += 1;
+        }
     }
 
     pub fn ask_side_again(&mut self, slot: &str, cx: &mut Context<Self>) {
@@ -239,6 +315,7 @@ impl Search {
             HitSource::Side(slot) => seats.iter().any(|seat| *seat.slot == *slot),
             HitSource::Main | HitSource::Local => true,
         });
+        self.pair_up();
         cx.notify();
     }
 
@@ -282,6 +359,7 @@ impl Search {
             }
             self.hits.append(&mut rows);
             self.beside.landed = true;
+            self.pair_up();
         }
         if !self.beside.landed && !self.side_pending() {
             self.beside.lifted = true;
@@ -293,7 +371,11 @@ impl Search {
         let session = self.session.clone();
         let query = self.query.clone();
         cx.spawn(async move |this, cx| {
-            let found = songs_of(&this, &session, slot, &query, loud, cx).await;
+            let asking = |cx: &mut AsyncApp| {
+                this.update(cx, |this, cx| this.told(slot, SideAnswer::Asking, cx))
+                    .ok();
+            };
+            let found = side_songs::search(&session, slot, &query, loud, asking, cx).await;
             this.update(cx, |this, cx| this.answered(slot, found, cx))
                 .ok();
         })
@@ -329,106 +411,35 @@ impl Search {
     }
 }
 
-async fn songs_of(
-    search: &WeakEntity<Search>,
-    session: &Entity<Session>,
-    slot: &'static str,
-    query: &str,
-    loud: bool,
-    cx: &mut AsyncApp,
-) -> Result<Arc<[Track]>, SideTrouble> {
-    let resting = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.resting(slot, now)
-    });
-    if let Some(trouble) = resting.filter(|_| !loud) {
-        return Err(trouble);
+fn song_of(hit: &Hit) -> Option<(&TrackId, &Track)> {
+    match hit {
+        Hit::Song(track) => Some((track.id.as_ref()?, track)),
+        _ => None,
     }
-    let patience = match loud {
-        true => CHECK_PATIENCE,
-        false => PATIENCE,
-    };
-    let reader = side_songs::reach(session, slot, !loud, patience, cx).await?;
-    search
-        .update(cx, |search, cx| search.told(slot, SideAnswer::Asking, cx))
-        .ok();
-
-    let turn = session.update(cx, |session, _| session.paces.turn(slot));
-    let _turn = turn.lock_owned().await;
-    let wait = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.wait(slot, now)
-    });
-    if !wait.is_zero() {
-        cx.background_executor().timer(wait).await;
-    }
-    let io = session.update(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.send(slot, now);
-        Io::global(cx)
-    });
-    let asked = query.to_owned();
-    let work = async move { reader.search(&asked).await };
-    let request = io.spawn(async move {
-        match loud {
-            true => (work.await, false),
-            false => challenge::quietly(work).await,
-        }
-    });
-    let _abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
-    let limit = cx.background_executor().timer(patience);
-    let answer = match future::select(request, limit).await {
-        Either::Left((Ok(answer), _)) => answer,
-        Either::Left((Err(_), _)) | Either::Right(_) => return Err(SideTrouble::Unreachable),
-    };
-    let found = match answer {
-        (Ok(tracks), _) => Ok(side_songs::placed(tracks, slot, LIMIT)),
-        (Err(error), checked) => {
-            let trouble = match (checked, SideTrouble::of(&error)) {
-                (true, _) => SideTrouble::Checked,
-                (false, SideTrouble::Unplayable) => SideTrouble::Unreachable,
-                (false, trouble) => trouble,
-            };
-            log::warn!("search: {slot} did not answer, {trouble:?}: {error}");
-            Err(trouble)
-        }
-    };
-    session.update(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        match found {
-            Ok(tracks) => {
-                let tracks: Arc<[Track]> = tracks.into();
-                let kept = tracks.clone();
-                session.paces.answered(slot, query.to_owned(), kept);
-                Ok(tracks)
-            }
-            Err(trouble) => {
-                session.paces.refused(slot, trouble, now);
-                Err(trouble)
-            }
-        }
-    })
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::{AppContext as _, TestAppContext};
+pub(crate) mod tests {
+    use std::sync::Arc;
+
+    use gpui::{AppContext as _, Entity, TestAppContext};
     use logic::transfer::shop::{Fault, Shop, track};
     use music::features::{Features, PlainSearch};
     use music::{
         Album, ArtistRef, InputSource, ItemId, MusicProvider, PlaybackConfig, PlaybackEvents,
-        PlaybackFactory, Player, PromptSink, ProviderSession, SignIn, TrackId, UserProfile,
+        PlaybackFactory, Player, PromptSink, ProviderSession, SignIn, UserProfile, challenge,
     };
     use storage::{Cache, Database};
     use tokio::sync::Semaphore;
 
     use super::*;
     use crate::playback::tests::Deck;
-    use crate::{Library, Network, PlaylistHit, RadioStations, SideStatus};
+    use crate::side_songs::SEARCHING as PATIENCE;
+    use crate::{Io, Library, Network, PlaylistHit, RadioStations, SideStatus};
 
     const MAIN: &str = "main";
-    const ONE: &str = "one";
-    const TWO: &str = "two";
+    pub(crate) const ONE: &str = "one";
+    pub(crate) const TWO: &str = "two";
     const OPEN: usize = 1 << 10;
     const STEP: Duration = Duration::from_millis(20);
 
@@ -480,13 +491,13 @@ mod tests {
         }
     }
 
-    struct Bench<'a> {
-        deck: Deck<'a>,
+    pub(crate) struct Bench<'a> {
+        pub(crate) deck: Deck<'a>,
         search: Entity<Search>,
         typed: Entity<Search>,
-        main: Arc<Shop>,
-        one: Arc<Shop>,
-        two: Arc<Shop>,
+        pub(crate) main: Arc<Shop>,
+        pub(crate) one: Arc<Shop>,
+        pub(crate) two: Arc<Shop>,
         _root: tempfile::TempDir,
     }
 
@@ -534,10 +545,13 @@ mod tests {
 
     impl<'a> Bench<'a> {
         fn new(cx: &'a mut TestAppContext) -> Self {
+            Self::with([shop("m", 25), shop("o", 25), shop("t", 25)], cx)
+        }
+
+        pub(crate) fn with([main, one, two]: [Arc<Shop>; 3], cx: &'a mut TestAppContext) -> Self {
             cx.executor().allow_parking();
             let mut deck = Deck::new(false, &["first"], cx);
             let (session, settings) = deck.owners();
-            let (main, one, two) = (shop("m", 25), shop("o", 25), shop("t", 25));
             settings.update(deck.cx, |settings, cx| settings.set_all_services(true, cx));
             session.update(deck.cx, |session, _| {
                 for slug in [ONE, TWO, MAIN] {
@@ -641,7 +655,21 @@ mod tests {
             })
         }
 
-        fn allow(&mut self, on: bool) {
+        fn copies(&mut self, id: &str) -> Vec<String> {
+            self.read(|search| {
+                let song = track(id, "", "", 0);
+                let song = Track {
+                    id: Some(TrackId::from(id)),
+                    ..song
+                };
+                let copies = search.copies(&song).into_iter();
+                copies
+                    .filter_map(|copy| copy.id.as_ref().map(ToString::to_string))
+                    .collect()
+            })
+        }
+
+        pub(crate) fn allow(&mut self, on: bool) {
             let (_, settings) = self.deck.owners();
             settings.update(self.deck.cx, |settings, cx| {
                 settings.set_all_services(on, cx);
@@ -653,6 +681,22 @@ mod tests {
                 self.deck.cx.run_until_parked();
             }
         }
+    }
+
+    pub(crate) fn stocked(prefix: &str, songs: &[(usize, Track)]) -> Arc<Shop> {
+        let mut stock = shop(prefix, 25).songs.clone();
+        for (at, song) in songs {
+            stock[*at] = song.clone();
+        }
+        Arc::new(Shop {
+            songs: stock,
+            gate: Some(Semaphore::new(OPEN)),
+            ..Shop::default()
+        })
+    }
+
+    fn dawn(id: &str) -> Track {
+        track(id, "Dawn", "Ann", 180)
     }
 
     fn numbered(prefix: &str, count: usize) -> Vec<String> {
@@ -1022,6 +1066,127 @@ mod tests {
         });
         let left = ["song:a", "song:side:one:1", "song:late", "playlist:kept"];
         assert_eq!(keys, [&left[..], &["song:b"]].concat());
+    }
+
+    #[gpui::test]
+    fn a_song_two_services_have_shows_once_and_says_where_else_it_is(cx: &mut TestAppContext) {
+        let main = stocked(
+            "m",
+            &[(1, dawn("dawn")), (12, track("deep", "Deep", "Ann", 99))],
+        );
+        let one = stocked(
+            "o",
+            &[
+                (0, dawn("a")),
+                (2, track("live", "Dawn (Live)", "Ann", 180)),
+                (3, track("deep", "Deep", "Ann", 99)),
+            ],
+        );
+        let two = stocked("t", &[(5, dawn("b"))]);
+        let mut bench = Bench::with([main, one, two], cx);
+        bench.ask("dawn deep alone twilight night");
+        bench.settle();
+        let side = |slot: &str, ids: &[&str]| -> Vec<String> {
+            ids.iter().map(|id| format!("side:{slot}:{id}")).collect()
+        };
+        let blocks = [
+            ["m0", "dawn", "m2", "m3", "m4", "m5", "m6", "m7"]
+                .map(str::to_owned)
+                .to_vec(),
+            side(ONE, &["o1", "live", "deep", "o4", "o5", "o6"]),
+            side(TWO, &["t0", "t1", "t2", "t3", "t4", "t6"]),
+        ];
+        assert_eq!(bench.songs(), blocks.concat());
+        assert_eq!(bench.copies("dawn"), ["side:one:a", "side:two:b"]);
+        assert_eq!(bench.copies("side:one:a"), ["dawn", "side:two:b"]);
+        assert_eq!(bench.copies("side:one:live"), Vec::<String>::new());
+        let whole = bench.read(|search| {
+            let hits = search.hits().iter();
+            hits.filter(|hit| hit.source() == HitSource::Side(ONE.into()))
+                .count()
+        });
+        assert_eq!(whole, LIMIT);
+        for shop in [&bench.one, &bench.two] {
+            assert_eq!(asked_for(shop), ["search dawn deep alone twilight night"]);
+        }
+
+        let (session, _) = bench.deck.owners();
+        session.update(bench.deck.cx, |session, cx| session.lose_side(ONE, cx));
+        bench.deck.cx.run_until_parked();
+        assert_eq!(bench.copies("dawn"), ["side:two:b"]);
+        bench.allow(false);
+        assert_eq!(bench.copies("dawn"), Vec::<String>::new());
+    }
+
+    #[gpui::test]
+    fn a_song_that_cannot_play_here_starts_the_copy_that_can(cx: &mut TestAppContext) {
+        let greyed = Track {
+            playable: false,
+            ..dawn("dawn")
+        };
+        let alone = Track {
+            playable: false,
+            ..track("alone", "Alone", "Ann", 180)
+        };
+        let main = stocked("m", &[(0, greyed), (1, alone)]);
+        let mut bench = Bench::with([main, shop("o", 25), stocked("t", &[(3, dawn("b"))])], cx);
+        bench.ask("dawn deep alone twilight night");
+        bench.settle();
+        let songs = bench.songs();
+        assert!(songs.contains(&"dawn".to_owned()));
+        assert!(!songs.contains(&"side:two:b".to_owned()));
+        let starts = |bench: &mut Bench, id: &str| {
+            bench.read(|search| {
+                let mut hits = search.hits().iter();
+                let hit = hits.find(|hit| hit.id().as_deref() == Some(id)).unwrap();
+                search.stand_in(hit).map(|hit| hit.key())
+            })
+        };
+        assert_eq!(
+            starts(&mut bench, "dawn").as_deref(),
+            Some("song:side:two:b")
+        );
+        assert_eq!(starts(&mut bench, "alone"), None);
+        assert_eq!(starts(&mut bench, "m3"), None);
+    }
+
+    #[gpui::test]
+    fn no_order_of_answers_moves_a_drawn_row_when_services_share_songs(cx: &mut TestAppContext) {
+        for order in [[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 1, 0], [2, 0, 1]] {
+            let twilight = |id: &str| track(id, "Twilight", "Ann", 90);
+            let stock = [
+                stocked("m", &[(1, dawn("dawn"))]),
+                stocked("o", &[(2, dawn("a")), (4, twilight("c"))]),
+                stocked("t", &[(0, dawn("b")), (1, twilight("d"))]),
+            ];
+            let mut bench = Bench::with(stock, cx);
+            let shops = [bench.main.clone(), bench.one.clone(), bench.two.clone()];
+            shops.iter().for_each(|shop| shut(shop));
+            bench.ask("dawn deep alone twilight night");
+            bench.deck.wait(HOLD);
+            let mut drawn: Vec<String> = Vec::new();
+            for at in order {
+                open(&shops[at]);
+                bench.until(|search| match at {
+                    0 => !search.is_loading(),
+                    at => !search.asked()[at - 1].answer.pending(),
+                });
+                bench.deck.wait(STEP);
+                let songs = bench.songs();
+                assert!(
+                    songs.starts_with(&drawn),
+                    "{order:?}: {drawn:?} to {songs:?}"
+                );
+                drawn = songs;
+            }
+            let shown = |ids: [&str; 3]| {
+                ids.iter()
+                    .filter(|id| drawn.contains(&(**id).into()))
+                    .count()
+            };
+            assert_eq!(shown(["dawn", "side:one:a", "side:two:b"]), 1, "{order:?}");
+            assert_eq!(shown(["side:one:c", "side:two:d", "-"]), 1, "{order:?}");
+        }
     }
 
     #[gpui::test]

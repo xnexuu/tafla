@@ -24,7 +24,7 @@ use crate::{
     Sonora, join,
 };
 
-mod beside;
+pub(crate) mod beside;
 
 pub use beside::{Asked, Caps, HitSource, SideAnswer};
 
@@ -1079,6 +1079,9 @@ impl Search {
         if let Some(linked) = &self.linked {
             self.hits.retain(|hit| !same_hit(hit, linked));
             self.hits.insert(0, linked.clone());
+        }
+        if self.beside.landed {
+            self.pair_up();
         }
         self.fetch_portraits(cx);
         cx.notify();

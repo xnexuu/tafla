@@ -19,6 +19,8 @@ use crate::{Io, Outcome, Session, Toast, Toasts};
 
 pub const SIDE_SONGS: usize = 200;
 const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const SEARCHING: Duration = Duration::from_secs(8);
+const SEARCHED: usize = 20;
 const LOOK: Duration = Duration::from_millis(100);
 const READING: Duration = Duration::from_secs(30);
 pub(crate) const CHECK_PATIENCE: Duration = Duration::from_secs(330);
@@ -303,6 +305,89 @@ where
         }
     });
     answer
+}
+
+pub(crate) async fn search(
+    session: &Entity<Session>,
+    slot: &'static str,
+    query: &str,
+    loud: bool,
+    asking: impl FnOnce(&mut AsyncApp),
+    cx: &mut AsyncApp,
+) -> Result<Arc<[Track]>, SideTrouble> {
+    let (known, resting) = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        let paces = &session.paces;
+        (paces.known(slot, query), paces.resting(slot, now))
+    });
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    if let Some(trouble) = resting.filter(|_| !loud) {
+        return Err(trouble);
+    }
+    let patience = match loud {
+        true => CHECK_PATIENCE,
+        false => SEARCHING,
+    };
+    let reader = reach(session, slot, !loud, patience, cx).await?;
+    asking(cx);
+
+    let turn = session.update(cx, |session, _| session.paces.turn(slot));
+    let _turn = turn.lock_owned().await;
+    let wait = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.wait(slot, now)
+    });
+    if !wait.is_zero() {
+        cx.background_executor().timer(wait).await;
+    }
+    let io = session.update(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.send(slot, now);
+        Io::global(cx)
+    });
+    let asked = query.to_owned();
+    let work = async move { reader.search(&asked).await };
+    let request = io.spawn(async move {
+        match loud {
+            true => (work.await, false),
+            false => challenge::quietly(work).await,
+        }
+    });
+    let _abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
+    let limit = cx.background_executor().timer(patience);
+    let answer = match future::select(request, limit).await {
+        Either::Left((Ok(answer), _)) => answer,
+        Either::Left((Err(_), _)) | Either::Right(_) => return Err(SideTrouble::Unreachable),
+    };
+    let found = match answer {
+        (Ok(tracks), _) => Ok(placed(tracks, slot, SEARCHED)),
+        (Err(error), checked) => {
+            let trouble = match (checked, SideTrouble::of(&error)) {
+                (true, _) => SideTrouble::Checked,
+                (false, SideTrouble::Unplayable) => SideTrouble::Unreachable,
+                (false, trouble) => trouble,
+            };
+            log::warn!("search: {slot} did not answer, {trouble:?}: {error}");
+            Err(trouble)
+        }
+    };
+    session.update(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        match found {
+            Ok(tracks) => {
+                let tracks: Arc<[Track]> = tracks.into();
+                let kept = tracks.clone();
+                session.paces.answered(slot, query.to_owned(), kept);
+                Ok(tracks)
+            }
+            Err(trouble) => {
+                session.paces.refused(slot, trouble, now);
+                Err(trouble)
+            }
+        }
+    })
 }
 
 pub(crate) struct Reader {
