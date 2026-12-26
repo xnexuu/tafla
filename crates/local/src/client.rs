@@ -334,20 +334,6 @@ impl LocalClient {
         })
     }
 
-    fn album_track_paths(&self, track_id: &str) -> Vec<PathBuf> {
-        let Some(album_id) = self
-            .track_by_id(track_id)
-            .and_then(|track| track.album_id.as_ref().map(ItemId::as_str))
-        else {
-            return Vec::new();
-        };
-
-        self.tracks_of(album_id)
-            .filter_map(|track| track.id.as_ref()?.local())
-            .map(Path::to_path_buf)
-            .collect()
-    }
-
     /// The library tracks `paths` name, each once and in order, and how many paths named a file
     /// the library does not hold. A path is matched as written first, then by where it really
     /// leads, so a `..` or a folder reached through a link still finds its file.
@@ -1121,23 +1107,12 @@ impl TagEditing for LocalClient {
         let track_id = self.current_id(track_id);
         let path = wire::path_from_track_id(&track_id)
             .ok_or_else(|| anyhow!("{track_id} is not a local track id"))?;
-        let date_changed = tags::read(path)?.date != updated.date;
-        let album_tracks = date_changed.then(|| self.album_track_paths(&track_id));
 
         tags::rewrite(path, keep_dates, |path| tags::write(path, &updated))?;
-        let mut written = vec![path.to_path_buf()];
-        if let Some(album_tracks) = album_tracks {
-            for sibling in album_tracks.into_iter().filter(|sibling| sibling != path) {
-                tags::rewrite(&sibling, keep_dates, |sibling| {
-                    tags::write_date(sibling, &updated.date)
-                })?;
-                written.push(sibling);
-            }
-        }
         // A file written in place leaves its folder's time alone, and with `keep_dates` its own
         // time too, so the next scan would trust the old tags. Dropping the rows here is what
         // makes it read them again.
-        self.index.forget(&written);
+        self.index.forget(&[path.to_path_buf()]);
         Ok(())
     }
 }
@@ -1437,6 +1412,37 @@ mod tests {
             .collect();
         client.add_tracks_to_playlist(&id, &ids).await.unwrap();
         check(&id, &["local:existing", "local:a", "local:b"]).await;
+    }
+
+    #[tokio::test]
+    async fn a_new_year_is_written_to_the_edited_song_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let db = Database::at(dir.join("state.sqlite"));
+        let index = Index::new(storage::Cache::at(dir.join("cache.sqlite")));
+        let song = |name: &str, date: &str| {
+            let path = dir.join(name);
+            tags::tests::flac(&path, &["ALBUM=Mix", date]);
+            let track = wire::track_from_file(&path, None, None, dir).unwrap().track;
+            (path, track)
+        };
+        let (edited, first) = song("a.flac", "DATE=1999");
+        let (other, second) = song("b.flac", "DATE=1984-03-01");
+        assert_eq!(first.album_id, second.album_id);
+        let id = first.id.as_ref().unwrap().to_string();
+        let scanned = Scanned {
+            tracks: vec![first, second],
+            ..Scanned::default()
+        };
+        let client = LocalClient::new(scanned, db, index);
+
+        for date in ["2001", ""] {
+            let mut updated = client.track_tags(&id).await.unwrap();
+            updated.date = date.to_owned();
+            client.set_track_tags(&id, updated, false).await.unwrap();
+            assert_eq!(tags::read(&edited).unwrap().date, date);
+            assert_eq!(tags::read(&other).unwrap().date, "1984-03-01");
+        }
     }
 
     #[tokio::test]

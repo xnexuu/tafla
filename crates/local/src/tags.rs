@@ -285,10 +285,6 @@ pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
     })
 }
 
-pub fn write_date(path: &Path, value: &str) -> Result<()> {
-    update(path, |tag| set_date(tag, value))
-}
-
 /// Runs `write` on the file at `path`. With `keep_dates` the file gets back the access and
 /// modification times it had before, so its date added in the library stays where it was.
 pub fn rewrite(
