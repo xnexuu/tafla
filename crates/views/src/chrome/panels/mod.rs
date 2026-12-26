@@ -1386,6 +1386,16 @@ pub(crate) fn menu_item(item: Item, cx: &App) -> MenuItem {
     }
 }
 
+pub(crate) fn close_submenus(cx: &App) {
+    if let Some(menus) = cx.try_global::<Menus>() {
+        menus
+            .submenus
+            .borrow()
+            .values()
+            .for_each(SubmenuState::reset);
+    }
+}
+
 /// Whether what `item` opens is on show, or `None` for an item that opens nothing to light it by.
 fn on(item: Item, cx: &App) -> Option<bool> {
     tool(item).on(cx)
