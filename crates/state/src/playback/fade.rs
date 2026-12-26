@@ -118,6 +118,9 @@ impl Playback {
             }
             return;
         }
+        if !self.fade.active && self.state != PlaybackState::Playing {
+            return;
+        }
         self.fade.active = true;
         self.turn_to(left);
     }
@@ -258,6 +261,28 @@ mod tests {
         deck.wait(SETTLE);
         assert_eq!(deck.heard(), loud);
         assert_eq!(kept(&mut deck), level);
+    }
+
+    #[gpui::test]
+    fn playing_on_in_the_last_minute_after_a_pause_keeps_the_timer(cx: &mut TestAppContext) {
+        let (mut deck, loud, _) = playing(cx);
+        let at = Duration::from_secs(100);
+        sleeps(&mut deck, 300);
+        run(&mut deck, 200);
+        deck.act(|playback, cx| playback.pause(cx));
+        deck.hear(|id| BackendEvent::Paused { id, at });
+        run(&mut deck, 60);
+        assert_eq!(deck.heard(), loud);
+        deck.act(|playback, cx| playback.resume(cx));
+        run(&mut deck, 1);
+        deck.plays(100);
+        assert!(timer(&mut deck).is_some());
+        run(&mut deck, 10);
+        assert!(deck.heard() < loud);
+        deck.calls();
+        run(&mut deck, 30);
+        assert_eq!(deck.calls(), ["pause"]);
+        assert_eq!(timer(&mut deck), None);
     }
 
     #[gpui::test]
