@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use async_trait::async_trait;
 use engine::Loudness;
 use futures::{StreamExt as _, stream};
@@ -1366,15 +1366,12 @@ impl MusicApi for SubsonicClient {
             .await
             .map_err(bare)
             .context("cannot load the playlist")?;
-        let index = detail
-            .entry
-            .iter()
-            .position(|song| song.id == track_id)
-            .context("track is not in the playlist")? as i32;
+        let places = places_of(detail.entry.iter().map(|song| song.id.as_str()), track_id);
+        ensure!(!places.is_empty(), "track is not in the playlist");
         self.client
             .update_playlist(
                 playlist_id,
-                &UpdatePlaylistOptions::new().remove_index(index),
+                &UpdatePlaylistOptions::new().remove_indexes(places),
             )
             .await
             .map_err(bare)
@@ -2424,6 +2421,16 @@ fn bare(error: opensubsonic::Error) -> opensubsonic::Error {
     }
 }
 
+fn places_of<'a>(songs: impl Iterator<Item = &'a str>, wanted: &str) -> Vec<i32> {
+    let mut places: Vec<i32> = (0..)
+        .zip(songs)
+        .filter(|(_, song)| *song == wanted)
+        .map(|(place, _)| place)
+        .collect();
+    places.reverse();
+    places
+}
+
 /// The playlist's songs in the order `wanted`, once the server's listing is confirmed to be
 /// the one the listener saw and `wanted` holds the same songs.
 fn reordered<'a>(held: &[&'a str], seen: &[String], wanted: &[String]) -> Result<Vec<&'a str>> {
@@ -2474,6 +2481,14 @@ mod tests {
             cover_url_at(COVERS, &cover, CoverSize::Full).as_deref(),
             Some(format!("{COVERS}&id=al%2F1").as_str())
         );
+    }
+
+    #[test]
+    fn every_copy_of_a_song_is_found_from_the_last_one_back() {
+        let songs = ["a", "b", "a", "c", "a"];
+        assert_eq!(places_of(songs.into_iter(), "a"), [4, 2, 0]);
+        assert_eq!(places_of(songs.into_iter(), "c"), [3]);
+        assert!(places_of(songs.into_iter(), "gone").is_empty());
     }
 
     #[test]

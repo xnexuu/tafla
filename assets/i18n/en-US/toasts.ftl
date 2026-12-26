@@ -26,6 +26,8 @@ toast-track-removed = Removed from { $name }
 toast-track-moved = Moved to { $name }
 toast-track-removed-unnamed = Removed from the playlist
 toast-playlist-failed = That change could not be saved
+toast-playlist-created-partly = Created { $name }, but not every song could be added
+toast-playlist-add-again = Some of the songs may be in it already. Add them again and only the missing ones go in.
 toast-playlist-busy = Another change is still running
 toast-playlist-load-before-removing = Load the full playlist before removing tracks
 toast-playlist-signed-out = Sign in to change playlists
@@ -123,6 +125,17 @@ toast-network-blocked = { $name } is refusing connections from your network. If 
 toast-subsonic-library-failed = The library choice could not be saved
 toast-library-add-failed = { $name } could not be added to your library
 toast-library-remove-failed = { $name } could not be removed from your library
+toast-library-adds-failed = { $count ->
+        [one] One item
+       *[other] { $count } items
+    } could not be added to your library
+toast-library-removes-failed = { $count ->
+        [one] One item
+       *[other] { $count } items
+    } could not be removed from your library
+toast-library-offline = No connection. You can change your library once you are back online.
+toast-library-not-ready = Your library is still getting ready. Try again in a moment.
+toast-library-signed-out = Sign in to change your library
 toast-library-added = Added to your library
 toast-library-removed-one = Removed { $name } from your library
 toast-library-songs-removed = Removed { $count ->

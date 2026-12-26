@@ -26,6 +26,8 @@ toast-track-removed = Usunięto z { $name }
 toast-track-moved = Przeniesiono do { $name }
 toast-track-removed-unnamed = Usunięto z playlisty
 toast-playlist-failed = Nie udało się zapisać zmiany
+toast-playlist-created-partly = Utworzono { $name }, ale nie udało się dodać wszystkich utworów
+toast-playlist-add-again = Część utworów może już tam być. Dodaj je ponownie, a trafią tam tylko brakujące.
 toast-playlist-busy = Inna zmiana wciąż trwa
 toast-playlist-load-before-removing = Wczytaj całą playlistę przed usunięciem utworów
 toast-playlist-signed-out = Zaloguj się, aby zmieniać playlisty
@@ -133,6 +135,21 @@ toast-network-blocked = { $name } odrzuca połączenia z twojej sieci. Jeśli u�
 toast-subsonic-library-failed = Nie udało się zapisać wyboru biblioteki
 toast-library-add-failed = Nie udało się dodać { $name } do biblioteki
 toast-library-remove-failed = Nie udało się usunąć { $name } z biblioteki
+toast-library-adds-failed = Nie udało się dodać do biblioteki { $count ->
+        [one] jednej pozycji
+        [few] { $count } pozycji
+        [many] { $count } pozycji
+       *[other] { $count } pozycji
+    }
+toast-library-removes-failed = Nie udało się usunąć z biblioteki { $count ->
+        [one] jednej pozycji
+        [few] { $count } pozycji
+        [many] { $count } pozycji
+       *[other] { $count } pozycji
+    }
+toast-library-offline = Brak połączenia. Bibliotekę zmienisz, gdy znów będziesz online.
+toast-library-not-ready = Biblioteka jeszcze się przygotowuje. Spróbuj ponownie za chwilę.
+toast-library-signed-out = Zaloguj się, aby zmieniać bibliotekę
 toast-library-added = Dodano do biblioteki
 toast-library-removed-one = Usunięto { $name } z biblioteki
 toast-library-songs-removed = Usunięto { $count ->

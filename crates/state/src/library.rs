@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
+use futures::future::{BoxFuture, join_all};
 use gpui::{App, Context, Entity, SharedString, Task};
 use music::features::{
     EditableLibrary, FolderEdits, Pins, PlaylistCovers, PlaylistFiles, PlaylistFolders,
@@ -19,13 +20,14 @@ use music::{
     PinTargetKind, Playlist, PlaylistDetail, SavedArtist, ScanDepth, Shape, Track, TrackId,
 };
 use tokio::sync::{Semaphore, oneshot};
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::outline::{Filed, Outline, OutlineChange};
 use crate::session::folder_name;
 use crate::snapshot::{Kind, Remembered, Snapshots};
 use crate::{
-    Io, Network, Outcome, Session, SessionEvent, SessionState, Target, Toast, Toasts, join, mosaic,
+    Io, Network, Outcome, Reconnected, Session, SessionEvent, SessionState, Target, Toast, Toasts,
+    join, mosaic,
 };
 
 const FATAL: [LibraryPart; 3] = [
@@ -53,11 +55,17 @@ const SETTLE_PAUSE: Duration = Duration::from_millis(100);
 const LOAD_PATIENCE: Duration = Duration::from_secs(60);
 /// How often a refresh waiting on a load looks whether that load has ended.
 const LOAD_CHECK: Duration = Duration::from_millis(250);
+const RECOVERY_PAUSE: Duration = Duration::from_secs(5 * 60);
+const QUIT_PATIENCE: Duration = Duration::from_secs(3);
+const QUIT_CHECK: Duration = Duration::from_millis(10);
+const ANSWER_PATIENCE: Duration = Duration::from_secs(10 * 60);
 
 /// Lets a few playlists have their contents or mosaic covers read at a time. A library asks for
 /// all of its playlists at once. Each read holds every track of its playlist until it is cut down,
 /// and unchecked reads would spend the provider's request budget before the liked songs load.
 static READS: Semaphore = Semaphore::const_new(4);
+static SAVES: Semaphore = Semaphore::const_new(4);
+static PINS: Semaphore = Semaphore::const_new(1);
 
 /// Which provider a library page, an id or a playlist belongs to. The streaming shelf follows
 /// the signed-in provider; the local shelf follows the imported folder.
@@ -148,6 +156,7 @@ struct Held {
     started: Option<Instant>,
     /// The refresh asked for while a load was under way, which runs once that load ends.
     again: Option<Task<()>>,
+    recovered: Option<Instant>,
     /// How the provider files the shelf's playlists into folders. Empty for a provider
     /// without folders, and until the first read of them lands.
     outline: Outline,
@@ -182,6 +191,7 @@ impl Held {
             tasks: Vec::new(),
             started: None,
             again: None,
+            recovered: None,
             outline: Outline::default(),
             outlining: None,
             unlisted: Vec::new(),
@@ -195,6 +205,32 @@ impl Held {
         self.started
             .is_some_and(|started| started.elapsed() < LOAD_PATIENCE)
             && self.tasks.iter().any(|task| !task.is_ready())
+    }
+
+    fn recovers(&mut self) -> bool {
+        let broken = match &self.state {
+            LibraryState::Failed(reason) => music::trouble::passing(reason),
+            LibraryState::Ready(ready) => ready
+                .problems
+                .iter()
+                .any(|problem| music::trouble::passing(&problem.reason)),
+            LibraryState::Empty | LibraryState::Loading => false,
+        };
+        let lately = self
+            .recovered
+            .is_some_and(|recovered| recovered.elapsed() < RECOVERY_PAUSE);
+        if !broken || lately {
+            return false;
+        }
+        self.recovered = Some(Instant::now());
+        true
+    }
+
+    fn rested(&mut self) {
+        let whole = self.ready().is_some_and(|ready| ready.problems.is_empty());
+        if whole && self.awaited.is_empty() {
+            self.recovered = None;
+        }
     }
 
     /// Whether a load that may replace the favorite songs is under way, which is when the
@@ -507,6 +543,7 @@ struct PendingOrder {
     base: Vec<TrackId>,
     /// The order the listener left the page in.
     wanted: Vec<TrackId>,
+    order: Option<Arc<dyn PlaylistOrder>>,
 }
 
 /// What the edit dialog does to a playlist's cover.
@@ -687,6 +724,17 @@ struct Raised {
     gone: Vec<Removed>,
 }
 
+struct HeldBack {
+    go: oneshot::Sender<bool>,
+    client: Arc<dyn MusicApi>,
+}
+
+struct Refused {
+    toast: usize,
+    saved: bool,
+    count: usize,
+}
+
 /// Rows taken out of a playlist that the provider has not dropped yet. Pages leave them out
 /// already, and an Undo shows them again without asking the provider anything.
 struct HeldRows {
@@ -700,6 +748,7 @@ struct HeldRows {
     /// The shelf's account epoch when the rows were removed. A removal from an account or
     /// folder set that has since gone is dropped unwritten.
     epoch: u64,
+    client: Arc<dyn MusicApi>,
     stage: Stage,
 }
 
@@ -779,7 +828,7 @@ fn empty(state: &mut LibraryState, part: LibraryPart) {
 }
 
 /// Marks one part as fully arrived. Once every part has, a shelf whose fatal parts all failed
-/// is failed as a whole.
+/// and that has no rows left to show is failed as a whole.
 fn settle(
     state: &mut LibraryState,
     awaited: &mut Vec<LibraryPart>,
@@ -799,7 +848,11 @@ fn settle(
             .filter_map(|part| ready.problems.iter().find(|problem| problem.part == *part))
             .map(|problem| problem.reason.as_str())
             .collect();
-        (reasons.len() == fatal.len()).then(|| reasons.join("\n"))
+        let bare = ready.tracks.is_empty()
+            && ready.playlists.is_empty()
+            && ready.albums.is_empty()
+            && ready.artists.is_empty();
+        (bare && reasons.len() == fatal.len()).then(|| reasons.join("\n"))
     };
     if let Some(reason) = failure {
         *state = LibraryState::Failed(reason);
@@ -923,6 +976,9 @@ impl Library {
             return;
         }
         let Some(client) = self.session.read(cx).client_of(S::shelf(&id)) else {
+            if completion.is_none() {
+                self.refuse_unreached(S::shelf(&id), cx);
+            }
             finish_save(completion, false);
             return;
         };
@@ -935,7 +991,9 @@ impl Library {
         let shown = item.clone();
         let wait = (announce && !saved).then(|| {
             let (go, wait) = oneshot::channel();
-            self.held_back.insert((S::FAMILY, key), go);
+            let client = client.clone();
+            self.held_back
+                .insert((S::FAMILY, key), HeldBack { go, client });
             let sweep = self.gather(S::FAMILY, cx);
             self.answer(sweep, previous.clone().map(S::gone), cx);
             wait
@@ -973,7 +1031,11 @@ impl Library {
                 None => true,
             };
             let result = match go {
-                true => Some(join(io.spawn(S::ask(client, asked, saved))).await),
+                true => {
+                    let request = io.spawn(in_turn(&SAVES, S::ask(client, asked, saved)));
+                    this.update(cx, |this, _| this.await_answer(&request)).ok();
+                    Some(join(request).await)
+                }
                 false => None,
             };
             this.update(cx, |this, cx| {
@@ -1002,11 +1064,7 @@ impl Library {
                             None => S::hold(this, item, false),
                         }
                         log::warn!("library: cannot update the {}: {error:#}", S::TROUBLE);
-                        let key = match saved {
-                            true => "toast-library-add-failed",
-                            false => "toast-library-remove-failed",
-                        };
-                        Toasts::linked(Outcome::Failed, key, name, target, cx);
+                        this.refuse_change(saved, name, target, cx);
                     }
                 }
                 finish_save(completion, succeeded);
@@ -1015,6 +1073,52 @@ impl Library {
             .ok();
         });
         S::requests(self).insert(id, task);
+    }
+
+    fn await_answer(&mut self, request: &JoinHandle<anyhow::Result<()>>) {
+        self.asked.retain(|asked| !asked.is_finished());
+        self.asked.push(request.abort_handle());
+    }
+
+    fn refuse_change(
+        &mut self,
+        saved: bool,
+        name: String,
+        target: Option<Target>,
+        cx: &mut Context<Self>,
+    ) {
+        let up = self
+            .refused
+            .take()
+            .filter(|refused| refused.saved == saved && showing(refused.toast, cx));
+        let refused = match up {
+            Some(Refused { toast, count, .. }) => {
+                let count = count + 1;
+                let key = match saved {
+                    true => "toast-library-adds-failed",
+                    false => "toast-library-removes-failed",
+                };
+                Toasts::settle(toast, Toast::new(Outcome::Failed, key).count(count), cx);
+                Refused {
+                    toast,
+                    saved,
+                    count,
+                }
+            }
+            None => {
+                let key = match saved {
+                    true => "toast-library-add-failed",
+                    false => "toast-library-remove-failed",
+                };
+                let toast = Toast::new(Outcome::Failed, key).name(name).target(target);
+                Refused {
+                    toast: Toasts::post(toast, cx),
+                    saved,
+                    count: 1,
+                }
+            }
+        };
+        self.refused = Some(refused);
     }
 
     /// Says the library has changed once a pause in the favorite answers has passed. A burst of
@@ -1039,7 +1143,7 @@ impl Library {
     fn release(&mut self, family: Family, id: &Subject, go: bool) -> bool {
         self.held_back
             .remove(&(family, id.clone()))
-            .is_some_and(|sender| sender.send(go).is_ok())
+            .is_some_and(|held| held.go.send(go).is_ok())
     }
 
     /// Drops `ids` from the toast its family shows, closing the toast once nothing is left.
@@ -1747,6 +1851,7 @@ struct Membership {
 /// The result of adding tracks, with a separate read outcome for a confirmed local write.
 enum PlaylistAddition {
     Streaming(Vec<TrackId>),
+    Partial,
     Local(anyhow::Result<LocalPlaylistSnapshot>),
 }
 
@@ -1778,14 +1883,17 @@ pub struct Library {
     pending_artists: HashMap<ItemId, Task<()>>,
     /// Favorite removals whose request waits for their toast to go, by id. Sending `false`
     /// takes one back before the provider hears of it.
-    held_back: HashMap<(Family, Subject), oneshot::Sender<bool>>,
+    held_back: HashMap<(Family, Subject), HeldBack>,
+    asked: Vec<AbortHandle>,
     /// Tracks and albums on their way into or out of the provider's own library, by id.
     pending_library: HashMap<Subject, Task<()>>,
     contents: HashMap<ItemId, Membership>,
+    doubted: HashSet<ItemId>,
     hidden_local_tracks: HashSet<TrackId>,
     reading: HashMap<ItemId, Rc<Task<()>>>,
     mosaics: mosaic::Tasks,
     snapshots: Snapshots,
+    forgetting: Option<JoinHandle<()>>,
     /// The read of every streaming playlist ahead of time, stopped when another starts.
     warming: Option<AbortHandle>,
     priming: [Option<Task<()>>; 2],
@@ -1799,6 +1907,7 @@ pub struct Library {
     gathering: HashMap<Family, usize>,
     next_sweep: usize,
     raised: HashMap<Family, Raised>,
+    refused: Option<Refused>,
     /// Row removals the provider has not been asked for yet or has not answered, oldest first.
     held_rows: Vec<HeldRows>,
     next_hold: usize,
@@ -1828,6 +1937,9 @@ impl Library {
     ) -> Self {
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn => {
+                if session.read(cx).authenticated() {
+                    this.send_held_off(cx);
+                }
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
@@ -1861,21 +1973,23 @@ impl Library {
                 this.load(Shelf::Streaming, cx);
             }
             SessionEvent::SignedOut => {
+                this.send_held_off(cx);
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
                 this.sweeps.clear();
                 this.gathering.clear();
                 this.raised.clear();
-                this.held_back.clear();
                 if let Some(warming) = this.warming.take() {
                     warming.abort();
                 }
-                this.forget(Shelf::Streaming, cx);
+                this.priming[Shelf::Streaming.slot()] = None;
+                this.primed[Shelf::Streaming.slot()] = true;
                 this.pin_task = None;
                 this.pin_targets_task = None;
                 this.pin_targets = None;
                 this.contents.clear();
+                this.doubted.clear();
                 this.reading.clear();
                 this.mosaics.clear();
                 this.playlist_task = None;
@@ -1891,6 +2005,9 @@ impl Library {
                 // once every entity has let go of the account's rows, the heap is handed back
                 let io = this.io.clone();
                 cx.defer(move |_| io.trim_heap_after_burst());
+                if matches!(session.read(cx).state(), SessionState::Offline(_)) {
+                    this.prime(Shelf::Streaming, cx);
+                }
                 cx.notify();
             }
             // What was loaded stays up, read through the downloads filter.
@@ -1913,10 +2030,19 @@ impl Library {
         // An account kept offline never signs in, whether at launch or after a switch, so its shelf
         // starts from what the last run kept the moment the session settles there.
         cx.observe(&session, |this, session, cx| {
+            for provider in session.update(cx, |session, _| session.take_forgotten()) {
+                this.forget(provider);
+            }
             let offline = matches!(session.read(cx).state(), SessionState::Offline(_));
             if offline && matches!(this.held(Shelf::Streaming).state, LibraryState::Empty) {
                 this.prime(Shelf::Streaming, cx);
             }
+        })
+        .detach();
+
+        cx.on_app_quit(|this, _| {
+            this.settle_before_quitting();
+            std::future::ready(())
         })
         .detach();
 
@@ -1937,12 +2063,15 @@ impl Library {
             pending_albums: HashMap::new(),
             pending_artists: HashMap::new(),
             held_back: HashMap::new(),
+            asked: Vec::new(),
             pending_library: HashMap::new(),
             contents: HashMap::new(),
+            doubted: HashSet::new(),
             hidden_local_tracks: HashSet::new(),
             reading: HashMap::new(),
             mosaics: HashMap::new(),
             snapshots: Snapshots::new(cache),
+            forgetting: None,
             warming: None,
             priming: [None, None],
             primed: [true, true],
@@ -1951,6 +2080,7 @@ impl Library {
             gathering: HashMap::new(),
             next_sweep: 0,
             raised: HashMap::new(),
+            refused: None,
             held_rows: Vec::new(),
             next_hold: 0,
             rows_timer: None,
@@ -1970,6 +2100,16 @@ impl Library {
         library
     }
 
+    pub(crate) fn follow_network(&mut self, network: &Entity<Network>, cx: &mut Context<Self>) {
+        cx.subscribe(network, |this, _, _: &Reconnected, cx| {
+            let signed_in = this.session.read(cx).client_of(Shelf::Streaming).is_some();
+            if signed_in && this.held_mut(Shelf::Streaming).recovers() {
+                this.refresh(Shelf::Streaming, cx);
+            }
+        })
+        .detach();
+    }
+
     /// Puts the last run's rows on a shelf while this run's are still on their way, so a launch
     /// shows a library before the provider has answered. Every part stays awaited, so the page
     /// still reads as loading, and each part's primed rows stay until the provider has sent all
@@ -1987,8 +2127,15 @@ impl Library {
 
         let snapshots = self.snapshots.clone();
         let io = self.io.clone();
+        let forgetting = match shelf {
+            Shelf::Streaming => self.forgetting.take(),
+            Shelf::Local => None,
+        };
         self.primed[shelf.slot()] = false;
         self.priming[shelf.slot()] = Some(cx.spawn(async move |this, cx| {
+            if let Some(forgetting) = forgetting {
+                forgetting.await.ok();
+            }
             let remembered = io
                 .spawn_blocking(move || snapshots.restore(provider))
                 .await
@@ -2098,14 +2245,17 @@ impl Library {
     }
 
     /// Drops what a shelf remembered, so signing out of a provider takes its library with it.
-    fn forget(&mut self, shelf: Shelf, cx: &App) {
-        let Some(provider) = self.provider_of(shelf, cx) else {
-            return;
-        };
-        self.priming[shelf.slot()] = None;
-        self.primed[shelf.slot()] = true;
+    fn forget(&mut self, provider: &'static str) {
         let snapshots = self.snapshots.clone();
-        drop(self.io.spawn_blocking(move || snapshots.forget(provider)));
+        let earlier = self.forgetting.take();
+        self.forgetting = Some(self.io.spawn(async move {
+            if let Some(earlier) = earlier {
+                earlier.await.ok();
+            }
+            tokio::task::spawn_blocking(move || snapshots.forget(provider))
+                .await
+                .ok();
+        }));
     }
 
     /// The provider whose name a shelf's snapshots are filed under.
@@ -2126,10 +2276,10 @@ impl Library {
     }
 
     /// Changes the provider's own pin for the item of `kind` and `id` and calls `done` with
-    /// whether it stuck. A second
-    /// change replaces the one in flight, so the last one wins and only its `done` runs. A pin
-    /// the provider turns away for being past its limit or outside the library counts as stuck
-    /// too, since Sonora keeps the pin itself and the sidebar has no limit of its own.
+    /// whether it stuck. A second change is written once the one in flight has been answered, so
+    /// the last one wins and only its `done` runs. A pin the provider turns away for being past
+    /// its limit or outside the library counts as stuck too, since Sonora keeps the pin itself
+    /// and the sidebar has no limit of its own.
     pub fn set_pinned(
         &mut self,
         kind: PinTargetKind,
@@ -2139,6 +2289,7 @@ impl Library {
         cx: &mut Context<Self>,
     ) {
         if pinned
+            && !self.pin_pending()
             && self
                 .pin_targets
                 .as_ref()
@@ -2158,7 +2309,7 @@ impl Library {
         self.pin_targets_task = None;
         let io = self.io.clone();
         self.pin_task = Some(cx.spawn(async move |this, cx| {
-            let result = join(io.spawn(async move {
+            let result = join(io.spawn(in_turn(&PINS, async move {
                 let result = pins.set_pinned(kind, id.as_str(), pinned).await?;
                 if result != music::PinOutcome::Updated {
                     return Ok((result, None));
@@ -2169,7 +2320,7 @@ impl Library {
                     "the provider did not confirm the updated library pin"
                 );
                 Ok((result, Some(items)))
-            }))
+            })))
             .await;
             this.update(cx, |this, cx| {
                 this.pin_task = None;
@@ -2739,14 +2890,18 @@ impl Library {
                 continue;
             }
             let Some(client) = self.session.read(cx).client_of(shelf) else {
+                self.refuse_unreached(shelf, cx);
                 continue;
             };
             for (track, previous) in &changes {
                 let wait = previous.as_ref().and_then(|previous| {
                     let (go, wait) = oneshot::channel();
                     let id = track.id.clone()?;
-                    self.held_back
-                        .insert((Family::SavedTracks, Subject::Track(id)), go);
+                    let client = client.clone();
+                    self.held_back.insert(
+                        (Family::SavedTracks, Subject::Track(id)),
+                        HeldBack { go, client },
+                    );
                     let sweep = self.gather(Family::SavedTracks, cx);
                     self.answer(sweep, Some(Gone::SavedTrack(previous.clone())), cx);
                     Some(wait)
@@ -2868,6 +3023,9 @@ impl Library {
             return;
         }
         let Some(editable) = self.feature::<dyn EditableLibrary>(shelf, cx) else {
+            if self.session.read(cx).client_of(shelf).is_none() {
+                self.refuse_unreached(shelf, cx);
+            }
             return;
         };
         let sweep = (!present).then(|| self.gather(gone.family(), cx));
@@ -2996,7 +3154,7 @@ impl Library {
         self.mutate_playlist(
             PlaylistMutation {
                 action: "create playlist",
-                done: Some("toast-playlist-created"),
+                done: None,
                 name: None,
                 target: None,
                 invalidated: Vec::new(),
@@ -3005,7 +3163,11 @@ impl Library {
             move |client| async move {
                 let tracks = addition.resolve(&client).await?;
                 let id = client.create_playlist(&name).await?;
-                client.add_tracks_to_playlist(&id, &texts(&tracks)).await?;
+                let filled = client.add_tracks_to_playlist(&id, &texts(&tracks)).await;
+                if let Err(error) = &filled {
+                    log::warn!("library: cannot fill a new playlist: {error:#}");
+                }
+                let whole = filled.is_ok();
                 let (playlist, contents) = match client.playlist(&id).await {
                     Ok(detail) => {
                         let contents = if tracks.is_empty() {
@@ -3035,16 +3197,30 @@ impl Library {
                             id: shelf.id(id),
                             name,
                             owned: true,
-                            track_count: tracks.len() as u32,
+                            track_count: match whole {
+                                true => tracks.len() as u32,
+                                false => 0,
+                            },
                             ..Default::default()
                         };
                         let contents = tracks.is_empty().then(HashSet::new);
                         (playlist, contents)
                     }
                 };
-                Ok((playlist, contents))
+                Ok((playlist, contents, whole))
             },
-            move |this, (playlist, contents), cx| {
+            move |this, (playlist, contents, whole), cx| {
+                match whole {
+                    true => Toasts::show(Outcome::Done, "toast-playlist-created", cx),
+                    false => {
+                        this.doubted.insert(playlist.id.clone());
+                        let toast = Toast::new(Outcome::Warning, "toast-playlist-created-partly")
+                            .name(playlist.name.clone())
+                            .target(Some(Target::Playlist(playlist.id.text().into())))
+                            .note("toast-playlist-add-again");
+                        Toasts::post(toast, cx);
+                    }
+                }
                 let unread = contents.is_none();
                 if let Some(tracks) = contents {
                     this.contents.insert(
@@ -3529,6 +3705,7 @@ impl Library {
                 .unwrap_or_default(),
             _ => HashSet::new(),
         };
+        let doubted = self.doubted.contains(&playlist_id);
         let name = self
             .playlist(&playlist_id)
             .map(|playlist| playlist.name.clone());
@@ -3536,15 +3713,21 @@ impl Library {
         self.mutate_playlist(
             PlaylistMutation {
                 action: "add track to playlist",
-                done: Some("toast-track-added"),
-                name,
-                target,
+                done: None,
+                name: None,
+                target: None,
                 shelf,
                 invalidated: vec![playlist_id.clone()],
             },
             move |client| async move {
                 let mut track_ids = addition.resolve(&client).await?;
                 track_ids.retain(|id| !known.contains(id));
+                if doubted {
+                    let listed = client.playlist_tracks(playlist_id.as_str()).await?;
+                    let held: HashSet<TrackId> =
+                        listed.into_iter().filter_map(|track| track.id).collect();
+                    track_ids.retain(|id| !held.contains(id));
+                }
                 let ids = texts(&track_ids);
                 let write = client.add_tracks_to_playlist(playlist_id.as_str(), &ids);
                 if shelf.local() {
@@ -3553,13 +3736,36 @@ impl Library {
                             .await?;
                     Ok(PlaylistAddition::Local(snapshot))
                 } else {
-                    write.await?;
-                    Ok(PlaylistAddition::Streaming(track_ids))
+                    match write.await {
+                        Ok(()) => Ok(PlaylistAddition::Streaming(track_ids)),
+                        Err(error) if track_ids.len() > 1 => {
+                            log::warn!("library: cannot add every track to a playlist: {error:#}");
+                            Ok(PlaylistAddition::Partial)
+                        }
+                        Err(error) => Err(error),
+                    }
                 }
             },
             move |this, outcome, cx| match outcome {
-                PlaylistAddition::Streaming(track_ids) => this.note_added(&added, track_ids, cx),
+                PlaylistAddition::Partial => {
+                    this.doubted.insert(added.clone());
+                    this.reading.remove(&added);
+                    if let Some(client) = this.session.read(cx).client_of(shelf) {
+                        this.read_contents(vec![added.clone()], client, cx);
+                    }
+                    let toast = Toast::new(Outcome::Failed, "toast-playlist-failed")
+                        .note("toast-playlist-add-again");
+                    Toasts::post(toast, cx);
+                    this.relist(HashMap::from([(added.clone(), None)]), cx);
+                    cx.emit(LibraryEvent::PlaylistChanged(added));
+                }
+                PlaylistAddition::Streaming(track_ids) => {
+                    this.doubted.remove(&added);
+                    this.note_added(&added, track_ids, cx);
+                    say_added(name, target, cx);
+                }
                 PlaylistAddition::Local(snapshot) => {
+                    say_added(name, target, cx);
                     if this.epochs[shelf.slot()] == epoch {
                         this.note_local_add(&added, snapshot, cx);
                     } else {
@@ -3894,11 +4100,11 @@ impl Library {
         if self.refuse_guest(shelf, cx) {
             return false;
         }
-        if self.session.read(cx).client_of(shelf).is_none() {
+        let Some(client) = self.session.read(cx).client_of(shelf) else {
             log::warn!("library: cannot remove tracks from a playlist while signed out");
             Toasts::show(Outcome::Failed, "toast-playlist-signed-out", cx);
             return false;
-        }
+        };
         let tracks = distinct(&rows);
         let dropped_count = rows.len() as u32;
         self.amend_playlist(
@@ -3915,7 +4121,7 @@ impl Library {
             playlist: playlist_id.clone(),
             tracks,
         });
-        self.hold_rows(playlist_id, rows, cx);
+        self.hold_rows(playlist_id, rows, client, cx);
         true
     }
 
@@ -3932,7 +4138,13 @@ impl Library {
 
     /// Holds `rows` back from the provider while a toast reports them. The toast still up for
     /// the same playlist counts these too, and its Undo takes all of them back.
-    fn hold_rows(&mut self, playlist_id: ItemId, rows: Vec<TrackId>, cx: &mut Context<Self>) {
+    fn hold_rows(
+        &mut self,
+        playlist_id: ItemId,
+        rows: Vec<TrackId>,
+        client: Arc<dyn MusicApi>,
+        cx: &mut Context<Self>,
+    ) {
         let up = self
             .held_rows
             .iter()
@@ -3943,6 +4155,7 @@ impl Library {
         let at = match joined {
             Some(at) => {
                 self.held_rows[at].rows.extend(rows);
+                self.held_rows[at].client = client;
                 at
             }
             None => {
@@ -3960,6 +4173,7 @@ impl Library {
                     epoch: self.epochs[Shelf::of(&playlist_id).slot()],
                     playlist: playlist_id,
                     rows,
+                    client,
                     stage: Stage::Waiting,
                 });
                 self.held_rows.len() - 1
@@ -4184,6 +4398,131 @@ impl Library {
         self.write_held_rows(cx);
     }
 
+    fn settle_before_quitting(&mut self) {
+        let asked = std::mem::take(&mut self.asked);
+        let sent = self.send_held(true);
+        self.held_rows.clear();
+        self.reorders.clear();
+        if sent.is_empty() && asked.iter().all(AbortHandle::is_finished) {
+            return;
+        }
+        self.io.handle().block_on(async move {
+            let answers = async {
+                let answers = join_all(sent.into_iter().map(join)).await;
+                while !asked.iter().all(AbortHandle::is_finished) {
+                    tokio::time::sleep(QUIT_CHECK).await;
+                }
+                answers
+            };
+            match tokio::time::timeout(QUIT_PATIENCE, answers).await {
+                Ok(answers) => {
+                    for error in answers.into_iter().filter_map(Result::err) {
+                        log::warn!("library: cannot save a change before quitting: {error:#}");
+                    }
+                }
+                Err(_) => log::warn!("library: quitting before the last changes were answered"),
+            }
+        });
+    }
+
+    fn send_held_off(&mut self, cx: &mut Context<Self>) {
+        let mut closed: Vec<usize> = self
+            .held_rows
+            .iter()
+            .filter(|held| !Shelf::of(&held.playlist).local())
+            .filter_map(|held| match held.stage {
+                Stage::Shown(toast) => Some(toast),
+                Stage::Waiting | Stage::Writing => None,
+            })
+            .collect();
+        for family in [
+            Family::SavedTracks,
+            Family::SavedAlbums,
+            Family::SavedArtists,
+        ] {
+            closed.extend(self.raised.remove(&family).map(|raised| raised.toast));
+        }
+        for toast in closed {
+            Toasts::close(toast, cx);
+        }
+        let sent = self.send_held(false);
+        if sent.is_empty() {
+            return;
+        }
+        for request in &sent {
+            self.await_answer(request);
+        }
+        cx.spawn(async move |_, cx| {
+            let mut refused = false;
+            for answer in join_all(sent.into_iter().map(join)).await {
+                if let Err(error) = answer {
+                    log::warn!("library: cannot save a change of the last account: {error:#}");
+                    refused = true;
+                }
+            }
+            if refused {
+                cx.update(|cx| Toasts::show(Outcome::Failed, "toast-playlist-failed", cx));
+            }
+        })
+        .detach();
+    }
+
+    fn send_held(&mut self, quitting: bool) -> Vec<JoinHandle<anyhow::Result<()>>> {
+        let mut sent = Vec::new();
+        for ((family, subject), HeldBack { client, .. }) in self.held_back.drain() {
+            sent.push(self.io.spawn(in_turn(&SAVES, async move {
+                let id = subject.to_string();
+                match family {
+                    Family::SavedAlbums => client.set_album_saved(&id, false).await,
+                    Family::SavedArtists => client.set_artist_saved(&id, false).await,
+                    _ => client.set_track_saved(&id, false).await,
+                }
+            })));
+        }
+
+        let goes = |id: &ItemId| quitting || !Shelf::of(id).local();
+        let mut edits: Vec<BoxFuture<'static, anyhow::Result<()>>> = Vec::new();
+        for held in &self.held_rows {
+            let current = self.epochs[Shelf::of(&held.playlist).slot()] == held.epoch;
+            if held.stage == Stage::Writing || !current || !goes(&held.playlist) {
+                continue;
+            }
+            let (client, playlist) = (held.client.clone(), held.playlist.clone());
+            let tracks = texts(&distinct(&held.rows));
+            edits.push(Box::pin(async move {
+                client
+                    .remove_tracks_from_playlist(playlist.as_str(), &tracks)
+                    .await
+            }));
+        }
+        for (playlist, pending) in &self.reorders {
+            let Some(order) = pending.order.clone() else {
+                continue;
+            };
+            if pending.base == pending.wanted || !goes(playlist) {
+                continue;
+            }
+            let playlist = playlist.clone();
+            let (base, wanted) = (texts(&pending.base), texts(&pending.wanted));
+            edits.push(Box::pin(async move {
+                order
+                    .reorder_playlist(playlist.as_str(), &base, &wanted)
+                    .await
+            }));
+        }
+        if !edits.is_empty() {
+            sent.push(self.io.spawn(async move {
+                let mut outcome = Ok(());
+                for edit in edits {
+                    let written = edit.await;
+                    outcome = outcome.and(written);
+                }
+                outcome
+            }));
+        }
+        sent
+    }
+
     /// Drops the streaming row removals as the account they were made under goes, so the next
     /// account never hears of them. A local write in flight went with the playlist task the
     /// caller dropped and goes again. With `signed_out`, the toasts of local removals go too,
@@ -4233,10 +4572,15 @@ impl Library {
     ) {
         self.forget_ahead(&playlist_id, cx);
         self.release_held_rows(&playlist_id, cx);
+        let order = self.feature::<dyn PlaylistOrder>(Shelf::of(&playlist_id), cx);
         self.reorders
             .entry(playlist_id)
             .and_modify(|pending| pending.wanted.clone_from(&wanted))
-            .or_insert(PendingOrder { base: seen, wanted });
+            .or_insert(PendingOrder {
+                base: seen,
+                wanted,
+                order,
+            });
         self.arm_reorders(REORDER_PAUSE, cx);
     }
 
@@ -4281,7 +4625,7 @@ impl Library {
             self.arm_reorders(REORDER_RETRY, cx);
             return;
         }
-        let Some(PendingOrder { base, wanted }) = self.reorders.remove(&id) else {
+        let Some(PendingOrder { base, wanted, .. }) = self.reorders.remove(&id) else {
             return;
         };
         if base == wanted {
@@ -4730,6 +5074,7 @@ impl Library {
                                 for held in this.withheld(&id) {
                                     tracks.remove(&held);
                                 }
+                                this.doubted.remove(&id);
                                 this.contents.insert(
                                     id,
                                     Membership {
@@ -4942,6 +5287,17 @@ impl Library {
             .open("toast-sign-in", Target::ProviderSettings);
         Toasts::post(toast, cx);
         true
+    }
+
+    fn refuse_unreached(&self, shelf: Shelf, cx: &mut Context<Self>) {
+        let state = self.session.read(cx).state();
+        let offline = matches!(state, SessionState::Offline(_)) || Network::lost(cx);
+        let key = match (shelf, state) {
+            (Shelf::Streaming, _) if offline => "toast-library-offline",
+            (Shelf::Local, _) | (_, SessionState::Restoring) => "toast-library-not-ready",
+            _ => "toast-library-signed-out",
+        };
+        Toasts::show(Outcome::Failed, key, cx);
     }
 
     fn insert_playlist(&mut self, playlist: Playlist, cx: &mut Context<Self>) {
@@ -5290,8 +5646,7 @@ impl Library {
             self.sync_pin_targets(cx);
         }
         let held = self.held_mut(shelf);
-        if let LibraryState::Ready(ready) = &mut held.state {
-            ready.problems.clear();
+        if held.ready().is_some() {
             held.stale = LibraryPart::ALL.into_iter().collect();
         }
         self.load(shelf, cx);
@@ -5303,8 +5658,12 @@ impl Library {
     /// the last scan, so its folders are scanned again first and the shelf loads once that lands.
     /// Asked while a load is under way, it becomes a refresh once that load ends rather than a
     /// second read of the whole library beside it. A rescan goes ahead at once, since it replaces
-    /// the scan under way.
+    /// the scan under way. With the network gone it is a quiet refresh, so the rows stay.
     pub fn reload(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
+        if shelf == Shelf::Streaming && Network::lost(cx) {
+            self.refresh(shelf, cx);
+            return;
+        }
         let rescan = shelf == Shelf::Local && !self.session.read(cx).local_paths().is_empty();
         if !rescan && self.held(shelf).loading() {
             self.refresh_after_load(shelf, cx);
@@ -5355,6 +5714,9 @@ impl Library {
         held.again = None;
         held.edits.retain(|(id, _)| asked.contains(id));
         held.awaited = LibraryPart::ALL.to_vec();
+        if let Some(ready) = held.ready_mut() {
+            ready.problems.clear();
+        }
         held.starring = shape.is_catalog();
         match held.stale.is_empty() {
             true => {
@@ -5528,6 +5890,7 @@ impl Library {
                     held.reapply_edits();
                 }
                 settle(&mut held.state, &mut held.awaited, part, shelf.fatal());
+                held.rested();
                 this.keep(shelf, Kind::Listed, part, cx);
                 cx.notify();
             })
@@ -5562,6 +5925,7 @@ impl Library {
             shed(&mut held.state, &mut held.stale, part);
         }
         place(&mut held.state, &mut held.awaited, landed, shelf.fatal());
+        held.rested();
         if part == LibraryPart::Tracks && held.shape == Shape::Saved {
             held.reapply_edits();
         }
@@ -5617,6 +5981,23 @@ impl Library {
     }
 }
 
+async fn in_turn<T>(
+    turns: &'static Semaphore,
+    work: impl Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    let _turn = turns.acquire().await;
+    tokio::time::timeout(ANSWER_PATIENCE, work)
+        .await
+        .context("the provider did not answer in time")?
+}
+
+fn say_added(name: Option<String>, target: Option<Target>, cx: &mut App) {
+    match name {
+        Some(name) => Toasts::linked(Outcome::Done, "toast-track-added", name, target, cx),
+        None => Toasts::show(Outcome::Done, "toast-track-added", cx),
+    }
+}
+
 /// Whether toast `id` is still on screen.
 fn showing(id: usize, cx: &mut App) -> bool {
     let toasts = Toasts::entity(cx);
@@ -5667,6 +6048,9 @@ where
         },
     }))
 }
+
+#[cfg(test)]
+pub(crate) mod shelf_tests;
 
 #[cfg(test)]
 mod tests {

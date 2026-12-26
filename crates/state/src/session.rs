@@ -166,6 +166,7 @@ pub struct Session {
     /// The providers a restore has already given up on, so falling back never comes round to
     /// one of them again. A sign-in that lands empties it.
     passed: Vec<usize>,
+    forgotten: Vec<&'static str>,
     error: Option<(usize, Failure)>,
     settings: Entity<AppSettings>,
     client: Option<Arc<dyn MusicApi>>,
@@ -260,6 +261,7 @@ impl Session {
             awaiting: None,
             resume: None,
             passed: Vec::new(),
+            forgotten: Vec::new(),
             error: None,
             settings,
             client: None,
@@ -687,7 +689,12 @@ impl Session {
             self.cancel_sign_in(cx);
         }
         self.providers[index].sign_out();
+        self.forgotten.push(self.providers[index].slug());
         cx.notify();
+    }
+
+    pub(crate) fn take_forgotten(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.forgotten)
     }
 
     pub fn switch(&mut self, slug: &str, cx: &mut Context<Self>) {
@@ -736,6 +743,7 @@ impl Session {
             .any(|identity| identity.active && identity.account.id == id);
         if !current {
             provider.choose_identity(id)?;
+            self.forgotten.push(provider.slug());
         }
         let in_use = self.provider_slug() == Some(slug) && !self.local_only;
         let signed_in = matches!(self.state, SessionState::SignedIn(_));
@@ -1007,9 +1015,11 @@ impl Session {
             anyhow::bail!("no stored account can be limited to a library");
         };
         provider.choose_libraries(libraries)?;
+        self.forgotten.push(provider.slug());
         if self.provider_slug() == Some(provider.slug()) {
             self.reload(cx);
         }
+        cx.notify();
         Ok(())
     }
 
@@ -1080,6 +1090,10 @@ impl Session {
             .find(|(index, provider)| provider.stored() && !self.passed.contains(index))
             .map(|(index, _)| index);
         let lost_account = error.is_some() || provider.stored();
+        if !provider.stored() {
+            self.forgotten.push(provider.slug());
+            cx.notify();
+        }
         let guest = self
             .providers
             .iter()
@@ -1451,6 +1465,7 @@ impl Session {
         }
         if let Some(index) = target {
             self.providers[index].sign_out();
+            self.forgotten.push(self.providers[index].slug());
         }
         self.release(cx);
         let remaining = self.providers.iter().enumerate().find(|(index, provider)| {
@@ -1536,6 +1551,7 @@ impl Session {
         let local = self.local_only;
         self.local_only = false;
         let location = self.providers[index].location();
+        let unknown = self.awaiting.is_some() && self.resume.is_none();
         let replaced = self.resume.take().is_some_and(|resume| {
             resume.index != index
                 || resume.location != location
@@ -1546,6 +1562,9 @@ impl Session {
         });
         if local || replaced {
             self.drop_previous_session(cx);
+        }
+        if unknown || replaced {
+            self.forgotten.push(self.providers[index].slug());
         }
         self.active = Some(index);
         self.awaiting = None;
@@ -1638,6 +1657,7 @@ impl Session {
                     Ok(Some(session)) => this.reconnected(session, cx),
                     Ok(None) if owned && !this.stored_active() => {
                         log::warn!("session: nothing stored to reconnect with, ending the session");
+                        this.forgotten.extend(this.provider_slug());
                         this.release(cx);
                     }
                     Ok(None) => log::warn!("session: cannot reconnect yet, will try again"),
