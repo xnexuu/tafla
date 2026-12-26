@@ -408,6 +408,11 @@ impl SearchView {
     }
 
     fn search_text(&mut self, query: &str, cx: &mut Context<Self>) {
+        if self.search.read(cx).query() != query.trim() {
+            for bar in [&self.songs, &self.artists, &self.albums, &self.mixed] {
+                bar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+            }
+        }
         let suggestions = self.suggestions.clone();
         self.search
             .update(cx, |search, cx| search.ask_after(query, &suggestions, cx));
