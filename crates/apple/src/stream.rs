@@ -14,7 +14,9 @@ use music::cenc::Media;
 use music::hls::attributes;
 use music::vault::{Recording, Shelf};
 use music::{Encoding, Offer, Quality};
+use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde::{Deserialize, Serialize};
+use sound::ranged::{Address, Download};
 use widevine::{self, Cdm};
 
 use crate::auth::{self, AGENT};
@@ -207,6 +209,8 @@ async fn download(
     }
     let response = open_asset(http, &resolved.asset, user_token).await?;
     let total = response.content_length();
+    let address = address(http, &resolved.asset, user_token);
+    let body = Download::new(response, Some(address));
     let source = match shelf {
         Some(shelf) => {
             let (key_uri, key_id, song_id) = match &resolved.key {
@@ -223,9 +227,9 @@ async fn download(
                 extended: resolved.extended,
             };
             let facts = move || serde_json::to_vec(&facts).ok();
-            shelf.replace(adam_id, variant, facts, response)
+            shelf.replace(adam_id, variant, facts, body)
         }
-        None => Recording::through(response),
+        None => Recording::through(body),
     };
     match resolved.key.is_some() {
         true => Ok(Media::pulling(NAME, source, total)),
@@ -634,6 +638,15 @@ async fn license(
     STANDARD
         .decode(encoded)
         .context("the license is not base64")
+}
+
+fn address(http: &reqwest::Client, url: &str, user_token: &str) -> Address {
+    let mut headers = HeaderMap::new();
+    headers.insert(USER_AGENT, HeaderValue::from_static(AGENT));
+    if let Ok(token) = HeaderValue::from_str(user_token) {
+        headers.insert("x-apple-music-user-token", token);
+    }
+    Address::new(NAME, http.clone(), url.to_owned()).headers(headers)
 }
 
 /// Starts the asset request and reads its headers.

@@ -20,7 +20,7 @@ use music::{Ask, Encoding, PlaybackFactory, TrackId, Transcode};
 use serde::{Deserialize, Serialize};
 use sound::decode::{self, Decoded, Media};
 use sound::mp4::{Input, Prepared, Remote};
-use sound::ranged;
+use sound::ranged::{self, Download};
 use sound::stream::{Plain, Stream};
 
 use crate::client::{Details, JellyfinClient};
@@ -181,6 +181,11 @@ impl Fetch for Jellyfin {
                 let remote = Remote::new(&response)
                     .map(|remote| remote.authorized(self.client.server(), &self.client.header));
                 let seekable = original && ranged::ranges(&response);
+                let address = remote
+                    .as_ref()
+                    .filter(|_| seekable)
+                    .map(|remote| remote.address("jellyfin", self.media.clone()));
+                let source = Download::new(response, address);
                 let body = match &self.shelf {
                     Some(shelf) => {
                         let told = told.clone();
@@ -188,9 +193,9 @@ impl Fetch for Jellyfin {
                             let details = told.get().cloned().unwrap_or_default();
                             serde_json::to_vec(&Facts::new(&details, converted)).ok()
                         };
-                        shelf.keep(id, &self.variant(ask.transcode), facts, response)
+                        shelf.keep(id, &self.variant(ask.transcode), facts, source)
                     }
-                    None => Recording::through(response),
+                    None => Recording::through(source),
                 };
                 let mut stream = Stream::pulling(body, total, Plain).primed().await?;
                 let prepared = Prepared::load(
@@ -324,5 +329,98 @@ fn converted(transcode: Transcode, sent: Option<u64>) -> bool {
         (None, None) => false,
         (Some(_), _) => true,
         (None, Some(_)) => sent.is_none(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::{TcpListener, TcpStream};
+
+    use super::*;
+    use crate::auth::Credentials;
+
+    fn file() -> Vec<u8> {
+        (0..40_000u32).map(|at| (at / 7) as u8).collect()
+    }
+
+    async fn answer(mut socket: TcpStream) {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let Ok(byte) = socket.read_u8().await else {
+                return;
+            };
+            head.push(byte);
+        }
+        let head = String::from_utf8_lossy(&head).to_lowercase();
+        let from = head
+            .lines()
+            .find_map(|line| line.strip_prefix("range: bytes=")?.strip_suffix('-'))
+            .and_then(|from| from.parse::<usize>().ok());
+        let (file, signed) = (file(), head.contains("secret-token"));
+        let size = file.len();
+        let (head, body) = match from {
+            _ if !head.contains("/stream?") || !signed => {
+                ("404 Not Found\r\ncontent-length: 0".to_owned(), Vec::new())
+            }
+            None => (
+                format!("200 OK\r\naccept-ranges: bytes\r\ncontent-length: {size}"),
+                file[..size / 2].to_vec(),
+            ),
+            Some(from) => (
+                format!(
+                    "206 Partial Content\r\ncontent-range: bytes {from}-{}/{size}\r\n\
+                     content-length: {}",
+                    size - 1,
+                    size - from
+                ),
+                file[from..].to_vec(),
+            ),
+        };
+        let head = format!("HTTP/1.1 {head}\r\nconnection: close\r\n\r\n");
+        socket.write_all(head.as_bytes()).await.ok();
+        socket.write_all(&body).await.ok();
+        socket.shutdown().await.ok();
+    }
+
+    #[tokio::test]
+    async fn a_download_that_breaks_goes_on_from_where_it_stopped() {
+        rustls::crypto::ring::default_provider()
+            .install_default()
+            .ok();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                tokio::spawn(answer(socket));
+            }
+        });
+        let client = JellyfinClient::new(&Credentials {
+            server,
+            user_id: "user-1".to_owned(),
+            username: "liam".to_owned(),
+            token: "secret-token".to_owned(),
+            device_id: "sonora-test".to_owned(),
+            server_name: None,
+            name: None,
+        });
+        let jellyfin = Jellyfin {
+            media: ranged::media("jellyfin", reqwest::Client::new),
+            client,
+            shelf: None,
+        };
+
+        let loaded = jellyfin
+            .load(&TrackId::from("song"), Ask::default())
+            .await
+            .unwrap();
+        loaded.stream.finished().await;
+
+        assert_eq!(loaded.stream.failed(), None);
+        let whole = loaded
+            .stream
+            .with(|_, spool| spool.bytes(0..spool.len()))
+            .unwrap();
+        assert_eq!(whole.unwrap(), file());
     }
 }

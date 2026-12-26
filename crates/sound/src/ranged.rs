@@ -129,6 +129,11 @@ pub struct Resuming {
     size: Option<u64>,
 }
 
+pub enum Download {
+    Once(reqwest::Response),
+    Resuming(Box<Resuming>),
+}
+
 /// What a loaded track keeps so a seek past its download can start another download of the
 /// same file at the target, and the last one it started. Shared between the load task and the
 /// audio thread that opens decoders.
@@ -264,6 +269,16 @@ impl Resuming {
         Ok(file)
     }
 
+    fn opened(address: Address, response: reqwest::Response) -> Self {
+        let size = response.content_length();
+        Self {
+            response: Some(response),
+            total: size,
+            size,
+            ..Self::new(address, 0)
+        }
+    }
+
     /// How many bytes this download carries, once the first response said.
     pub fn total(&self) -> Option<u64> {
         self.total
@@ -276,7 +291,13 @@ impl Resuming {
         let name = self.address.name;
         let mut backoff = Backoff::new(name);
         loop {
-            match self.request().await {
+            let answer = tokio::time::timeout(MEDIA_CONNECT + MEDIA_STALL, self.request()).await;
+            let answer = answer.unwrap_or_else(|_| {
+                Err(Failure::Passing(anyhow!(
+                    "the {name} file server does not answer"
+                )))
+            });
+            match answer {
                 Ok((response, ranged, until)) => {
                     if self.received == 0 {
                         self.size = match ranged {
@@ -367,12 +388,13 @@ impl stream::Source for Resuming {
                     .with_context(|| format!("cannot resume the {name} track"))?;
                 continue;
             };
-            let error = match response.chunk().await {
-                Ok(Some(chunk)) => {
+            let read = tokio::time::timeout(MEDIA_STALL, response.chunk()).await;
+            let error = match read {
+                Ok(Ok(Some(chunk))) => {
                     self.received += chunk.len() as u64;
                     return Ok(Some(chunk));
                 }
-                Ok(None) => match (self.total, self.until) {
+                Ok(Ok(None)) => match (self.total, self.until) {
                     (Some(total), _) if self.received >= total => return Ok(None),
                     (_, Some(until)) if self.from + self.received == until => {
                         self.response = None;
@@ -387,13 +409,32 @@ impl stream::Source for Resuming {
                     }
                     (None, _) => return Ok(None),
                 },
-                Err(error) => error.without_url().into(),
+                Ok(Err(error)) => error.without_url().into(),
+                Err(_) => anyhow!("the {name} file server went quiet"),
             };
             self.response = None;
             backoff
                 .wait(error)
                 .await
                 .with_context(|| format!("cannot stream the {name} track"))?;
+        }
+    }
+}
+
+impl Download {
+    pub fn new(response: reqwest::Response, address: Option<Address>) -> Self {
+        match address.filter(|_| response.content_length().is_some()) {
+            Some(address) => Self::Resuming(Box::new(Resuming::opened(address, response))),
+            None => Self::Once(response),
+        }
+    }
+}
+
+impl stream::Source for Download {
+    async fn chunk(&mut self) -> Result<Option<Bytes>> {
+        match self {
+            Self::Once(response) => stream::Source::chunk(response).await,
+            Self::Resuming(file) => stream::Source::chunk(&mut **file).await,
         }
     }
 }

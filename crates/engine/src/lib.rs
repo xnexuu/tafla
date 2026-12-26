@@ -865,9 +865,15 @@ async fn engine_loop<F: Fetch>(
                             continue;
                         }
                         cue.clear();
-                        announcing = Some(PlaybackEvent::Seeked {
-                            id: Some(id),
-                            at: position,
+                        announcing = Some(match announcing.take() {
+                            Some(
+                                start @ (PlaybackEvent::Playing { .. }
+                                | PlaybackEvent::Paused { .. }),
+                            ) => moved(start, position),
+                            _ => PlaybackEvent::Seeked {
+                                id: Some(id),
+                                at: position,
+                            },
                         });
                         jobs.send(Job::Seek(position)).ok();
                     }
@@ -1292,7 +1298,7 @@ impl<F: Fetch> Playing<F> {
             }),
             converted: fetch.converted(&self.loaded),
             rate: self.rate,
-            channels: self.channels,
+            channels: self.source.stored_channels(),
             normalisation: match normalise {
                 true => Normalisation::Gain(20. * self.gain.log10()),
                 false => Normalisation::Off,

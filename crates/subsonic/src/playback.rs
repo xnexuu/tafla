@@ -19,7 +19,7 @@ use music::{Ask, PlaybackFactory, TrackId, Transcode};
 use serde::{Deserialize, Serialize};
 use sound::decode::{self, Decoded, Media};
 use sound::mp4::{Input, Prepared, Remote};
-use sound::ranged;
+use sound::ranged::{self, Download};
 use sound::stream::{Plain, Stream};
 
 use crate::client::{Details, SubsonicClient};
@@ -183,6 +183,11 @@ impl Fetch for Subsonic {
                 let total = response.content_length();
                 let remote = Remote::new(&response);
                 let seekable = original && ranged::ranges(&response);
+                let address = remote
+                    .as_ref()
+                    .filter(|_| seekable)
+                    .map(|remote| remote.address("subsonic", self.media.clone()));
+                let source = Download::new(response, address);
                 let body = match &self.shelf {
                     Some(shelf) => {
                         let told = told.clone();
@@ -190,9 +195,9 @@ impl Fetch for Subsonic {
                             let facts = told.get().map(|details| Facts::new(details, total));
                             serde_json::to_vec(&facts).ok()
                         };
-                        shelf.keep(id, &self.variant(ask.transcode), facts, response)
+                        shelf.keep(id, &self.variant(ask.transcode), facts, source)
                     }
-                    None => Recording::through(response),
+                    None => Recording::through(source),
                 };
                 let mut stream = Stream::pulling(body, total, Plain).primed().await?;
                 let prepared = Prepared::load(

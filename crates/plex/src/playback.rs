@@ -14,6 +14,7 @@ use music::vault::{Recording, Shelf};
 use music::{Ask, PlaybackFactory, TrackId};
 use serde::{Deserialize, Serialize};
 use sound::decode::{self, Decoded, Media};
+use sound::ranged::Download;
 use sound::stream::{Plain, Stream};
 
 use crate::client::{Details, PlexClient};
@@ -114,13 +115,15 @@ impl Fetch for Plex {
             .context("plex has no file for the track")?;
         let response = self.client.open_stream(part).await?;
         let total = response.content_length();
+        let address = self.client.address(&response);
+        let source = Download::new(response, Some(address));
         let body = match &self.shelf {
             Some(shelf) => {
                 let facts = Facts::from(&details);
                 let facts = move || serde_json::to_vec(&Some(facts)).ok();
-                shelf.keep(id, "file", facts, response)
+                shelf.keep(id, "file", facts, source)
             }
-            None => Recording::through(response),
+            None => Recording::through(source),
         };
         let stream = Stream::pulling(body, total, Plain).primed().await?;
         Ok(Loaded { stream, details })
