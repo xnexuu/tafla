@@ -17,7 +17,8 @@ pub fn unicode(bytes: &[u8]) -> Option<String> {
 
 #[cfg(windows)]
 pub fn system(bytes: &[u8]) -> Option<String> {
-    match unsafe { GetACP() } {
+    let page = unsafe { GetACP() };
+    match page {
         UTF_8 => None,
         page => paged(bytes, page),
     }
@@ -33,10 +34,7 @@ pub fn latin1(bytes: &[u8]) -> String {
 }
 
 fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| unit([pair[0], pair[1]]))
-        .collect();
+    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().copied().map(unit).collect();
     String::from_utf16_lossy(&units)
 }
 
