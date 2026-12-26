@@ -3917,14 +3917,24 @@ impl AppSettings {
         self.store.clone()
     }
 
-    /// Writes any runtime state not yet on disk before the app exits, waiting for a write
-    /// already under way.
+    /// Writes any runtime state, preferences and equalizer profiles not yet on disk before the
+    /// app exits, waiting for a state write already under way.
     pub fn save_state_on_quit(&mut self, cx: &mut Context<Self>) {
-        cx.on_app_quit(|this, _| {
+        cx.on_app_quit(|this, cx| {
             this.write_state_now();
+            this.write_settings_now(cx);
             std::future::ready(())
         })
         .detach();
+    }
+
+    fn write_settings_now(&mut self, cx: &mut App) {
+        if self.save.take().is_some() {
+            self.save_now(cx);
+        }
+        if self.save_profiles.take().is_some() {
+            self.sync_profiles();
+        }
     }
 
     fn write_state_now(&mut self) {
@@ -4796,6 +4806,17 @@ mod tests {
         let settings = AppSettings::scratch(root.path());
         assert!(settings.announcement_closed("outage-1"));
         assert!(!settings.announcement_closed("outage-2"));
+    }
+
+    #[gpui::test]
+    fn a_change_made_just_before_quitting_is_kept(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        settings.update(cx, |settings, cx| {
+            settings.set_announcements(false, cx);
+            settings.write_settings_now(cx);
+        });
+        assert!(!AppSettings::scratch(root.path()).announcements());
     }
 
     #[gpui::test]
