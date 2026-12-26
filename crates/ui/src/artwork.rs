@@ -15,7 +15,7 @@ use gpui::{
     linear_gradient, px, rgb, svg,
 };
 use image::{
-    AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, RgbaImage,
+    AnimationDecoder, ColorType, DynamicImage, Frame, ImageDecoder, ImageFormat, Limits, RgbaImage,
     codecs::{gif::GifDecoder, webp::WebPDecoder},
     imageops,
 };
@@ -280,10 +280,16 @@ fn raster_frames(
     edge: u32,
 ) -> Result<Vec<Frame>, ImageCacheError> {
     match format {
-        ImageFormat::Gif => animated_frames(GifDecoder::new(Cursor::new(bytes))?, edge),
+        ImageFormat::Gif => {
+            let mut decoder = GifDecoder::new(Cursor::new(bytes))?;
+            decoder.set_limits(Limits::default())?;
+            animated_frames(decoder, edge)
+        }
         ImageFormat::WebP => {
             let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
             if decoder.has_animation() {
+                let (width, height) = decoder.dimensions();
+                Limits::default().reserve_buffer(width, height, ColorType::Rgba8)?;
                 let _ = decoder.set_background_color(image::Rgba([0, 0, 0, 0]));
                 animated_frames(decoder, edge)
             } else {
@@ -298,11 +304,16 @@ fn raster_frames(
     }
 }
 
-fn static_frame(mut decoder: impl ImageDecoder, edge: u32) -> Result<Vec<Frame>, ImageCacheError> {
+fn static_frame(decoder: impl ImageDecoder, edge: u32) -> Result<Vec<Frame>, ImageCacheError> {
+    Ok(vec![Frame::new(artwork_frame(upright(decoder)?, edge))])
+}
+
+pub(crate) fn upright(mut decoder: impl ImageDecoder) -> Result<DynamicImage, ImageCacheError> {
+    Limits::default().reserve(decoder.total_bytes())?;
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
-    Ok(vec![Frame::new(artwork_frame(image, edge))])
+    Ok(image)
 }
 
 fn animated_frames<'a>(
@@ -321,7 +332,10 @@ fn animated_frames<'a>(
                     delay,
                 ));
             }
-            Err(error) => log::debug!("Skipping artwork animation frame: {error}"),
+            Err(error) => {
+                log::debug!("artwork: the animation ends at a frame that does not decode: {error}");
+                break;
+            }
         }
     }
     if frames.is_empty() {
@@ -1796,5 +1810,37 @@ mod tests {
         assert_eq!(frames[0].buffer().dimensions(), (64, 64));
         assert_eq!(frames[0].delay(), Delay::from_numer_denom_ms(80, 1));
         assert_eq!(frames[1].delay(), Delay::from_numer_denom_ms(120, 1));
+    }
+
+    #[test]
+    fn a_tiny_png_that_claims_a_huge_size_is_refused_before_allocating_it() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\x01\x86\xa0\0\x01\x86\xa0\x10\x06\0\0\0\xf8\xc2\xd7\x8b\
+            \0\0\0\x08IDATx\x9c\x03\0\0\0\0\x01H\x06\x89\xd2\0\0\0\0IEND\xaeB`\x82";
+        let refused = [
+            raster_frames(png, ImageFormat::Png, 64).err(),
+            crate::wallpaper::wallpaper(png, (64, 64)).err(),
+        ];
+        for error in refused {
+            let error = error.unwrap().to_string();
+            assert!(error.to_lowercase().contains("limit"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_gif_ends_instead_of_being_read_forever() {
+        let mut bytes = Vec::new();
+        GifEncoder::new(&mut bytes)
+            .encode_frames([Frame::new(RgbaImage::from_pixel(
+                1,
+                1,
+                Rgba([20, 40, 60, 255]),
+            ))])
+            .unwrap();
+
+        let cut = &bytes[..bytes.len() - 1];
+        assert_eq!(raster_frames(cut, ImageFormat::Gif, 64).unwrap().len(), 1);
+
+        bytes[6..10].fill(0xff);
+        assert!(raster_frames(&bytes, ImageFormat::Gif, 64).is_err());
     }
 }

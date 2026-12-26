@@ -25,10 +25,10 @@ use ui::{Theme, ThemeKind, ThemeOverrides};
 include!(concat!(env!("OUT_DIR"), "/themes.rs"));
 
 const FORMAT_VERSION: u32 = 1;
-/// The scheme every link meant for Sonora itself uses.
-const SCHEME: &str = "sonora:";
-/// What a theme link starts with. The theme file or family follows as unpadded base64url.
-const THEME_LINK: &str = "sonora://theme/";
+/// The schemes a link meant for the app itself uses, its own and the one Sonora's pages link with.
+const SCHEMES: [&str; 2] = ["tafla:", "sonora:"];
+/// What a theme link has after its scheme. The theme file or family follows as unpadded base64url.
+const THEME_LINK: &str = "//theme/";
 /// The longest theme link read. A full theme file encodes to about 2 KiB.
 const LINK_LIMIT: usize = 16 * 1024;
 /// How many variants a linked family may have.
@@ -344,25 +344,30 @@ pub(super) fn load(directory: &Path, previous: &[ThemeVariant]) -> Loaded {
     Loaded { themes, retry }
 }
 
-/// Whether `text` is a link in Sonora's own scheme, which no provider reads and which is never
-/// a file to play.
+/// Whether `text` is a link in one of the app's own `SCHEMES`, which no provider reads and which
+/// is never a file to play.
 pub fn is_own_link(text: &str) -> bool {
-    text.trim()
-        .get(..SCHEME.len())
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME))
+    schemeless(text.trim()).is_some()
 }
 
-/// Reads the theme a `sonora://theme/` link carries. The link has to be short, its payload pure
-/// base64url, and the file inside has to pass the same checks as one in the themes folder. A
-/// name or author with control or direction characters is refused, since both are shown as
-/// they are.
+fn schemeless(text: &str) -> Option<&str> {
+    SCHEMES.iter().find_map(|scheme| after(text, scheme))
+}
+
+fn after<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+    let (head, rest) = text.split_at_checked(start.len())?;
+    head.eq_ignore_ascii_case(start).then_some(rest)
+}
+
+/// Reads the theme a `tafla://theme/` or `sonora://theme/` link carries. The link has to be short,
+/// its payload pure base64url, and the file inside has to pass the same checks as one in the
+/// themes folder. A name or author with control or direction characters is refused, since both
+/// are shown as they are.
 pub fn read_link(text: &str) -> Result<ThemeOffer> {
     let text = text.trim();
     anyhow::ensure!(text.len() <= LINK_LIMIT, "theme link is too long");
-    let payload = text
-        .get(..THEME_LINK.len())
-        .filter(|prefix| prefix.eq_ignore_ascii_case(THEME_LINK))
-        .map(|_| &text[THEME_LINK.len()..])
+    let payload = schemeless(text)
+        .and_then(|rest| after(rest, THEME_LINK))
         .context("not a theme link")?;
     // a browser on Windows may hand the link over with a slash added
     let payload = payload.strip_suffix('/').unwrap_or(payload);
@@ -500,7 +505,7 @@ fn clean(value: &serde_json::Value) -> Result<(ThemeVariant, Vec<u8>)> {
 /// becomes a loose file and a family a folder, under the id the offer asks for. It replaces an
 /// installed family only when that one has the same name and authors, and then deletes the
 /// variants the offer no longer has. Otherwise it takes the first numbered id that no bundled
-/// theme, reserved id or existing file or folder holds.
+/// theme, reserved id or existing file or folder holds, or whose file is this same theme already.
 pub(super) fn install(
     offer: &ThemeOffer,
     directory: &Path,
@@ -530,7 +535,8 @@ pub(super) fn install(
             .filter(|theme| theme.family == id)
             .cloned()
             .collect::<Vec<_>>();
-        if taken(&path) && !same(&id, earlier.clone(), &offer.family) {
+        let held = || fs::read(&path).is_ok_and(|bytes| bytes == offer.files[0]);
+        if taken(&path) && !same(&id, earlier.clone(), &offer.family) && !held() {
             continue;
         }
 
@@ -643,9 +649,9 @@ fn latin(name: &str) -> String {
 }
 
 /// Whether `earlier`, the installed variants of family `id`, are an older copy of `offer`: the
-/// same family name from the same authors.
+/// same family name from the same authors, none of them the theme editor.
 fn same(id: &str, earlier: Vec<ThemeVariant>, offer: &ThemeFamily) -> bool {
-    if earlier.is_empty() {
+    if earlier.is_empty() || earlier.iter().any(|theme| theme.author == OWN_AUTHOR) {
         return false;
     }
     let mut family = ThemeFamily {
@@ -1009,5 +1015,50 @@ mod tests {
         assert!(save(&draft("  "), root.path(), &[]).is_err());
         let long = save(&draft(&"a".repeat(300)), root.path(), &[]).unwrap();
         assert!(long.len() <= SLUG_LIMIT);
+    }
+
+    fn payload(name: &str, author: &str) -> String {
+        let file = encode(name, author, &ThemeOverrides::of(&Theme::dark())).unwrap();
+        URL_SAFE_NO_PAD.encode(file)
+    }
+
+    #[test]
+    fn a_theme_link_reads_in_both_schemes() {
+        let payload = payload("Ocean", "Someone");
+        for start in ["sonora://theme/", "tafla://theme/", "TAFLA://Theme/"] {
+            let offer = read_link(&format!("{start}{payload}")).unwrap();
+            assert_eq!(offer.family.name, "Ocean", "{start}");
+        }
+        for start in ["other://theme/", "tafla://open/", "theme/", ""] {
+            assert!(read_link(&format!("{start}{payload}")).is_err(), "{start}");
+        }
+    }
+
+    #[test]
+    fn a_linked_theme_never_replaces_one_made_in_the_editor() {
+        let root = tempfile::tempdir().unwrap();
+        let draft = ThemeDraft {
+            id: None,
+            name: "My theme".to_owned(),
+            overrides: ThemeOverrides::of(&Theme::light()),
+        };
+        assert_eq!(save(&draft, root.path(), &[]).unwrap(), "my-theme");
+        let own = fs::read(root.path().join("my-theme.json")).unwrap();
+
+        let offer = read_link(&format!(
+            "sonora://theme/{}",
+            payload("My theme", OWN_AUTHOR)
+        ))
+        .unwrap();
+        let themes = load(root.path(), &[]).themes;
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "my-theme-2");
+        let themes = load(root.path(), &[]).themes;
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "my-theme-2");
+        assert_eq!(fs::read(root.path().join("my-theme.json")).unwrap(), own);
+
+        let offer = read_link(&format!("sonora://theme/{}", payload("Ocean", "Someone"))).unwrap();
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "ocean");
+        let themes = load(root.path(), &[]).themes;
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "ocean");
     }
 }

@@ -3,8 +3,10 @@
 //! be optional until both know it.
 
 use std::ops::Deref;
+use std::sync::Arc;
 
-use music::Track;
+use music::stations::on_web;
+use music::{Track, TrackId};
 use serde::{Deserialize, Serialize};
 
 /// The protocol this client speaks.
@@ -130,6 +132,22 @@ pub(crate) enum Reply {
     },
 }
 
+impl Reply {
+    pub fn read(text: &str) -> serde_json::Result<Self> {
+        let mut reply: Self = serde_json::from_str(text)?;
+        match &mut reply {
+            Self::Joined { members, state, .. } => {
+                members.iter_mut().for_each(Member::scrub);
+                state.iter_mut().for_each(Shared::scrub);
+            }
+            Self::Members { members, .. } => members.iter_mut().for_each(Member::scrub),
+            Self::State { state, .. } => state.scrub(),
+            _ => {}
+        }
+        Ok(reply)
+    }
+}
+
 /// Why the server turned a request down.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -173,6 +191,10 @@ impl Member {
             .iter()
             .any(|listed| Capability::read(listed) == Some(capability))
     }
+
+    fn scrub(&mut self) {
+        self.image = self.image.take().filter(|image| on_web(image));
+    }
 }
 
 /// Playback as one member shares it.
@@ -214,6 +236,17 @@ impl Carried {
         }
     }
 
+    fn scrub(&mut self) {
+        let track = &mut self.track;
+        track.cover = track.cover.take().filter(|cover| on_web(cover));
+        track.meta.edit(|meta| {
+            if let Some(adder) = &mut meta.added_by {
+                let adder = Arc::make_mut(adder);
+                adder.avatar = adder.avatar.take().filter(|avatar| on_web(avatar));
+            }
+        });
+    }
+
     /// The slug of the provider the track is from, `session` when the sharer named none.
     pub fn from<'a>(&'a self, session: &'a str) -> &'a str {
         self.provider.as_deref().unwrap_or(session)
@@ -238,6 +271,24 @@ impl Shared {
             .filter(|(_, carried)| carried.id.as_ref().is_some_and(|id| !id.is_local()))
             .map(|(index, carried)| (carried.track.clone(), self.queued.contains(&index)))
             .collect()
+    }
+
+    fn scrub(&mut self) {
+        let local = |carried: &Carried| carried.id.as_ref().is_some_and(TrackId::is_local);
+        self.track = self.track.take().filter(|carried| !local(carried));
+        let marks = std::mem::take(&mut self.queued);
+        let (upcoming, queued): (Vec<_>, Vec<_>) = std::mem::take(&mut self.upcoming)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, carried)| !local(carried))
+            .map(|(index, carried)| (carried, marks.contains(&index)))
+            .unzip();
+        self.upcoming = upcoming;
+        self.queued = super::marked(queued);
+        self.track
+            .iter_mut()
+            .chain(&mut self.upcoming)
+            .for_each(Carried::scrub);
     }
 }
 
@@ -275,5 +326,66 @@ mod tests {
         let read: Carried = serde_json::from_value(text).unwrap();
         assert_eq!(read.from("deezer"), "spotify");
         assert_eq!(read.track, track);
+    }
+
+    #[test]
+    fn a_reply_never_leads_to_a_file_or_a_network_share() {
+        let share = r"file://\\host\share\x.png";
+        let file = r"local:\\host\share\x.mp3";
+        let joined = serde_json::json!({
+            "type": "joined",
+            "code": "123456",
+            "provider": "spotify",
+            "you": "a",
+            "members": [
+                {"id": "a", "name": "A", "image": share, "host": true},
+                {"id": "b", "name": "B", "image": "https://i.scdn.co/b", "host": false}
+            ],
+            "state": {
+                "track": {
+                    "id": "1",
+                    "cover": share,
+                    "added_by": {"id": "a", "name": "A", "avatar": share}
+                },
+                "upcoming": [
+                    {"id": file},
+                    {"id": "2", "cover": "https://i.scdn.co/2"},
+                    {"id": "station:https://stream.example"}
+                ],
+                "queued": [0, 2],
+                "playing": true,
+                "position": 0
+            }
+        });
+        let Ok(Reply::Joined {
+            members,
+            state: Some(state),
+            ..
+        }) = Reply::read(&joined.to_string())
+        else {
+            panic!("the reply says this client is in the session");
+        };
+        assert_eq!(members[0].image, None);
+        assert_eq!(members[1].image.as_deref(), Some("https://i.scdn.co/b"));
+        let track = state.track.unwrap();
+        assert_eq!(track.cover, None);
+        assert_eq!(track.meta.added_by.as_ref().unwrap().avatar, None);
+        assert_eq!(state.upcoming.len(), 2);
+        assert_eq!(
+            state.upcoming[0].cover.as_deref(),
+            Some("https://i.scdn.co/2")
+        );
+        assert_eq!(state.queued, [1]);
+
+        let playing = serde_json::json!({
+            "type": "state",
+            "by": "a",
+            "seq": 1,
+            "state": {"track": {"id": file, "playable": true}, "playing": true, "position": 0}
+        });
+        let Ok(Reply::State { state, .. }) = Reply::read(&playing.to_string()) else {
+            panic!("the reply says what plays");
+        };
+        assert!(state.track.is_none());
     }
 }

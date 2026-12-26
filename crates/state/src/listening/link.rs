@@ -105,7 +105,7 @@ async fn run(
                 message = stream.next() => {
                     unanswered = 0;
                     match message {
-                        Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
+                        Some(Ok(Message::Text(text))) => match Reply::read(&text) {
                             Ok(reply) => {
                                 heard.send(Heard::Reply(Box::new(reply))).ok();
                             }
