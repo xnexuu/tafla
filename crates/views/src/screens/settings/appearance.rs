@@ -8,7 +8,7 @@ use gpui::{
 };
 use i18n::t;
 use router::{Destination, navigate};
-use state::{Outcome, SYSTEM_FONT, Toasts};
+use state::{AppStyle, Outcome, SYSTEM_FONT, Toasts};
 use ui::{
     ActiveTheme as _, Button, Label, Look, MAX_FONT, MAX_SCALE, MAX_TRANSPARENCY, MIN_FONT,
     MIN_SCALE, MenuItem, OptionCard, Pace, Picker, Rounding, RowSize, SCALE_STEP, Scrubber,
@@ -244,8 +244,11 @@ impl SettingsView {
     /// compositor can make the window see-through on its own.
     pub(super) fn blur_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let look = self.look(cx);
-        let overrides = self.settings.read(cx).theme_overrides();
-        let backed = self.settings.read(cx).background_image().is_some() || look.field;
+        let settings = self.settings.read(cx);
+        let overrides = settings.theme_overrides();
+        let capsule = settings.style() == AppStyle::Capsule;
+        let image = settings.background_image().is_some();
+        let backed = image || look.field;
         let opaque = (!look.transparent || backed) && !ui::COMPOSITOR_OPACITY;
         let window = ui::WindowBlur::supported(cx).then(|| {
             let overrides = overrides.clone();
@@ -258,9 +261,11 @@ impl SettingsView {
                     cx,
                 )
                 .disabled(opaque)
-                .tooltip(match ui::COMPOSITOR_OPACITY {
-                    true => "settings-blur-window-compositor-detail",
-                    false => "settings-blur-window-detail",
+                .tooltip(match (ui::COMPOSITOR_OPACITY, capsule, image) {
+                    (true, _, _) => "settings-blur-window-compositor-detail",
+                    (false, true, _) => "settings-style-panels-only",
+                    (false, false, true) => "settings-blur-window-image",
+                    (false, false, false) => "settings-blur-window-detail",
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let blur_window = !look.blur_window;
@@ -621,16 +626,27 @@ impl SettingsView {
     }
 
     pub(super) fn adaptive_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (on, neutral) = {
+        let (on, neutral, plain) = {
             let settings = self.settings.read(cx);
             let theme = settings.theme();
+            let light = settings
+                .theme_variant()
+                .is_some_and(|(_, variant)| variant.is_light());
             (
                 settings.adaptive_theme(),
                 [ThemeKind::System, ThemeKind::Dark, ThemeKind::Light]
                     .into_iter()
                     .any(|kind| kind.id() == theme),
+                match light {
+                    true => ThemeKind::Light,
+                    false => ThemeKind::Dark,
+                },
             )
         };
+        let swaps = (!on && !neutral).then(|| {
+            let theme = plain.label();
+            t!("settings-adaptive-swaps", theme = &theme)
+        });
         let look = self.look(cx);
 
         Row::switch(
@@ -639,7 +655,7 @@ impl SettingsView {
                 let adaptive = !on;
                 let reset = adaptive && !neutral;
                 let kind = match reset {
-                    true => ThemeKind::Dark,
+                    true => plain,
                     false => look.kind,
                 };
                 let overrides = this.settings.update(cx, |settings, cx| {
@@ -654,6 +670,7 @@ impl SettingsView {
                 }
             })),
         )
+        .when_some(swaps, Row::status)
         .into_any_element()
     }
 

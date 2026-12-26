@@ -2,7 +2,7 @@
 //! colours, the picture on a theme card and in the dialog that offers a linked theme.
 
 use gpui::prelude::*;
-use gpui::{Div, Pixels, Size, div, px, size};
+use gpui::{Div, Hsla, Pixels, Size, div, px, size};
 use ui::Theme;
 
 /// How wide a theme card stands.
@@ -23,6 +23,8 @@ const RADIUS_SCALE: f32 = 0.3;
 const BAR: f32 = 0.2;
 const ACTIVE_BAR: f32 = 0.4;
 const ACCENT: f32 = 0.9;
+const FAINT: f32 = 0.025;
+const SHADE: f32 = 0.06;
 
 /// The sidebar's width. It runs the full height, so it alone carries the left corners.
 const SIDEBAR: f32 = 38.;
@@ -100,10 +102,7 @@ pub(crate) fn sliced(palettes: &[Theme], radius: Pixels, scale: f32) -> Div {
 /// in the accent, and a floating player with its play button. Nothing is outlined. The window
 /// and the sidebar round the outer corners by `outer`, and `mark` rounds the tiles.
 fn miniature(palette: &Theme, outer: Pixels, mark: Pixels, scale: f32) -> Div {
-    let panel = match palette.sidebar == palette.background {
-        true => palette.secondary,
-        false => palette.sidebar,
-    };
+    let panel = panel(palette);
     let bar = |shape: [f32; 4], strength: f32| {
         rect(shape, scale)
             .rounded_full()
@@ -145,6 +144,14 @@ fn miniature(palette: &Theme, outer: Pixels, mark: Pixels, scale: f32) -> Div {
         .child(rect(PLAY, scale).rounded_full().bg(palette.primary))
 }
 
+fn panel(palette: &Theme) -> Hsla {
+    let glass = palette.background.blend(palette.panel_fill());
+    match (glass.l - palette.background.l).abs() < FAINT {
+        true => palette.foreground.opacity(SHADE),
+        false => glass,
+    }
+}
+
 /// A box in the miniature from its left, top, width and height in pixels, times `scale`.
 fn rect([x, y, width, height]: [f32; 4], scale: f32) -> Div {
     div()
@@ -153,4 +160,36 @@ fn rect([x, y, width, height]: [f32; 4], scale: f32) -> Div {
         .top(px(y * scale))
         .w(px(width * scale))
         .h(px(height * scale))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{red, white};
+
+    use super::*;
+
+    #[test]
+    fn a_miniature_draws_its_panels_as_the_window_does() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let painted = Theme {
+                sidebar: red(),
+                popover: red(),
+                ..theme
+            };
+            assert_eq!(panel(&painted), panel(&theme));
+            assert_ne!(panel(&theme), theme.background);
+        }
+    }
+
+    #[test]
+    fn a_pale_page_keeps_its_panels_in_sight() {
+        for background in [white(), Theme::light().background] {
+            let page = Theme {
+                background,
+                ..Theme::light()
+            };
+            let drawn = page.background.blend(panel(&page));
+            assert!(page.background.l - drawn.l > FAINT);
+        }
+    }
 }

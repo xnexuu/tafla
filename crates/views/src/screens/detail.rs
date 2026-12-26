@@ -39,7 +39,7 @@ use crate::shared::cover_viewer::CoverViewer;
 use crate::shared::hero::{
     ACTION_GAP, HeroMetaStrip, HeroPlayButton, PageHero, copyright_notices, release_date_label,
 };
-use crate::shared::list_bar::ListBar;
+use crate::shared::list_bar::{ListBar, OVERFLOW};
 use crate::shared::page::Page;
 use crate::shared::participants::{self, ParticipantsWindow, PeopleLine};
 use crate::shared::shelved::Shelved;
@@ -595,7 +595,10 @@ impl DetailView {
             play = play.load_origin(None);
             shuffle = shuffle.load_origin(None);
         }
-        let menu = self.menu(cx);
+        let menu = match self.popovers.shows(OVERFLOW) {
+            true => self.menu(cx),
+            false => self.item(cx).map(|_| Menu::new("detail-menu")),
+        };
 
         let cover = header.and_then(|header| header.cover.clone());
         let detail = self.detail.read(cx);
@@ -681,7 +684,7 @@ impl DetailView {
         let library = self.library_button(cx).filter(|_| fits());
         let download = self.download_button(cx).filter(|_| fits());
         let overflow = menu.map(|menu| {
-            Picker::icon("detail-overflow", &self.popovers, "icons/ellipsis.svg")
+            Picker::icon(OVERFLOW, &self.popovers, "icons/ellipsis.svg")
                 .tooltip("common-more")
                 .large()
                 .left()
@@ -993,18 +996,22 @@ impl DetailView {
         emptied.then(|| Vacancy::new(t!("library-no-matches")).spoken("playlist-no-matches"))
     }
 
-    fn menu(&self, cx: &App) -> Option<Menu> {
+    fn item(&self, cx: &App) -> Option<Item> {
         let detail = self.detail.read(cx);
         let id = detail.id()?.to_owned();
         let header = detail.header()?;
 
-        let item = match header.kind {
+        Some(match header.kind {
             Collection::Album => Item::Album(detail.album()?.clone()),
             Collection::Playlist => {
                 let saved = Sonora::global(cx).library.read(cx).playlist(&id).cloned();
                 Item::Playlist(saved.or_else(|| detail.playlist().cloned())?)
             }
-        };
+        })
+    }
+
+    fn menu(&self, cx: &App) -> Option<Menu> {
+        let item = self.item(cx)?;
         let menus = self.table.read(cx).delegate().source().menu();
         Some(item.menu(menus, self.playback.clone(), false, cx))
     }

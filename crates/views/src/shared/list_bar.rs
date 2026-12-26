@@ -11,6 +11,7 @@ use crate::chrome::{ListSearch, Toolbar, WIDEST, jam, tools};
 use crate::shared::hero::{ACTION_GAP, HeroPlayButton};
 use crate::shared::page::COLUMN;
 
+pub(crate) const OVERFLOW: &str = "detail-overflow";
 const FIELD_LEAST: Pixels = px(180.);
 const PERSON_WIDEST: Pixels = px(220.);
 const PERSON_FACE: f32 = 1.3;
@@ -315,7 +316,7 @@ fn sort_control(
 }
 
 fn more(menu: Menu, popovers: &Popovers) -> Picker {
-    Picker::icon("detail-overflow", popovers, "icons/ellipsis.svg")
+    Picker::icon(OVERFLOW, popovers, "icons/ellipsis.svg")
         .tooltip("common-more")
         .large()
         .menu(menu)

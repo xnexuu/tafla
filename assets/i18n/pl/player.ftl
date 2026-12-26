@@ -62,7 +62,7 @@ devices-jam-link-hint = Link do Jamu
 devices-jam-start = Rozpocznij Jam
 devices-jam-copy = Kopiuj link do Jamu
 devices-jam-code-menu = Pokaż kod QR
-devices-jam-code-title = Zeskanuj, aby dołączyć do Jamu użytkownika { $host }
+devices-jam-code-title = Zeskanuj, aby dołączyć do Jamu, który prowadzi { $host }
 devices-jam-code-title-anonymous = Zeskanuj, aby dołączyć do Jamu
 devices-jam-code-close = Zamknij
 devices-jam-leave = Opuść Jam
@@ -77,7 +77,7 @@ devices-jam-people = { $count ->
    *[other] { $count } osób w tym Jamie
     }
 devices-jam-remove-member = Usuń { $name }
-devices-jam-invite-title = Dołączyć do Jamu użytkownika { $host }?
+devices-jam-invite-title = Dołączyć do Jamu, który prowadzi { $host }?
 devices-jam-invite-title-anonymous = Dołączyć do tego Jamu?
 devices-jam-invite-detail = { $count ->
     [one] { $count } osoba jest już w tym Jamie.
@@ -98,7 +98,7 @@ devices-session-join-confirm = Dołącz
 devices-session-code = Kod Sesji
 devices-session-code-menu = Pokaż kod Sesji
 devices-session-code-title = Twój kod Sesji
-devices-session-code-detail = Każdy zalogowany do { $provider } może dołączyć za pomocą tego kodu
+devices-session-code-detail = Z tym kodem może dołączyć każdy, kto ma konto w { $provider }
 devices-session-code-detail-any = Każdy może dołączyć za pomocą tego kodu, w dowolnym serwisie
 devices-session-code-close = Gotowe
 devices-session-copy = Kopiuj kod
