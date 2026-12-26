@@ -70,13 +70,7 @@ impl SettingsView {
             Some((_, variant)) => variant.palette(),
             None => Theme::for_kind(ThemeKind::from_id(settings.theme()).resolved(cx)),
         };
-        match settings.accent() {
-            Some(accent) => Theme {
-                own_accent: None,
-                ..palette.accented(accent)
-            },
-            None => palette,
-        }
+        dressed(palette, settings.accent())
     }
 
     fn fresh_draft(&self, cx: &Context<Self>) -> Draft {
@@ -117,15 +111,16 @@ impl SettingsView {
     }
 
     pub(super) fn edit_theme(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some((name, palette)) = self
+        let Some(name) = self
             .settings
             .read(cx)
             .theme_variant()
             .filter(|(_, variant)| variant.id == id)
-            .map(|(_, variant)| (variant.title.clone(), variant.palette()))
+            .map(|(_, variant)| variant.title.clone())
         else {
             return;
         };
+        let palette = self.worn_palette(cx);
         self.open_draft(Draft::new(Some(id), name, &palette), cx);
     }
 
@@ -418,6 +413,16 @@ impl SettingsView {
     }
 }
 
+fn dressed(palette: Theme, accent: Option<Hsla>) -> Theme {
+    match accent {
+        Some(accent) => Theme {
+            own_accent: None,
+            ..palette.accented(accent)
+        },
+        None => palette,
+    }
+}
+
 fn free_title(wanted: &str, taken: &[&str]) -> String {
     let used = |title: &str| taken.contains(&title);
     if !used(wanted) {
@@ -450,6 +455,20 @@ mod tests {
         assert!(!draft.touched());
         draft.name = "  ".to_owned();
         assert!(draft.touched() && !draft.named());
+    }
+
+    #[test]
+    fn an_edited_theme_keeps_the_accent_worn_over_it() {
+        let accent = ui::read_hex("#4fc3a1");
+        let worn = dressed(Theme::dark(), accent);
+        let mut draft = Draft::new(Some("own".to_owned()), "Mój motyw".to_owned(), &worn);
+        assert!(!draft.touched());
+        draft
+            .seeds
+            .set(Seed::Background, ui::read_hex("#101820").unwrap());
+        let saved = ThemeOverrides::of(&draft.palette());
+        assert_eq!(saved.primary.as_deref(), Some("#4fc3a1"));
+        assert_eq!(dressed(Theme::dark(), None).primary, Theme::dark().primary);
     }
 
     #[test]
