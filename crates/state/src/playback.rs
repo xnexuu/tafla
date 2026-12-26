@@ -5551,6 +5551,7 @@ impl Playback {
                 cx.emit(PlaybackEvent::EndedPlayback);
             }
             BackendEvent::Blocked => self.network_blocked(cx),
+            BackendEvent::Unstartable { .. } if self.wait_for_network(Unplayable::Failed, cx) => {}
             BackendEvent::Unstartable { error, .. } => {
                 log::warn!("playback: the player does not start, waiting for play");
                 Toasts::with_detail(
@@ -6644,6 +6645,21 @@ pub(crate) mod tests {
         deck.wait(Duration::from_secs(3600));
         assert!(deck.calls().is_empty());
         deck.act(|playback, cx| playback.resume(cx));
+        assert_eq!(deck.calls(), ["load a 0"]);
+    }
+
+    #[gpui::test]
+    fn a_player_that_does_not_start_without_a_network_waits_for_it(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        let network = deck.network();
+        deck.goes_offline(&network);
+        deck.calls();
+        deck.hear(|id| BackendEvent::Unstartable {
+            id,
+            error: "denied".to_owned(),
+        });
+        assert_eq!(deck.state(), (PlaybackState::Loading, 0));
+        deck.comes_back(&network);
         assert_eq!(deck.calls(), ["load a 0"]);
     }
 
