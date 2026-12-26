@@ -431,12 +431,13 @@
   }
 
   function renderList(enabled) {
-    const liked = meta && meta.kind === 'liked';
-    const title = meta ? meta.title || (liked ? labels.liked : '') : '';
+    const about = library && list && library.items.find((item) => item.id === list.id) || meta;
+    const liked = about && about.kind === 'liked';
+    const title = about ? about.title || (liked ? labels.liked : '') : '';
     if (ui['list-title'].textContent !== title) ui['list-title'].textContent = title;
-    const total = list && list.total !== null ? list.total : meta ? meta.count : null;
+    const total = list && list.total !== null ? list.total : about ? about.count : null;
     ui['list-count'].textContent = typeof total === 'number' ? songCount(total) : '';
-    const key = meta && !liked && meta.cover ? meta.cover : null;
+    const key = about && !liked && about.cover ? about.cover : null;
     if (key !== listKey) {
       listKey = key;
       ui['list-cover'].hidden = true;
@@ -448,7 +449,7 @@
     ui.back.setAttribute('aria-label', labels.back);
     ui['play-all'].setAttribute('aria-label', labels.play_all);
     ui.shuffle.setAttribute('aria-label', labels.shuffle);
-    const full = !!list && list.items.length > 0;
+    const full = !!list && list.items.length > 0 && !list.waits;
     ui['play-all'].disabled = !(enabled && full);
     ui.shuffle.disabled = !(enabled && full);
     let note = '';
@@ -539,10 +540,20 @@
   function ensureData() {
     if (!ready || view === 'now') return;
     if (!libraryAsked) libraryAsked = send({ type: 'library' }, true);
-    if (view === 'list' && list && !list.asked) ask(0);
+    if (view === 'list' && list && !list.asked && !list.waits) ask(0);
   }
 
-  const newList = (id) => ({ id, items: [], total: null, more: false, pending: null, asked: false, done: false, failed: false, buffer: null, want: 0 });
+  const newList = (id) => ({ id, items: [], total: null, more: false, pending: null, asked: false, waits: false, done: false, failed: false, buffer: null, want: 0 });
+
+  function readAgain(waits) {
+    clearTimeout(openTimerList);
+    list.asked = false;
+    list.waits = waits;
+    list.failed = false;
+    list.pending = null;
+    list.buffer = list.items.length ? [] : null;
+    list.want = list.items.length;
+  }
 
   function takeLibrary(message) {
     library = {
@@ -559,12 +570,15 @@
           cover: typeof item.cover === 'string' && /^[0-9a-f]{32}$/.test(item.cover) ? item.cover : null
         }))
     };
+    if (list && !library.loading) list.waits = false;
   }
 
   function takeList(message) {
     if (!list || message.id !== list.id || message.loading) return;
     if (message.failed) {
-      if (list.items.length || list.buffer) {
+      if (library && library.loading) {
+        readAgain(true);
+      } else if (list.items.length || list.buffer) {
         list = null;
         toast(labels.failed);
         if (view === 'list') history.back();
@@ -728,13 +742,7 @@
     try { localStorage.setItem(WORDS, JSON.stringify({ lang: message.lang, labels: message.labels })); } catch (e) {}
     applyTheme(message.theme);
     libraryAsked = false;
-    if (list) {
-      list.asked = false;
-      list.failed = false;
-      list.pending = null;
-      list.buffer = list.items.length ? [] : null;
-      list.want = list.items.length;
-    }
+    if (list) readAgain(false);
   }
 
   function takeState(message) {

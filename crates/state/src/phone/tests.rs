@@ -831,6 +831,32 @@ fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_list_opens_again_once_the_only_phone_is_back(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let library = room.library.clone();
+    library.update(room.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    let (line, _) = room.pair();
+    let line = room.say(line, json!({"type": "library"}));
+    let (line, library) = room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().len() == 3
+    });
+    let mix = library["items"][1]["id"].clone();
+    drop(line);
+    room.until("the phone is gone", |phone| phone.phones() == 0);
+
+    let (line, _) = room.pair();
+    let line = room.say(line, json!({"type": "library"}));
+    let line = room.say(line, json!({"type": "open", "id": mix, "offset": 0}));
+    let (_line, page) = room.message(line, "list", |list| list["loading"] == false);
+    assert_eq!(
+        (&page["failed"], &page["total"]),
+        (&json!(false), &json!(250))
+    );
+}
+
+#[gpui::test]
 fn a_lost_network_never_moves_the_remote_to_a_virtual_one(cx: &mut TestAppContext) {
     let mut room = Room::new(&["one"], cx);
     let real = room.networks.lock().unwrap().clone();
