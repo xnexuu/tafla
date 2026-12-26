@@ -19,7 +19,7 @@ use i18n::t;
 use music::features::AccountPages;
 use music::{Comment, TrackId};
 use router::{Destination, Link as _};
-use state::{CommentsState, Playback, Shelf, Sonora};
+use state::{CommentsState, Outcome, Playback, Shelf, Sonora, Toasts};
 use ui::{
     ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, FocusAfterFrame as _, Glass as _,
     Glowing as _, Input, Label, Perch, Scrollbar, Scroller, Skeleton, Sprung, Submit, Text,
@@ -31,6 +31,7 @@ use crate::shared::cells;
 use crate::shared::confirm::{Confirm, Kind};
 use crate::shared::likers::liked_by;
 use crate::shared::text::short;
+use crate::shared::trouble;
 
 /// How long a comment playback passed stays up.
 const LINGER: Duration = Duration::from_secs(5);
@@ -105,7 +106,31 @@ pub(crate) struct Comments {
     composed: Rc<Cell<Pixels>>,
     /// The song the comments are of, so a reply in progress goes with the song it answers.
     track: Option<TrackId>,
+    drafts: Drafts,
     _moment: gpui::Task<()>,
+}
+
+#[derive(Default)]
+struct Drafts {
+    kept: HashMap<TrackId, String>,
+    sent: Option<TrackId>,
+}
+
+impl Drafts {
+    fn turn(&mut self, from: Option<TrackId>, to: Option<&TrackId>, text: &str) -> String {
+        if let Some(from) = from.filter(|_| !text.trim().is_empty()) {
+            self.kept.insert(from, text.to_owned());
+        }
+        to.and_then(|to| self.kept.remove(to)).unwrap_or_default()
+    }
+
+    fn landed(&mut self, shown: Option<&TrackId>) -> bool {
+        let sent = self.sent.take();
+        if let Some(sent) = &sent {
+            self.kept.remove(sent);
+        }
+        sent.as_ref() == shown
+    }
 }
 
 /// What the list asks of the panel around it.
@@ -130,6 +155,7 @@ impl Comments {
             // a comment that went through empties the field, and a new song drops the reply
             let posted = thread.posted();
             let track = thread.track().cloned();
+            let unsent = thread.wanted() && !thread.posting();
             // a reply goes with the song and the comment it answers, and its draft goes with it
             let gone = this
                 .replying
@@ -137,17 +163,20 @@ impl Comments {
                 .is_some_and(|comment| !thread.holds(&comment.id));
             if posted != this.posted {
                 this.posted = posted;
-                this.replying = None;
-                this.field.update(cx, |field, cx| {
-                    field.set_text("", cx);
-                    field.set_hint("comments-write-hint", cx);
-                });
+                if this.drafts.landed(this.track.as_ref()) {
+                    this.replying = None;
+                    this.field.update(cx, |field, cx| {
+                        field.set_text("", cx);
+                        field.set_hint("comments-write-hint", cx);
+                    });
+                }
             }
             if track != this.track {
-                this.track = track;
+                let last = std::mem::replace(&mut this.track, track);
                 if this.replying.is_some() {
                     this.drop_reply(cx);
                 }
+                this.turn_draft(last, unsent, cx);
             } else if gone {
                 this.drop_reply(cx);
             }
@@ -203,6 +232,7 @@ impl Comments {
             foot: None,
             composed: Rc::new(Cell::new(cx.theme().metrics.control)),
             track: thread.read(cx).track().cloned(),
+            drafts: Drafts::default(),
             // the field says where a comment written now lands, which moves as the song plays
             _moment: cx.spawn(async move |this, cx| {
                 loop {
@@ -334,12 +364,25 @@ impl Comments {
 
     /// Sends what the field holds, as a reply when the listener is replying.
     fn send(&mut self, cx: &mut Context<Self>) {
+        let thread = Sonora::global(cx).comments.clone();
+        if thread.read(cx).posting() {
+            return;
+        }
         let body = self.field.read(cx).text().to_owned();
         let reply_to = self.replying.clone();
-        Sonora::global(cx)
-            .comments
-            .clone()
-            .update(cx, |thread, cx| thread.post(&body, reply_to.as_ref(), cx));
+        self.drafts.sent = self.track.clone();
+        thread.update(cx, |thread, cx| thread.post(&body, reply_to.as_ref(), cx));
+    }
+
+    fn turn_draft(&mut self, last: Option<TrackId>, unsent: bool, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).text().to_owned();
+        let draft = self.drafts.turn(last, self.track.as_ref(), &text);
+        if unsent && !text.trim().is_empty() {
+            Toasts::show(Outcome::Info, "toast-comment-kept", cx);
+        }
+        if draft != text {
+            self.field.update(cx, |field, cx| field.set_text(draft, cx));
+        }
     }
 
     /// Gives up a reply whose song or comment went away, along with what was written for it,
@@ -515,10 +558,9 @@ impl Render for Comments {
         let vacancy = match state {
             CommentsState::Idle => Some(t!("comments-nothing")),
             CommentsState::Unsupported => Some(t!("comments-unsupported")),
-            CommentsState::Failed(_) => Some(t!("comments-failed")),
             CommentsState::Ready if empty && closed => Some(t!("comments-closed")),
             CommentsState::Ready if empty => Some(t!("comments-empty")),
-            CommentsState::Loading | CommentsState::Ready => None,
+            CommentsState::Loading | CommentsState::Ready | CommentsState::Failed(_) => None,
         };
         let content = match (vacancy, &state) {
             (Some(vacancy), _) => Label::new(vacancy)
@@ -526,6 +568,18 @@ impl Render for Comments {
                 .spoken("comments-empty")
                 .flex_1()
                 .into_any_element(),
+            (None, CommentsState::Failed(reason)) => trouble::lost(
+                "comments-retry",
+                t!("comments-failed"),
+                Some(reason.as_str()),
+                |_, _, cx| {
+                    let thread = Sonora::global(cx).comments.clone();
+                    thread.update(cx, |thread, cx| thread.retry(cx));
+                },
+                cx,
+            )
+            .flex_1()
+            .into_any_element(),
             (None, CommentsState::Loading) => div()
                 .flex_1()
                 .min_h_0()
@@ -2072,5 +2126,39 @@ pub(crate) fn age(posted: Option<i64>) -> SharedString {
         _ if days < 30 => t!("comments-age-weeks", count = days / 7),
         _ if days < 365 => t!("comments-age-months", count = days / 30),
         _ => t!("comments-age-years", count = days / 365),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Drafts, TrackId};
+
+    fn songs() -> [TrackId; 2] {
+        ["a", "b"].map(|id| TrackId::Provider(id.to_owned()))
+    }
+
+    #[test]
+    fn a_draft_waits_at_the_song_it_was_written_for() {
+        let [first, second] = songs();
+        let mut drafts = Drafts::default();
+        for (text, back) in [("lovely", "lovely"), (" ", "")] {
+            assert_eq!(drafts.turn(Some(first.clone()), Some(&second), text), "");
+            assert_eq!(drafts.turn(Some(second.clone()), Some(&first), ""), back);
+        }
+    }
+
+    #[test]
+    fn a_comment_that_lands_late_leaves_what_is_being_written() {
+        let [first, second] = songs();
+        let mut drafts = Drafts {
+            sent: Some(first.clone()),
+            ..Drafts::default()
+        };
+        drafts.turn(Some(first.clone()), Some(&second), "lovely");
+        assert!(!drafts.landed(Some(&second)));
+        assert_eq!(drafts.turn(Some(second), Some(&first), "better"), "");
+
+        drafts.sent = Some(first.clone());
+        assert!(drafts.landed(Some(&first)));
     }
 }

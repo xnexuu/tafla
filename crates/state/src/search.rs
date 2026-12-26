@@ -17,6 +17,7 @@ use tokio::task::AbortHandle;
 
 use self::beside::Beside;
 use crate::session::sides::SideStatus;
+use crate::settings::is_own_link;
 use crate::side_songs::{self, Miss, SideFound};
 use crate::{
     Io, Library, Network, Peek, RadioStations, Session, SessionEvent, Shelf, SideSet, SideTrouble,
@@ -299,6 +300,79 @@ impl Catalog {
             SearchPart::Playlists(rows) => self.playlists = rows,
         }
     }
+
+    fn narrow(&mut self, query: &Query) {
+        if query.terms.is_empty() {
+            return self.clear();
+        }
+        let mut folded = Folded::default();
+        self.mixed = None;
+        self.tracks.retain(|track| {
+            let fields = [
+                (TITLE, track.name.as_str()),
+                (ARTIST, &*track.artists),
+                (ALBUM, &*track.album),
+            ];
+            fit(&fields, query, &mut folded).is_some()
+        });
+        self.albums.retain(|album| {
+            let fields = [
+                (TITLE, album.name.as_str()),
+                (ARTIST, album.artists.as_str()),
+            ];
+            fit(&fields, query, &mut folded).is_some()
+        });
+        self.playlists.retain(|playlist| {
+            let fields = [
+                (TITLE, playlist.name.as_str()),
+                (ARTIST, playlist.owner.as_str()),
+            ];
+            fit(&fields, query, &mut folded).is_some()
+        });
+        self.artists
+            .retain(|artist| named(&artist.name, query, &mut folded).is_some());
+    }
+
+    fn drop_leftover(&mut self, leftover: Leftover) {
+        if leftover.tracks {
+            self.tracks.clear();
+        }
+        if leftover.albums {
+            self.albums.clear();
+        }
+        if leftover.artists {
+            self.artists.clear();
+        }
+        if leftover.playlists {
+            self.playlists.clear();
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Leftover {
+    tracks: bool,
+    albums: bool,
+    artists: bool,
+    playlists: bool,
+}
+
+impl Leftover {
+    const ALL: Self = Self {
+        tracks: true,
+        albums: true,
+        artists: true,
+        playlists: true,
+    };
+
+    fn answered(&mut self, part: &SearchPart) {
+        match part {
+            SearchPart::Tracks(_) => self.tracks = false,
+            SearchPart::Albums(_) => self.albums = false,
+            SearchPart::Artists(_) => self.artists = false,
+            SearchPart::Playlists(_) => self.playlists = false,
+        }
+    }
 }
 
 /// A typed query lowercased and split into the terms that each have to fit.
@@ -436,6 +510,7 @@ pub struct Search {
     beside: Beside,
     moves: usize,
     catalog: Catalog,
+    leftover: Leftover,
     portraits: Portraits,
     hits: Vec<Hit>,
     preview_hits: Option<Vec<Hit>>,
@@ -468,7 +543,8 @@ impl Search {
             }
             SessionEvent::SignedIn => {
                 let pending = this.query.clone();
-                this.query.clear();
+                this.served = None;
+                this.loading = false;
                 this.ask(&pending, cx);
             }
             SessionEvent::LocalChanged if this.session.read(cx).local_only() => {
@@ -494,6 +570,7 @@ impl Search {
             beside: Beside::default(),
             moves: 0,
             catalog: Catalog::default(),
+            leftover: Leftover::default(),
             portraits: Portraits::default(),
             hits: Vec::new(),
             preview_hits: None,
@@ -602,34 +679,48 @@ impl Search {
     pub fn ask_after(&mut self, query: &str, suggested: &Entity<Search>, cx: &mut Context<Self>) {
         let query = query.trim();
         let them = suggested.read(cx);
-        let known =
-            self.query != query && them.served.as_deref() == Some(query) && them.linked.is_none();
-        if known {
-            self.catalog = them.catalog.clone();
-        }
-        self.ask_knowing(query, known, cx);
+        let served = them.served.as_deref() == Some(query) && them.linked.is_none();
+        let carried = (self.query != query && served).then(|| them.catalog.clone());
+        self.seek(query, carried, cx);
     }
 
     /// Debounces text searches and resolves active-provider links into metadata and name searches.
     /// Changing the query cancels pending work and signing out clears the results.
     pub fn ask(&mut self, query: &str, cx: &mut Context<Self>) {
-        self.ask_knowing(query, false, cx);
+        self.seek(query, None, cx);
     }
 
-    fn ask_knowing(&mut self, query: &str, known: bool, cx: &mut Context<Self>) {
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let query = self.query.clone();
+        self.served = None;
+        self.seek(&query, None, cx);
+    }
+
+    fn seek(&mut self, query: &str, carried: Option<Catalog>, cx: &mut Context<Self>) {
         let query = query.trim().to_owned();
         let answered = self.loading || self.served.as_deref() == Some(query.as_str());
         if query == self.query && answered {
             if !self.loading {
-                self.ask_sides(true, cx);
+                self.ask_sides(cx);
             }
             return;
         }
-        let again = query == self.query;
-        if !again {
+        if query != self.query {
             self.beside = Beside::default();
         }
         self.moves += 1;
+        self.served = None;
+        match carried {
+            Some(catalog) => {
+                self.catalog = catalog;
+                self.leftover = Leftover::default();
+            }
+            None if query != self.query => {
+                self.catalog.narrow(&Query::new(&query));
+                self.leftover = Leftover::ALL;
+            }
+            None => {}
+        }
         self.query = query.clone();
         self.preview_hits = None;
         self.matching = query.clone();
@@ -645,18 +736,24 @@ impl Search {
             self.portraits.clear();
         }
 
-        if query.is_empty() {
+        if query.is_empty() || is_own_link(&query) {
             self.task = None;
+            self.matching.clear();
             self.catalog.clear();
-            self.served = Some(String::new());
+            self.served = Some(query);
             self.loading = false;
             self.rank(cx);
             return;
         }
 
+        let client = self.session.read(cx).browsing_client();
+        if client.is_none() {
+            self.catalog
+                .drop_leftover(std::mem::take(&mut self.leftover));
+        }
         self.rank(cx);
 
-        let Some(client) = self.session.read(cx).browsing_client() else {
+        let Some(client) = client else {
             self.loading = false;
             cx.notify();
             return;
@@ -680,7 +777,7 @@ impl Search {
             return;
         }
         self.loading = true;
-        self.ask_sides(known || again, cx);
+        self.ask_sides(cx);
         cx.notify();
 
         let io = self.io.clone();
@@ -755,6 +852,7 @@ impl Search {
                     }
                     // suggestions show a quick kind at once rather than wait on the slowest
                     if this.suggesting || this.beside.landed {
+                        this.leftover.answered(&part);
                         this.catalog.put(part);
                         this.rank(cx);
                         return true;
@@ -787,9 +885,11 @@ impl Search {
                 this.preview_hits = None;
                 this.beside.early = None;
 
-                // a part that failed keeps what it showed before, so a refused request
-                // never blanks the page; the query counts as served only once every part
-                // answered, so asking it again fetches the rest
+                let leftover = std::mem::take(&mut this.leftover);
+                this.catalog.drop_leftover(leftover);
+                // a part that failed keeps what it showed before for this query, so a refused
+                // request never blanks the page; the query counts as served only once every
+                // part answered, so asking it again fetches the rest
                 let mut trouble = Vec::new();
                 let Catalog {
                     tracks,
@@ -1992,6 +2092,43 @@ mod tests {
     fn a_weak_library_hit_still_beats_the_catalog_top() {
         let hits = rank(&[rhapsody()], &[], &[dora()], "hapsod");
         assert_eq!(titles(&hits), ["Bohemian Rhapsody", "Дорога"]);
+    }
+
+    #[test]
+    fn rows_of_an_earlier_query_stay_only_while_they_fit() {
+        let mut held = Catalog {
+            tracks: vec![
+                track("Waterloo", "ABBA", "Waterloo"),
+                track("Dancing Queen", "ABBA", "Arrival"),
+            ],
+            albums: vec![local_album("album-a", "Arrival", "ABBA")],
+            mixed: Some(Mixed::default()),
+            ..Catalog::default()
+        };
+        held.narrow(&Query::new("queen"));
+        assert!(held.albums.is_empty() && held.mixed.is_none());
+        let hits = super::rank(&[], &[], &[], &[], &held, &HashMap::new(), "queen");
+        assert!(matches!(&hits[0], Hit::Song(song) if song.name == "Dancing Queen"));
+        assert_eq!(titles(&hits), ["Dancing Queen"]);
+
+        held.narrow(&Query::new("zeppelin"));
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn a_kind_the_new_query_never_answered_lets_its_old_rows_go() {
+        let mut held = Catalog {
+            tracks: vec![rhapsody()],
+            albums: vec![local_album("album-a", "A Night at the Opera", "Queen")],
+            ..Catalog::default()
+        };
+        let mut leftover = Leftover::ALL;
+        let part = SearchPart::Tracks(vec![dora()]);
+        leftover.answered(&part);
+        held.put(part);
+        held.drop_leftover(leftover);
+        assert_eq!(held.tracks.len(), 1);
+        assert!(held.albums.is_empty());
     }
 
     #[test]

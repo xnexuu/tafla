@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use futures::future::{self, Either};
+use futures::future::{self, BoxFuture, Either};
 use gpui::{App, AsyncApp, Entity};
 use music::features::{LikesRead, PlainLikes, PlainLists, PlainSearch, SongPages};
 use music::link::{self, Linked};
@@ -202,6 +202,23 @@ pub(crate) async fn like(
     let slot = song.slot.clone();
     let work = move |reader: Reader| async move { reader.like(&song, liked).await };
     paced(session, &slot, reign, manner, work, cx).await
+}
+
+pub(crate) fn unlike_now(
+    session: &Session,
+    song: &SideId,
+) -> Option<BoxFuture<'static, Result<()>>> {
+    let slot = session.side_named(&song.slot)?;
+    let live = session.side(slot)?;
+    let reader = Reader {
+        slot,
+        api: live.api.clone(),
+        features: live.features.clone(),
+    };
+    let song = song.clone();
+    Some(Box::pin(async move {
+        challenge::quietly(reader.like(&song, false)).await.0
+    }))
 }
 
 pub(crate) async fn read_likes(

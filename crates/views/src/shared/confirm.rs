@@ -9,8 +9,8 @@ use ui::{Button, Modal, ModalFocus};
 use crate::shared::overlay::Overlay;
 
 /// An action that asks first, either because it cannot be taken back or because it leaves the
-/// app for the browser. A removal that its toast can undo runs straight away and never comes
-/// through here.
+/// app for the browser. A removal that its toast can undo runs straight away and comes through
+/// here only when it takes more than was picked.
 #[derive(Clone)]
 pub(crate) enum Kind {
     DeleteTrackFiles(usize),
@@ -26,6 +26,8 @@ pub(crate) enum Kind {
     Comment,
     LeavePlaylist(SharedString),
     PanelLayout(SharedString),
+    PlaylistCopies(usize),
+    ThemeDraft(SharedString),
 }
 
 impl Kind {
@@ -40,6 +42,8 @@ impl Kind {
             Self::Comment => t!("confirm-delete-comment-title"),
             Self::LeavePlaylist(_) => t!("confirm-leave-playlist-title"),
             Self::PanelLayout(_) => t!("panels-layout-delete"),
+            Self::PlaylistCopies(_) => t!("confirm-remove-copies-title"),
+            Self::ThemeDraft(_) => t!("confirm-discard-theme-title"),
         }
     }
 
@@ -59,6 +63,8 @@ impl Kind {
             Self::Website(ref url) => t!("confirm-open-website", url = url.as_ref()),
             Self::Comment => t!("confirm-delete-comment"),
             Self::LeavePlaylist(ref name) => t!("confirm-leave-playlist", name = name.as_ref()),
+            Self::PlaylistCopies(count) => t!("confirm-remove-copies", count = count),
+            Self::ThemeDraft(ref name) => t!("confirm-discard-theme", name = name.as_ref()),
         }
     }
 
@@ -80,6 +86,8 @@ impl Kind {
             }
             Self::Website(_) => t!("confirm-continue"),
             Self::LeavePlaylist(_) => t!("playlist-leave"),
+            Self::PlaylistCopies(_) => t!("confirm-remove-copies-all"),
+            Self::ThemeDraft(_) => t!("theme-draft-drop"),
         }
     }
 }

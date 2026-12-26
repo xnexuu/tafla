@@ -580,7 +580,7 @@ impl Theme {
     }
 
     pub fn tinted_by(mut self, tint: Hsla, strength: CoverStrength) -> Self {
-        let dark = self.background.l < 0.5;
+        let dark = self.is_dark();
         let share = strength.share();
 
         macro_rules! wash {
@@ -687,7 +687,7 @@ impl Theme {
         Hsla {
             h: tint.h,
             s: tint.s.clamp(MIN_ACCENT_SATURATION, MAX_ACCENT_SATURATION),
-            l: match self.background.l < 0.5 {
+            l: match self.is_dark() {
                 true => 0.72,
                 false => 0.42,
             },
@@ -708,7 +708,7 @@ impl Theme {
                 foreground: self.primary_foreground,
             };
         };
-        let dark = self.background.l < 0.5;
+        let dark = self.is_dark();
 
         let Some(tint) = cover.primary else {
             let (background, hover, foreground) = match cover.lightness < NEUTRAL_PIVOT {
@@ -744,7 +744,7 @@ impl Theme {
     pub fn primary_hover_of(&self, tint: Hsla) -> Hsla {
         Hsla {
             a: 0.7,
-            l: match self.background.l < 0.5 {
+            l: match self.is_dark() {
                 true => 0.82,
                 false => 0.34,
             },
@@ -759,7 +759,7 @@ impl Theme {
         Hsla {
             h: tint.h,
             s: tint.s.clamp(MIN_ACCENT_SATURATION, MAX_ACCENT_SATURATION),
-            l: match self.background.l < 0.5 {
+            l: match self.is_dark() {
                 true => 0.44,
                 false => 0.5,
             },
@@ -912,7 +912,7 @@ impl Theme {
     }
 
     pub fn is_dark(&self) -> bool {
-        self.background.l < 0.5
+        luminance(self.foreground) > luminance(self.background)
     }
 
     pub fn panel_fill(&self) -> Hsla {
@@ -1031,10 +1031,6 @@ impl Theme {
     }
 
     pub fn for_look(look: Look, overrides: &ThemeOverrides) -> Self {
-        let base = px(overrides
-            .font_size
-            .unwrap_or(look.font)
-            .clamp(MIN_FONT, MAX_FONT));
         let mut theme = Self::for_kind(look.kind);
 
         if let Some(tint) = look.tint.filter(|_| look.wash) {
@@ -1062,8 +1058,7 @@ impl Theme {
             (false, true) => theme.see_through(theme.opacity),
             (false, false) => {}
         }
-        theme.font_size = base;
-        theme.metrics = Metrics::new(base, look.rows);
+        theme = theme.resized(look, overrides);
         theme.transparent = look.transparent || look.field;
         theme.plain = look.plain;
         theme.blur = look.blur;
@@ -1071,6 +1066,18 @@ impl Theme {
         theme.tint = look.tint;
         theme.tint_secondary = look.tint_secondary;
         theme
+    }
+
+    fn resized(self, look: Look, overrides: &ThemeOverrides) -> Self {
+        let font_size = px(overrides
+            .font_size
+            .unwrap_or(look.font)
+            .clamp(MIN_FONT, MAX_FONT));
+        Self {
+            font_size,
+            metrics: Metrics::new(font_size, look.rows),
+            ..self
+        }
     }
 
     pub fn text(&self, step: Text) -> Pixels {
@@ -1084,6 +1091,12 @@ impl Theme {
     pub fn set(look: Look, overrides: &ThemeOverrides, cx: &mut App) {
         cx.default_global::<Transition>().task = None;
         cx.set_global(Self::for_look(resolve(look, cx), overrides));
+        cx.refresh_windows();
+    }
+
+    pub fn resize(look: Look, overrides: &ThemeOverrides, cx: &mut App) {
+        let theme = cx.theme().resized(look, overrides);
+        cx.set_global(theme);
         cx.refresh_windows();
     }
 
@@ -1106,7 +1119,14 @@ impl Theme {
                     false => from.mixed(&to, ease_out(delta)),
                 };
                 cx.update(|cx| {
-                    cx.set_global(step);
+                    let Self {
+                        font_size, metrics, ..
+                    } = *cx.theme();
+                    cx.set_global(Self {
+                        font_size,
+                        metrics,
+                        ..step
+                    });
                     cx.refresh_windows();
                 });
 
@@ -1303,6 +1323,96 @@ mod tests {
         assert_eq!(plain.background, gpui::black());
         assert_eq!(plain.tint, Some(TINT));
         assert!(!plain.transparent);
+    }
+
+    #[test]
+    fn the_text_decides_whether_a_vivid_theme_is_dark() {
+        let made = |background: u32, text: u32| {
+            let mut seeds = Theme::dark().seeds();
+            seeds.background = rgb(background).into();
+            seeds.text = rgb(text).into();
+            if text == 0x171717 {
+                seeds.panel = seeds.background;
+            }
+            assert!(seeds.reads(), "{background:06x}");
+            ThemeOverrides::of(&Theme::dark().reseeded(seeds))
+        };
+        for (background, text, dark) in [
+            (0x6d4aff, 0xffffff, true),
+            (0x2563eb, 0xfafafa, true),
+            (0x7c3aed, 0xfafafa, true),
+            (0x2fa84f, 0x171717, false),
+            (0xd97706, 0x171717, false),
+        ] {
+            let overrides = made(background, text);
+            for plain in [false, true] {
+                let look = Look {
+                    kind: ThemeKind::Dark,
+                    rounding: Rounding::Subtle,
+                    font: 14.,
+                    rows: RowSize::default(),
+                    transparent: false,
+                    transparency: 0.,
+                    blur: false,
+                    blur_window: false,
+                    field: false,
+                    plain,
+                    tint: None,
+                    tint_secondary: None,
+                    wash: false,
+                    strength: CoverStrength::Regular,
+                    accent: None,
+                };
+                let theme = Theme::for_look(look, &overrides);
+                let name = format!("{background:06x} {plain}");
+                let panel = theme.background.blend(theme.panel_fill());
+                assert_eq!(theme.is_dark(), dark, "{name}");
+                assert!(contrast(theme.foreground, theme.background) >= READABLE);
+                assert!(contrast(theme.foreground, panel) >= 3., "{name}: panel");
+                assert!(
+                    contrast(theme.muted_foreground, theme.popover) >= 3.,
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn resizing_the_text_leaves_the_colours_worn_alone(cx: &mut gpui::TestAppContext) {
+        let look = Look {
+            kind: ThemeKind::Light,
+            rounding: Rounding::Subtle,
+            font: 20.,
+            rows: RowSize::default(),
+            transparent: false,
+            transparency: 0.,
+            blur: false,
+            blur_window: false,
+            field: false,
+            plain: false,
+            tint: None,
+            tint_secondary: None,
+            wash: false,
+            strength: CoverStrength::Regular,
+            accent: None,
+        };
+        let worn = Theme::dark().tinted(TINT);
+        cx.update(|cx| {
+            cx.set_global(worn);
+            Theme::resize(look, &ThemeOverrides::default(), cx);
+            let theme = *cx.theme();
+            assert_eq!(theme.font_size, px(20.));
+            assert_eq!(theme.metrics.row, Metrics::new(px(20.), look.rows).row);
+            assert_eq!(theme.background, worn.background);
+            assert_eq!(theme.foreground, worn.foreground);
+
+            let sized = ThemeOverrides {
+                font_size: Some(12.),
+                ..ThemeOverrides::default()
+            };
+            Theme::resize(look, &sized, cx);
+            assert_eq!(cx.theme().font_size, px(12.));
+        });
     }
 
     #[test]

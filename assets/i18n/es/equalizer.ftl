@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = Se añadió el sonido { $name } y se activaron s
 equalizer-code-missing = El portapapeles no contiene ningún código de sonido
 equalizer-code-newer = Este código de sonido es de una versión más reciente de Tafla. Actualiza para usarlo.
 equalizer-code-damaged = Este código de sonido está dañado o incompleto
+equalizer-turned-down = Habría sonado demasiado fuerte, así que Tafla ha bajado el volumen.
 equalizer-paste-empty = El portapapeles no contiene texto
 equalizer-copied = Perfil copiado como texto de Equalizer APO
 equalizer-exported = Perfil exportado

@@ -13,7 +13,7 @@ use lofty::mpeg::MpegFile;
 use lofty::prelude::{Accessor, ItemKey};
 use lofty::probe::Probe;
 use lofty::tag::items::Timestamp;
-use lofty::tag::{ItemValue, Tag, TagItem};
+use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use lyrics::{lrc, ttml};
 use music::{Encoding, Lyrics, LyricsLine, LyricsWord, TrackTags, Voice};
 
@@ -259,10 +259,22 @@ fn millis(value: u32) -> Duration {
     Duration::from_millis(u64::from(value))
 }
 
-/// Writes the editor's tags. The date is written only when it differs from the one the editor was
-/// shown, so a more precise date in a secondary tag survives an edit of another field.
+/// Writes the editor's tags. The date and the track and disc numbers are written only where they
+/// differ from what the editor was shown or where a tag has none, so a more precise date in a
+/// secondary tag or a number such as `A1` survives an edit of another field.
 pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
-    let date_changed = read(path)?.date != tags.date;
+    let before = read(path)?;
+    let date_changed = before.date != tags.date;
+    let numbers = [
+        (
+            ItemKey::TrackNumber,
+            &before.track_number,
+            &tags.track_number,
+        ),
+        (ItemKey::TrackTotal, &before.track_total, &tags.track_total),
+        (ItemKey::DiscNumber, &before.disc_number, &tags.disc_number),
+        (ItemKey::DiscTotal, &before.disc_total, &tags.disc_total),
+    ];
     update(path, |tag| {
         set(tag, ItemKey::TrackTitle, &tags.title);
         set_artists(tag, &tags.artists);
@@ -275,18 +287,16 @@ pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
         set(tag, ItemKey::Comment, &tags.comment);
         set(tag, ItemKey::Lyrics, &tags.lyrics);
 
-        counted(tag, ItemKey::TrackNumber, &tags.track_number);
-        counted(tag, ItemKey::TrackTotal, &tags.track_total);
-        counted(tag, ItemKey::DiscNumber, &tags.disc_number);
-        counted(tag, ItemKey::DiscTotal, &tags.disc_total);
-        if date_changed {
+        for (key, shown, wanted) in numbers {
+            let joined = |held: &str| held.contains('/') && !wanted.is_empty();
+            if shown != wanted || tag.get_string(key).is_none_or(joined) {
+                counted(tag, key, wanted);
+            }
+        }
+        if date_changed || tag.date().is_none() {
             set_date(tag, &tags.date);
         }
     })
-}
-
-pub fn write_date(path: &Path, value: &str) -> Result<()> {
-    update(path, |tag| set_date(tag, value))
 }
 
 /// Runs `write` on the file at `path`. With `keep_dates` the file gets back the access and
@@ -340,8 +350,12 @@ fn update(path: &Path, change: impl Fn(&mut Tag)) -> Result<()> {
 /// player that reads a secondary tag such as ID3v1 sees the edit too. A leading ID3v2.3 tag is
 /// saved as ID3v2.3 again, since players that cannot read ID3v2.4 fall back to the stale ID3v1.
 fn edit_in_place(path: &Path, change: impl Fn(&mut Tag)) -> Result<()> {
-    let mut tagged = Probe::open(path)
-        .with_context(|| format!("cannot open {}", path.display()))?
+    let probe = Probe::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    let respelled = probe
+        .file_type()
+        .is_none_or(|kind| kind.primary_tag_type() != TagType::VorbisComments);
+    let mut tagged = probe
+        .options(ParseOptions::new().implicit_conversions(respelled))
         .read()
         .with_context(|| format!("cannot read the tags in {}", path.display()))?;
     if tagged.primary_tag().is_none() {
@@ -694,6 +708,91 @@ pub(super) mod tests {
             tag.get_strings(ItemKey::Genre).collect::<Vec<_>>(),
             ["Rock", "Pop"]
         );
+    }
+
+    #[test]
+    fn saving_a_new_title_keeps_the_numbers_as_they_are_spelled() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("song.flac");
+        let spelled = |path: &Path, key| {
+            let tagged = Probe::open(path)
+                .unwrap()
+                .options(ParseOptions::new().implicit_conversions(false))
+                .read()
+                .unwrap();
+            let tag = tagged.primary_tag().unwrap();
+            tag.get_string(key).unwrap_or_default().to_owned()
+        };
+        for (track, disc) in [("A1", "A"), ("01", "02")] {
+            let comments = [format!("TRACKNUMBER={track}"), format!("DISCNUMBER={disc}")];
+            flac(&path, &["TITLE=Song", &comments[0], &comments[1]]);
+
+            let mut tags = read(&path).unwrap();
+            tags.title = "Renamed".to_owned();
+            write(&path, &tags).unwrap();
+
+            assert_eq!(stored(&path).title().as_deref(), Some("Renamed"));
+            assert_eq!(spelled(&path, ItemKey::TrackNumber), track);
+            assert_eq!(spelled(&path, ItemKey::DiscNumber), disc);
+
+            tags.track_number = "7".to_owned();
+            write(&path, &tags).unwrap();
+            assert_eq!(spelled(&path, ItemKey::TrackNumber), "7");
+            assert_eq!(spelled(&path, ItemKey::DiscNumber), disc);
+        }
+    }
+
+    #[test]
+    fn a_number_that_carries_its_total_is_split_and_can_be_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("song.flac");
+        flac(&path, &["TITLE=Song", "TRACKNUMBER=01/05"]);
+
+        for total in ["5", "6"] {
+            let mut tags = read(&path).unwrap();
+            assert_eq!((&*tags.track_number, &*tags.track_total), ("1", "5"));
+            tags.track_total = total.to_owned();
+            write(&path, &tags).unwrap();
+            let saved = read(&path).unwrap();
+            assert_eq!((&*saved.track_number, &*saved.track_total), ("1", total));
+        }
+    }
+
+    #[test]
+    fn a_first_main_tag_takes_the_numbers_and_the_date_with_it() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("song.wav");
+        let mut info = b"INFO".to_vec();
+        for (key, value) in [("INAM", "Song"), ("IPRT", "5\0"), ("ICRD", "1999")] {
+            info.extend_from_slice(key.as_bytes());
+            info.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            info.extend_from_slice(value.as_bytes());
+        }
+        let format: [u8; 16] = [1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0];
+        let mut chunks = b"WAVE".to_vec();
+        for (name, body) in [
+            ("fmt ", &format[..]),
+            ("LIST", &info[..]),
+            ("data", &[0; 4][..]),
+        ] {
+            chunks.extend_from_slice(name.as_bytes());
+            chunks.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            chunks.extend_from_slice(body);
+        }
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&chunks);
+        std::fs::write(&path, bytes).unwrap();
+
+        let mut tags = read(&path).unwrap();
+        assert_eq!((&*tags.track_number, &*tags.date), ("5", "1999"));
+        tags.title = "Renamed".to_owned();
+        write(&path, &tags).unwrap();
+
+        assert_eq!(stored(&path).tag_type(), TagType::Id3v2);
+        let saved = read(&path).unwrap();
+        assert_eq!(saved.title, "Renamed");
+        assert_eq!((&*saved.track_number, &*saved.date), ("5", "1999"));
     }
 
     #[test]

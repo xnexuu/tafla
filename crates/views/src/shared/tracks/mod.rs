@@ -15,6 +15,7 @@ use crate::shared::cells::{
     AdderCell, ArtistsCell, ArtistsUnder, ArtworkCell, IndexCell, LinkCell, LocalBadge, TextCell,
     TitleCell,
 };
+use crate::shared::confirm::{Confirm, Kind};
 use crate::shared::format;
 use crate::shared::kept::{self, PlaceMark};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
@@ -152,7 +153,8 @@ pub(crate) trait TrackTable {
         self.drop_picked_if(|_| true, cx);
     }
     /// Drops the picked rows that `keep` holds to, and leaves the rest of the pick alone. It
-    /// runs without asking, since every removal it makes is reported in a toast with an Undo.
+    /// runs without asking, since every removal it makes is reported in a toast with an Undo,
+    /// unless a playlist would lose more copies of the picked songs than were picked.
     fn drop_picked_if(&self, keep: impl Fn(&Track) -> bool, cx: &mut App);
 }
 
@@ -297,8 +299,24 @@ fn forget(
 ) {
     if let Some(detail) = playlist {
         let ids: Vec<TrackId> = tracks.iter().filter_map(|track| track.id.clone()).collect();
-        if !ids.is_empty() {
-            detail.update(cx, |detail, cx| detail.remove_tracks_from_playlist(ids, cx));
+        if ids.is_empty() {
+            return;
+        }
+        let detail = detail.clone();
+        let (shown, copies) = {
+            let detail = detail.read(cx);
+            (detail.id().cloned(), detail.copies_beyond(&ids))
+        };
+        let remove = move |cx: &mut App| {
+            detail.update(cx, |detail, cx| {
+                if detail.id() == shown.as_ref() {
+                    detail.remove_tracks_from_playlist(ids, cx);
+                }
+            });
+        };
+        match copies {
+            Some(copies) => Confirm::ask(Kind::PlaylistCopies(copies), remove, cx),
+            None => remove(cx),
         }
         return;
     }
@@ -784,7 +802,7 @@ impl TrackSource {
                 let Some(track) = source.tracks(cx).get(at).cloned() else {
                     return;
                 };
-                playback.update(cx, |playback, _| playback.preload(&track));
+                playback.update(cx, |playback, cx| playback.preload(&track, cx));
             }))
             .toggles(&self.playback, move |playback, cx| {
                 let from = whence.as_ref().and_then(|whence| whence(cx));

@@ -213,6 +213,16 @@ confirm-open-website = { $url } se otevře v prohlížeči.
 confirm-continue = Pokračovat
 confirm-leave-playlist-title = Opustit tento playlist?
 confirm-leave-playlist = Přestaneš se podílet na playlistu „{ $name }“. Vrátit se můžeš, jen když tě někdo znovu pozve.
+confirm-remove-copies-title = Odebrat všechny kopie?
+confirm-remove-copies = { $count ->
+    [one] Z playlistu zmizí { $count } kopie, ne jen ty, které máš vybrané.
+    [few] Z playlistu zmizí všechny { $count } kopie vybraných skladeb, ne jen ty vybrané.
+    [many] Z playlistu zmizí všech { $count } kopie vybraných skladeb, ne jen ty vybrané.
+   *[other] Z playlistu zmizí všech { $count } kopií vybraných skladeb, ne jen ty vybrané.
+}
+confirm-remove-copies-all = Odebrat všechny
+confirm-discard-theme-title = Zahodit neuložený motiv?
+confirm-discard-theme = Změny motivu „{ $name }“ budou ztraceny.
 
 menu-copy-to-service = Kopírovat do jiné služby
 transfer-title = Kopírovat do jiné služby

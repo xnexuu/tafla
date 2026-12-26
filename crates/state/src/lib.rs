@@ -86,6 +86,8 @@ pub use ai_filter::AiFilter;
 pub use announcements::{Announcement, AnnouncementKind, Announcements};
 pub use artist::{ArtistDetail, ArtistDetailEvent};
 pub use audition::Audition;
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub use autostart::appimage;
 pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
 pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};
@@ -463,6 +465,7 @@ pub fn init(
     .detach();
     let cache = storage::Cache::standard();
     let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache, cx));
+    library.update(cx, |library, cx| library.follow_network(&network, cx));
     let queue = cx.new(|cx| Queue::new(session.clone(), settings.clone(), cx));
     // Playback starts no engine until a provider is up, so the saved device is handed over
     // before any stream opens.
@@ -568,6 +571,7 @@ pub fn init(
             playback.clone(),
             session.clone(),
             reposts.clone(),
+            &network,
             io.clone(),
             cx,
         )

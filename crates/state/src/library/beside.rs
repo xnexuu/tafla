@@ -6,7 +6,7 @@ use music::features::LikesRead;
 use music::{SideId, Track, TrackId};
 use tokio::sync::oneshot;
 
-use super::{Family, Gone, Library, Removed, Subject, finish_save};
+use super::{Family, Gone, HeldAccount, HeldBack, Library, Removed, Subject, finish_save};
 use crate::playback::SideLikesRead;
 use crate::side_songs::{self, Manner};
 use crate::snapshot::KeptLikes;
@@ -318,7 +318,9 @@ impl Library {
         let wait = (announce && !press.liked).then(|| {
             let (go, wait) = oneshot::channel();
             let key = (Family::SavedTracks, Subject::Track(id.clone()));
-            self.held_back.insert(key, go);
+            let account =
+                HeldAccount::Beside(side_songs::unlike_now(self.session.read(cx), &press.song));
+            self.held_back.insert(key, HeldBack { go, account });
             let sweep = self.gather(Family::SavedTracks, cx);
             self.answer(sweep, Some(Gone::SavedTrack(press.track.clone())), cx);
             wait

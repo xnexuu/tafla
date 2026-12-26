@@ -291,6 +291,10 @@ impl Window {
         self.session.state.lock().unwrap().closed
     }
 
+    pub(crate) fn failure(&self) -> Option<String> {
+        None
+    }
+
     pub(crate) fn host(&self) -> Option<String> {
         let uri = self.session.state.lock().unwrap().uri.clone()?;
         host(&uri)

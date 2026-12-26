@@ -26,6 +26,8 @@ toast-track-removed = { $name }에서 제거됨
 toast-track-moved = { $name }(으)로 이동됨
 toast-track-removed-unnamed = 플레이리스트에서 제거됨
 toast-playlist-failed = 변경 사항을 저장하지 못했습니다.
+toast-playlist-created-partly = { $name }을(를) 만들었지만 일부 곡은 추가하지 못했습니다.
+toast-playlist-add-again = 일부 곡은 이미 들어 있을 수 있습니다. 다시 추가하면 빠진 곡만 들어갑니다.
 toast-playlist-busy = 다른 변경 작업이 아직 진행 중입니다.
 toast-playlist-load-before-removing = 트랙을 제거하기 전에 전체 플레이리스트를 불러오세요.
 toast-playlist-signed-out = 플레이리스트를 변경하려면 로그인하세요.
@@ -70,6 +72,7 @@ toast-unfollow-failed = { $name }님의 팔로우를 취소하지 못했습니�
 toast-follow-unsure = { $name }님을 팔로우하고 있는지 확인할 수 없습니다.
 toast-follow-elsewhere = Spotify에서 열기
 toast-comment-delete-failed = 댓글을 삭제하지 못했습니다.
+toast-comment-kept = 보내지 않은 댓글은 작성했던 곡에 남아 있습니다.
 toast-similar-failed = { $name }와(과) 비슷한 트랙을 찾을 수 없습니다.
 toast-open-failed = { $name }을(를) 열 수 없습니다.
 toast-open-unsupported = { $name }은(는) Tafla에서 재생할 수 있는 오디오 파일이 아닙니다.
@@ -108,6 +111,15 @@ toast-network-blocked = { $name }에서 현재 네트워크의 연결을 거부�
 toast-subsonic-library-failed = 라이브러리 선택을 저장하지 못했습니다.
 toast-library-add-failed = { $name }을(를) 라이브러리에 추가하지 못했습니다.
 toast-library-remove-failed = { $name }을(를) 라이브러리에서 제거하지 못했습니다.
+toast-library-adds-failed = 항목 { $count ->
+       *[other] { $count }개
+    }를 라이브러리에 추가하지 못했습니다.
+toast-library-removes-failed = 항목 { $count ->
+       *[other] { $count }개
+    }를 라이브러리에서 제거하지 못했습니다.
+toast-library-offline = 연결이 없습니다. 다시 온라인이 되면 라이브러리를 변경할 수 있습니다.
+toast-library-not-ready = 라이브러리를 아직 준비하는 중입니다. 잠시 후 다시 시도하세요.
+toast-library-signed-out = 라이브러리를 변경하려면 로그인하세요.
 toast-library-added = 라이브러리에 추가됨
 toast-library-removed-one = 라이브러리에서 { $name } 제거됨
 toast-library-songs-removed = 라이브러리에서 { $count ->
@@ -187,6 +199,7 @@ trouble-blocked-detail = 서비스에서 현재 네트워크의 연결을 거부
 trouble-failed-detail = 서비스 측에 문제가 발생했습니다. 잠시 후 다시 시도하세요.
 toast-offline = 인터넷에 연결되어 있지 않습니다. 다시 연결될 때까지 스트리밍되지 않습니다.
 toast-offline-unsupported = { $name }은(는) 온라인 상태일 때만 다운로드 항목을 재생합니다.
+toast-offline-missing = 다운로드한 파일이 없습니다. 다운로드를 삭제한 뒤 온라인 상태에서 곡을 다시 다운로드하세요.
 toast-offline-mode = 오프라인 상태입니다. 이 곡을 스트리밍하려면 온라인으로 전환하세요.
 offline-title = 오프라인 상태입니다.
 offline-go-online = 온라인으로 전환
@@ -236,6 +249,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = { $name } 제거됨
 toast-folder-missing = 디스크에 { $name }이(가) 더 이상 존재하지 않습니다.
+toast-folder-covered = 이 폴더는 이미 추가된 { $name }과(와) 겹칩니다.
 toast-station-not-saved = 라디오 방송국을 저장하지 못했습니다.
 toast-station-not-removed = 라디오 방송국을 제거하지 못했습니다.
 toast-stations-imported = { $count ->

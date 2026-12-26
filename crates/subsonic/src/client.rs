@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use async_trait::async_trait;
 use engine::Loudness;
 use futures::{StreamExt as _, stream};
@@ -52,6 +52,13 @@ const SCOPE_PAGES: i32 = 100;
 /// How long a read of the library's album ids stands before the next scoped artist call reads
 /// it again, so albums added on the server show up without a restart.
 const SCOPE_TTL: Duration = Duration::from_secs(10 * 60);
+const PAGES: [&str; 4] = [
+    "text/xml",
+    "application/xml",
+    "text/html",
+    "application/json",
+];
+const PAGE_READ: usize = 64 * 1024;
 const API_VERSION: &str = "1.16.1";
 const CLIENT_NAME: &str = "tafla";
 /// The first Navidrome that takes a playlist picture through its own API.
@@ -1366,15 +1373,12 @@ impl MusicApi for SubsonicClient {
             .await
             .map_err(bare)
             .context("cannot load the playlist")?;
-        let index = detail
-            .entry
-            .iter()
-            .position(|song| song.id == track_id)
-            .context("track is not in the playlist")? as i32;
+        let places = places_of(detail.entry.iter().map(|song| song.id.as_str()), track_id);
+        ensure!(!places.is_empty(), "track is not in the playlist");
         self.client
             .update_playlist(
                 playlist_id,
-                &UpdatePlaylistOptions::new().remove_index(index),
+                &UpdatePlaylistOptions::new().remove_indexes(places),
             )
             .await
             .map_err(bare)
@@ -2256,14 +2260,19 @@ impl SubsonicClient {
             .client
             .stream_url(track_id, &options)
             .context("cannot build the stream url")?;
-        http.get(url)
+        let response = http
+            .get(url)
             .send()
             .await
             .map_err(reqwest::Error::without_url)
             .context("cannot stream the track")?
             .error_for_status()
             .map_err(reqwest::Error::without_url)
-            .context("the server refused the stream")
+            .context("the server refused the stream")?;
+        match is_page(&response) {
+            true => Err(refusal(response).await),
+            false => Ok(response),
+        }
     }
 
     /// The lyrics the server holds for a track, by the OpenSubsonic `songLyrics` extension. A
@@ -2424,6 +2433,53 @@ fn bare(error: opensubsonic::Error) -> opensubsonic::Error {
     }
 }
 
+fn places_of<'a>(songs: impl Iterator<Item = &'a str>, wanted: &str) -> Vec<i32> {
+    let mut places: Vec<i32> = (0..)
+        .zip(songs)
+        .filter(|(_, song)| *song == wanted)
+        .map(|(place, _)| place)
+        .collect();
+    places.reverse();
+    places
+}
+
+fn is_page(response: &reqwest::Response) -> bool {
+    response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|kind| kind.to_str().ok())
+        .and_then(|kind| kind.split(';').next())
+        .is_some_and(|kind| {
+            PAGES
+                .iter()
+                .any(|page| kind.trim().eq_ignore_ascii_case(page))
+        })
+}
+
+async fn refusal(mut response: reqwest::Response) -> anyhow::Error {
+    let mut page = Vec::new();
+    while page.len() < PAGE_READ
+        && let Ok(Some(chunk)) = response.chunk().await
+    {
+        page.extend_from_slice(&chunk);
+    }
+    match complaint(&String::from_utf8_lossy(&page)) {
+        Some(complaint) => anyhow!("the server refused the stream: {complaint}"),
+        None => anyhow!("the server answered a page instead of the track"),
+    }
+}
+
+fn complaint(page: &str) -> Option<String> {
+    if let Ok(answer) = serde_json::from_str::<serde_json::Value>(page) {
+        let message = &answer["subsonic-response"]["error"]["message"];
+        return message.as_str().map(str::to_owned);
+    }
+    let (_, error) = page.split_once("<error")?;
+    let (_, message) = error.split_once("message=\"")?;
+    let (message, _) = message.split_once('"')?;
+    Some(message.to_owned())
+}
+
 /// The playlist's songs in the order `wanted`, once the server's listing is confirmed to be
 /// the one the listener saw and `wanted` holds the same songs.
 fn reordered<'a>(held: &[&'a str], seen: &[String], wanted: &[String]) -> Result<Vec<&'a str>> {
@@ -2474,6 +2530,14 @@ mod tests {
             cover_url_at(COVERS, &cover, CoverSize::Full).as_deref(),
             Some(format!("{COVERS}&id=al%2F1").as_str())
         );
+    }
+
+    #[test]
+    fn every_copy_of_a_song_is_found_from_the_last_one_back() {
+        let songs = ["a", "b", "a", "c", "a"];
+        assert_eq!(places_of(songs.into_iter(), "a"), [4, 2, 0]);
+        assert_eq!(places_of(songs.into_iter(), "c"), [3]);
+        assert!(places_of(songs.into_iter(), "gone").is_empty());
     }
 
     #[test]
@@ -2625,6 +2689,11 @@ mod tests {
     /// a server that cannot read its library: the scoped search fails with a real Subsonic
     /// error body.
     fn canned(endpoint: &str, target: &str) -> String {
+        if endpoint == "stream" {
+            return String::from(
+                r#"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": 70, "message": "data not found"}}}"#,
+            );
+        }
         if endpoint == "search3" && target.contains("musicFolderId=13") {
             return String::from(
                 r#"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": 0, "message": "cannot read the library"}}}"#,
@@ -2671,6 +2740,9 @@ mod tests {
                     albums.join(", ")
                 )
             }
+            "getLyrics" if target.contains("Known") => {
+                r#""lyrics": {"value": "a line"}"#.to_owned()
+            }
             "getStarred2" => r#""starred2": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getAlbumList2" => r#""albumList2": {"album": []}"#.to_owned(),
             "getArtists" => r#""artists": {"index": []}"#.to_owned(),
@@ -2695,6 +2767,28 @@ mod tests {
         }
         whole.push_str("}}");
         whole
+    }
+
+    #[tokio::test]
+    async fn an_error_answered_in_place_of_a_track_is_not_a_track() {
+        let stub = Stub::start().await;
+        let client = stub.client(None);
+        let refused = client
+            .open_stream(&client.http, "s-1", Transcode::default())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "the server refused the stream: data not found"
+        );
+    }
+
+    #[test]
+    fn a_refusal_in_xml_names_its_reason() {
+        let page = r#"<subsonic-response status="failed" version="1.16.1"><error code="70" message="Song not found"/></subsonic-response>"#;
+        assert_eq!(complaint(page).as_deref(), Some("Song not found"));
+        assert_eq!(complaint("<html><body>Sign in</body></html>"), None);
+        assert_eq!(complaint("{}"), None);
     }
 
     /// The endpoint names a scoped client asked about, in order.
@@ -2736,6 +2830,35 @@ mod tests {
         assert!(logo.contains("/rest/getCoverArt") && logo.contains("id=ra-ra-1_6740a1f0"));
         assert_eq!(stations[0].cover, None);
         assert_eq!(stations[1].server_cover, None);
+    }
+
+    #[tokio::test]
+    async fn lyrics_are_asked_by_the_full_title_before_the_short_one() {
+        let named = async |title: &str| {
+            let stub = Stub::start().await;
+            let query = music::LyricsQuery {
+                title: title.to_owned(),
+                artist: "Incubus".to_owned(),
+                ..Default::default()
+            };
+            let sheet = crate::lyrics::named_sheet(&stub.client(None), &query)
+                .await
+                .unwrap();
+            (sheet.is_some(), stub.asked())
+        };
+
+        let (found, asked) = named("Known (feat. Nobody)").await;
+        assert!(found);
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains("Nobody"));
+
+        let (found, asked) = named("Unheard (feat. Nobody)").await;
+        assert!(!found);
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].contains("Nobody") && !asked[1].contains("Nobody"));
+
+        let (_, asked) = named("Unheard").await;
+        assert_eq!(asked.len(), 1);
     }
 
     /// Every browsing, searching, starring, genre and home call the scope belongs on sends it.

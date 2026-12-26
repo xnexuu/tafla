@@ -105,6 +105,7 @@ panels-bars = روی نوارها
 panels-offers = مواردی برای افزودن
 panels-add = افزودن { $name }
 panels-goes-to = افزودن به: { $slot }
+panels-always-title = همیشه روی نوار عنوان
 panels-placed-unseen = { $slot }، فعلاً پنهان
 panels-unseen = فعلاً پنهان
 panels-empty = خالی

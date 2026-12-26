@@ -8,7 +8,7 @@ use gpui::{AsyncApp, Context, Entity, Task, WeakEntity};
 use music::{Route, Track, challenge};
 use tokio::task::AbortHandle;
 
-use super::{Catalog, Hit, Kind, LIMIT, Search, same_hit};
+use super::{Catalog, Hit, Kind, LIMIT, Leftover, Search, same_hit};
 use crate::side_songs::{self, CHECK_PATIENCE};
 use crate::{Io, Session, SideSeat, SideTrouble};
 
@@ -175,7 +175,7 @@ impl Search {
         cx.notify();
     }
 
-    pub(super) fn ask_sides(&mut self, known: bool, cx: &mut Context<Self>) {
+    pub(super) fn ask_sides(&mut self, cx: &mut Context<Self>) {
         if self.suggesting || self.query.is_empty() || !self.beside.asked.is_empty() {
             return;
         }
@@ -204,10 +204,9 @@ impl Search {
         if !self.loading {
             return self.land(cx);
         }
-        self.beside.early = Some(match known {
-            true => self.catalog.clone(),
-            false => Catalog::default(),
-        });
+        let mut early = self.catalog.clone();
+        early.drop_leftover(self.leftover);
+        self.beside.early = Some(early);
         self.beside.holding = true;
         self.beside.hold = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(HOLD).await;
@@ -276,6 +275,7 @@ impl Search {
         if !rows.is_empty() {
             if let Some(early) = self.beside.early.take() {
                 self.catalog = early;
+                self.leftover = Leftover::default();
                 self.preview_hits = None;
                 self.hits = self.ranked(&self.catalog, cx);
                 self.moves += 1;

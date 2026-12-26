@@ -45,6 +45,11 @@ available from the upstream repositories linked below and from <https://crates.i
 
 GPUI's Direct3D 11 renderer (Apache-2.0) is built from `third-party/gpui_renderer_d3d11`, modified
 to redraw only the part of a window that changed.
+GPUI's Metal renderer (Apache-2.0) is built from
+`third-party/gpui_platform_apple`, modified to give back the memory of glyphs no longer used.
+
+GPUI's wgpu renderer (Apache-2.0), which draws on Linux, is built from
+`third-party/gpui_renderer_wgpu`, modified to give back the memory of glyphs no longer used.
 
 The YouTube Music client `ytmusic` (GPL-3.0-or-later) is built from `third-party/ytmusic`, modified
 to keep a failed answer for less time and to share the stored cookies between clients.

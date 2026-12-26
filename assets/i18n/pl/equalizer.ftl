@@ -215,6 +215,7 @@ equalizer-code-pasted-effects = Dodano brzmienie { $name } i włączono jego efe
 equalizer-code-missing = W schowku nie ma kodu brzmienia
 equalizer-code-newer = Ten kod pochodzi z nowszej Tafli. Zaktualizuj ją, żeby go użyć.
 equalizer-code-damaged = Ten kod brzmienia jest uszkodzony albo niepełny
+equalizer-turned-down = Grałoby o wiele za głośno, więc Tafla je ściszyła.
 equalizer-paste-empty = Schowek nie zawiera tekstu
 equalizer-copied = Skopiowano profil jako tekst Equalizer APO
 equalizer-exported = Wyeksportowano profil

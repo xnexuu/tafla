@@ -11,10 +11,12 @@ use serde::{Deserialize, Serialize};
 const VERSION: u32 = 7;
 const PASSING: bool = cfg!(debug_assertions);
 const CAPACITY: usize = 500;
+const DAY: u64 = 24 * 60 * 60;
+const WEEK: u64 = 7 * DAY;
 
 /// Everything the services said about one track. A service in `answered` replied, even if it had
-/// nothing, so a lookup asks it again only while nothing usable is stored. One that failed is
-/// left out and gets asked next time.
+/// nothing, so a lookup asks it again only while nothing usable is stored or once the answer has
+/// aged. One that failed is left out and gets asked next time.
 #[derive(Serialize, Deserialize)]
 struct Kept {
     stored: u64,
@@ -64,8 +66,8 @@ impl Sheets {
         Self { cache }
     }
 
-    /// The hits stored for `key` and the services that answered, limited to the sources in
-    /// `known`. `None` when nothing is stored.
+    /// The hits stored for `key` and the services that need no asking again, limited to the
+    /// sources in `known`. `None` when nothing is stored.
     pub(crate) fn get(
         &self,
         key: &str,
@@ -82,11 +84,14 @@ impl Sheets {
         let kept: Kept = serde_json::from_str(&value)
             .inspect_err(|error| log::warn!("lyrics: cannot read the cached sheet: {error}"))
             .ok()?;
-        let answered = kept
-            .answered
-            .iter()
-            .filter_map(|source| known.iter().copied().find(|name| name == source))
-            .collect();
+        let answered = match kept.aged(now()) {
+            true => Vec::new(),
+            false => kept
+                .answered
+                .iter()
+                .filter_map(|source| known.iter().copied().find(|name| name == source))
+                .collect(),
+        };
         let hits = kept
             .hits
             .into_iter()
@@ -139,6 +144,20 @@ impl Sheets {
             Some((key, i64::try_from(kept.stored).unwrap_or(i64::MAX), value))
         });
         self.cache.keep_lyrics(VERSION, rows, CAPACITY)
+    }
+}
+
+impl Kept {
+    fn aged(&self, now: u64) -> bool {
+        let complete = self
+            .hits
+            .iter()
+            .any(|held| held.instrumental || held.lyrics.synced());
+        let lasts = match complete {
+            true => WEEK,
+            false => DAY,
+        };
+        now.saturating_sub(self.stored) >= lasts
     }
 }
 
@@ -204,4 +223,40 @@ fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use music::{Lyrics, LyricsHit, LyricsLine};
+
+    use super::{DAY, Held, Kept, WEEK};
+
+    fn kept(lyrics: Lyrics, instrumental: bool) -> Kept {
+        Kept {
+            stored: 1_000,
+            answered: vec!["source".to_owned()],
+            hits: vec![Held::of(&LyricsHit {
+                source: "source",
+                lyrics,
+                instrumental,
+                ..Default::default()
+            })],
+        }
+    }
+
+    #[test]
+    fn an_unsynced_answer_ages_in_a_day_and_a_synced_one_in_a_week() {
+        let synced = Lyrics::Synced {
+            lines: vec![LyricsLine::default()].into(),
+        };
+        for (kept, lasts) in [
+            (kept(lyrics::plain("line"), false), DAY),
+            (kept(synced, false), WEEK),
+            (kept(Lyrics::default(), true), WEEK),
+        ] {
+            assert!(!kept.aged(1_000 + lasts - 1));
+            assert!(kept.aged(1_000 + lasts));
+            assert!(!kept.aged(0));
+        }
+    }
 }

@@ -208,6 +208,7 @@ equalizer-code-pasted-effects = Suara { $name } ditambahkan dan efeknya diaktifk
 equalizer-code-missing = Papan klip tidak berisi kode suara
 equalizer-code-newer = Kode suara ini berasal dari Tafla yang lebih baru. Perbarui Tafla untuk menggunakannya.
 equalizer-code-damaged = Kode suara ini rusak atau tidak lengkap
+equalizer-turned-down = Suaranya akan terlalu keras, jadi Tafla mengecilkannya.
 equalizer-paste-empty = Papan klip tidak berisi teks
 equalizer-copied = Profil disalin sebagai teks Equalizer APO
 equalizer-exported = Profil diekspor

@@ -1,11 +1,8 @@
-use gpui::{App, Global};
+use gpui::App;
 use state::{AppSettings, Sonora};
 use ui::{ActiveTheme as _, Look, Theme, ThemeKind};
 
-#[derive(Default)]
-struct Left(Option<String>);
-
-impl Global for Left {}
+use crate::shared::adaptive;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Offer {
@@ -57,22 +54,33 @@ fn choice(
         .unwrap_or_else(|| kind.id().to_owned())
 }
 
+pub(super) fn dark(cx: &App) -> bool {
+    let settings = Sonora::global(cx).settings.read(cx);
+    match settings.theme_variant() {
+        Some((_, variant)) => !variant.is_light(),
+        None => ThemeKind::from_id(settings.theme()).resolved(cx) == ThemeKind::Dark,
+    }
+}
+
 pub(super) fn flip(cx: &mut App) {
-    let light = cx.theme().is_dark();
+    let light = dark(cx);
     let system = ThemeKind::System.resolved(cx) == ThemeKind::Light;
     let settings = Sonora::global(cx).settings.clone();
-    let left = cx.default_global::<Left>().0.take();
     let (now, next) = {
         let settings = settings.read(cx);
         let now = settings.theme().to_owned();
-        let next = choice(&now, left.as_deref(), (light, system), &offers(settings));
+        let left = settings.theme_left();
+        let next = choice(&now, left, (light, system), &offers(settings));
         (now, next)
     };
-    cx.set_global(Left(Some(now)));
     let (look, overrides) = settings.update(cx, |settings, cx| {
+        settings.leave_theme(now, cx);
         settings.set_theme(next, cx);
         (settings.look(), settings.theme_overrides())
     });
+    if adaptive::staging(cx) {
+        return;
+    }
     Theme::fade(
         Look {
             tint: cx.theme().tint,

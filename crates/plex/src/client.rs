@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use async_trait::async_trait;
 use engine::Loudness;
 use music::features::{CollectionRadio, PlaylistOrder, Radio, SmartPlaylists};
@@ -1093,21 +1093,24 @@ impl MusicApi for PlexClient {
             )
             .await
             .context("cannot load the playlist")?;
-        let entry = items
+        let entries: Vec<i64> = items
             .iter()
-            .find(|item| item.rating_key == track_id)
-            .and_then(|item| item.playlist_item_id)
-            .context("track is not in the playlist")?;
-        self.request(
-            Method::DELETE,
-            &format!(
-                "/playlists/{}/items/{entry}",
-                escape::component(playlist_id)
-            ),
-            &[],
-        )
-        .await
-        .context("cannot remove the track from the playlist")?;
+            .filter(|item| item.rating_key == track_id)
+            .filter_map(|item| item.playlist_item_id)
+            .collect();
+        ensure!(!entries.is_empty(), "track is not in the playlist");
+        for entry in entries {
+            self.request(
+                Method::DELETE,
+                &format!(
+                    "/playlists/{}/items/{entry}",
+                    escape::component(playlist_id)
+                ),
+                &[],
+            )
+            .await
+            .context("cannot remove the track from the playlist")?;
+        }
         Ok(())
     }
 

@@ -406,6 +406,7 @@ pub struct Connect {
     /// Whether the network has group sessions to start and join.
     jams: bool,
     queue_jump: bool,
+    transfer_answers: bool,
     requests: UnboundedSender<Request>,
     events: Mutex<Option<UnboundedReceiver<Event>>>,
 }
@@ -420,6 +421,7 @@ impl Connect {
                 device,
                 jams: true,
                 queue_jump: false,
+                transfer_answers: false,
                 requests,
                 events: Mutex::new(Some(events)),
             },
@@ -454,6 +456,15 @@ impl Connect {
 
     pub fn queue_jump(&self) -> bool {
         self.queue_jump
+    }
+
+    pub fn with_transfer_answers(mut self) -> Self {
+        self.transfer_answers = true;
+        self
+    }
+
+    pub fn answers_transfers(&self) -> bool {
+        self.transfer_answers
     }
 
     pub fn jams(&self) -> bool {

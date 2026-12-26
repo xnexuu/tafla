@@ -192,8 +192,7 @@ fn entry(on: bool) -> Result<()> {
     if !on {
         return remove_ours(&path);
     }
-    let program = std::env::var_os("APPIMAGE")
-        .map(std::path::PathBuf::from)
+    let program = appimage()
         .map_or_else(|| std::env::current_exe().map(launcher), Ok)
         .context("cannot find the running program")?;
     let file = format!(
@@ -386,9 +385,39 @@ fn launcher(program: std::path::PathBuf) -> std::path::PathBuf {
     }
 }
 
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn appimage() -> Option<PathBuf> {
+    let image = std::env::var_os("APPIMAGE").map(PathBuf::from)?;
+    let folder = std::env::var_os("APPDIR").map(PathBuf::from)?;
+    let program = std::env::current_exe().ok()?;
+    runs_from(&program, &folder).then_some(image)
+}
+
+#[cfg(any(test, not(any(target_os = "windows", target_os = "macos"))))]
+fn runs_from(program: &std::path::Path, folder: &std::path::Path) -> bool {
+    match (program.canonicalize(), folder.canonicalize()) {
+        (Ok(program), Ok(folder)) => program.starts_with(folder),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::take_mark;
+    use super::{runs_from, take_mark};
+
+    #[test]
+    fn an_appimage_counts_only_for_the_program_inside_it() {
+        let image = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let inside = image.path().join("usr/bin/tafla");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        std::fs::write(&inside, []).unwrap();
+        let outside = elsewhere.path().join("tafla");
+        std::fs::write(&outside, []).unwrap();
+        assert!(runs_from(&inside, image.path()));
+        assert!(!runs_from(&outside, image.path()));
+        assert!(!runs_from(&inside, std::path::Path::new("")));
+    }
 
     #[test]
     fn a_quiet_relaunch_is_meant_once() {

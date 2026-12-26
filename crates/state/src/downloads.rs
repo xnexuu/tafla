@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
-use music::features::{DownloadGap, PlainDownloads};
+use music::features::{DealtPlaylists, DownloadGap, PlainDownloads};
 use music::{Album, AlbumDetail, Fraction, ItemId, Playlist, PlaylistDetail, Track};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,8 @@ const PACE_WINDOW: usize = 12;
 /// How long after its last download the pace still counts, since a rest in between would
 /// otherwise promise a speed that is gone.
 const PACE_FRESH: Duration = Duration::from_secs(5 * 60);
+const RESTART_REST: Duration = Duration::from_secs(1);
+const RESTARTS: u8 = 5;
 const TICK: Duration = Duration::from_millis(250);
 /// How often every downloaded playlist is listed again, so tracks added elsewhere download too.
 const SYNC_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -45,7 +47,8 @@ pub enum Progress {
     Waiting,
     Running,
     Done,
-    /// The last try did not work. The next sign-in tries again.
+    /// The last try did not work. The next sign-in tries again, and so does the network coming
+    /// back.
     Failed,
 }
 
@@ -115,16 +118,52 @@ enum Head {
 struct Set {
     head: Head,
     tracks: Vec<Track>,
+    #[serde(default, skip_serializing_if = "HashSet::is_empty")]
+    skipped: HashSet<String>,
 }
 
 impl Set {
-    /// The ids of the tracks in the set that can be downloaded, which are the only ones its
-    /// progress counts. The others are kept so the page still lists them.
+    /// The ids of the tracks in the set that can be downloaded and were not taken off it, which
+    /// are the only ones its progress counts. The ones that cannot be are kept so the page still
+    /// lists them.
     fn ids(&self) -> impl Iterator<Item = &str> + Clone {
-        self.tracks
-            .iter()
+        self.wanted()
             .filter(|track| downloadable(track))
             .filter_map(|track| track.provider_id())
+    }
+
+    fn wanted(&self) -> impl Iterator<Item = &Track> + Clone {
+        self.tracks.iter().filter(|track| {
+            track
+                .provider_id()
+                .is_none_or(|id| !self.skipped.contains(id))
+        })
+    }
+
+    fn skip(&mut self, ids: &HashSet<&str>) -> bool {
+        let skipped: Vec<String> = self
+            .wanted()
+            .filter_map(|track| track.provider_id())
+            .filter(|id| ids.contains(id))
+            .map(str::to_owned)
+            .collect();
+        let any = !skipped.is_empty();
+        self.skipped.extend(skipped);
+        any
+    }
+
+    fn skip_as(&mut self, kept: &Set) {
+        let listed: HashSet<&str> = self
+            .tracks
+            .iter()
+            .filter_map(|track| track.provider_id())
+            .collect();
+        self.skipped = kept
+            .skipped
+            .iter()
+            .filter(|id| listed.contains(id.as_str()))
+            .cloned()
+            .collect();
     }
 }
 
@@ -134,6 +173,14 @@ struct Entry {
     /// keeps it when the set goes.
     single: bool,
     done: bool,
+    restarts: u8,
+}
+
+impl Entry {
+    fn starts_over(&mut self) -> bool {
+        self.restarts = self.restarts.saturating_add(1);
+        self.restarts <= RESTARTS
+    }
 }
 
 /// What a download toast names.
@@ -451,8 +498,7 @@ impl Downloads {
                     ),
                 };
                 let mut left: Vec<Pending> = set
-                    .tracks
-                    .iter()
+                    .wanted()
                     .filter(|track| downloadable(track))
                     .filter_map(|track| self.pending(track))
                     .collect();
@@ -604,7 +650,7 @@ impl Downloads {
                     Head::Playlist(_) => &[],
                 };
                 head.iter()
-                    .chain(set.tracks.iter().flat_map(|track| track.artist_refs.iter()))
+                    .chain(set.wanted().flat_map(|track| track.artist_refs.iter()))
             })
             .filter_map(|artist| artist.id.as_ref())
     }
@@ -617,7 +663,7 @@ impl Downloads {
         };
         Some(AlbumDetail {
             album: album.clone(),
-            tracks: set.tracks.clone(),
+            tracks: self.listed(set),
             release_at: None,
         })
     }
@@ -633,9 +679,21 @@ impl Downloads {
                 revision: None,
                 ..playlist.clone()
             },
-            tracks: set.tracks.clone(),
+            tracks: self.listed(set),
             ..Default::default()
         })
+    }
+
+    fn listed(&self, set: &Set) -> Vec<Track> {
+        set.tracks
+            .iter()
+            .filter(|track| {
+                track
+                    .provider_id()
+                    .is_none_or(|id| !set.skipped.contains(id) || self.has(id))
+            })
+            .cloned()
+            .collect()
     }
 
     /// Downloads tracks the listener picked one by one.
@@ -783,8 +841,9 @@ impl Downloads {
         self.fetching.insert(playlist.id.clone(), task);
     }
 
-    /// Removes the downloads of tracks, and takes them out of any downloaded album or playlist
-    /// that held them. A set left with no tracks stops being downloaded.
+    /// Removes the downloads of tracks, and skips them in any downloaded album or playlist that
+    /// held them, so listing it again does not bring them back. A set left with no downloads
+    /// stops being downloaded.
     pub fn remove_tracks(&mut self, ids: &[String], cx: &mut Context<Self>) {
         let Some(provider) = self.provider else {
             return;
@@ -793,13 +852,16 @@ impl Downloads {
         let mut kept = Vec::new();
         let mut emptied = Vec::new();
         for ((kind, id), set) in &mut self.sets {
-            let before = set.tracks.len();
-            set.tracks
-                .retain(|track| !track.provider_id().is_some_and(|id| gone.contains(id)));
-            match (set.tracks.len() == before, set.tracks.is_empty()) {
-                (true, _) => {}
-                (false, true) => emptied.push((*kind, id.clone())),
-                (false, false) => kept.push((*kind, id.clone(), set.clone())),
+            if !set.skip(&gone) {
+                continue;
+            }
+            let holds = set
+                .wanted()
+                .filter_map(|track| track.provider_id())
+                .any(|id| self.tracks.contains_key(id));
+            match holds {
+                true => kept.push((*kind, id.clone(), set.clone())),
+                false => emptied.push((*kind, id.clone())),
             }
         }
         for key in &emptied {
@@ -815,6 +877,45 @@ impl Downloads {
             }
             Ok(())
         });
+        cx.emit(DownloadsChanged);
+        cx.notify();
+    }
+
+    pub fn stop_tracks(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let left: Vec<String> = ids.iter().filter(|id| !self.has(id)).cloned().collect();
+        self.remove_tracks(&left, cx);
+    }
+
+    pub fn stop_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
+        let Some(provider) = self.provider else {
+            return;
+        };
+        let listing = self.fetching.remove(id).is_some();
+        let key = (kind, id.clone());
+        let Some(set) = self.sets.get(&key) else {
+            return;
+        };
+        if listing || !set.ids().any(|id| self.has(id)) {
+            return self.remove_set(kind, id, cx);
+        }
+        let left: Vec<String> = set
+            .ids()
+            .filter(|id| !self.has(id))
+            .map(str::to_owned)
+            .collect();
+        let Some(set) = self.sets.get_mut(&key) else {
+            return;
+        };
+        set.skipped.extend(left.iter().cloned());
+        let set = set.clone();
+        let held = self.held_by_sets();
+        let gone: Vec<String> = left
+            .into_iter()
+            .filter(|id| !held.contains(id))
+            .filter(|id| !self.tracks.get(id).is_some_and(|entry| entry.single))
+            .collect();
+        self.drop_tracks(provider, &gone, cx);
+        self.persist(provider, Some((kind, id.clone(), set)), Vec::new());
         cx.emit(DownloadsChanged);
         cx.notify();
     }
@@ -958,10 +1059,19 @@ impl Downloads {
         }));
     }
 
+    pub fn deals_anew(&self, playlist: &ItemId, cx: &App) -> bool {
+        self.session
+            .read(cx)
+            .features_of(Shelf::of(playlist))
+            .get::<dyn DealtPlaylists>()
+            .is_some_and(|dealt| dealt.deals_anew(playlist.as_str()))
+    }
+
     /// The next owed playlist that is still downloaded, with the catalog to list it from. When
     /// none is left the sync ends in the same update, so a playlist owed later starts a new one.
-    /// A playlist whose first listing is still running is skipped, since that one is fresh. The
-    /// rest stay owed while the network is gone or the account is not signed in yet.
+    /// A playlist whose first listing is still running is skipped, since that one is fresh, and
+    /// so is one dealt anew each time, since its download keeps the songs it was dealt. The rest
+    /// stay owed while the network is gone or the account is not signed in yet.
     fn next_owed(&mut self, cx: &mut Context<Self>) -> Option<(ItemId, Arc<CatalogSource>)> {
         while !Network::lost(cx) {
             let Some(id) = self.owed.pop_front() else {
@@ -969,6 +1079,7 @@ impl Downloads {
             };
             if !self.sets.contains_key(&(Collection::Playlist, id.clone()))
                 || self.fetching.contains_key(&id)
+                || self.deals_anew(&id, cx)
             {
                 continue;
             }
@@ -984,13 +1095,14 @@ impl Downloads {
 
     /// Brings a downloaded playlist in line with a fresh listing of it. Tracks added since join
     /// the download with no toast, and tracks taken out lose their download unless a song pick
-    /// or another set keeps them. A listing with no tracks changes nothing, since a provider
-    /// that answers so has more likely failed than seen the playlist emptied.
+    /// or another set keeps them. A track the listener took off stays off. A listing with no
+    /// tracks changes nothing, since a provider that answers so has more likely failed than seen
+    /// the playlist emptied.
     fn catch_up(&mut self, detail: PlaylistDetail, cx: &mut Context<Self>) {
         let Some(provider) = self.provider else {
             return;
         };
-        let (id, fresh) = playlist_set(detail);
+        let (id, mut fresh) = playlist_set(detail);
         if self.fetching.contains_key(&id) {
             return;
         }
@@ -1001,20 +1113,19 @@ impl Downloads {
         if fresh.tracks.is_empty() || same(set, &fresh) {
             return;
         }
+        fresh.skip_as(set);
         let Some(kept) = self.sets.insert(key, fresh.clone()) else {
             return;
         };
         let held = self.held_by_sets();
         let gone: Vec<String> = kept
-            .tracks
-            .iter()
+            .wanted()
             .filter_map(|track| track.provider_id().map(str::to_owned))
             .filter(|id| !held.contains(id))
             .filter(|id| !self.tracks.get(id).is_some_and(|entry| entry.single))
             .collect();
         let added: Vec<Track> = fresh
-            .tracks
-            .iter()
+            .wanted()
             .filter(|track| downloadable(track))
             .filter(|track| {
                 track
@@ -1107,6 +1218,7 @@ impl Downloads {
                     Entry {
                         single,
                         done: false,
+                        restarts: 0,
                     },
                 );
                 self.queue.push_back(id);
@@ -1232,7 +1344,7 @@ impl Downloads {
     fn finished(&mut self, id: String, serial: u64, fetched: Result<()>, cx: &mut Context<Self>) {
         if self.abandoned.remove(&serial).is_some() {
             if fetched.is_ok() && !self.tracks.contains_key(&id) {
-                self.playback.read(cx).discard(&id);
+                self.playback.read(cx).discard(&id, cx);
             }
             self.pump(cx);
             return;
@@ -1286,6 +1398,14 @@ impl Downloads {
                 if self.tracks.contains_key(&id) {
                     self.queue.push_back(id);
                 }
+            }
+            Err(error)
+                if error.is::<music::Interrupted>()
+                    && self.tracks.get_mut(&id).is_some_and(Entry::starts_over) =>
+            {
+                log::info!("downloads: starting {id} over: {error:#}");
+                self.resting = self.resting.max(Some(Instant::now() + RESTART_REST));
+                self.queue.push_front(id);
             }
             Err(error) => {
                 self.successes = 0;
@@ -1345,14 +1465,13 @@ impl Downloads {
     }
 
     /// Cancels the download of an album or playlist the listener stopped from the list of running
-    /// downloads, removing its tracks, and puts up a toast that says so.
+    /// downloads, keeping the tracks already in, and puts up a toast that says so.
     pub fn cancel_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
         let Some(set) = self.sets.get(&(kind, id.clone())) else {
             return;
         };
         let about = About::of(&set.head);
-        self.fetching.remove(id);
-        self.remove_set(kind, id, cx);
+        self.stop_set(kind, id, cx);
         Toasts::post(about.cancelled(), cx);
     }
 
@@ -1369,10 +1488,10 @@ impl Downloads {
             .filter(|id| self.on_its_way(id))
             .cloned()
             .collect();
-        self.fetching.clear();
         for (kind, id) in sets {
-            self.remove_set(kind, &id, cx);
+            self.stop_set(kind, &id, cx);
         }
+        self.fetching.clear();
         for id in &songs {
             self.songs.remove(id);
         }
@@ -1398,7 +1517,7 @@ impl Downloads {
             }
             self.failed.remove(id);
             self.stalled.remove(id);
-            playback.discard(id);
+            playback.discard(id, cx);
         }
         self.queue.retain(|id| !ids.contains(id));
         let ids = ids.to_vec();
@@ -1411,18 +1530,22 @@ impl Downloads {
         self.sets
             .values()
             .flat_map(|set| {
-                set.tracks
-                    .iter()
+                set.wanted()
                     .filter_map(|track| track.provider_id().map(str::to_owned))
             })
             .collect()
     }
 
-    /// Puts the downloads the lost connection stopped back at the front of the line, and starts
-    /// it again.
+    /// Puts the downloads the lost connection stopped back at the front of the line and the ones
+    /// that failed at its end, and starts it again.
     fn resume(&mut self, cx: &mut Context<Self>) {
         for id in self.stalled.drain() {
             self.queue.push_front(id);
+        }
+        for id in self.failed.drain() {
+            if !self.queue.contains(&id) {
+                self.queue.push_back(id);
+            }
         }
         self.pump(cx);
         cx.notify();
@@ -1472,7 +1595,11 @@ impl Downloads {
                             if !done && !this.queue.contains(&id) {
                                 this.queue.push_back(id.clone());
                             }
-                            this.tracks.entry(id).or_insert(Entry { single, done });
+                            this.tracks.entry(id).or_insert(Entry {
+                                single,
+                                done,
+                                restarts: 0,
+                            });
                         }
                         for (kind, id, set) in sets {
                             this.sets.entry((kind, id)).or_insert(set);
@@ -1747,6 +1874,7 @@ fn album_set(detail: AlbumDetail) -> (ItemId, Set) {
     let set = Set {
         head: Head::Album(detail.album),
         tracks: detail.tracks,
+        skipped: HashSet::new(),
     };
     (id, set)
 }
@@ -1756,6 +1884,297 @@ fn playlist_set(detail: PlaylistDetail) -> (ItemId, Set) {
     let set = Set {
         head: Head::Playlist(detail.playlist),
         tracks: detail.tracks,
+        skipped: HashSet::new(),
     };
     (id, set)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+    use logic::transfer::shop::Shop;
+    use music::{Features, TrackId};
+
+    use super::*;
+    use crate::playback::tests::Deck;
+
+    struct Flow;
+
+    impl DealtPlaylists for Flow {
+        fn deals_anew(&self, playlist_id: &str) -> bool {
+            playlist_id == "flow"
+        }
+    }
+
+    struct Bench<'a> {
+        deck: Deck<'a>,
+        downloads: Entity<Downloads>,
+        _root: tempfile::TempDir,
+    }
+
+    impl<'a> Bench<'a> {
+        fn new(cx: &'a mut TestAppContext) -> Self {
+            cx.executor().allow_parking();
+            let mut deck = Deck::new(false, &["a"], cx);
+            let (session, settings) = deck.owners();
+            session.update(deck.cx, |session, _| {
+                let features = Features::default().with::<dyn DealtPlaylists>(Arc::new(Flow));
+                session.serve("shop", Shop::new(Vec::new()), features);
+            });
+            let root = tempfile::tempdir().unwrap();
+            let cache = storage::Cache::at(root.path().join("cache.sqlite"));
+            let database = Database::at(root.path().join("state.sqlite"));
+            let playback = deck.playback.clone();
+            let io = deck.cx.update(|cx| Io::global(cx));
+            let library = {
+                let (session, io) = (session.clone(), io.clone());
+                deck.cx.new(|cx| Library::new(session, io, cache, cx))
+            };
+            let network = {
+                let (session, io) = (session.clone(), io.clone());
+                deck.cx.new(|cx| Network::new(session, settings, io, cx))
+            };
+            let downloads = deck.cx.new(|cx| {
+                let mut downloads =
+                    Downloads::new(session, playback, &library, &network, database, io, cx);
+                downloads.provider = Some("shop");
+                downloads
+            });
+            Self {
+                deck,
+                downloads,
+                _root: root,
+            }
+        }
+
+        fn act<T>(&mut self, act: impl FnOnce(&mut Downloads, &mut Context<Downloads>) -> T) -> T {
+            self.downloads.update(self.deck.cx, act)
+        }
+
+        fn asks_for(&mut self, id: &str, songs: &[&str]) {
+            self.act(|downloads, cx| downloads.download_playlist(listing(id, songs), cx));
+        }
+
+        fn lists(&mut self, id: &str, songs: &[&str]) {
+            self.act(|downloads, cx| downloads.catch_up(listing(id, songs), cx));
+        }
+
+        fn arrive(&mut self, songs: &[&str]) {
+            self.act(|downloads, _| {
+                for song in songs {
+                    downloads.tracks.get_mut(*song).unwrap().done = true;
+                    downloads.queue.retain(|id| id != song);
+                }
+            });
+        }
+
+        fn playlist(&mut self, id: &str) -> Option<Progress> {
+            self.act(|downloads, _| downloads.set(Collection::Playlist, &ItemId::provider(id)))
+        }
+
+        fn songs<const N: usize>(&mut self, songs: [&str; N]) -> [Option<Progress>; N] {
+            self.act(|downloads, _| songs.map(|song| downloads.track(song)))
+        }
+
+        fn breaks(&mut self, error: anyhow::Error) {
+            self.act(|downloads, cx| {
+                let id = downloads.queue.pop_front().unwrap();
+                let run = Running {
+                    serial: 7,
+                    progress: Fraction::default(),
+                    task: Task::ready(()),
+                };
+                downloads.running.insert(id.clone(), run);
+                downloads.finished(id, 7, Err(error), cx);
+            });
+        }
+
+        fn line(&mut self) -> Vec<String> {
+            self.act(|downloads, _| downloads.queue.iter().cloned().collect())
+        }
+
+        fn page(&mut self, id: &str) -> Vec<String> {
+            self.act(|downloads, _| {
+                let page = downloads.playlist_detail(&ItemId::provider(id)).unwrap();
+                page.tracks.into_iter().map(|track| track.name).collect()
+            })
+        }
+    }
+
+    fn listing(id: &str, songs: &[&str]) -> PlaylistDetail {
+        PlaylistDetail {
+            playlist: Playlist {
+                id: ItemId::provider(id),
+                name: id.to_owned(),
+                ..Playlist::default()
+            },
+            tracks: songs
+                .iter()
+                .map(|song| Track {
+                    id: Some(TrackId::Provider((*song).to_owned())),
+                    name: (*song).to_owned(),
+                    playable: true,
+                    ..Track::default()
+                })
+                .collect(),
+            continuation: None,
+        }
+    }
+
+    const DONE: Option<Progress> = Some(Progress::Done);
+    const WAITING: Option<Progress> = Some(Progress::Waiting);
+
+    #[gpui::test]
+    fn cancelling_a_new_song_keeps_the_rest_of_the_playlist(cx: &mut TestAppContext) {
+        fn cancel_set(downloads: &mut Downloads, cx: &mut Context<Downloads>) {
+            downloads.cancel_set(Collection::Playlist, &ItemId::provider("mix"), cx);
+        }
+        fn stop_set(downloads: &mut Downloads, cx: &mut Context<Downloads>) {
+            downloads.stop_set(Collection::Playlist, &ItemId::provider("mix"), cx);
+        }
+        fn remove_set(downloads: &mut Downloads, cx: &mut Context<Downloads>) {
+            downloads.remove_set(Collection::Playlist, &ItemId::provider("mix"), cx);
+        }
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a", "b"]);
+        bench.arrive(&["a", "b"]);
+
+        bench.lists("mix", &["a", "b", "c"]);
+        assert_eq!(bench.playlist("mix"), WAITING);
+        bench.act(|downloads, cx| downloads.cancel_all(cx));
+        assert_eq!(bench.playlist("mix"), DONE);
+        assert_eq!(bench.songs(["a", "b", "c"]), [DONE, DONE, None]);
+        assert!(bench.act(|downloads, _| downloads.remaining().is_none()));
+
+        bench.lists("mix", &["a", "b", "c", "d"]);
+        assert_eq!(bench.songs(["b", "c", "d"]), [DONE, None, WAITING]);
+        bench.act(cancel_set);
+        assert_eq!(bench.songs(["a", "b", "d"]), [DONE, DONE, None]);
+
+        bench.lists("mix", &["a", "b", "c", "d", "e"]);
+        assert_eq!(bench.songs(["c", "d", "e"]), [None, None, WAITING]);
+        bench.act(stop_set);
+        assert_eq!(bench.songs(["a", "b", "e"]), [DONE, DONE, None]);
+
+        bench.act(stop_set);
+        bench.act(|downloads, cx| downloads.stop_tracks(&["a".to_owned()], cx));
+        assert_eq!(bench.playlist("mix"), DONE);
+        assert_eq!(bench.songs(["a", "b"]), [DONE, DONE]);
+
+        bench.act(remove_set);
+        assert_eq!(bench.playlist("mix"), None);
+        assert_eq!(bench.songs(["a", "b"]), [None, None]);
+    }
+
+    #[gpui::test]
+    fn cancelling_a_download_with_nothing_in_forgets_it(cx: &mut TestAppContext) {
+        let mix = ItemId::provider("mix");
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a", "b"]);
+        bench.act(|downloads, cx| downloads.cancel_all(cx));
+        assert_eq!(bench.playlist("mix"), None);
+
+        bench.asks_for("mix", &["a", "b"]);
+        bench.arrive(&["a"]);
+        bench.act(|downloads, cx| {
+            downloads.fetching.insert(mix.clone(), Task::ready(()));
+            downloads.cancel_set(Collection::Playlist, &mix, cx);
+        });
+        assert_eq!(bench.playlist("mix"), None);
+        assert_eq!(bench.songs(["a", "b"]), [None, None]);
+    }
+
+    #[gpui::test]
+    fn a_cancelled_playlist_leaves_another_its_songs(cx: &mut TestAppContext) {
+        let mix = ItemId::provider("mix");
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a", "b"]);
+        bench.asks_for("other", &["b"]);
+        bench.arrive(&["a"]);
+        bench.act(|downloads, cx| downloads.cancel_set(Collection::Playlist, &mix, cx));
+        assert_eq!(bench.playlist("mix"), DONE);
+        assert_eq!(bench.playlist("other"), WAITING);
+        assert_eq!(bench.page("mix"), ["a"]);
+        bench.arrive(&["b"]);
+        assert_eq!(bench.page("mix"), ["a", "b"]);
+    }
+
+    #[gpui::test]
+    fn a_song_taken_off_a_playlist_stays_off(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a", "b"]);
+        bench.arrive(&["a", "b"]);
+        bench.act(|downloads, cx| downloads.remove_tracks(&["a".to_owned()], cx));
+        assert_eq!(bench.playlist("mix"), DONE);
+        assert_eq!(bench.page("mix"), ["b"]);
+
+        bench.lists("mix", &["c", "a", "b"]);
+        assert_eq!(bench.songs(["a", "b", "c"]), [None, DONE, WAITING]);
+        assert_eq!(bench.page("mix"), ["c", "b"]);
+
+        bench.lists("mix", &["b"]);
+        bench.lists("mix", &["b", "a"]);
+        assert_eq!(bench.songs(["a", "b"]), [WAITING, DONE]);
+
+        bench.act(|downloads, cx| {
+            downloads.remove_tracks(&["a".to_owned(), "b".to_owned()], cx);
+        });
+        assert_eq!(bench.playlist("mix"), None);
+    }
+
+    #[gpui::test]
+    fn a_download_lost_with_its_engine_starts_over(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a", "b"]);
+        bench.breaks(music::Interrupted.into());
+        assert_eq!(bench.songs(["a", "b"]), [WAITING, WAITING]);
+        assert_eq!(bench.line(), ["a", "b"]);
+
+        bench.breaks(anyhow::anyhow!("the download of a did not finish"));
+        assert_eq!(bench.songs(["a", "b"]), [Some(Progress::Failed), WAITING]);
+        bench.act(|downloads, cx| downloads.resume(cx));
+        assert_eq!(bench.songs(["a", "b"]), [WAITING, WAITING]);
+        assert_eq!(bench.line(), ["b", "a"]);
+    }
+
+    #[gpui::test]
+    fn a_download_that_keeps_losing_its_engine_is_given_up_on(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a"]);
+        for _ in 0..RESTARTS {
+            bench.breaks(music::Interrupted.into());
+            assert_eq!(bench.songs(["a"]), [WAITING]);
+        }
+        bench.breaks(music::Interrupted.into());
+        assert_eq!(bench.songs(["a"]), [Some(Progress::Failed)]);
+    }
+
+    #[gpui::test]
+    fn a_playlist_dealt_anew_each_time_is_not_listed_again(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        for id in ["flow", "mix"] {
+            bench.asks_for(id, &["a"]);
+        }
+        let next = bench.act(|downloads, cx| {
+            downloads.owe(["flow", "mix"].map(ItemId::provider).into());
+            downloads.next_owed(cx).map(|(id, _)| id)
+        });
+        assert_eq!(next, Some(ItemId::provider("mix")));
+    }
+
+    #[test]
+    fn a_kept_set_remembers_what_was_taken_off() {
+        let (_, mut set) = playlist_set(listing("mix", &["a", "b"]));
+        let before = serde_json::to_string(&set).unwrap();
+        assert!(!before.contains("skipped"));
+        assert!(set.skip(&HashSet::from(["a", "z"])));
+        let kept = serde_json::to_string(&set).unwrap();
+
+        let ids = |stored: &str| {
+            let set: Set = serde_json::from_str(stored).unwrap();
+            set.ids().map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&before), ["a", "b"]);
+        assert_eq!(ids(&kept), ["b"]);
+    }
 }

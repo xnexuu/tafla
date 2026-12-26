@@ -105,6 +105,7 @@ panels-bars = 바에 있는 항목
 panels-offers = 항목
 panels-add = { $name } 추가
 panels-goes-to = 추가 위치: { $slot }
+panels-always-title = 항상 제목 표시줄에 표시
 panels-placed-unseen = { $slot }, 지금은 숨겨짐
 panels-unseen = 지금은 숨겨짐
 panels-empty = 비어 있음

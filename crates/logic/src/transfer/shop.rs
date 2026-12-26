@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use music::challenge::{self, Challenge};
 use music::features::{IsrcLookup, PlaylistVisibility};
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Isrc, ItemId,
-    MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled, Track, TrackId,
+    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Engagement, Isrc,
+    ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled, Track, TrackId,
     UserProfile,
 };
 use tokio::sync::Semaphore;
@@ -189,6 +189,9 @@ impl MusicApi for Shop {
             .ok_or_else(|| anyhow!("the shop does not sell {id}"))
     }
     async fn credits(&self, _: &str) -> Result<Vec<Credit>> {
+        no()
+    }
+    async fn engagement(&self, _: &str) -> Result<Engagement> {
         no()
     }
     async fn playlists(&self) -> Result<Vec<Playlist>> {

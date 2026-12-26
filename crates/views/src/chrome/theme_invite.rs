@@ -9,6 +9,7 @@ use i18n::t;
 use state::{Links, Sonora};
 use ui::{ActiveTheme as _, Button, Look, Modal, ModalFocus, Text, Theme, ThemeKind};
 
+use crate::shared::adaptive;
 use crate::shared::overlay::Overlay;
 use crate::shared::theme_miniature::{SLICES, framed, sliced};
 
@@ -42,7 +43,7 @@ impl ThemeInvite {
     /// Installs the theme and fades the window into it, the way choosing a card does.
     fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.release(window, cx);
-        if !self.links.update(cx, |links, cx| links.install_theme(cx)) {
+        if !self.links.update(cx, |links, cx| links.install_theme(cx)) || adaptive::staging(cx) {
             return;
         }
         let (look, overrides) = {

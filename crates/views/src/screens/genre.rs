@@ -24,6 +24,7 @@ const SECTION: &str = "genre";
 
 pub(crate) struct GenreView {
     detail: Entity<GenreDetails>,
+    page: Option<BrowsePage>,
     settings: Entity<AppSettings>,
     shelves: Entity<Shelves>,
     playback: Entity<Playback>,
@@ -46,7 +47,12 @@ impl GenreView {
         let id = cx.entity_id();
         let shelves = cx.new(|_| Shelves::new("genre-shelf", playback.clone()));
 
-        cx.observe(&detail, |this, _, cx| {
+        cx.observe(&detail, |this, detail, cx| {
+            let page = detail.read(cx).page().cloned();
+            if this.page != page {
+                this.page = page;
+                this.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+            }
             this.shelves.update(cx, |shelves, _| shelves.reset());
             cx.notify();
         })
@@ -60,6 +66,7 @@ impl GenreView {
         let toolbar = Toolbar::tooled(&me, cx);
 
         Self {
+            page: detail.read(cx).page().cloned(),
             detail,
             settings,
             shelves,

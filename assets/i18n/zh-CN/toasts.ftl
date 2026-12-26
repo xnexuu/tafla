@@ -26,6 +26,8 @@ toast-track-removed = 已从 { $name } 中移除
 toast-track-moved = 已移至 { $name }
 toast-track-removed-unnamed = 已从播放列表中移除
 toast-playlist-failed = 该更改无法保存
+toast-playlist-created-partly = 已创建 { $name }，但部分歌曲未能添加
+toast-playlist-add-again = 其中一些歌曲可能已经在里面了。再次添加，只会加入缺少的歌曲。
 toast-playlist-busy = 另一个更改仍在进行中
 toast-playlist-load-before-removing = 请先加载完整的播放列表，再移除歌曲
 toast-playlist-signed-out = 登录以更改播放列表
@@ -70,6 +72,7 @@ toast-unfollow-failed = 无法取消关注 { $name }
 toast-follow-unsure = 无法确认你是否关注了 { $name }
 toast-follow-elsewhere = 在 Spotify 中打开
 toast-comment-delete-failed = 无法删除评论
+toast-comment-kept = 你未发送的评论保留在对应的歌曲上
 toast-similar-failed = 找不到与 { $name } 相似的歌曲
 toast-open-failed = 无法打开 { $name }
 toast-open-unsupported = { $name } 不是 Tafla 可以播放的音频文件
@@ -107,6 +110,15 @@ toast-network-blocked = { $name } 拒绝来自你所在网络的连接。如果�
 toast-subsonic-library-failed = 无法保存音乐库选择
 toast-library-add-failed = { $name } 无法添加到你的音乐库
 toast-library-remove-failed = { $name } 无法从你的音乐库中移除
+toast-library-adds-failed = { $count ->
+       *[other] { $count } 项内容
+    }无法添加到你的音乐库
+toast-library-removes-failed = { $count ->
+       *[other] { $count } 项内容
+    }无法从你的音乐库中移除
+toast-library-offline = 没有网络连接。恢复在线后即可更改音乐库。
+toast-library-not-ready = 你的音乐库仍在准备中。请稍后再试。
+toast-library-signed-out = 登录后才能更改音乐库
 toast-library-added = 已添加到你的音乐库
 toast-library-removed-one = 已从你的音乐库中移除 { $name }
 toast-library-songs-removed = 已从你的音乐库中移除 { $count ->
@@ -186,6 +198,7 @@ trouble-blocked-detail = 该服务拒绝来自你所在网络的连接。如果�
 trouble-failed-detail = 服务端出现问题。请稍后重试。
 toast-offline = 无网络连接。恢复连接前将无法串流。
 toast-offline-unsupported = { $name } 仅在联网时才能播放下载内容。
+toast-offline-missing = 下载的文件缺失。请移除该下载，联网后重新下载这首歌曲。
 toast-offline-mode = 你处于离线状态。切换为在线即可串流这首歌曲。
 offline-title = 你处于离线状态。
 offline-go-online = 切换为在线
@@ -235,6 +248,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = 已移除 { $name }
 toast-folder-missing = { $name } 已不在磁盘上
+toast-folder-covered = 此文件夹与已添加的 { $name } 重叠
 toast-station-not-saved = 无法保存网络电台
 toast-station-not-removed = 无法移除网络电台
 toast-stations-imported = { $count ->

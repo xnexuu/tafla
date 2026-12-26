@@ -163,6 +163,7 @@ impl RenderOnce for CookiePrompt {
 
         Modal::new("cookie-prompt", lookup(guide.title, Some(&args)))
             .w(px(560.))
+            .stays()
             .child(
                 Button::new("open-cookie-provider")
                     .label(lookup("login-cookie-open", Some(&args)))

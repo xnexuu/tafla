@@ -546,6 +546,12 @@ pub fn replace(destination: Destination, cx: &mut App) {
     trail(cx).update(cx, |navigation, cx| navigation.replace(destination, cx));
 }
 
+pub fn replace_page(destination: Destination, cx: &mut App) {
+    trail(cx).update(cx, |navigation, cx| {
+        navigation.replace_page(destination, cx)
+    });
+}
+
 pub fn back(cx: &mut App) {
     trail(cx).update(cx, |navigation, cx| navigation.back(cx));
 }

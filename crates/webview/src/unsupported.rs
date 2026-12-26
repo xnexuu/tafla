@@ -1,5 +1,5 @@
 //! The backend for platforms without a sign-in window yet. macOS, Windows and Linux each have
-//! one; anything else fits the same seven calls they implement.
+//! one; anything else fits the same eight calls they implement.
 
 use anyhow::{Result, bail};
 
@@ -18,6 +18,10 @@ impl Window {
 
     pub(crate) fn closed(&self) -> bool {
         true
+    }
+
+    pub(crate) fn failure(&self) -> Option<String> {
+        None
     }
 
     pub(crate) fn host(&self) -> Option<String> {

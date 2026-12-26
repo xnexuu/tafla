@@ -100,6 +100,20 @@ impl Navigation {
         self.arrive(cx);
     }
 
+    pub fn replace_page(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        if !self.current().in_settings() {
+            return self.replace(destination, cx);
+        }
+        let Some(at) = self.beneath() else {
+            return;
+        };
+        if self.trail[at] == destination {
+            return;
+        }
+        self.trail[at] = destination;
+        self.arrive(cx);
+    }
+
     /// Returns from a drill-in to `parent`. Stepping back keeps the trail free of a parent,
     /// drill-in, parent loop when the page before shows the parent's settings tab, which also
     /// puts that tab back where it was scrolled to. Anywhere else the drill-in is replaced so Back
@@ -166,6 +180,24 @@ mod tests {
             navigation.forward(cx);
             assert_eq!(navigation.current(), GENERAL);
             assert_eq!(navigation.page(), Destination::Radio);
+        });
+    }
+
+    #[gpui::test]
+    fn a_page_that_is_gone_is_replaced_beneath_open_settings(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Destination::Home));
+        navigation.update(cx, |navigation, cx| {
+            navigation.go(Destination::Album("gone".into()), cx);
+            navigation.go(GENERAL, cx);
+            navigation.replace_page(Destination::Radio, cx);
+            assert_eq!(navigation.current(), GENERAL);
+            assert_eq!(navigation.page(), Destination::Radio);
+            navigation.close_settings(cx);
+            assert_eq!(navigation.current(), Destination::Radio);
+            navigation.replace_page(Destination::History, cx);
+            assert_eq!(navigation.current(), Destination::History);
+            navigation.back(cx);
+            assert_eq!(navigation.current(), Destination::Home);
         });
     }
 

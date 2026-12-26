@@ -213,6 +213,11 @@ const ACTIONS: &[Action] = &[
         stage.history(|it, cx| it.more(cx))
     }),
     ("history.remove", &[], |stage, song| {
+        stage.until(|stage| {
+            let history = stage.history.clone();
+            let held = |it: &History, _: &App| it.tracks().iter().any(|held| held.id == song.id);
+            stage.deck.cx.read_entity(&history, held)
+        });
         stage.history(|it, cx| {
             let played = it.tracks().iter().find(|held| held.id == song.id).cloned();
             it.remove(&played.expect("the song is in the history"), cx)
@@ -267,10 +272,7 @@ const ACTIONS: &[Action] = &[
     }),
     ("playback.preload", &[], |stage, song| {
         stage.playing(&song);
-        stage.playback(|it, cx| {
-            let _ = cx;
-            it.preload(&song)
-        })
+        stage.playback(|it, cx| it.preload(&song, cx))
     }),
     ("playback.start", &["report"], |stage, song| {
         stage.playing(&song);
@@ -661,6 +663,7 @@ const TAKES_NO_SONG: &[&str] = &[
     "search.ask",
     "search.ask_after",
     "search.ask_side_again",
+    "search.retry",
     "search.admits",
     "links.open",
     "links.supersede_copy",
@@ -915,18 +918,19 @@ impl<'a> Stage<'a> {
         });
         let reposts = cx.new(|cx| Reposts::new(session.clone(), io.clone(), cx));
         let canvas = cx.new(|cx| TrackCanvas::new(session.clone(), io.clone(), cx));
+        let network = cx.new(|cx| Network::new(session.clone(), settings.clone(), io.clone(), cx));
         let comments = cx.new(|cx| {
             let mut comments = Comments::new(
                 playback.clone(),
                 session.clone(),
                 reposts.clone(),
+                &network,
                 io.clone(),
                 cx,
             );
             comments.want(true, cx);
             comments
         });
-        let network = cx.new(|cx| Network::new(session.clone(), settings.clone(), io.clone(), cx));
         let sponsorblock = cx.new(|cx| {
             SponsorBlock::new(
                 playback.clone(),

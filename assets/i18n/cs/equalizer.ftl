@@ -210,6 +210,7 @@ equalizer-code-pasted-effects = Přidán zvuk { $name } a zapnuty jeho efekty
 equalizer-code-missing = Ve schránce není žádný kód zvuku
 equalizer-code-newer = Tento kód zvuku je z novější verze Tafly. Po aktualizaci ho půjde použít.
 equalizer-code-damaged = Tento kód zvuku je poškozený nebo neúplný
+equalizer-turned-down = Hrálo by to až moc nahlas, a tak to Tafla ztlumila.
 equalizer-paste-empty = Ve schránce není žádný text
 equalizer-copied = Profil zkopírován jako text Equalizer APO
 equalizer-exported = Profil exportován

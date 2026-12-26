@@ -1321,12 +1321,14 @@ pub enum SignInProblem {
     Credentials,
     /// The server did not accept the username and password typed for a new sign-in.
     Password,
+    Server,
     Network,
     /// The provider refuses the network the app connects from, as Google does for some VPN
     /// servers. Another network gets through.
     Blocked,
     Cancelled,
     Refused,
+    Window,
 }
 
 /// A provider refusing for now because too much was asked of it too quickly. Whoever asked can
@@ -1348,6 +1350,17 @@ impl Throttled {
         error.is::<Self>() || (trouble::busy(&reason) && !trouble::offline(&reason))
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Interrupted;
+
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the playback engine stopped")
+    }
+}
+
+impl std::error::Error for Interrupted {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsure;
@@ -1428,10 +1441,12 @@ impl std::fmt::Display for SignInFailure {
             SignInProblem::Region => "the account is out of its home region",
             SignInProblem::Credentials => "the stored credentials are no longer valid",
             SignInProblem::Password => "the server did not accept that username and password",
+            SignInProblem::Server => "the server could not be reached at that address",
             SignInProblem::Network => "the provider could not be reached",
             SignInProblem::Blocked => "the provider refuses requests from this network",
             SignInProblem::Cancelled => "authorization was cancelled in the browser",
             SignInProblem::Refused => "Spotify refused the session",
+            SignInProblem::Window => "the sign-in window could not be opened",
         };
         write!(f, "{reason}")
     }

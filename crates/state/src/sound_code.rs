@@ -100,13 +100,11 @@ impl SoundCode {
         if text.len() > MAX_TEXT {
             return Err(BadCode::Missing);
         }
-        let word = text
-            .split_whitespace()
-            .map(|word| word.trim_matches(['`', '"', '\'', '<', '>', '*', '.', ',', '„', '“', '”']))
-            .find(|word| word.starts_with(FAMILY))
-            .ok_or(BadCode::Missing)?;
-        let Some(encoded) = word.strip_prefix(PREFIX) else {
-            return Err(match newer(word) {
+        let mut words = text.split_whitespace().map(|word| {
+            word.trim_matches(['`', '"', '\'', '<', '>', '*', '.', ',', '„', '“', '”'])
+        });
+        let Some(encoded) = words.clone().find_map(|word| word.strip_prefix(PREFIX)) else {
+            return Err(match words.any(newer) {
                 true => BadCode::Newer,
                 false => BadCode::Missing,
             });
@@ -378,8 +376,17 @@ mod tests {
 
     #[test]
     fn a_code_is_found_inside_a_chat_message() {
-        let message = format!("masz, spróbuj: `{EXAMPLE}`\n");
-        assert_eq!(SoundCode::read(&message), Ok(example()));
+        for before in [
+            "masz, spróbuj:",
+            "TAFLA:",
+            "TAFLA",
+            "TAFLA-3",
+            "TAFLA2-abcd",
+        ] {
+            let message = format!("{before} `{EXAMPLE}`\n");
+            assert_eq!(SoundCode::read(&message), Ok(example()), "{before}");
+        }
+        assert_eq!(SoundCode::read("TAFLA: TAFLA2-abcd"), Err(BadCode::Newer));
     }
 
     #[test]

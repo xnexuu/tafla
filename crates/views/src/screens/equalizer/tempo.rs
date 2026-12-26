@@ -102,6 +102,10 @@ fn pick_key(pick: TempoPick) -> &'static str {
     }
 }
 
+fn pickable(pick: TempoPick, picked: Option<TempoPick>, free: bool) -> bool {
+    free || (pick == TempoPick::Usual && picked == Some(TempoPick::Slowed))
+}
+
 impl EqualizerView {
     pub(super) fn pace_bound(&self, cx: &gpui::App) -> Option<PaceBound> {
         Sonora::global(cx).playback.read(cx).pace_bound(cx)
@@ -126,7 +130,7 @@ impl EqualizerView {
                 .label(i18n::lookup(pick_key(pick), None))
                 .selected(picked == Some(pick))
                 .toggled(picked == Some(pick))
-                .disabled(!free)
+                .disabled(!pickable(pick, picked, free))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.effects
                         .update(cx, |effects, cx| effects.pick_tempo(pick, cx))
@@ -293,6 +297,16 @@ mod tests {
                 assert_ne!(axis.moved(tempo, 0.55), axis.usual(tempo));
             }
         }
+    }
+
+    #[test]
+    fn the_reverb_of_a_slowed_song_can_be_taken_off_where_the_speed_is_bound() {
+        let picks = [TempoPick::Usual, TempoPick::Fast, TempoPick::Slowed];
+        let bound = |picked| picks.map(|pick| pickable(pick, picked, false));
+        assert_eq!(bound(Some(TempoPick::Slowed)), [true, false, false]);
+        assert_eq!(bound(Some(TempoPick::Fast)), [false; 3]);
+        assert_eq!(bound(None), [false; 3]);
+        assert_eq!(picks.map(|pick| pickable(pick, None, true)), [true; 3]);
     }
 
     #[test]

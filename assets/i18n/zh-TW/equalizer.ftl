@@ -206,6 +206,7 @@ equalizer-code-pasted-effects = 已新增音效 { $name } 並開啟其效果
 equalizer-code-missing = 剪貼簿中沒有音效代碼
 equalizer-code-newer = 此音效代碼來自較新版本的 Tafla。請更新後再使用。
 equalizer-code-damaged = 此音效代碼已損壞或不完整
+equalizer-turned-down = 聲音會過大，因此 Tafla 調低了音量。
 equalizer-paste-empty = 剪貼簿中沒有文字
 equalizer-copied = 已將設定檔複製為 Equalizer APO 文字
 equalizer-exported = 已匯出設定檔

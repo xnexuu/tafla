@@ -194,6 +194,14 @@ confirm-open-website = { $url } tarayıcında açılacak.
 confirm-continue = Devam
 confirm-leave-playlist-title = Bu çalma listesinden ayrılınsın mı?
 confirm-leave-playlist = “{ $name }” listesine artık katkıda bulunamazsın. Yalnızca biri seni yeniden davet ederse dönebilirsin.
+confirm-remove-copies-title = Tüm kopyalar çıkarılsın mı?
+confirm-remove-copies = { $count ->
+    [one] Yalnızca seçtiklerin değil, { $count } kopya çalma listesinden çıkarılır.
+   *[other] Yalnızca seçtiklerin değil, seçtiğin şarkıların { $count } kopyasının tümü çalma listesinden çıkarılır.
+}
+confirm-remove-copies-all = Tümünü çıkar
+confirm-discard-theme-title = Kaydedilmemiş tema silinsin mi?
+confirm-discard-theme = “{ $name }” temasındaki değişikliklerin kaybolacak.
 
 # copying a playlist to another service
 menu-copy-to-service = Başka bir servise kopyala

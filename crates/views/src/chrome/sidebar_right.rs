@@ -291,15 +291,18 @@ impl SidebarRight {
     }
 
     fn attend(&self, cx: &mut App) {
-        let friends =
-            self.open && self.roomy && self.on_show && self.visible && self.tab == SideTab::Friends;
+        let seen = self.roomy && self.on_show && self.visible;
+        let friends = self.open && seen && self.tab == SideTab::Friends;
         self.friends
             .update(cx, |panel, cx| panel.set_shown(friends, cx));
         let shown = self.open && self.tab == SideTab::Comments;
         Sonora::global(cx)
             .comments
             .clone()
-            .update(cx, |comments, cx| comments.want(shown, cx));
+            .update(cx, |comments, cx| {
+                comments.set_paused(!seen, cx);
+                comments.want(shown, cx);
+            });
     }
 
     fn persist(&self, cx: &mut Context<Self>) {

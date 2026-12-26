@@ -6,6 +6,7 @@
 //! and the library change. The other sessions are read over HTTP every few seconds, since the
 //! server only pushes them to administrators.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -51,6 +52,8 @@ const COMMANDS: [&str; 10] = [
     "PlayNext",
 ];
 
+type Handed = HashMap<String, HashSet<String>>;
+
 /// Starts the worker of one signed-in account and answers its handle, which ends the worker
 /// once the last copy drops. Jellyfin has no group sessions, so the handle offers none.
 pub fn start(client: JellyfinClient) -> Arc<Connect> {
@@ -77,6 +80,18 @@ struct Shared {
     sessions: Mutex<Vec<Session>>,
     /// The volume a remote mute took away, which an unmute gives back.
     muted_from: Mutex<Option<f32>>,
+    handed: Mutex<Handed>,
+}
+
+impl Shared {
+    fn hand(&self, session: &str, ids: impl IntoIterator<Item = String>) {
+        self.handed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(session.to_owned())
+            .or_default()
+            .extend(ids);
+    }
 }
 
 struct Worker {
@@ -109,8 +124,21 @@ impl Worker {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner) = now;
             }
-            Request::Transfer(device) => self.transfer(&device).await?,
-            Request::Control(device, command) => control(&self.client, &device, command).await?,
+            Request::Transfer(device) => {
+                let moved = self.transfer(&device).await;
+                if moved.is_err() && device != self.client.device_id() {
+                    self.out.send(Event::TransferFailed(device)).ok();
+                }
+                moved?;
+            }
+            Request::Control(device, command) => {
+                let starts = matches!(command, Command::Start(_));
+                let done = control(&self.client, &self.shared, &device, command).await;
+                if done.is_err() && starts {
+                    self.out.send(Event::TransferFailed(device)).ok();
+                }
+                done?;
+            }
             Request::Jump { .. } => {}
             Request::Peek(_) => {
                 self.out.send(Event::Invite(None::<Invite>)).ok();
@@ -126,17 +154,16 @@ impl Worker {
         Ok(())
     }
 
-    /// Lists this device as controllable, or takes it off, and starts or stops listening.
+    /// Starts listening, which lists this device as controllable, or stops and takes it off.
     async fn enable(&mut self, on: bool) -> Result<()> {
         if on == self.shown {
             return Ok(());
         }
         self.stop();
-        self.capabilities(on).await?;
         self.shown = on;
         if !on {
             self.out.send(Event::Roster(Roster::default())).ok();
-            return Ok(());
+            return capabilities(&self.client, false).await;
         }
         let (client, out, shared) = (self.client.clone(), self.out.clone(), self.shared.clone());
         self.tasks.push(tokio::spawn(listen(client, out, shared)));
@@ -151,38 +178,22 @@ impl Worker {
         }
     }
 
-    /// Tells the server what this device can be asked to do. With media control off, the
-    /// server's apps do not offer it as a device.
-    async fn capabilities(&self, on: bool) -> Result<()> {
-        let body = serde_json::json!({
-            "PlayableMediaTypes": ["Audio"],
-            "SupportedCommands": match on {
-                true => COMMANDS.to_vec(),
-                false => Vec::new(),
-            },
-            "SupportsMediaControl": on,
-            "SupportsPersistentIdentifier": true,
-        });
-        self.client
-            .request(Method::POST, "/Sessions/Capabilities/Full", Some(body))
-            .await
-            .context("cannot tell jellyfin what this device can do")
+    fn playing_but(&self, device: &str) -> Option<(String, Snapshot)> {
+        let sessions = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (session, state) = playing(sessions.iter().filter(|session| session.id != device))?;
+        Some((session.id.clone(), state))
     }
 
     /// Moves playback to `device`. To this device it takes over what the other app plays and
     /// stops it there. To another app it hands over the queue and the place in the track, and
-    /// lets go of it here.
+    /// lets go of it where it played, here or on a third device.
     async fn transfer(&self, device: &str) -> Result<()> {
         if device == self.client.device_id() {
-            let playing = playing(
-                &self
-                    .shared
-                    .sessions
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner),
-            )
-            .map(|(session, state)| (session.id.clone(), state));
-            let Some((session, state)) = playing else {
+            let Some((session, state)) = self.playing_but(device) else {
                 return Ok(());
             };
             self.out
@@ -201,16 +212,49 @@ impl Worker {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let Some(now) = now else {
+        let (state, source) = match now {
+            Some(now) => (now, None),
+            None => {
+                let Some((source, state)) = self.playing_but(device) else {
+                    return Ok(());
+                };
+                (Arc::new(state), Some(source))
+            }
+        };
+        let at = state.live_position();
+        play_on(&self.client, &self.shared, device, &state, at).await?;
+        let Some(source) = source else {
+            self.out.send(Event::Command(Command::Released)).ok();
             return Ok(());
         };
-        play_on(&self.client, device, &now, now.live_position()).await?;
-        self.out.send(Event::Command(Command::Released)).ok();
+        let path = format!("/Sessions/{source}/Playing/Stop");
+        if let Err(error) = self.client.request(Method::POST, &path, None).await {
+            log::warn!("jellyfin: cannot stop the device the music left: {error:#}");
+        }
         Ok(())
     }
 }
 
-/// One of the account's other sessions, as `GET /Sessions` lists it.
+/// Tells the server what this device can be asked to do. With media control off, the
+/// server's apps do not offer it as a device.
+async fn capabilities(client: &JellyfinClient, on: bool) -> Result<()> {
+    let body = serde_json::json!({
+        "PlayableMediaTypes": ["Audio"],
+        "SupportedCommands": match on {
+            true => COMMANDS.to_vec(),
+            false => Vec::new(),
+        },
+        "SupportsMediaControl": on,
+        "SupportsPersistentIdentifier": true,
+    });
+    client
+        .request(Method::POST, "/Sessions/Capabilities/Full", Some(body))
+        .await
+        .context("cannot tell jellyfin what this device can do")
+}
+
+/// One of the other sessions, as `GET /Sessions` lists it. An account that may control other
+/// people's sessions is given theirs too.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 struct Session {
@@ -218,6 +262,9 @@ struct Session {
     /// When the server reported this state, which the position was measured at.
     #[serde(skip)]
     seen: Option<SystemTime>,
+    #[serde(skip)]
+    ours: bool,
+    user_id: Option<String>,
     device_id: Option<String>,
     device_name: Option<String>,
     client: Option<String>,
@@ -244,6 +291,19 @@ struct Queued {
 }
 
 impl Session {
+    fn belongs_to(&self, user: &str) -> bool {
+        self.user_id
+            .as_deref()
+            .is_some_and(|id| plain(id) == plain(user))
+    }
+
+    fn plays_one_of(&self, handed: &Handed) -> bool {
+        self.now_playing_item
+            .as_ref()
+            .zip(handed.get(&self.id))
+            .is_some_and(|(item, ids)| ids.contains(&item.id))
+    }
+
     fn device(&self) -> Device {
         let client = self.client.clone().unwrap_or_default();
         let name = self
@@ -344,6 +404,7 @@ async fn socket(
     let (mut socket, _) = tokio_tungstenite::connect_async(request)
         .await
         .context("cannot open the jellyfin socket")?;
+    capabilities(client, true).await?;
     log::info!("jellyfin: listening for remote control");
     let mut beat = tokio::time::interval(KEEP_ALIVE);
     beat.tick().await;
@@ -589,7 +650,7 @@ async fn liked(client: &JellyfinClient, data: &serde_json::Value) -> Vec<Event> 
 /// Reads the other sessions every few seconds and reports them as the device list.
 async fn poll(client: JellyfinClient, out: UnboundedSender<Event>, shared: Arc<Shared>) {
     loop {
-        match sessions(&client).await {
+        match sessions(&client, &shared).await {
             Ok(sessions) => {
                 let roster = roster(&sessions);
                 *shared
@@ -604,27 +665,34 @@ async fn poll(client: JellyfinClient, out: UnboundedSender<Event>, shared: Arc<S
     }
 }
 
-/// The account's other sessions that are still about.
-async fn sessions(client: &JellyfinClient) -> Result<Vec<Session>> {
+/// The other sessions that are still about.
+async fn sessions(client: &JellyfinClient, shared: &Shared) -> Result<Vec<Session>> {
     let path = format!(
         "/Sessions?controllableByUserId={}&activeWithinSeconds={ACTIVE_WITHIN}",
         client.user_id()
     );
-    let sessions: Vec<Session> = client.read(&path).await?;
-    let seen = SystemTime::now();
-    Ok(sessions
-        .into_iter()
-        .filter(|session| session.device_id.as_deref() != Some(client.device_id()))
-        .map(|session| Session {
-            seen: Some(seen),
-            ..session
-        })
-        .collect())
+    let mut sessions: Vec<Session> = client.read(&path).await?;
+    sessions.retain(|session| session.device_id.as_deref() != Some(client.device_id()));
+    let handed = shared.handed.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(marked(sessions, client.user_id(), &handed))
 }
 
-/// The controllable sessions as devices, and the one of them that plays a song, if any. A
-/// session that plays wins over one that is paused, and one this app cannot control is left
-/// out, since its playback could not be steered from here.
+fn marked(sessions: Vec<Session>, user: &str, handed: &Handed) -> Vec<Session> {
+    let seen = SystemTime::now();
+    sessions
+        .into_iter()
+        .map(|session| Session {
+            seen: Some(seen),
+            ours: session.belongs_to(user) || session.plays_one_of(handed),
+            ..session
+        })
+        .collect()
+}
+
+/// The controllable sessions as devices, and the one of them that plays this listener's song,
+/// if any. A session that plays wins over one that is paused, and one this app cannot control is
+/// left out, since its playback could not be steered from here. Someone else's session can be
+/// picked as a device, and its own music is never followed.
 fn roster(sessions: &[Session]) -> Roster {
     let devices = sessions
         .iter()
@@ -641,22 +709,31 @@ fn roster(sessions: &[Session]) -> Roster {
 
 /// The controllable session whose song a transfer takes over, with what it plays. One that
 /// plays wins over one that is paused, so the device list and a transfer pick the same one.
-fn playing(sessions: &[Session]) -> Option<(&Session, Snapshot)> {
+fn playing<'a>(sessions: impl IntoIterator<Item = &'a Session>) -> Option<(&'a Session, Snapshot)> {
     sessions
-        .iter()
-        .filter(|session| session.supports_remote_control)
+        .into_iter()
+        .filter(|session| session.ours && session.supports_remote_control)
         .filter_map(|session| Some((session, session.snapshot()?)))
         .max_by_key(|(_, state)| state.playing)
 }
 
 /// Asks another session to do `command`.
-async fn control(client: &JellyfinClient, session: &str, command: Command) -> Result<()> {
+async fn control(
+    client: &JellyfinClient,
+    shared: &Shared,
+    session: &str,
+    command: Command,
+) -> Result<()> {
     let playing = |what: &str| format!("/Sessions/{session}/Playing/{what}");
     let general = |name: &str, arguments: serde_json::Value| {
         (
             format!("/Sessions/{session}/Command"),
             serde_json::json!({ "Name": name, "Arguments": arguments }),
         )
+    };
+    let queued = match &command {
+        Command::Enqueue { id, .. } => Some(id.clone()),
+        _ => None,
     };
     let (path, body) = match command {
         Command::Play => (playing("Unpause"), None),
@@ -703,19 +780,24 @@ async fn control(client: &JellyfinClient, session: &str, command: Command) -> Re
             None,
         ),
         Command::Start(start) => {
-            return play_on(client, session, &start.state, start.state.position).await;
+            return play_on(client, shared, session, &start.state, start.state.position).await;
         }
         Command::SelectQueue(_) | Command::SetQueue { .. } => return Ok(()),
     };
     client
         .request(Method::POST, &path, body)
         .await
-        .with_context(|| format!("cannot control the jellyfin session {session}"))
+        .with_context(|| format!("cannot control the jellyfin session {session}"))?;
+    if let Some(id) = queued {
+        shared.hand(session, [id]);
+    }
+    Ok(())
 }
 
 /// Asks another session to play the snapshot's track and what follows it, from `at`.
 async fn play_on(
     client: &JellyfinClient,
+    shared: &Shared,
     session: &str,
     state: &Snapshot,
     at: Duration,
@@ -737,7 +819,13 @@ async fn play_on(
     client
         .request(Method::POST, &path, None)
         .await
-        .with_context(|| format!("cannot hand playback to the jellyfin session {session}"))
+        .with_context(|| format!("cannot hand playback to the jellyfin session {session}"))?;
+    shared.hand(session, ids.into_iter().map(str::to_owned));
+    Ok(())
+}
+
+fn plain(id: &str) -> String {
+    id.replace('-', "").to_lowercase()
 }
 
 /// What kind of device a Jellyfin app most likely runs on, from the app's name.
@@ -786,5 +874,124 @@ fn repeat(mode: &str) -> Repeat {
         "RepeatAll" => Repeat::All,
         "RepeatOne" => Repeat::One,
         _ => Repeat::Off,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::TcpListener;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    use super::*;
+    use crate::client::tests::{Mock, crypto, read};
+
+    const NOBODY: &str = "00000000000000000000000000000000";
+
+    fn session(id: &str, user: &str, song: Option<&str>, paused: bool) -> Session {
+        serde_json::from_value(serde_json::json!({
+            "Id": id,
+            "UserId": user,
+            "SupportsRemoteControl": true,
+            "NowPlayingItem": song.map(|song| serde_json::json!({ "Id": song, "Type": "Audio" })),
+            "PlayState": { "PositionTicks": 0, "IsPaused": paused },
+        }))
+        .unwrap()
+    }
+
+    fn worker(client: JellyfinClient) -> (Worker, UnboundedReceiver<Event>) {
+        let (out, heard) = unbounded_channel();
+        let worker = Worker {
+            client,
+            out,
+            shown: false,
+            tasks: Vec::new(),
+            shared: Arc::default(),
+        };
+        (worker, heard)
+    }
+
+    #[test]
+    fn someone_else_s_music_is_never_followed() {
+        let mine = "0A1b-22";
+        let followed = |handed: &Handed| {
+            let sessions = vec![
+                session("phone", "0a1b22", Some("one"), true),
+                session("sister", "ffff", Some("two"), false),
+                session("speaker", NOBODY, Some("three"), false),
+            ];
+            let roster = roster(&marked(sessions, mine, handed));
+            assert_eq!(roster.devices.len(), 3);
+            roster.elsewhere.map(|elsewhere| elsewhere.device.id)
+        };
+        assert_eq!(followed(&Handed::new()).as_deref(), Some("phone"));
+
+        let handed =
+            |song: &str| Handed::from([("speaker".to_owned(), HashSet::from([song.to_owned()]))]);
+        assert_eq!(followed(&handed("three")).as_deref(), Some("speaker"));
+        assert_eq!(followed(&handed("four")).as_deref(), Some("phone"));
+    }
+
+    #[tokio::test]
+    async fn music_moves_between_two_other_devices_unless_the_new_one_refuses() {
+        crypto();
+        for (status, moves) in [(204, true), (500, false)] {
+            let mock = Mock::start(move |seen| match seen.path.as_str() {
+                "/Sessions/speaker/Playing" => (status, String::new()),
+                _ => (204, String::new()),
+            })
+            .await;
+            let (mut worker, mut heard) = worker(mock.client());
+            let sessions = vec![
+                session("phone", "user-1", Some("one"), false),
+                session("speaker", "user-1", None, false),
+            ];
+            *worker.shared.sessions.lock().unwrap() =
+                marked(sessions, "user-1", &Handed::default());
+
+            let moved = worker.handle(Request::Transfer("speaker".to_owned())).await;
+
+            assert_eq!(moved.is_ok(), moves);
+            let paths: Vec<_> = mock.seen().into_iter().map(|seen| seen.path).collect();
+            let stopped = paths.contains(&"/Sessions/phone/Playing/Stop".to_owned());
+            assert_eq!(paths[0], "/Sessions/speaker/Playing");
+            assert_eq!(stopped, moves);
+            let failed = matches!(
+                heard.try_recv(),
+                Ok(Event::TransferFailed(device)) if device == "speaker"
+            );
+            assert_eq!(failed, !moves);
+        }
+    }
+
+    #[tokio::test]
+    async fn every_connection_says_again_what_this_device_can_do() {
+        crypto();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mock = Mock {
+            base: format!("http://{}", listener.local_addr().unwrap()),
+            seen: Arc::default(),
+        };
+        let server = tokio::spawn(async move {
+            let mut told = Vec::new();
+            for _ in 0..2 {
+                let (line, _) = listener.accept().await.unwrap();
+                let line = tokio_tungstenite::accept_async(line).await.unwrap();
+                let (mut post, _) = listener.accept().await.unwrap();
+                told.push(read(&mut post).await.unwrap().path);
+                post.write_all(b"HTTP/1.1 204 X\r\nconnection: close\r\n\r\n")
+                    .await
+                    .unwrap();
+                post.shutdown().await.ok();
+                drop(line);
+            }
+            told
+        });
+        let (out, _heard) = unbounded_channel();
+        for _ in 0..2 {
+            let closed = socket(&mock.client(), &out, &Shared::default()).await;
+            assert!(closed.is_err());
+        }
+        assert_eq!(server.await.unwrap(), ["/Sessions/Capabilities/Full"; 2]);
     }
 }

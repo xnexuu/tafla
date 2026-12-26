@@ -26,6 +26,7 @@ use crate::client::{Details, SubsonicClient};
 
 /// How long a track lets the server take to say its length and loudness.
 const DETAILS_PATIENCE: Duration = Duration::from_secs(5);
+const PAGE: u64 = 64 * 1024;
 
 /// A track downloading, and what the server says about its length and loudness.
 #[derive(Clone)]
@@ -102,11 +103,9 @@ impl Subsonic {
 
     /// The track from the vault, when it was kept from this server in this format.
     async fn recall(&self, id: &str, transcode: Transcode) -> Option<Loaded> {
-        let kept = self
-            .shelf
-            .as_ref()?
-            .find(id, &self.variant(transcode))
-            .await?;
+        let shelf = self.shelf.as_ref()?;
+        let variant = self.variant(transcode);
+        let kept = shelf.find(id, &variant).await?;
         let facts = serde_json::from_slice::<Option<Facts>>(&kept.facts)
             .inspect_err(|error| {
                 log::warn!("playback: the kept facts of {id} do not read: {error}")
@@ -117,6 +116,12 @@ impl Subsonic {
             .await
             .inspect_err(|error| log::warn!("playback: the kept copy of {id} broke: {error:#}"))
             .ok()?;
+        if kept.length <= PAGE && !holds_audio(&stream) {
+            log::warn!("playback: the kept copy of {id} is a page of the server's");
+            drop(stream);
+            shelf.reject(id, &variant);
+            return None;
+        }
         let prepared = Prepared::load(&mut stream, None).await.ok()?;
         log::debug!("playback: {id} started from the vault");
         // a small file can arrive whole before the server says anything of it, and a copy kept
@@ -315,6 +320,13 @@ impl Fetch for Subsonic {
     fn reopen_to_seek(&self) -> bool {
         true
     }
+}
+
+fn holds_audio(stream: &Stream) -> bool {
+    stream
+        .with(|_, spool| spool.bytes(0..1))
+        .and_then(Result::ok)
+        .is_some_and(|head| !matches!(head[..], [b'<' | b'{']))
 }
 
 /// Whether a response `sent` bytes long is a conversion of the file the server holds, which is

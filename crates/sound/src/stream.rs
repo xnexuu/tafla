@@ -46,10 +46,11 @@ pub const PREROLL: usize = 256 * 1024;
 /// output for the rest of the session.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// The most one track may spool unless its body allows more. A long album side is tens of
-/// megabytes, so this is only a ceiling on what a wrong `Content-Length` or an endless body can
-/// cost. It also bounds the room a spool in memory reserves up front.
+/// The most one track may spool unless its body allows more or its server announced a longer
+/// one. A long album side is tens of megabytes, so this is only a ceiling on what an endless body
+/// can cost. It also bounds the room a spool in memory reserves up front.
 const CEILING: usize = 256 * 1024 * 1024;
+const ANNOUNCED_CEILING: u64 = 4 * 1024 * 1024 * 1024;
 
 /// What a provider does to the body of one track: as it arrives, and before it is served.
 ///
@@ -114,7 +115,8 @@ pub trait Body: Send + 'static {
         false
     }
 
-    /// The most this track may spool. A body whose tracks run longer than any ordinary file
+    /// The most this track may spool when its server announced no longer length, and the most of
+    /// it that may be held in memory. A body whose tracks run longer than any ordinary file
     /// answers more, and its track may then reach the heap at that size if the disk fails it.
     fn ceiling(&self) -> usize {
         CEILING
@@ -172,6 +174,7 @@ pub struct Spool {
     /// For a stream that never ends, the size of the ring the store is: byte `at` lives at
     /// `at % ring`, and only the last `ring` bytes are kept.
     ring: Option<usize>,
+    heap: usize,
     store: Store,
 }
 
@@ -237,6 +240,7 @@ impl Spool {
                 len: 0,
                 announced: announced(total, ceiling),
                 ring,
+                heap: ceiling,
                 store,
             },
             Err(error) => {
@@ -260,6 +264,7 @@ impl Spool {
             len: 0,
             announced: announced(total, ceiling),
             ring,
+            heap: ceiling,
             store: Store::Memory(Vec::with_capacity(room.min(CEILING))),
         }
     }
@@ -267,6 +272,15 @@ impl Spool {
     /// The body length the server announced, if it did.
     pub fn announced(&self) -> Option<usize> {
         self.announced
+    }
+
+    fn room(&self, total: Option<u64>) -> usize {
+        match self.store {
+            Store::File(_) | Store::Sealed(_) => total
+                .and_then(|total| usize::try_from(total.min(ANNOUNCED_CEILING)).ok())
+                .map_or(self.heap, |total| total.max(self.heap)),
+            Store::Memory(_) | Store::Broken => self.heap,
+        }
     }
 
     /// How many bytes have arrived.
@@ -336,7 +350,8 @@ impl Spool {
     /// Writes `bytes` at `at`, moving a file-backed spool into memory on a write error. Only the
     /// untouched spans are read back from disk, since the attempted range is replaced by `bytes`.
     /// If reading the untouched spans also fails, the spool breaks terminally so later reads
-    /// cannot observe partially overwritten bytes.
+    /// cannot observe partially overwritten bytes. A track too long for memory stays on disk and
+    /// takes no more.
     fn put_or_hold(&mut self, at: usize, bytes: &[u8]) -> io::Result<()> {
         let Err(error) = self.put(at, bytes) else {
             return Ok(());
@@ -344,8 +359,14 @@ impl Spool {
         if matches!(self.store, Store::Memory(_) | Store::Broken) {
             return Err(error);
         }
-        log::warn!("playback: cannot spool to disk, buffering in memory: {error}");
         let kept = self.ring.map_or(self.len, |ring| self.len.min(ring));
+        if kept > self.heap {
+            if at < self.len {
+                self.store = Store::Broken;
+            }
+            return Err(error);
+        }
+        log::warn!("playback: cannot spool to disk, buffering in memory: {error}");
         let mut held = vec![0; kept];
         for span in uncovered(kept, self.runs(at, bytes.len())) {
             if let Err(read_error) = self.store.read(span.start, &mut held[span.start..span.end]) {
@@ -711,8 +732,10 @@ async fn pump<S: Source, B: Body>(
             let Ok(mut state) = shared.state.lock() else {
                 return;
             };
-            let Buffered { spool, body, .. } = &mut *state;
-            let ceiling = body.ceiling();
+            let Buffered {
+                spool, body, total, ..
+            } = &mut *state;
+            let ceiling = spool.room(*total);
             if body.window().is_none()
                 && spool
                     .len()
@@ -1097,6 +1120,7 @@ mod tests {
             len: 0,
             announced: None,
             ring,
+            heap: CEILING,
             store: Store::Sealed(Box::new(Sealed::new(file).unwrap())),
         }
     }
@@ -1296,6 +1320,45 @@ mod tests {
         async fn chunk(&mut self) -> Result<Option<Bytes>> {
             Ok(self.0.recv().await)
         }
+    }
+
+    struct Tight;
+
+    impl Body for Tight {
+        fn ceiling(&self) -> usize {
+            4
+        }
+    }
+
+    async fn spooled(total: Option<u64>) -> (usize, bool) {
+        let (respond, chunks) = tokio::sync::mpsc::unbounded_channel();
+        for _ in 0..4 {
+            respond.send(Bytes::from_static(b"1234")).unwrap();
+        }
+        drop(respond);
+        let stream = Stream::pulling(Chunks(chunks), total, Tight);
+        stream.finished().await;
+        (stream.arrived(), stream.failed().is_some())
+    }
+
+    #[tokio::test]
+    async fn a_track_as_long_as_announced_goes_past_its_ceiling() {
+        assert_eq!(spooled(Some(16)).await, (16, false));
+        assert_eq!(spooled(Some(8)).await, (8, true));
+        assert_eq!(spooled(None).await, (4, true));
+    }
+
+    #[test]
+    fn a_track_too_long_for_memory_stays_on_the_disk_that_fails() {
+        let named = tempfile::NamedTempFile::new().unwrap();
+        let mut spool = sealed(named.reopen().unwrap(), None);
+        spool.heap = 3;
+        spool.append(&[1, 2, 3, 4]).unwrap();
+        if let Store::Sealed(sealed) = &mut spool.store {
+            sealed.file = File::open(named.path()).unwrap();
+        }
+        assert!(spool.append(&[5, 6]).is_err());
+        assert_eq!(spool.bytes(0..4).unwrap(), [1, 2, 3, 4]);
     }
 
     /// A read's job runs without the spool's lock, so the download keeps landing while it does,

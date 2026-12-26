@@ -47,7 +47,7 @@ pub(crate) use sidebar_right::SidebarRight;
 pub(crate) use swipe_cue::SwipeCue;
 pub(crate) use theme_invite::ThemeInvite;
 pub(crate) use timeline::{Released, Timeline};
-pub(crate) use title_bar::{Busy, TitleBar, TitleBarEvent, TitleBarOptions};
+pub(crate) use title_bar::{Busy, TitleBar, TitleBarEvent, TitleBarOptions, startup_page};
 #[cfg(target_os = "macos")]
 pub use title_bar::{traffic_lights, traffic_lights_bar};
 pub(crate) use toasts::Footing;

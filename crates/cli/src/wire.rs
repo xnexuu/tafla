@@ -249,7 +249,8 @@ pub struct Hit {
     pub by: String,
     /// In whole seconds, for a song.
     pub duration: Option<u64>,
-    /// What `sonora add` and `sonora play-next` take.
+    /// What `sonora add` and `sonora play-next` take. Empty where the provider has no public
+    /// link, as a server of the listener's own.
     pub link: String,
 }
 
