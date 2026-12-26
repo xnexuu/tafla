@@ -192,6 +192,7 @@ impl Warm {
 struct Preloaded {
     id: TrackId,
     segue: bool,
+    failed: bool,
 }
 
 /// The position shown between the engine's reports. It runs on wall time from `reset` and is
@@ -1619,6 +1620,7 @@ impl Playback {
         self.preloaded = Some(Preloaded {
             id: id.clone(),
             segue,
+            failed: false,
         });
         let blends = self.blends_into(track);
         let Some(engine) = self.engine_for(id) else {
@@ -2942,7 +2944,7 @@ impl Playback {
             false => self
                 .preloaded
                 .as_ref()
-                .is_some_and(|held| first.id.as_ref() == Some(&held.id)),
+                .is_some_and(|held| !held.failed && first.id.as_ref() == Some(&held.id)),
         };
         (!open).then_some(reason)
     }
@@ -4380,8 +4382,7 @@ impl Playback {
         };
         let lost = self.gone_to(&service, cx);
         let unplugged = match cause {
-            Unplayable::Unreachable => true,
-            Unplayable::TimedOut => lost || self.network_wait.waited(),
+            Unplayable::Unreachable | Unplayable::TimedOut => true,
             Unplayable::Failed => lost,
             Unplayable::Unverified => false,
         };
@@ -4389,9 +4390,14 @@ impl Playback {
         if !unplugged || !streams || self.switched_off(cx) {
             return false;
         }
+        let misses = match cause {
+            _ if lost => 0,
+            Unplayable::TimedOut => 2,
+            _ => 1,
+        };
         let verdict = self
             .network_wait
-            .failed(lost, cx.background_executor().now());
+            .failed(misses, cx.background_executor().now());
         if verdict == Verdict::Blame {
             return false;
         }
@@ -4447,7 +4453,7 @@ impl Playback {
             );
         if restoring && !self.lost(cx) {
             let now = cx.background_executor().now();
-            return match self.network_wait.failed(true, now) {
+            return match self.network_wait.failed(0, now) {
                 Verdict::Wait { .. } => self.await_network(at, cx),
                 Verdict::Pause | Verdict::Blame => self.hold(at, cx),
             };
@@ -5518,6 +5524,14 @@ impl Playback {
             self.learn_signal(id, track, cx);
             return;
         }
+        if let BackendEvent::Unfetched { id } = event {
+            if let Some(held) = self.preloaded.as_mut()
+                && id.as_ref() == Some(&held.id)
+            {
+                held.failed = true;
+            }
+            return;
+        }
         // another app asked the engine for something, which Devices carries out as it does a
         // command over Connect. It reads playback while it runs, so it waits for this update.
         if let BackendEvent::Commanded(command) = event {
@@ -5578,6 +5592,7 @@ impl Playback {
             // rebuilt or kept before the filters above
             BackendEvent::OutputChanged { .. }
             | BackendEvent::Signal { .. }
+            | BackendEvent::Unfetched { .. }
             | BackendEvent::Commanded(_) => {}
             BackendEvent::Unavailable { .. }
             | BackendEvent::Throttled { .. }
@@ -6792,6 +6807,13 @@ pub(crate) mod tests {
             });
         }
 
+        fn times_out(&mut self) {
+            self.hear(|id| BackendEvent::Unavailable {
+                id,
+                cause: Unplayable::TimedOut,
+            });
+        }
+
         fn current(&mut self) -> Option<TrackId> {
             let queue = self.queue();
             self.cx
@@ -7243,6 +7265,20 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    fn a_song_that_times_out_waits_once_for_the_network(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.calls();
+        deck.times_out();
+        assert_eq!(deck.current(), Some(TrackId::from("a")));
+        assert_eq!(deck.state(), (PlaybackState::Loading, 0));
+        deck.comes_back(&network);
+        assert_eq!(deck.calls(), ["load a 0"]);
+        deck.times_out();
+        assert_eq!(deck.current(), Some(TrackId::from("b")));
+    }
+
+    #[gpui::test]
     fn a_station_waits_only_for_a_network_known_to_be_gone(cx: &mut TestAppContext) {
         for (gone, state) in [(true, PlaybackState::Loading), (false, PlaybackState::Idle)] {
             let mut deck = Deck::new(false, &["a"], cx);
@@ -7289,6 +7325,23 @@ pub(crate) mod tests {
         assert!(deck.calls().is_empty());
         assert_eq!(deck.current(), Some(TrackId::from("a")));
         assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn a_skip_while_offline_waits_for_a_song_fetched_ahead_only(cx: &mut TestAppContext) {
+        for (fetched, playing) in [(true, "b"), (false, "a")] {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            let network = deck.network();
+            deck.plays(0);
+            deck.hear(|id| BackendEvent::Downloaded { id });
+            if !fetched {
+                let id = Some(TrackId::from("b"));
+                deck.hear(|_| BackendEvent::Unfetched { id });
+            }
+            deck.goes_offline(&network);
+            deck.act(|playback, cx| playback.next(cx));
+            assert_eq!(deck.current(), Some(TrackId::from(playing)));
+        }
     }
 
     #[gpui::test]

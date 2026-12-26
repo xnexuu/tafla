@@ -930,6 +930,9 @@ pub enum PlaybackEvent {
     Downloaded {
         id: Option<TrackId>,
     },
+    Unfetched {
+        id: Option<TrackId>,
+    },
     /// What the live stream `id` says it plays now, such as `Artist - Title`, or `None` once it
     /// stops naming anything. Only a radio station sends this.
     Titled {
@@ -997,6 +1000,7 @@ impl PlaybackEvent {
             | Self::Seeked { id, .. }
             | Self::Length { id, .. }
             | Self::Downloaded { id }
+            | Self::Unfetched { id }
             | Self::Titled { id, .. }
             | Self::Ended { id, .. }
             | Self::SteppedBack { id }
@@ -1022,6 +1026,7 @@ impl PlaybackEvent {
                 duration,
             },
             Self::Downloaded { id } => Self::Downloaded { id: named(id) },
+            Self::Unfetched { id } => Self::Unfetched { id: named(id) },
             Self::Titled { id, title } => Self::Titled {
                 id: named(id),
                 title,
