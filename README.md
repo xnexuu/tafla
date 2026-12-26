@@ -131,6 +131,14 @@ chmod +x Tafla-x86_64.AppImage
 
 You need a system with glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12, and a Vulkan driver.
 
+If Tafla says that something is missing, install the package for your system and start Tafla again:
+
+| What it is for | Ubuntu, Debian | Fedora | Arch |
+|---|---|---|---|
+| Signing in through a browser window | `libwebkit2gtk-4.1-0` | `webkit2gtk4.1` | `webkit2gtk-4.1` |
+| Sound through PipeWire | `pipewire-alsa` | `pipewire-alsa` | `pipewire-alsa` |
+| Sound through PulseAudio | `libasound2-plugins` | `alsa-plugins-pulseaudio` | `pulseaudio-alsa` |
+
 ## If Spotify will not play
 
 For some accounts Spotify requires its own player, Soloist. Tafla tells you when that is the case, and you set it up once:

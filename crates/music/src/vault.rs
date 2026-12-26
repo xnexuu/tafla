@@ -5,9 +5,9 @@
 //! A kept track is never a file another program can play. Each one is sealed with
 //! ChaCha20-Poly1305 under a key derived from a master key, so the folder read without that key
 //! is noise. File names are keyed hashes, so the folder does not say which tracks are in it
-//! either. The master key lives in the OS keychain, or on a desktop with no keychain in a key
-//! file readable by the owner alone in the data folder the downloads share. There, copying the
-//! whole data folder carries the key along with the downloads.
+//! either. The master key lives in the OS keychain, or on macOS and a desktop with no keychain in
+//! a key file readable by the owner alone in the data folder the downloads share. There, copying
+//! the whole data folder carries the key along with the downloads.
 //!
 //! What goes in is what the provider sent, before its [`Body`](sound::stream::Body) touched it.
 //! A Deezer track stays striped with Blowfish inside the vault, so its decrypted audio still

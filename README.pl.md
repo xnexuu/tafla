@@ -131,6 +131,14 @@ chmod +x Tafla-x86_64.AppImage
 
 Potrzebujesz systemu z glibc 2.35 lub nowszym, na przykład Ubuntu 22.04 albo Debiana 12, i sterownika Vulkan.
 
+Jeśli Tafla powie, że czegoś brakuje, zainstaluj pakiet dla swojego systemu i uruchom ją ponownie:
+
+| Do czego służy | Ubuntu, Debian | Fedora | Arch |
+|---|---|---|---|
+| Logowanie w oknie przeglądarki | `libwebkit2gtk-4.1-0` | `webkit2gtk4.1` | `webkit2gtk-4.1` |
+| Dźwięk przez PipeWire | `pipewire-alsa` | `pipewire-alsa` | `pipewire-alsa` |
+| Dźwięk przez PulseAudio | `libasound2-plugins` | `alsa-plugins-pulseaudio` | `pulseaudio-alsa` |
+
 ## Gdy Spotify nie chce grać
 
 Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim powie, a ustawiasz go raz:

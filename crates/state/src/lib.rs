@@ -83,6 +83,8 @@ pub use ai_filter::AiFilter;
 pub use announcements::{Announcement, AnnouncementKind, Announcements};
 pub use artist::{ArtistDetail, ArtistDetailEvent};
 pub use audition::Audition;
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub use autostart::appimage;
 pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
 pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};

@@ -184,7 +184,7 @@ const SHORTCUTS: &[Shortcut] = &[
         scope: Scope::AwayFromText,
         bind: bind::<SongPrevious>,
         defaults: &["ctrl-left"],
-        mac: &[],
+        mac: &["cmd-left"],
     },
     Shortcut {
         id: "song-next",
@@ -193,7 +193,7 @@ const SHORTCUTS: &[Shortcut] = &[
         scope: Scope::AwayFromText,
         bind: bind::<SongNext>,
         defaults: &["ctrl-right"],
-        mac: &[],
+        mac: &["cmd-right"],
     },
     Shortcut {
         id: "volume-up",
@@ -679,6 +679,17 @@ mod tests {
             shortcut("seek-forward").map(Shortcut::defaults),
             Some(vec!["right"])
         );
+    }
+
+    #[test]
+    fn changing_songs_shows_a_key_macos_leaves_to_apps() {
+        let shown = |id| crate::shown(id, &BTreeMap::new());
+        let (previous, next) = match cfg!(target_os = "macos") {
+            true => ("cmd-left", "cmd-right"),
+            false => ("ctrl-left", "ctrl-right"),
+        };
+        assert_eq!(shown("song-previous").as_deref(), Some(previous));
+        assert_eq!(shown("song-next").as_deref(), Some(next));
     }
 
     #[test]

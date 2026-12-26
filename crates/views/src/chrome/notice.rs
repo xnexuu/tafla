@@ -43,7 +43,7 @@ const SWAP_REST: f32 = 0.002;
 /// How close the progress bar has to come to the amount done to stop moving.
 const FILL_REST: f32 = 0.001;
 /// Where the README says what to install alongside Sonora.
-const INSTALL: &str = "https://github.com/sonorahq/sonora#linux";
+const INSTALL: &str = "https://github.com/xnexuu/tafla#linux";
 const RELEASES: &str = "https://github.com/xnexuu/tafla/releases/latest";
 
 type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -264,11 +264,13 @@ impl AppNotice {
                     silence.update(cx, |requirements, cx| requirements.silence(requirement, cx));
                 }),
             )),
-            link: Some(link(
-                SharedString::from(format!("{id}-help")),
-                t!("requirement-help"),
-                INSTALL.to_owned(),
-            )),
+            link: (requirement != Requirement::AudioOutput).then(|| {
+                link(
+                    SharedString::from(format!("{id}-help")),
+                    t!("requirement-help"),
+                    INSTALL.to_owned(),
+                )
+            }),
             actions: Vec::new(),
             progress: None,
         }

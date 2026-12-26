@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use ksni::blocking::{Handle, TrayMethods as _};
@@ -13,6 +14,8 @@ const TITLE: &str = "Tafla";
 /// Flatpak writes this file into every sandbox it starts.
 const FLATPAK_INFO: &str = "/.flatpak-info";
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+const HOST_WAIT: Duration = Duration::from_secs(8);
+const HOST_RETRY: Duration = Duration::from_millis(400);
 
 /// Whether a tray is hosted, being asked on a thread of its own from the moment the icon is made,
 /// so the bus handshake runs while the rest of the tray is set up rather than after it.
@@ -53,11 +56,11 @@ impl Icon {
 
     /// Puts the icon in the tray, or takes it out. A host draws every item that is registered, so
     /// leaving the bus is the only way out.
-    pub fn place(&mut self, placed: bool) -> Result<()> {
+    pub fn place(&mut self, placed: bool, starting: bool) -> Result<()> {
         match (self.handle.take(), placed) {
             // the request is sent, not awaited: the item leaves the bus either way
             (Some(handle), false) => drop(handle.shutdown()),
-            (None, true) => self.handle = Some(spawn(self.item.clone())?),
+            (None, true) => self.handle = Some(spawn(self.item.clone(), starting)?),
             (handle, _) => self.handle = handle,
         }
         Ok(())
@@ -74,11 +77,12 @@ impl Icon {
     }
 }
 
-fn spawn(item: Item) -> Result<Handle<Item>> {
+fn spawn(item: Item, starting: bool) -> Result<Handle<Item>> {
     // A sandbox cannot own `org.kde.StatusNotifierItem-<pid>-<n>`, and a manifest cannot
     // grant it: flatpak's own-name wildcard only matches a `.*` suffix. The watcher
     // accepts the unique bus name instead.
     item.disable_dbus_name(sandboxed())
+        .assume_sni_available(starting)
         .spawn()
         .context("cannot reach the status notifier host")
 }
@@ -186,6 +190,23 @@ impl ksni::Tray for Item {
     }
 }
 
+pub fn wait_for_host() {
+    if !keep_asking(HOST_WAIT, HOST_RETRY, watched) {
+        log::info!("tray: no tray came up in time to start hidden");
+    }
+}
+
+fn keep_asking(wait: Duration, pause: Duration, mut ask: impl FnMut() -> Result<bool>) -> bool {
+    let started = Instant::now();
+    loop {
+        match ask() {
+            Ok(true) => return true,
+            Ok(false) if started.elapsed() < wait => std::thread::sleep(pause),
+            _ => return false,
+        }
+    }
+}
+
 /// Asks the session bus whether a tray is hosted, counting a bus that cannot be asked as none.
 fn ask_hosted() -> bool {
     match watched() {
@@ -241,8 +262,7 @@ fn sandboxed() -> bool {
 /// have it. A Flatpak, AppImage or Snap install puts no `sonora` icon where the host looks, and hosts
 /// such as Quickshell draw a placeholder for a name they cannot find rather than the pixmap.
 fn icon_name(sandboxed: bool) -> String {
-    let packaged =
-        sandboxed || std::env::var_os("APPIMAGE").is_some() || std::env::var_os("SNAP").is_some();
+    let packaged = sandboxed || state::appimage().is_some() || std::env::var_os("SNAP").is_some();
     match packaged {
         true => String::new(),
         false => state::APP_ID.to_owned(),
@@ -264,5 +284,29 @@ fn cover(art: Option<&Art>) -> Option<Vec<u8>> {
             log::warn!("tray: cannot encode the cover: {error:#}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tray_that_comes_up_late_is_waited_for() {
+        let mut asked = 0;
+        let hosted = keep_asking(Duration::from_secs(60), Duration::ZERO, || {
+            asked += 1;
+            Ok(asked == 3)
+        });
+        assert!(hosted);
+        assert_eq!(asked, 3);
+    }
+
+    #[test]
+    fn a_desktop_without_a_tray_is_not_waited_for_forever() {
+        assert!(!keep_asking(Duration::ZERO, Duration::ZERO, || Ok(false)));
+        assert!(!keep_asking(Duration::MAX, Duration::ZERO, || {
+            anyhow::bail!("no bus")
+        }));
     }
 }

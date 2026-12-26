@@ -22,6 +22,8 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use native::Icon;
 #[cfg(target_os = "linux")]
 use sni::Icon;
+#[cfg(target_os = "linux")]
+pub use sni::wait_for_host;
 
 const CAPTION_LIMIT: usize = 26;
 
@@ -125,6 +127,10 @@ pub fn install(
     Icon::hosted()
 }
 
+pub fn hosted(cx: &App) -> bool {
+    cx.has_global::<Installed>() && Icon::hosted()
+}
+
 pub struct Tray {
     icon: Icon,
     shown: Shown,
@@ -217,7 +223,8 @@ impl Tray {
         // only `place` here: settings notifies on every window move, and rebuilding `Shown`
         // allocates the caption and clones the cover each time
         let settings = Sonora::global(cx).settings.clone();
-        cx.observe(&settings, |this, _, cx| this.place(cx)).detach();
+        cx.observe(&settings, |this, _, cx| this.place(false, cx))
+            .detach();
 
         let shown = shown(None, cx);
         icon.show(&shown);
@@ -231,19 +238,19 @@ impl Tray {
             artwork: None,
             _events,
         };
-        tray.place(cx);
+        tray.place(true, cx);
         tray.follow(cx);
         tray
     }
 
     /// Puts the icon in the tray, or takes it out, following `tray_icon` alone. An icon that cannot
-    /// be placed turns `tray_icon` off and says so.
-    fn place(&mut self, cx: &mut Context<Self>) {
+    /// be placed turns `tray_icon` off and says so. A Linux tray missing at start is waited for.
+    fn place(&mut self, starting: bool, cx: &mut Context<Self>) {
         let placed = Sonora::global(cx).settings.read(cx).tray_icon();
         if placed == self.placed {
             return;
         }
-        if let Err(error) = self.icon.place(placed) {
+        if let Err(error) = self.icon.place(placed, starting) {
             log::warn!("tray: cannot place the tray icon: {error:#}");
             if placed {
                 Toasts::show(Outcome::Failed, "toast-tray-unavailable", cx);
