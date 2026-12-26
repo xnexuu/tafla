@@ -14,11 +14,15 @@ use music::{
     Features, InputSource, ItemId, MusicProvider, PlaybackConfig, PlaybackEvents, PlaybackFactory,
     Player, Playlist, PromptSink, ProviderSession, Shape, SignIn, Track, TrackId, UserProfile,
 };
-use state::{Addition, AppSettings, Detail, Io, Library, Session, SessionState, Shelf};
+use state::{
+    Addition, AppSettings, Detail, Hit, Io, Library, RadioStations, Search, Session, SessionState,
+    Shelf,
+};
 use storage::{Cache, Database};
 
 const MAIN: &str = "spotify";
 const SIDE: &str = "soundcloud";
+const TUBE: &str = "youtube";
 const FILE: &str = "file";
 
 static ONE_SCAN: Mutex<()> = Mutex::new(());
@@ -602,4 +606,62 @@ fn ten_thousand_songs_are_kept_and_opened_without_asking_a_service(cx: &mut Test
     });
     assert_eq!(run.rows().len(), 10_000);
     asked_nothing_foreign(&services);
+}
+
+#[gpui::test]
+fn songs_of_every_service_found_in_the_search_are_kept_in_one_playlist(cx: &mut TestAppContext) {
+    let _alone = alone();
+    let root = tempfile::tempdir().unwrap();
+    let services = [MAIN, SIDE, TUBE].map(Service::new);
+    let run = Run::start(root.path(), &services, cx);
+    let search = cx.new(|cx| {
+        let database = Database::at(root.path().join("stations.sqlite"));
+        let stations =
+            cx.new(|cx| RadioStations::new(run.session.clone(), database, Io::global(cx), cx));
+        Search::new(
+            run.session.clone(),
+            run.library.clone(),
+            stations,
+            Io::global(cx),
+            cx,
+        )
+        .with_column_previews()
+    });
+    let mut songs = Vec::new();
+    for service in &services {
+        let wanted = format!("{} 7", service.slug);
+        search.update(cx, |search, cx| search.ask(&wanted, cx));
+        let found = |cx: &mut TestAppContext| {
+            search.read_with(cx, |search, _| {
+                let mut hits = search.hits().iter();
+                hits.find_map(|hit| match hit {
+                    Hit::Song(track) if track.name == wanted => Some(Track::clone(track)),
+                    _ => None,
+                })
+            })
+        };
+        run.until(&wanted, cx, |_, cx| found(cx).is_some());
+        songs.extend(found(cx));
+    }
+    let kept = ["side:spotify:7", "side:soundcloud:7", "side:youtube:7"];
+    run.makes(songs, cx);
+    run.opens(cx);
+    let all = [
+        ("7", true),
+        ("side:soundcloud:7", true),
+        ("side:youtube:7", true),
+    ];
+    run.shows("made", &all, cx);
+    assert_eq!(run.rows(), kept);
+
+    run.session
+        .update(cx, |session, cx| session.switch(TUBE, cx));
+    run.led_by(TUBE, cx);
+    let led_by_tube = [
+        ("side:spotify:7", false),
+        ("side:soundcloud:7", true),
+        ("7", true),
+    ];
+    run.shows("led by another service", &led_by_tube, cx);
+    assert_eq!(run.rows(), kept);
 }
