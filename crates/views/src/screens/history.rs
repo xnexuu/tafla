@@ -147,8 +147,13 @@ impl HistoryView {
     }
 
     fn confirmation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let detail = format!(
+            "{} {}",
+            t!("history-clear-confirm"),
+            t!("history-clear-statistics")
+        );
         Modal::new("clear-history", t!("history-clear-title"))
-            .detail(t!("history-clear-confirm"))
+            .detail(detail)
             .action(
                 Button::new("cancel-clear-history")
                     .ghost()

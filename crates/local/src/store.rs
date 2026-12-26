@@ -6,6 +6,21 @@ use music::{ItemId, LOCAL_PLAYLIST_PREFIX, ScanReport, Track, TrackId};
 use rusqlite::{Connection, OptionalExtension as _, params};
 use storage::Database;
 
+const FOLLOW_MOVES: &str = "
+    UPDATE OR IGNORE playlist_tracks
+    SET track_id = (SELECT new_id FROM moved_tracks WHERE old_id = track_id)
+    WHERE track_id IN (SELECT old_id FROM moved_tracks);
+    DELETE FROM playlist_tracks WHERE track_id IN (SELECT old_id FROM moved_tracks);
+    INSERT OR IGNORE INTO favorites (track_id, added_at)
+    SELECT new_id, added_at FROM favorites JOIN moved_tracks ON old_id = track_id;
+    DELETE FROM favorites WHERE track_id IN (SELECT old_id FROM moved_tracks);
+    UPDATE OR REPLACE plays
+    SET track_id = (SELECT new_id FROM moved_tracks WHERE old_id = track_id)
+    WHERE provider = 'local' AND track_id IN (SELECT old_id FROM moved_tracks);
+    UPDATE OR REPLACE listens
+    SET track_id = (SELECT new_id FROM moved_tracks WHERE old_id = track_id)
+    WHERE provider = 'local' AND track_id IN (SELECT old_id FROM moved_tracks);";
+
 pub struct Stored {
     pub id: String,
     pub name: String,
@@ -70,21 +85,22 @@ impl Store {
         let transaction = connection
             .transaction()
             .context("cannot repair moved music references")?;
-        for (from, to) in &report.moved {
-            if ids.contains(&TrackId::from(from.as_str()))
-                || !ids.contains(&TrackId::from(to.as_str()))
-            {
-                continue;
+        transaction.execute_batch(
+            "CREATE TEMP TABLE moved_tracks (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL)",
+        )?;
+        {
+            let mut pair =
+                transaction.prepare("INSERT OR IGNORE INTO moved_tracks VALUES (?, ?)")?;
+            for (from, to) in &report.moved {
+                if ids.contains(&TrackId::from(from.as_str()))
+                    || !ids.contains(&TrackId::from(to.as_str()))
+                {
+                    continue;
+                }
+                pair.execute(params![from, to])?;
             }
-            transaction.execute(
-                "UPDATE OR IGNORE playlist_tracks SET track_id = ?2 WHERE track_id = ?1",
-                params![from, to],
-            )?;
-            transaction.execute("DELETE FROM playlist_tracks WHERE track_id = ?1", [from])?;
-            transaction.execute("INSERT OR IGNORE INTO favorites (track_id, added_at) SELECT ?2, added_at FROM favorites WHERE track_id = ?1", params![from, to])?;
-            transaction.execute("DELETE FROM favorites WHERE track_id = ?1", [from])?;
-            transaction.execute("UPDATE OR REPLACE plays SET track_id = ?2 WHERE provider = 'local' AND track_id = ?1", params![from, to])?;
         }
+        transaction.execute_batch(FOLLOW_MOVES)?;
         for (from, to) in &report.moved_albums {
             if albums.contains(from.as_str()) || !albums.contains(to.as_str()) {
                 continue;
@@ -459,4 +475,71 @@ fn stamp() -> i64 {
         .unwrap_or_default()
         .as_millis()
         .min(i64::MAX as u128) as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_kept_for_a_moved_song_follows_it_however_long_ago_it_moved() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::new(Database::at(root.path().join("state.sqlite")));
+        let connection = store.open().unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO playlist_tracks VALUES
+                     ('mix', 'local:old', 0), ('mix', 'local:new', 1), ('rest', 'local:older', 0);
+                 INSERT INTO favorites VALUES ('local:old', 7), ('local:gone', 8);
+                 INSERT INTO plays VALUES
+                     ('me', 'local', 'local:new', 1, '', 1, '', '[]', '', NULL, NULL, 1, 0),
+                     ('me', 'local', 'local:old', 2, '', 1, '', '[]', '', NULL, NULL, 1, 0);
+                 INSERT INTO listens VALUES
+                     ('me', 'local', 'local:older', 1, 2, 1, 0, '', '', '[]', '', NULL, NULL, 1, 0),
+                     ('me', 'local', 'local:old', 2, 3, 1, 0, '', '', '[]', '', NULL, NULL, 1, 0),
+                     ('me', 'local', 'local:new', 3, 4, 1, 0, '', '', '[]', '', NULL, NULL, 1, 0),
+                     ('me', 'local', 'local:gone', 4, 5, 1, 0, '', '', '[]', '', NULL, NULL, 1, 0),
+                     ('me', 'other', 'local:old', 5, 6, 1, 0, '', '', '[]', '', NULL, NULL, 1, 0);",
+            )
+            .unwrap();
+        let moved = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+        let report = ScanReport {
+            moved: vec![
+                moved("local:old", "local:new"),
+                moved("local:older", "local:new"),
+                moved("local:gone", "local:lost"),
+            ],
+            ..Default::default()
+        };
+        let tracks = [Track {
+            id: Some(TrackId::from("local:new")),
+            ..Default::default()
+        }];
+
+        store.reconcile(&report, &tracks).unwrap();
+        store.reconcile(&report, &tracks).unwrap();
+
+        let held = |table: &str| {
+            connection
+                .prepare(&format!("SELECT track_id FROM {table} ORDER BY track_id"))
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+        assert_eq!(held("playlist_tracks"), ["local:new", "local:new"]);
+        assert_eq!(held("favorites"), ["local:gone", "local:new"]);
+        assert_eq!(held("plays"), ["local:new", "local:new"]);
+        assert_eq!(
+            held("listens"),
+            [
+                "local:gone",
+                "local:new",
+                "local:new",
+                "local:new",
+                "local:old"
+            ]
+        );
+    }
 }

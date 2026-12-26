@@ -108,14 +108,20 @@ fn main() -> ExitCode {
         }
         Err(refusal) => return refusal.exit(),
     };
-    logging::init();
 
     let (sender, mut links) = tokio::sync::mpsc::unbounded_channel::<Vec<String>>();
     let (asked, mut commands) = tokio::sync::mpsc::unbounded_channel::<single::Asked>();
     let _socket = match single::claim(&args, sender.clone(), asked) {
-        single::Instance::First(socket) => socket,
+        single::Instance::First(socket) => {
+            logging::init();
+            socket
+        }
         single::Instance::Running => return ExitCode::SUCCESS,
-        single::Instance::Failed => exit(1),
+        single::Instance::Failed(error) => {
+            logging::init();
+            log::error!("single: {error}");
+            exit(1)
+        }
     };
     // Only the instance that owns the socket may replace Sonora, never a hand-off to one that runs.
     let quiet = (state::quiet_relaunch() || at_login) && args.is_empty();

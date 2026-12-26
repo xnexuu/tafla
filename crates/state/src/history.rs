@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, EventEmitter, Task};
@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params, 
 use storage::Database;
 
 use crate::playback::PlaybackEvent;
+use crate::statistics::accounts::Accounts;
 use crate::statistics::log as listens;
 use crate::{
     Io, Outcome, Playback, Session, SessionEvent, SessionState, Toast, Toasts, Whence, join,
@@ -25,6 +26,7 @@ const PLAYED_AT: usize = 3;
 /// How far apart two plays of one track may lie and still be one play, in milliseconds. A
 /// provider times a play made here by when it heard of it, a moment after the log did.
 const SAME_PLAY_MS: i64 = 5 * 60 * 1_000;
+const FRESH: Duration = Duration::from_secs(5 * 60);
 
 /// One `plays` row as stored, column by column, so a removed play goes back exactly as it was.
 type Row = Vec<Value>;
@@ -302,7 +304,7 @@ impl Store {
                     album: row.get(6)?,
                     album_id: row.get::<_, Option<String>>(7)?.map(|id| ItemId::read(&id)),
                     cover: row.get(8)?,
-                    duration: std::time::Duration::from_millis(duration.max(0) as u64),
+                    duration: Duration::from_millis(duration.max(0) as u64),
                     added_at: Some(played_at / 1_000),
                     explicit: row.get(10)?,
                     ..Default::default()
@@ -363,11 +365,13 @@ pub struct History {
     playback: Entity<Playback>,
     store: Store,
     io: Io,
+    accounts: Accounts,
     state: HistoryState,
     tracks: Vec<Track>,
     pending: Vec<Track>,
     active: Option<(String, TrackId)>,
     task: Option<Task<()>>,
+    read_at: Option<Instant>,
     /// How far the provider's own history has been read.
     paging: Option<Paging>,
     /// Reads the next page of the provider's own history.
@@ -395,12 +399,21 @@ impl History {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::SignedIn | SessionEvent::Reconnected => this.refresh(cx),
-            SessionEvent::SignedOut => this.reset(cx),
+            SessionEvent::SignedIn => {
+                this.task = None;
+                this.refresh(cx);
+            }
+            SessionEvent::Reconnected => this.refresh(cx),
+            SessionEvent::SignedOut => {
+                this.accounts.forget();
+                this.reset(cx);
+            }
             SessionEvent::LocalChanged => this.refresh(cx),
             SessionEvent::WentOffline => {}
         })
         .detach();
+        cx.observe(&session, |this, _, cx| this.open_offline(cx))
+            .detach();
         cx.subscribe(&playback, |this, _, event, cx| match event {
             PlaybackEvent::StartedPlayback => this.record(cx),
             PlaybackEvent::EndedPlayback => this.active = None,
@@ -413,11 +426,13 @@ impl History {
             playback,
             store: Store::new(database),
             io,
+            accounts: Accounts::default(),
             state: HistoryState::Ready,
             tracks: Vec::new(),
             pending: Vec::new(),
             active: None,
             task: None,
+            read_at: None,
             paging: None,
             reading: None,
             edits: Vec::new(),
@@ -428,6 +443,18 @@ impl History {
         };
         history.refresh(cx);
         history
+    }
+
+    pub(crate) fn recall(&mut self, found: &[String], cx: &mut Context<Self>) {
+        self.accounts.recall(found);
+        self.open_offline(cx);
+    }
+
+    fn open_offline(&mut self, cx: &mut Context<Self>) {
+        let offline = matches!(self.session.read(cx).state(), SessionState::Offline(_));
+        if offline && self.read_at.is_none() && self.scope(cx).is_some() {
+            self.refresh(cx);
+        }
     }
 
     pub fn state(&self) -> &HistoryState {
@@ -743,6 +770,7 @@ impl History {
     /// history picks up plays from other devices in the background. A provider that dates its
     /// plays has them kept in the log, so they stay after the provider forgets them.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.accounts.follow(self.session.read(cx));
         if self.task.is_some() {
             return;
         }
@@ -781,6 +809,7 @@ impl History {
             this.update(cx, |this, cx| {
                 this.task = None;
                 let recent = this.page_in(&scope, recent);
+                this.read_at = (loaded.is_ok() && recent.is_ok()).then(Instant::now);
                 match loaded {
                     Ok(tracks) => {
                         let mut plays = std::mem::take(&mut this.pending);
@@ -801,6 +830,13 @@ impl History {
             })
             .ok();
         }));
+    }
+
+    pub fn refresh_if_old(&mut self, cx: &mut Context<Self>) {
+        let fresh = self.read_at.is_some_and(|at| at.elapsed() < FRESH);
+        if !fresh && self.session.read(cx).client().is_some() {
+            self.refresh(cx);
+        }
     }
 
     /// Adds the track now playing to the history and tells its provider. A radio station is no
@@ -881,7 +917,7 @@ impl History {
     }
 
     fn scope(&self, cx: &Context<Self>) -> Option<String> {
-        account_scope(self.session.read(cx))
+        self.accounts.scope(self.session.read(cx))
     }
 
     /// Takes in the provider's newest page of plays and returns every play of its history the
@@ -913,6 +949,7 @@ impl History {
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.task = None;
+        self.read_at = None;
         self.reading = None;
         self.paging = None;
         self.active = None;
@@ -1081,4 +1118,127 @@ fn dedupe(plays: &mut Vec<Track>) {
     };
     let mut first = first.into_iter();
     plays.retain(|_| first.next().unwrap_or(true));
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+    use logic::transfer::shop::Shop;
+    use music::{Features, UserProfile};
+
+    use super::*;
+    use crate::PlaybackState;
+    use crate::playback::tests::{Deck, Spotify};
+
+    const PATIENCE: Duration = Duration::from_secs(60);
+
+    struct Home<'a> {
+        deck: Deck<'a>,
+        session: Entity<Session>,
+        history: Entity<History>,
+        database: Database,
+        _root: tempfile::TempDir,
+    }
+
+    impl<'a> Home<'a> {
+        fn new(cx: &'a mut TestAppContext) -> Self {
+            cx.executor().allow_parking();
+            let mut deck = Deck::new(false, &["a"], cx);
+            let (session, _) = deck.owners();
+            session.update(deck.cx, |session, _| {
+                session.use_provider(Arc::new(Spotify));
+                session.serve("spotify", Shop::new(Vec::new()), Features::default());
+                let profile = UserProfile {
+                    id: "me".to_owned(),
+                    ..UserProfile::default()
+                };
+                session.sign_in_as(Some(profile), Features::default());
+            });
+            let root = tempfile::tempdir().unwrap();
+            let database = Database::at(root.path().join("state.sqlite"));
+            let history = Self::open(&mut deck, &session, &database);
+            let mut home = Self {
+                deck,
+                session,
+                history,
+                database,
+                _root: root,
+            };
+            home.settles();
+            home
+        }
+
+        fn open(
+            deck: &mut Deck,
+            session: &Entity<Session>,
+            database: &Database,
+        ) -> Entity<History> {
+            let io = deck.cx.update(|cx| Io::global(cx));
+            let playback = deck.playback.clone();
+            deck.cx
+                .new(|cx| History::new(session.clone(), playback, database.clone(), io, cx))
+        }
+
+        fn settles(&mut self) {
+            let start = Instant::now();
+            while self
+                .history
+                .read_with(self.deck.cx, |history, _| history.task.is_some())
+            {
+                assert!(start.elapsed() < PATIENCE, "the history is still loading");
+                self.deck.cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        fn plays(&mut self, id: &TrackId) -> usize {
+            self.history.read_with(self.deck.cx, |history, _| {
+                history.plays_of(id).map_or(0, |(count, _)| count)
+            })
+        }
+
+        fn comes_back(&mut self) -> bool {
+            self.history.update(self.deck.cx, |history, cx| {
+                history.refresh_if_old(cx);
+                history.task.is_some()
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn a_song_played_offline_is_kept_and_shown_in_the_next_offline_run(cx: &mut TestAppContext) {
+        let mut home = Home::new(cx);
+        home.session
+            .update(home.deck.cx, |session, cx| session.go_offline(cx));
+        home.deck.cx.run_until_parked();
+
+        let id = TrackId::from("a");
+        home.deck.shows(id.clone(), PlaybackState::Playing);
+        home.history
+            .update(home.deck.cx, |history, cx| history.record(cx));
+        assert_eq!(home.plays(&id), 1);
+
+        let start = Instant::now();
+        loop {
+            home.history = Home::open(&mut home.deck, &home.session, &home.database);
+            home.history.update(home.deck.cx, |history, cx| {
+                history.recall(&["spotify:me".to_owned()], cx)
+            });
+            home.settles();
+            if home.plays(&id) == 1 {
+                break;
+            }
+            assert!(start.elapsed() < PATIENCE, "the play was never kept");
+        }
+    }
+
+    #[gpui::test]
+    fn coming_back_to_the_window_reads_only_an_old_history_again(cx: &mut TestAppContext) {
+        let mut home = Home::new(cx);
+        assert!(!home.comes_back());
+        home.history.update(home.deck.cx, |history, _| {
+            history.read_at = Instant::now().checked_sub(FRESH);
+        });
+        assert!(home.comes_back());
+    }
 }
