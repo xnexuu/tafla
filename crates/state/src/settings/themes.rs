@@ -505,7 +505,7 @@ fn clean(value: &serde_json::Value) -> Result<(ThemeVariant, Vec<u8>)> {
 /// becomes a loose file and a family a folder, under the id the offer asks for. It replaces an
 /// installed family only when that one has the same name and authors, and then deletes the
 /// variants the offer no longer has. Otherwise it takes the first numbered id that no bundled
-/// theme, reserved id or existing file or folder holds.
+/// theme, reserved id or existing file or folder holds, or whose file is this same theme already.
 pub(super) fn install(
     offer: &ThemeOffer,
     directory: &Path,
@@ -535,7 +535,8 @@ pub(super) fn install(
             .filter(|theme| theme.family == id)
             .cloned()
             .collect::<Vec<_>>();
-        if taken(&path) && !same(&id, earlier.clone(), &offer.family) {
+        let held = || fs::read(&path).is_ok_and(|bytes| bytes == offer.files[0]);
+        if taken(&path) && !same(&id, earlier.clone(), &offer.family) && !held() {
             continue;
         }
 
@@ -1039,7 +1040,7 @@ mod tests {
         let draft = ThemeDraft {
             id: None,
             name: "My theme".to_owned(),
-            overrides: ThemeOverrides::of(&Theme::dark()),
+            overrides: ThemeOverrides::of(&Theme::light()),
         };
         assert_eq!(save(&draft, root.path(), &[]).unwrap(), "my-theme");
         let own = fs::read(root.path().join("my-theme.json")).unwrap();
@@ -1049,6 +1050,8 @@ mod tests {
             payload("My theme", OWN_AUTHOR)
         ))
         .unwrap();
+        let themes = load(root.path(), &[]).themes;
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "my-theme-2");
         let themes = load(root.path(), &[]).themes;
         assert_eq!(install(&offer, root.path(), &themes).unwrap(), "my-theme-2");
         assert_eq!(fs::read(root.path().join("my-theme.json")).unwrap(), own);
