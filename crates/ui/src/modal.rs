@@ -210,6 +210,7 @@ pub struct Modal {
     dismiss: Option<Dismiss>,
     submit: Option<Dismiss>,
     close_button: bool,
+    stays: bool,
 }
 
 impl Modal {
@@ -228,6 +229,7 @@ impl Modal {
             dismiss: None,
             submit: None,
             close_button: false,
+            stays: false,
         }
     }
 
@@ -265,6 +267,11 @@ impl Modal {
     /// reading the buttons.
     pub fn close_button(mut self) -> Self {
         self.close_button = true;
+        self
+    }
+
+    pub fn stays(mut self) -> Self {
+        self.stays = true;
         self
     }
 
@@ -324,9 +331,10 @@ impl RenderOnce for Modal {
             dismiss,
             submit,
             close_button,
+            stays,
         } = self;
         let centred = hero.is_some();
-        let outside = dismiss.clone();
+        let outside = dismiss.clone().filter(|_| !stays);
         let mark = LATEST.with(|latest| {
             latest.set(latest.get() + 1);
             latest.get()

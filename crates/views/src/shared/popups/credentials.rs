@@ -240,6 +240,7 @@ impl RenderOnce for CredentialsPrompt {
         Modal::new("server-prompt", title)
             .when_some(detail, |modal, detail| modal.detail(detail))
             .close_button()
+            .stays()
             .child(
                 Form::new("server-form")
                     .field(

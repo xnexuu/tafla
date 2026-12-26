@@ -487,6 +487,7 @@ impl LoginView {
         Modal::new("login-code-prompt", t!("login-device-code", url = &url))
             .w(DIALOG)
             .close_button()
+            .stays()
             .detail(t!("login-authorizing"))
             .child(device_code(code, cx))
             .action(

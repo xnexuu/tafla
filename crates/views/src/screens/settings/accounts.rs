@@ -1444,6 +1444,7 @@ impl SettingsView {
         Modal::new("settings-code-prompt", t!("login-device-code", url = &url))
             .w(px(420.))
             .close_button()
+            .stays()
             .detail(t!("login-authorizing"))
             .child(device_code(code, cx))
             .action(
