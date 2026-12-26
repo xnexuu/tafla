@@ -258,7 +258,9 @@ impl Playback {
             return;
         }
         if let Some(refusal) = self.side_refusal(cx) {
-            Toasts::show(Outcome::Info, refusal.key(), cx);
+            if picked.is_none_or(|picked| picked.side().is_some()) {
+                Toasts::show(Outcome::Info, refusal.key(), cx);
+            }
             tracks.retain(|track| !track.is_side());
             return;
         }
@@ -2808,6 +2810,15 @@ pub(crate) mod tests {
             });
             assert_eq!(rig.now(), Some(queue.into()));
         }
+        let told = |rig: &mut Rig| rig.toasts().contains(&"side-refused-session".to_owned());
+        assert!(!told(&mut rig));
+        rig.deck
+            .act(|playback, cx| playback.start(top(), 0, None, cx));
+        assert!(told(&mut rig));
+        rig.deck.cx.update(Toasts::clear);
+        rig.deck
+            .act(|playback, cx| playback.enqueue_tracks(top(), None, QueuePlacement::End, cx));
+        assert!(told(&mut rig));
     }
 
     #[gpui::test]
