@@ -145,13 +145,7 @@ impl YouTubeClient {
                 }),
             )
             .await?;
-        match reply["status"].as_str() {
-            Some("STATUS_SUCCEEDED") => Ok(()),
-            status => anyhow::bail!(
-                "YouTube refused the edit: {}",
-                status.unwrap_or("no status")
-            ),
-        }
+        applied(&reply)
     }
 }
 
@@ -395,7 +389,15 @@ impl MusicApi for YouTubeClient {
     }
 
     async fn add_track_to_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
-        self.api.add_playlist_track(playlist_id, track_id).await
+        self.edit_playlist(
+            playlist_id,
+            serde_json::json!([{
+                "action": "ACTION_ADD_VIDEO",
+                "addedVideoId": track_id,
+                "dedupeOption": "DEDUPE_OPTION_SKIP",
+            }]),
+        )
+        .await
     }
 
     async fn remove_track_from_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
@@ -853,6 +855,16 @@ pub(crate) fn library_playlist(source: ytmusic::Playlist, account: &str) -> Opti
     Some(playlist)
 }
 
+fn applied(reply: &serde_json::Value) -> Result<()> {
+    match reply["status"].as_str() {
+        Some("STATUS_SUCCEEDED") => Ok(()),
+        status => anyhow::bail!(
+            "YouTube refused the edit: {}",
+            status.unwrap_or("no status")
+        ),
+    }
+}
+
 /// Names an owned playlist after the account, as the library listing does. YouTube leaves the
 /// author out of an owned playlist's page, so without this its creator line vanishes once the
 /// page loads. A playlist that is not the listener's keeps whatever author the page names.
@@ -976,6 +988,14 @@ mod tests {
         name_owned_playlist(&mut playlist, "Zefanya");
 
         assert!(playlist.owner.is_empty());
+    }
+
+    #[test]
+    fn an_edit_answered_without_success_was_refused() {
+        assert!(applied(&json!({ "status": "STATUS_SUCCEEDED" })).is_ok());
+        for reply in [json!({ "status": "STATUS_FAILED" }), json!({})] {
+            assert!(applied(&reply).is_err(), "{reply}");
+        }
     }
 
     /// Applies `ACTION_MOVE_VIDEO_BEFORE` actions the way YouTube does: the entry goes in front

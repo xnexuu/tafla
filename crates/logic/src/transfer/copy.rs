@@ -23,6 +23,7 @@ pub struct Ledger {
     pub(super) exposed: bool,
     pub(super) held: usize,
     pub(super) sending: usize,
+    pub(super) stuck: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,11 +224,18 @@ impl Writer<'_> {
         self.ledger.refused.push(self.ledger.added);
         self.ledger.added += 1;
         self.refused_in_a_row += 1;
-        let given_up = self.refused_in_a_row >= REFUSED_IN_A_ROW;
+        let kept = self.ledger.refused.len() - self.refused_in_a_row;
+        let first = self.ledger.refused[kept];
+        let stops = self
+            .ledger
+            .stuck
+            .filter(|(at, _)| *at == first)
+            .map_or(0, |(_, stops)| stops);
+        let given_up = self.refused_in_a_row >= REFUSED_IN_A_ROW * (stops + 1);
         if given_up {
-            let kept = self.ledger.refused.len() - self.refused_in_a_row;
-            self.ledger.added = self.ledger.refused[kept];
+            self.ledger.added = first;
             self.ledger.refused.truncate(kept);
+            self.ledger.stuck = Some((first, stops + 1));
             self.refused_in_a_row = 0;
         }
         self.save().await;
