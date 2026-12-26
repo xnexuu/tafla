@@ -201,9 +201,19 @@ impl Network {
 
     fn look_beside(&mut self, cx: &mut Context<Self>) {
         self.forget_beside();
-        if !self.offline {
-            self.sought = self.session.read(cx).eligible_sides();
+        let network = cx.weak_entity();
+        cx.defer(move |cx| {
+            network.update(cx, |this, cx| this.seek_beside(cx)).ok();
+        });
+    }
+
+    fn seek_beside(&mut self, cx: &mut Context<Self>) {
+        if self.offline || !self.lost {
+            return;
         }
+        let mut sides = self.session.read(cx).eligible_sides();
+        sides.retain(|slot| self.beside.get(slot) != Some(&true));
+        self.sought = sides;
         if !self.sought.is_empty() {
             self.look(PROBE[0], cx);
         }
