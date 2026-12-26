@@ -34,6 +34,7 @@ struct Now {
     answers: usize,
     broken: bool,
     refusing: bool,
+    wall: Option<&'static str>,
 }
 
 struct Bench {
@@ -102,6 +103,9 @@ impl Cloud {
 
     fn account(&self, request: &str) -> (u16, Vec<String>, String) {
         let mut now = self.now.lock().unwrap();
+        if let Some(wall) = now.wall {
+            return (403, Vec::new(), json!({ "url": wall }).to_string());
+        }
         if now.refusing {
             return (401, CLEARED.map(str::to_owned).to_vec(), String::new());
         }
@@ -154,6 +158,7 @@ impl Bench {
                 answers: 0,
                 broken: false,
                 refusing: false,
+                wall: None,
             }),
             renewing: Semaphore::new(OPEN),
             answering: Semaphore::new(OPEN),
@@ -491,4 +496,30 @@ async fn cookies_that_never_signed_in_reach_no_file() {
     assert!(bench.provider().connect(&cookies).await.is_err());
     assert_eq!(bench.renewals(), 1);
     assert!(!bench.file().exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quiet_call_meets_a_check_and_opens_no_window() {
+    use music::{challenge, trouble};
+
+    challenge::serve();
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    let search = || async {
+        let (found, met) = challenge::quietly(session.api.search("night")).await;
+        (format!("{:#}", found.unwrap_err()), met)
+    };
+
+    bench.now(|now| now.wall = Some("https://geo.captcha-delivery.com/captcha/?cid=1"));
+    let (reason, met) = search().await;
+    assert!(met && trouble::challenged(&reason), "{reason}");
+    let provider = bench.provider();
+    let (restored, met) = challenge::quietly(provider.restore()).await;
+    assert!(met && restored.unwrap().is_none());
+
+    bench.now(|now| now.wall = Some("https://geo.captcha-delivery.com/captcha/?t=bv"));
+    let (reason, met) = search().await;
+    assert!(!met && trouble::turned_away(&reason), "{reason}");
+    assert!(!trouble::challenged(&reason));
+    assert!(challenge::wanted().is_none());
 }

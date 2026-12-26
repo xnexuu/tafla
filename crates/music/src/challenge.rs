@@ -12,7 +12,7 @@
 //! others too.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Poll, Waker};
 use std::time::Duration;
 
@@ -86,9 +86,23 @@ pub fn serve() {
     SERVED.store(true, Ordering::Relaxed);
 }
 
+tokio::task_local! {
+    static QUIET: Arc<AtomicBool>;
+}
+
+pub async fn quietly<F: Future>(work: F) -> (F::Output, bool) {
+    let met = Arc::new(AtomicBool::new(false));
+    let output = QUIET.scope(met.clone(), work).await;
+    (output, met.load(Ordering::Relaxed))
+}
+
 /// Puts `challenge` in front of the listener and waits for them, up to five minutes. Answers the
 /// `Cookie` header of the challenge's domain once the proof cookie is there, or none.
 pub async fn pass(challenge: Challenge) -> Option<String> {
+    let quiet = QUIET.try_with(|met| met.store(true, Ordering::Relaxed));
+    if quiet.is_ok() {
+        return None;
+    }
     if !SERVED.load(Ordering::Relaxed) {
         return None;
     }
@@ -130,4 +144,39 @@ pub fn asked() -> impl Future<Output = ()> {
         shared.waiter = Some(cx.waker().clone());
         Poll::Pending
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check() -> Challenge {
+        Challenge {
+            url: "https://check.example/captcha".to_owned(),
+            landing: "check.example".to_owned(),
+            domain: "check.example".to_owned(),
+            proof: "passed".to_owned(),
+            script: None,
+            agent: None,
+            provider: "Example",
+        }
+    }
+
+    #[tokio::test]
+    async fn quiet_work_never_puts_a_check_in_front_of_the_listener() {
+        serve();
+        let (answer, met) = quietly(pass(check())).await;
+        assert_eq!((answer, met), (None, true));
+        assert!(wanted().is_none());
+        assert_eq!(quietly(async { 7 }).await, (7, false));
+
+        let loud = tokio::spawn(pass(check()));
+        asked().await;
+        let (answer, met) = quietly(pass(check())).await;
+        assert_eq!((answer, met), (None, true));
+        let (asked, window) = wanted().unwrap();
+        assert_eq!(asked, check());
+        window.give(Some("passed=1".to_owned()));
+        assert_eq!(loud.await.unwrap().as_deref(), Some("passed=1"));
+    }
 }

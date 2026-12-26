@@ -57,6 +57,10 @@ const BUSY: &[&str] = &[
 /// `ytmusic::NetworkBlocked` and `SignInProblem::Blocked` say it.
 const BLOCKED: &str = "refuses requests from this network";
 
+const CHALLENGED: &str = "anti-bot check wants";
+
+const TURNED_AWAY: &str = "anti-bot check refused";
+
 /// Whether a failure reads as a lost connection rather than something the provider refused.
 /// Every provider flattens its errors into one line before a screen sees them, so this matches
 /// the reason's text and never inspects the error chain.
@@ -84,4 +88,12 @@ pub fn busy(reason: &str) -> bool {
 /// Google does for some VPN servers. Like `offline`, it matches the flattened reason's text.
 pub fn blocked(reason: &str) -> bool {
     reason.to_lowercase().contains(BLOCKED)
+}
+
+pub fn challenged(reason: &str) -> bool {
+    reason.to_lowercase().contains(CHALLENGED)
+}
+
+pub fn turned_away(reason: &str) -> bool {
+    reason.to_lowercase().contains(TURNED_AWAY)
 }
