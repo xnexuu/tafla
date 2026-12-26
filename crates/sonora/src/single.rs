@@ -32,7 +32,7 @@ pub enum Asked {
 pub enum Instance {
     First(SocketOwner),
     Running,
-    Failed,
+    Failed(String),
 }
 
 /// Removes our filesystem socket when the main process exits normally.
@@ -80,8 +80,7 @@ pub fn claim(
     let name = match name() {
         Ok(name) => name,
         Err(error) => {
-            log::warn!("single: cannot name the instance socket: {error:#}");
-            return Instance::Failed;
+            return Instance::Failed(format!("cannot name the instance socket: {error:#}"));
         }
     };
 
@@ -91,17 +90,16 @@ pub fn claim(
         Err(error) => {
             // Windows reports an occupied pipe with an error other than
             // AddrInUse, so any failure may mean another Sonora owns the socket.
-            if hand_over(name.clone(), args) {
+            let Err(refused) = hand_over(name.clone(), args) else {
                 return Instance::Running;
-            }
+            };
 
             // Only a filesystem socket can leave a stale AddrInUse behind.
             if error.kind() != ErrorKind::AddrInUse {
-                log::error!("single: cannot own the instance socket: {error:#}");
-                return Instance::Failed;
+                return Instance::Failed(format!(
+                    "cannot own the instance socket: {error:#}, nor reach its owner: {refused:#}"
+                ));
             }
-
-            log::debug!("single: recovering an unreachable instance socket");
 
             match options(name.clone())
                 .try_overwrite(true)
@@ -110,8 +108,9 @@ pub fn claim(
             {
                 Ok(listener) => listener,
                 Err(error) => {
-                    log::error!("single: cannot recover instance socket: {error:#}");
-                    return Instance::Failed;
+                    return Instance::Failed(format!(
+                        "cannot recover the instance socket: {error:#}"
+                    ));
                 }
             }
         }
@@ -219,15 +218,8 @@ fn follow(connection: &Stream, watch: Watch, commands: &UnboundedSender<Asked>) 
     }
 }
 
-fn hand_over(name: Name<'_>, args: &[String]) -> bool {
-    let mut stream = match Stream::connect(name) {
-        Ok(stream) => stream,
-        Err(error) => {
-            log::debug!("single: cannot reach the running instance: {error:#}");
-            return false;
-        }
-    };
-    stream.write_all(args.join("\n").as_bytes()).is_ok()
+fn hand_over(name: Name<'_>, args: &[String]) -> io::Result<()> {
+    Stream::connect(name)?.write_all(args.join("\n").as_bytes())
 }
 
 /// Sets how long a read on `stream` may wait. Windows named pipes take no timeout, so there a read
@@ -316,11 +308,11 @@ fn options(name: Name<'_>) -> ListenerOptions<'_> {
     let options = ListenerOptions::new().name(name);
     #[cfg(windows)]
     let options = match reachable() {
-        Some(descriptor) => {
+        Ok(descriptor) => {
             use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
             options.security_descriptor(descriptor)
         }
-        None => options,
+        Err(_) => options,
     };
     options
 }
@@ -328,24 +320,15 @@ fn options(name: Name<'_>) -> ListenerOptions<'_> {
 /// Access to the pipe for this user's account alone, elevated or not. Windows owns an elevated
 /// process's objects as Administrators, so neither the default descriptor nor one granting the
 /// owner lets the same user's taskbar launch reach a Sonora the updater relaunched elevated, and
-/// that launch would exit without a window. `None` keeps the default, and is logged.
+/// that launch would exit without a window. An error keeps the default.
 #[cfg(windows)]
-fn reachable() -> Option<interprocess::os::windows::security_descriptor::SecurityDescriptor> {
+fn reachable() -> io::Result<interprocess::os::windows::security_descriptor::SecurityDescriptor> {
     use interprocess::os::windows::security_descriptor::SecurityDescriptor;
 
-    let described = user_sid()
-        .and_then(|sid| {
-            widestring::U16CString::from_str(format!("D:(A;;GA;;;{sid})"))
-                .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
-        })
-        .and_then(|descriptor| SecurityDescriptor::deserialize(&descriptor));
-    match described {
-        Ok(descriptor) => Some(descriptor),
-        Err(error) => {
-            log::warn!("single: cannot describe the socket's access: {error:#}");
-            None
-        }
-    }
+    let sid = user_sid()?;
+    let descriptor = widestring::U16CString::from_str(format!("D:(A;;GA;;;{sid})"))
+        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+    SecurityDescriptor::deserialize(&descriptor)
 }
 
 /// The SID of the account this process runs as, in its `S-1-5-…` text form.
