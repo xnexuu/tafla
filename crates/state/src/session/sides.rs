@@ -207,6 +207,11 @@ impl Session {
         }
     }
 
+    pub(crate) fn side_named(&self, slot: &str) -> Option<&'static str> {
+        self.side_at(slot)
+            .map(|side| self.providers[side.index].slug())
+    }
+
     pub fn side_playback(&self, slot: &str) -> Option<Arc<dyn PlaybackFactory>> {
         self.side(slot).map(|live| live.playback.clone())
     }
@@ -263,6 +268,20 @@ impl Session {
                 Some(SideSeat { slot, name })
             })
             .collect()
+    }
+
+    pub fn side_held(&self, slot: &str) -> bool {
+        self.all_services
+            && !self.local_only
+            && self
+                .position(slot)
+                .is_some_and(|index| self.active != Some(index))
+            && self.side_stored(slot)
+    }
+
+    pub(crate) fn side_slots(&self) -> impl Iterator<Item = &'static str> {
+        let sides = self.providers.iter().filter(|it| it.plays_beside());
+        sides.map(|provider| provider.slug())
     }
 
     pub(crate) fn eligible_sides(&self) -> Vec<&'static str> {
@@ -363,7 +382,10 @@ impl Session {
 
     pub(super) fn follow_services(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.read(cx);
-        self.all_services = settings.all_services() && !settings.offline_mode();
+        let allowed = settings.all_services() && !settings.offline_mode();
+        if std::mem::replace(&mut self.all_services, allowed) != allowed {
+            cx.notify();
+        }
         if !self.all_services {
             self.paces.drop_answers();
             self.release_sides(cx);
@@ -407,6 +429,7 @@ impl Session {
         self.look_up_sides();
         self.keep_spares();
         self.release_side(index);
+        self.paces.forget(self.providers[index].slug());
         if self.all_services && matches!(self.state, SessionState::SignedIn(_)) {
             self.sides.push(Side {
                 index,
@@ -611,6 +634,25 @@ impl Session {
         {
             live.features = features;
         }
+    }
+
+    pub(crate) fn hand_side_over(
+        &mut self,
+        slot: &str,
+        owner: &str,
+        api: Arc<dyn music::MusicApi>,
+        features: music::Features,
+        cx: &mut Context<Self>,
+    ) {
+        self.serve_side_with(slot, api, features);
+        let index = self.position(slot);
+        let side = self.sides.iter_mut().find(|side| Some(side.index) == index);
+        if let Some(SideState::Live(live)) = side.map(|side| &mut side.state)
+            && let Some(live) = Arc::get_mut(live)
+        {
+            live.profile.id = owner.to_owned();
+        }
+        cx.notify();
     }
 
     pub(crate) fn lose_side(&mut self, slot: &str, cx: &mut Context<Self>) {
@@ -1725,6 +1767,57 @@ mod tests {
         bench.turns(SideStatus::Live, cx);
         assert_eq!(bench.cloud.restores(), 2);
         bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_like_never_moves_on_to_the_next_account(cx: &mut TestAppContext) {
+        let bench = Bench::awake(cx);
+        let library = cx.new(|cx| {
+            let cache = Cache::at(bench.root.path().join("cache.sqlite"));
+            Library::new(bench.session.clone(), bench.io.clone(), cache, cx)
+        });
+        let id = || TrackId::from("side:soundcloud:t0");
+        let press = |cx: &mut TestAppContext| {
+            let track = music::Track {
+                id: Some(id()),
+                ..Default::default()
+            };
+            library.update(cx, |library, cx| library.toggle(track, cx));
+            cx.run_until_parked();
+        };
+        let saved =
+            |cx: &mut TestAppContext| library.read_with(cx, |library, _| library.saved(&id()));
+        let told = |cx: &mut TestAppContext| {
+            for _ in 0..60 {
+                cx.executor().advance_clock(Duration::from_millis(200));
+                bench.settle_for(Duration::from_millis(2), cx);
+            }
+            let clients = bench.cloud.living();
+            let likes = clients.iter().map(|client| client.count("like"));
+            likes.collect::<Vec<_>>()
+        };
+        type Change = fn(&mut Session, &mut Context<Session>);
+        let changes: [Change; 2] = [
+            |session, cx| {
+                session.forget("soundcloud", cx);
+                session.sign_in("soundcloud", SignIn::Secret, cx);
+            },
+            |session, cx| session.sign_in("soundcloud", SignIn::Secret, cx),
+        ];
+        for change in changes {
+            press(cx);
+            assert_eq!(told(cx), [1]);
+            assert!(saved(cx));
+            press(cx);
+            assert!(!saved(cx));
+            bench.act(cx, change);
+            bench.turns(SideStatus::Live, cx);
+            assert_eq!(told(cx), [0]);
+            assert!(!saved(cx));
+        }
+        bench.main_untouched(cx);
+        let mine = bench.spotify.living();
+        assert!(mine.iter().all(|client| client.count("like") == 0));
     }
 
     #[gpui::test]

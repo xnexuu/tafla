@@ -72,6 +72,7 @@ enum Intent {
     Pause,
 }
 
+pub(crate) use self::sides::SideLikesRead;
 pub use self::sides::SideRefusal;
 use self::sides::{Reach, Service, Sides};
 use crate::on_air::OnAir;
@@ -985,6 +986,7 @@ pub struct Playback {
 }
 
 impl EventEmitter<PlaybackEvent> for Playback {}
+impl EventEmitter<SideLikesRead> for Playback {}
 
 impl Playback {
     pub fn new(

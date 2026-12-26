@@ -14,6 +14,7 @@ const APART: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub(crate) struct Paces {
     slots: HashMap<&'static str, Pace>,
+    reigns: HashMap<&'static str, u64>,
     answers: VecDeque<Answer>,
 }
 
@@ -47,6 +48,10 @@ impl Paces {
         self.slots.entry(slot).or_default().sent = Some(now);
     }
 
+    pub fn reign(&self, slot: &str) -> u64 {
+        self.reigns.get(slot).copied().unwrap_or_default()
+    }
+
     pub fn resting(&self, slot: &str, now: Instant) -> Option<SideTrouble> {
         let (trouble, until) = self.slots.get(slot)?.rest?;
         (now < until).then_some(trouble)
@@ -61,10 +66,14 @@ impl Paces {
         pace.rest = Some((trouble, now + BACKOFF[pace.strikes]));
     }
 
-    pub fn answered(&mut self, slot: &'static str, query: String, tracks: Arc<[Track]>) {
+    pub fn recovered(&mut self, slot: &'static str) {
         let pace = self.slots.entry(slot).or_default();
         pace.strikes = 0;
         pace.rest = None;
+    }
+
+    pub fn answered(&mut self, slot: &'static str, query: String, tracks: Arc<[Track]>) {
+        self.recovered(slot);
         self.answers
             .retain(|kept| kept.slot != slot || kept.query != query);
         self.answers.push_front(Answer {
@@ -82,7 +91,8 @@ impl Paces {
             .map(|kept| kept.tracks.clone())
     }
 
-    pub fn forget(&mut self, slot: &str) {
+    pub fn forget(&mut self, slot: &'static str) {
+        *self.reigns.entry(slot).or_default() += 1;
         self.slots.remove(slot);
         self.answers.retain(|kept| kept.slot != slot);
     }

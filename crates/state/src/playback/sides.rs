@@ -9,7 +9,8 @@ use logic::queue::{Order, Waiting, collected};
 use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
 use music::kept::Away;
 use music::{
-    PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId, Unplayable,
+    PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, SideId, Track, TrackId,
+    Unplayable,
 };
 
 use super::{
@@ -33,6 +34,12 @@ const QUIET_GLANCE: Duration = Duration::from_millis(20);
 const LEAPS: usize = 2;
 const BLOCKS: u8 = 2;
 const DOUBT: Duration = Duration::from_secs(2);
+
+pub(crate) struct SideLikesRead {
+    pub slot: Arc<str>,
+    pub reign: u64,
+    pub songs: Vec<SideId>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideRefusal {
@@ -354,10 +361,19 @@ impl Playback {
         let named = session.read(cx).account(slot).map(|(name, _)| name);
         let name = named.unwrap_or("this provider");
         Toasts::about(Outcome::Info, "side-likes-reading", name, cx);
-        let slot = slot.to_owned();
+        let slot: Arc<str> = slot.into();
+        let reign = session.read(cx).paces.reign(&slot);
         self.sides.liking = Some(cx.spawn(async move |this, cx| {
             let found = side_songs::likes(session, &slot, cx).await;
             this.update(cx, |this, cx| {
+                if let Ok((tracks, _)) = &found {
+                    let ids = tracks.iter().filter_map(|track| track.id.as_ref());
+                    cx.emit(SideLikesRead {
+                        slot,
+                        reign,
+                        songs: ids.filter_map(|id| id.side().cloned()).collect(),
+                    });
+                }
                 this.sides.liking = None;
                 cx.notify();
                 let (mut tracks, cut) = match found {
@@ -1827,7 +1843,7 @@ pub(crate) mod tests {
                 .act(|playback, cx| playback.on_backend_event(event, &Service::Main, cx));
         }
 
-        fn side_plays(&mut self, at: u64) {
+        pub(crate) fn side_plays(&mut self, at: u64) {
             let at = Duration::from_secs(at);
             self.says(|id| BackendEvent::Playing { id, at });
         }

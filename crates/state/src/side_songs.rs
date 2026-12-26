@@ -1,15 +1,18 @@
 use std::future::Future;
+use std::mem::DropGuard;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use futures::future::{self, Either};
 use gpui::{App, AsyncApp, Entity};
-use music::features::{PlainLists, PlainSearch, SongPages};
+use music::features::{LikesRead, PlainLikes, PlainLists, PlainSearch, SongPages};
 use music::link::{self, Linked};
 use music::{
-    Features, MusicApi, PlaylistDetail, SignInFailure, SignInProblem, Throttled, Track, TrackId,
-    trouble,
+    Features, MusicApi, PlaylistDetail, SideId, SignInFailure, SignInProblem, Throttled, Track,
+    TrackId, challenge, trouble,
 };
+use tokio::task::AbortHandle;
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
@@ -18,6 +21,7 @@ pub const SIDE_SONGS: usize = 200;
 const PATIENCE: Duration = Duration::from_secs(20);
 const LOOK: Duration = Duration::from_millis(100);
 const READING: Duration = Duration::from_secs(30);
+pub(crate) const CHECK_PATIENCE: Duration = Duration::from_secs(330);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideTrouble {
@@ -180,7 +184,112 @@ pub(crate) fn tell_cut(service: &str, cx: &mut App) {
     Toasts::post(toast, cx);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Manner {
+    Quiet,
+    Pressed,
+    Checked,
+}
+
+pub(crate) async fn like(
+    session: &Entity<Session>,
+    song: SideId,
+    liked: bool,
+    reign: u64,
+    manner: Manner,
+    cx: &mut AsyncApp,
+) -> Result<(), SideTrouble> {
+    let slot = song.slot.clone();
+    let work = move |reader: Reader| async move { reader.like(&song, liked).await };
+    paced(session, &slot, reign, manner, work, cx).await
+}
+
+pub(crate) async fn read_likes(
+    session: &Entity<Session>,
+    song: SideId,
+    reign: u64,
+    cx: &mut AsyncApp,
+) -> Result<LikesRead, SideTrouble> {
+    let slot = song.slot.clone();
+    let work = move |reader: Reader| async move { reader.read_likes(&song).await };
+    paced(session, &slot, reign, Manner::Quiet, work, cx).await
+}
+
+async fn paced<T, F>(
+    session: &Entity<Session>,
+    slot: &str,
+    reign: u64,
+    manner: Manner,
+    work: impl FnOnce(Reader) -> F,
+    cx: &mut AsyncApp,
+) -> Result<T, SideTrouble>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T>> + Send + 'static,
+{
+    let checked = manner == Manner::Checked;
+    let patience = match checked {
+        true => CHECK_PATIENCE,
+        false => PATIENCE,
+    };
+    if manner != Manner::Quiet {
+        session.update(cx, |session, cx| session.excuse_side(slot, cx));
+    }
+    let reader = reach(session, slot, !checked, patience, cx).await?;
+    let slot = reader.slot;
+    let turn = session.update(cx, |session, _| session.paces.turn(slot));
+    let _turn = turn.lock_owned().await;
+    let (resting, wait) = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        let paces = &session.paces;
+        (paces.resting(slot, now), paces.wait(slot, now))
+    });
+    if let Some(trouble) = resting.filter(|_| !checked) {
+        return Err(trouble);
+    }
+    if !wait.is_zero() {
+        cx.background_executor().timer(wait).await;
+    }
+    let io = session.update(cx, |session, cx| {
+        if session.paces.reign(slot) != reign {
+            return None;
+        }
+        let now = cx.background_executor().now();
+        session.paces.send(slot, now);
+        Some(Io::global(cx))
+    });
+    let work = work(reader);
+    let request = io.ok_or(SideTrouble::Lapsed)?.spawn(async move {
+        match checked {
+            true => (work.await, false),
+            false => challenge::quietly(work).await,
+        }
+    });
+    let _abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
+    let limit = cx.background_executor().timer(patience);
+    let answer = match future::select(request, limit).await {
+        Either::Left((Ok((Ok(answer), _)), _)) => Ok(answer),
+        Either::Left((Ok((Err(error), met)), _)) => {
+            log::warn!("side songs: {slot} did not take a like or tell of one: {error:#}");
+            Err(match met {
+                true => SideTrouble::Checked,
+                false => SideTrouble::of(&error),
+            })
+        }
+        Either::Left((Err(_), _)) | Either::Right(_) => Err(SideTrouble::Unreachable),
+    };
+    session.update(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        match &answer {
+            Ok(_) => session.paces.recovered(slot),
+            Err(trouble) => session.paces.refused(slot, *trouble, now),
+        }
+    });
+    answer
+}
+
 pub(crate) struct Reader {
+    slot: &'static str,
     api: Arc<dyn MusicApi>,
     features: Features,
 }
@@ -216,7 +325,9 @@ pub(crate) async fn reach(
     session.read_with(cx, |session, cx| {
         let now = cx.background_executor().now();
         let resting = session.paces.resting(slot, now).filter(|_| quiet);
-        let live = session.side(slot).map(|live| Reader {
+        let live = session.side(slot).zip(session.side_named(slot));
+        let live = live.map(|(live, slot)| Reader {
+            slot,
             api: live.api.clone(),
             features: live.features.clone(),
         });
@@ -275,6 +386,32 @@ impl Listed {
 }
 
 impl Reader {
+    fn own<'a>(&self, song: &'a SideId) -> Result<&'a str> {
+        anyhow::ensure!(
+            *song.slot == *self.slot,
+            "a song of {} was brought to {}",
+            song.slot,
+            self.slot
+        );
+        Ok(&song.id)
+    }
+
+    async fn like(&self, song: &SideId, liked: bool) -> Result<()> {
+        let id = self.own(song)?;
+        match self.features.get::<dyn PlainLikes>() {
+            Some(plain) => plain.set_liked(id, liked).await,
+            None => self.api.set_track_saved(id, liked).await,
+        }
+    }
+
+    async fn read_likes(&self, song: &SideId) -> Result<LikesRead> {
+        let id = self.own(song)?;
+        match self.features.get::<dyn PlainLikes>() {
+            Some(plain) => plain.read_likes(id).await,
+            None => anyhow::bail!("{} does not tell what is liked", self.slot),
+        }
+    }
+
     pub(crate) async fn search(&self, query: &str) -> Result<Vec<Track>> {
         match self.features.get::<dyn PlainSearch>() {
             Some(plain) => plain.plain_search(query).await,

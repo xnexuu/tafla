@@ -178,8 +178,9 @@ impl MusicApi for Shop {
         self.ask("likes", "").await?;
         Ok(self.songs.clone())
     }
-    async fn set_track_saved(&self, _: &str, _: bool) -> Result<()> {
-        no()
+    async fn set_track_saved(&self, id: &str, saved: bool) -> Result<()> {
+        let fault = self.ask("like", &format!("{id} {saved}")).await?;
+        Self::lost(fault).await
     }
     async fn track(&self, id: &str) -> Result<Track> {
         self.ask("track", id).await?;

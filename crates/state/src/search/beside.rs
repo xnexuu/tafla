@@ -9,12 +9,11 @@ use music::{Route, Track, challenge};
 use tokio::task::AbortHandle;
 
 use super::{Catalog, Hit, Kind, LIMIT, Search, same_hit};
-use crate::side_songs;
+use crate::side_songs::{self, CHECK_PATIENCE};
 use crate::{Io, Session, SideSeat, SideTrouble};
 
 const HOLD: Duration = Duration::from_millis(1500);
 const PATIENCE: Duration = Duration::from_secs(8);
-const CHECK_PATIENCE: Duration = Duration::from_secs(330);
 const MAIN_SONGS: usize = 8;
 const SIDE_SONGS: usize = 6;
 const OTHERS: usize = 4;
