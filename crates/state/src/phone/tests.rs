@@ -922,7 +922,7 @@ fn a_cover_that_could_not_be_fetched_is_tried_again(cx: &mut TestAppContext) {
             ("200 OK", picture.into_inner()),
         ] {
             let (mut asked, _) = shop.accept().await.unwrap();
-            asked.read(&mut [0; 2048]).await.unwrap();
+            assert!(asked.read(&mut [0; 2048]).await.unwrap() > 0);
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
