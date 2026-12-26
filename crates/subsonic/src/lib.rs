@@ -159,7 +159,7 @@ impl SubsonicProvider {
                     authenticated: true,
                 }))
             }
-            Err(error) if music::trouble::offline(&format!("{error:#}")) => Err(error),
+            Err(error) if music::trouble::passing(&format!("{error:#}")) => Err(error),
             Err(error) => {
                 log::warn!("subsonic: the stored session is no longer usable: {error:#}");
                 Ok(None)

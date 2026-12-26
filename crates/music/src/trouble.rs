@@ -53,6 +53,16 @@ const BUSY: &[&str] = &[
     "service unavailable",
 ];
 
+const DOWN: &[&str] = &[
+    "http status server error",
+    "internal server error",
+    "bad gateway",
+    "gateway timeout",
+    "request timeout",
+    "unknown status code",
+    "with no json",
+];
+
 /// The fragment a failure carries when the provider refuses the network itself. Both
 /// `ytmusic::NetworkBlocked` and `SignInProblem::Blocked` say it.
 const BLOCKED: &str = "refuses requests from this network";
@@ -80,8 +90,34 @@ pub fn busy(reason: &str) -> bool {
     BUSY.iter().any(|fragment| reason.contains(fragment))
 }
 
+pub fn passing(reason: &str) -> bool {
+    let reason = reason.to_lowercase();
+    offline(&reason) || busy(&reason) || DOWN.iter().any(|fragment| reason.contains(fragment))
+}
+
 /// Whether a failure reads as the provider refusing the network the app connects from, as
 /// Google does for some VPN servers. Like `offline`, it matches the flattened reason's text.
 pub fn blocked(reason: &str) -> bool {
     reason.to_lowercase().contains(BLOCKED)
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::StatusCode;
+
+    use super::*;
+
+    #[test]
+    fn a_service_that_is_down_or_busy_is_told_from_one_that_refuses() {
+        for status in [408, 429, 500, 502, 503, 504, 522] {
+            let status = StatusCode::from_u16(status).unwrap();
+            assert!(passing(&format!("the server answered {status}")));
+        }
+        for status in [400, 401, 403, 404] {
+            let status = StatusCode::from_u16(status).unwrap();
+            assert!(!passing(&format!("the server answered {status}")));
+        }
+        assert!(passing("cannot reach the server: connection refused"));
+        assert!(!passing("the arl was refused; sign in to deezer.com again"));
+    }
 }

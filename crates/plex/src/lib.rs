@@ -201,7 +201,7 @@ impl PlexProvider {
         let client = PlexClient::new(stored, auth::client_id()?, slug)?;
         match client.profile().await {
             Ok(profile) => Ok(Some(session(client, profile))),
-            Err(error) if music::trouble::offline(&format!("{error:#}")) => Err(error),
+            Err(error) if music::trouble::passing(&format!("{error:#}")) => Err(error),
             Err(error) if error.chain().any(|cause| cause.is::<SignInFailure>()) => {
                 log::warn!("plex: the stored sign-in was refused: {error:#}");
                 auth::forget(slug);

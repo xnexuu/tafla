@@ -1047,7 +1047,7 @@ impl Session {
         let provider = self.providers[index].clone();
         let io = self.io.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
-            let restored = join(io.spawn(async move { provider.restore().await })).await;
+            let restored = join(io.spawn(reopen(provider))).await;
 
             this.update(cx, |this, cx| match restored {
                 Ok(Some(session)) => this.signed_in(session, index, cx),
@@ -1982,6 +1982,18 @@ impl Session {
     }
 }
 
+async fn reopen(provider: Arc<dyn MusicProvider>) -> anyhow::Result<Option<ProviderSession>> {
+    provider.restore().await.map_err(held_up)
+}
+
+fn held_up(error: Error) -> Error {
+    let unnamed = error.downcast_ref::<SignInFailure>().is_none();
+    match unnamed && music::trouble::passing(&format!("{error:#}")) {
+        true => error.context(SignInFailure(SignInProblem::Network)),
+        false => error,
+    }
+}
+
 /// The failure a session kept offline on purpose reports, which reads as a lost network.
 fn offline_mode() -> Failure {
     Failure {
@@ -2006,4 +2018,31 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     let a = std::fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf());
     let b = std::fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
     a == b || a.starts_with(&b) || b.starts_with(&a)
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::anyhow;
+    use music::{SignInFailure, SignInProblem};
+
+    use super::{Failure, held_up};
+
+    #[test]
+    fn a_service_that_is_down_keeps_the_account_and_is_tried_again() {
+        let down = held_up(anyhow!(
+            "Spotify token exchange returned 503 Service Unavailable"
+        ));
+        assert!(Failure::new(&down).offline());
+        assert!(music::trouble::offline(&format!("{down:#}")));
+
+        let refused =
+            held_up(anyhow!("502 Bad Gateway").context(SignInFailure(SignInProblem::Credentials)));
+        assert_eq!(
+            Failure::new(&refused).problem,
+            Some(SignInProblem::Credentials)
+        );
+
+        let unknown = held_up(anyhow!("the answer names no account"));
+        assert_eq!(Failure::new(&unknown).problem, None);
+    }
 }

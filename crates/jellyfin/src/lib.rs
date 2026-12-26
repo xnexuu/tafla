@@ -143,7 +143,7 @@ impl JellyfinProvider {
         }
         match profile {
             Ok(profile) => Ok(Some(session(client, profile))),
-            Err(error) if music::trouble::offline(&format!("{error:#}")) => Err(error),
+            Err(error) if music::trouble::passing(&format!("{error:#}")) => Err(error),
             Err(error) if error.downcast_ref::<SignInFailure>().is_some() => {
                 log::warn!("jellyfin: the server refused the stored session");
                 Err(SignInFailure(SignInProblem::Credentials).into())

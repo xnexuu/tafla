@@ -672,12 +672,14 @@ impl DeezerClient {
             bail!("deezer {method}: too many requests");
         }
         self.adopt_cookies(response.headers()).await;
+        let status = response.status();
         let text = response
             .text()
             .await
             .context("cannot read the deezer gateway answer")?;
-        let answer: Value = serde_json::from_str(&text)
-            .with_context(|| format!("the deezer gateway answered {method} with no json"))?;
+        let answer: Value = serde_json::from_str(&text).with_context(|| {
+            format!("the deezer gateway answered {method} with no json ({status})")
+        })?;
         if let Some(error) = answer.get("error") {
             let trouble = match error {
                 Value::Object(map) if !map.is_empty() => Some(error.to_string()),
