@@ -2148,6 +2148,7 @@ mod tests {
         rustls::crypto::ring::default_provider()
             .install_default()
             .ok();
+        cx.executor().allow_parking();
         let root = tempfile::tempdir().unwrap();
         let io = Io::new().unwrap();
         cx.update(|cx| cx.set_global(io.clone()));
