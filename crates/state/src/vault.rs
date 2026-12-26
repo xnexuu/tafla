@@ -253,14 +253,14 @@ mod tests {
         assert!(read_key(&path).unwrap().is_none());
         write_key(&path, &[7; MASTER]).unwrap();
         assert!(write_key(&path, &[9; MASTER]).is_err());
-        assert_eq!(read_key(&path).unwrap().unwrap(), [7; MASTER]);
+        assert_eq!(read_key(&path).unwrap().unwrap(), [7_u8; MASTER]);
     }
 
     #[test]
     fn a_damaged_key_file_is_not_taken_for_a_missing_one() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("vault.key");
-        std::fs::write(&path, [7; MASTER - 1]).unwrap();
+        std::fs::write(&path, [7_u8; MASTER - 1]).unwrap();
         assert!(read_key(&path).is_err());
     }
 
