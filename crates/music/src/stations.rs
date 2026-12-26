@@ -130,7 +130,7 @@ fn read_pls(text: &str) -> Vec<StationDraft> {
 }
 
 /// Whether `address` is on the web, the only kind a station streams from or has a website at.
-pub(crate) fn on_web(address: &str) -> bool {
+pub fn on_web(address: &str) -> bool {
     let lower = address.to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")
 }
