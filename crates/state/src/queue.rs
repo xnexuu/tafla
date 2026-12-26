@@ -267,7 +267,7 @@ impl Queue {
         &mut self,
         leaves: impl Fn(&str) -> bool,
         cx: &mut Context<Self>,
-    ) -> usize {
+    ) -> Vec<Taken> {
         let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting)
             .into_iter()
             .partition(|taken| {
@@ -278,7 +278,48 @@ impl Queue {
         if !gone.is_empty() {
             self.remember(cx);
         }
-        to_come(&gone).count()
+        gone
+    }
+
+    pub(crate) fn drop_waiting(
+        &mut self,
+        leaves: impl Fn(&str) -> bool,
+        switched_off: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let gone = self.forget_waiting(leaves, cx);
+        let ahead = to_come(&gone).count();
+        if ahead == 0 {
+            return;
+        }
+        let toast = Toast::new(Outcome::Info, "side-left-out").count(ahead);
+        let toast = match switched_off {
+            true => toast.undo(self.regain(gone, true, cx)),
+            false => toast,
+        };
+        Toasts::post(toast, cx);
+    }
+
+    fn regain(
+        &self,
+        removed: Vec<Taken>,
+        switched_off: bool,
+        cx: &Context<Self>,
+    ) -> impl Fn(&mut App) + use<> {
+        let queue = cx.entity().downgrade();
+        let settings = self.settings.clone();
+        let removed = RefCell::new(Some(removed));
+        move |cx| {
+            let Some(removed) = removed.borrow_mut().take() else {
+                return;
+            };
+            if switched_off {
+                settings.update(cx, |settings, cx| settings.set_all_services(true, cx));
+            }
+            queue
+                .update(cx, |queue, cx| queue.put_back(removed, cx))
+                .ok();
+        }
     }
 
     pub(crate) fn return_sides(&mut self, key: &'static str, cx: &mut Context<Self>) {
@@ -318,20 +359,7 @@ impl Queue {
             return;
         }
         let toast = Self::removed_of(&ahead);
-        let queue = cx.entity().downgrade();
-        let settings = self.settings.clone();
-        let removed = RefCell::new(Some(removed));
-        let toast = toast.undo(move |cx| {
-            let Some(removed) = removed.borrow_mut().take() else {
-                return;
-            };
-            if switched_off {
-                settings.update(cx, |settings, cx| settings.set_all_services(true, cx));
-            }
-            queue
-                .update(cx, |queue, cx| queue.put_back(removed, cx))
-                .ok();
-        });
+        let toast = toast.undo(self.regain(removed, switched_off, cx));
         Toasts::post(toast, cx);
     }
 
@@ -544,6 +572,14 @@ impl Queue {
 
     pub fn next(&mut self, cx: &mut Context<Self>) -> Option<Track> {
         self.edit(cx, Order::advance)
+    }
+
+    pub(crate) fn pass_to(&mut self, index: usize, cx: &mut Context<Self>) -> Option<Track> {
+        self.edit(cx, |order| order.pass_to(index))
+    }
+
+    pub(crate) fn postpone(&mut self, cx: &mut Context<Self>) {
+        self.edit(cx, Order::postpone);
     }
 
     /// Puts the last song in history when the queue runs out, leaving nothing as now playing.

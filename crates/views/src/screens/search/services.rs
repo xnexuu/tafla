@@ -202,6 +202,7 @@ fn state_of(side: &Asked) -> SharedString {
             SideTrouble::Checked => t!("search-service-checked", name = name),
             SideTrouble::SigningIn => t!("side-signing-in", name = name),
             SideTrouble::Resting => t!("side-resting", name = name),
+            SideTrouble::Lapsed => t!("side-lapsed", name = name),
             SideTrouble::Unreachable | SideTrouble::Unplayable => {
                 t!("search-service-lost", name = name)
             }

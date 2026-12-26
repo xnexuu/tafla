@@ -4,7 +4,7 @@ use std::time::Duration;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use logic::transfer::Rhythm;
 use logic::transfer::shop::{Fault, Shop, numbered};
-use music::features::PlaylistBatch;
+use music::features::{PlaylistBatch, PlaylistLimit};
 use music::{
     Features, InputSource, ItemId, MusicProvider, PromptSink, ProviderSession, Shape, SignIn,
     UserProfile,
@@ -29,12 +29,17 @@ struct Service {
     slug: &'static str,
     shop: Arc<Shop>,
     batch: usize,
+    limit: Option<usize>,
     stored: bool,
 }
 
 impl Service {
     fn features(&self) -> Features {
-        Features::default().fact(PlaylistBatch(self.batch))
+        let features = Features::default().fact(PlaylistBatch(self.batch));
+        match self.limit {
+            Some(limit) => features.fact(PlaylistLimit(limit)),
+            None => features,
+        }
     }
 }
 
@@ -107,6 +112,10 @@ struct Bench {
 
 impl Bench {
     fn new(songs: usize, batch: usize, cx: &mut TestAppContext) -> Self {
+        Self::limited(songs, batch, None, cx)
+    }
+
+    fn limited(songs: usize, batch: usize, limit: Option<usize>, cx: &mut TestAppContext) -> Self {
         rustls::crypto::ring::default_provider()
             .install_default()
             .ok();
@@ -130,6 +139,7 @@ impl Bench {
                 slug,
                 shop: shop.clone(),
                 batch,
+                limit,
                 stored,
             })
         };
@@ -299,6 +309,21 @@ fn the_copy_waits_for_the_listener_and_then_keeps_the_order(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_playlist_that_cannot_hold_every_song_takes_the_first_ones(cx: &mut TestAppContext) {
+    let bench = Bench::limited(6, 3, Some(4), cx);
+    bench.start(cx);
+    bench.reviewed(cx);
+    bench.update(cx, |transfer, cx| {
+        assert_eq!(transfer.playlist_limit(), Some(4));
+        transfer.leave_out(1, cx);
+        transfer.confirm("Road trip", cx);
+        assert_eq!(transfer.progress().1, 4);
+    });
+    bench.finished(cx);
+    assert_eq!(bench.copied(), ["t0", "t2", "t3", "t4"]);
+}
+
+#[gpui::test]
 fn cancelling_the_search_writes_nothing(cx: &mut TestAppContext) {
     let bench = Bench::new(200, 5, cx);
     bench.start(cx);
@@ -320,13 +345,15 @@ fn a_stopped_copy_goes_on_from_where_it_was(cx: &mut TestAppContext) {
     bench.reviewed(cx);
     bench.update(cx, |transfer, cx| transfer.confirm("Road trip", cx));
     bench.until(cx, |transfer| transfer.progress().0 > 3);
+    let stopped = TransferStage::Paused(TransferProblem::Stopped);
     bench.update(cx, |transfer, cx| {
-        transfer.stop(cx);
-        assert_eq!(
-            transfer.stage(),
-            Some(&TransferStage::Paused(TransferProblem::Stopped))
-        );
-        transfer.resume(cx);
+        for _ in 0..2 {
+            transfer.stop(cx);
+            assert_eq!(transfer.stage(), Some(&stopped));
+            assert!(transfer.place.is_none());
+            transfer.resume(cx);
+            assert_eq!(transfer.stage(), Some(&TransferStage::Opening));
+        }
     });
     bench.finished(cx);
     assert_eq!(bench.copied(), Bench::wanted(60));
@@ -353,6 +380,28 @@ fn a_lost_connection_pauses_and_a_resume_adds_nothing_twice(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_pause_names_the_service_that_failed(cx: &mut TestAppContext) {
+    let bench = Bench::new(3, 1, cx);
+    let signed_out = TransferStage::Paused(TransferProblem::SignedOut);
+    let named = |transfer: &Transfer, cx: &App| transfer.troubled(cx).unwrap().name;
+    bench.mine.fail("read", [Some(Fault::SignedOut); 4]);
+    bench.start(cx);
+    bench.until(cx, |transfer| transfer.stage() == Some(&signed_out));
+    bench.mine.shelves.lock().unwrap().faults.clear();
+    bench.update(cx, |transfer, cx| {
+        assert_eq!(named(transfer, cx).as_ref(), "from");
+        transfer.resume(cx);
+    });
+    bench.reviewed(cx);
+    bench.theirs.fail("list", [Some(Fault::SignedOut); 4]);
+    bench.update(cx, |transfer, cx| transfer.confirm("Road trip", cx));
+    bench.until(cx, |transfer| transfer.stage() == Some(&signed_out));
+    bench.update(cx, |transfer, cx| {
+        assert_eq!(named(transfer, cx).as_ref(), "to");
+    });
+}
+
+#[gpui::test]
 fn a_copy_cut_short_by_a_restart_is_offered_again(cx: &mut TestAppContext) {
     let mut bench = Bench::new(40, 1, cx);
     bench.start(cx);
@@ -370,6 +419,30 @@ fn a_copy_cut_short_by_a_restart_is_offered_again(cx: &mut TestAppContext) {
     bench.finished(cx);
     assert_eq!(bench.copied(), Bench::wanted(40));
     assert_eq!(bench.theirs.count("create"), 1);
+}
+
+#[gpui::test]
+fn a_copy_done_out_of_sight_keeps_saying_that_a_song_was_left_out(cx: &mut TestAppContext) {
+    let bench = Bench::new(4, 1, cx);
+    bench.theirs.shelves.lock().unwrap().bad.push("t2".into());
+    bench.start(cx);
+    bench.reviewed(cx);
+    bench.update(cx, |transfer, cx| {
+        transfer.confirm("Road trip", cx);
+        transfer.hide(cx);
+    });
+    bench.finished(cx);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    let toasts = cx.update(Toasts::entity);
+    toasts.read_with(cx, |toasts, _| {
+        assert!(
+            toasts
+                .shown()
+                .iter()
+                .any(|toast| toast.outcome == Outcome::Warning && toast.count == Some(1))
+        );
+    });
 }
 
 #[gpui::test]

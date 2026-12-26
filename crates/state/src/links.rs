@@ -1,7 +1,7 @@
 //! Links handed to the app from outside, by the system or on the command line, opened on the
-//! provider they belong to. Sonora's own `sonora:` links offer a theme to install, or name nothing
-//! and only bring the window forward. Links going out are here too, when the provider's server
-//! has to make one before it can be copied.
+//! provider they belong to. The app's own `tafla:` and `sonora:` links offer a theme to install,
+//! or name nothing and only bring the window forward. Links going out are here too, when the
+//! provider's server has to make one before it can be copied.
 
 use std::collections::HashMap;
 
@@ -112,7 +112,7 @@ impl Links {
             Toasts::close(asked, cx);
         }
         if let Some(address) = link::address(text).filter(|address| {
-            address.scheme() == "sonora"
+            is_own_link(text)
                 && address
                     .host_str()
                     .is_some_and(|host| host.eq_ignore_ascii_case("open"))
@@ -501,6 +501,8 @@ mod tests {
             "sonora://open",
             "sonora://open?url=",
             "SONORA://OPEN?url=",
+            "tafla:",
+            "Tafla://open",
         ] {
             assert!(is_bare_own_link(link), "{link}");
             // `recognizes` must accept these, or `follow` treats them as files.
@@ -510,6 +512,7 @@ mod tests {
             "sonora://open?url=https%3A%2F%2Fopen.spotify.com%2Ftrack%2Fabc",
             "sonora://theme/abc",
             "sonora:open",
+            "tafla://theme/abc",
         ] {
             assert!(!is_bare_own_link(link), "{link}");
         }

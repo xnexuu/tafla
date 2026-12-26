@@ -2,22 +2,41 @@
 queue-title = Antrean
 queue-history = Riwayat
 queue-now-playing = Sedang diputar
+playing-open-lyrics = Buka lirik
+lyrics-centre = Lirik di tengah
+lyrics-centre-leave = Kembali ke sampul
+friends-title = Aktivitas teman
+friends-now = Sekarang
+friends-row = { $name }: { $title }, { $artists }
+friends-own-row = Anda, { $name }: { $title }, { $artists }
+friends-you = Anda
+friends-loading = Mencari tahu apa yang diputar teman Anda…
+friends-empty = Tidak ada teman yang aktif
+friends-empty-detail = Orang yang Anda ikuti akan muncul di sini setelah mereka membagikan apa yang mereka putar.
+friends-failed = Tidak dapat memuat aktivitas teman
+friends-failed-detail = Layanan musik Anda menyediakannya secara tidak resmi, jadi mungkin tidak selalu berfungsi.
 queue-from = Dari
 queue-from-radio = Radio { $name }
 queue-next-in-queue = Berikutnya di antrean
 queue-up-next = Berikutnya
 queue-reset = Atur ulang
 queue-clear = Hapus semua
+queue-save = Simpan sebagai playlist
+player-add-to-playlist = Tambahkan ke playlist
 queue-added-by = Ditambahkan oleh { $name }
 queue-empty = Antrean Anda masih kosong
 queue-similar = Lagu serupa
 queue-radio = Putar otomatis lagu serupa
 queue-recommended = Direkomendasikan oleh acak pintar
 queue-return-playing = Kembali ke yang sedang diputar
+queue-peek-next = Berikutnya
+queue-peek-open = Buka antrean
 
 # player bar
 player-nothing-playing = Tidak ada lagu yang sedang diputar
 player-shuffle = Acak
+player-shuffle-on = Acak aktif
+player-shuffle-smart = Acak pintar
 player-repeat = Ulangi
 player-repeat-all = Ulangi semua
 player-repeat-one = Ulangi satu lagu
@@ -31,6 +50,9 @@ player-time-left = -{ $time }
 player-time-left-spoken = Tersisa { $time }
 devices-this-computer = Komputer ini
 devices-connecting = Menghubungkan…
+player-away = Diputar di { $device }
+player-away-connecting = Menghubungkan ke { $device }
+player-away-here = Putar di sini
 devices-jam-join = Gabung Jam…
 devices-jam-join-title = Gabung Jam
 devices-jam-join-detail = Tempel tautan yang dibagikan teman Anda
@@ -49,7 +71,7 @@ devices-jam-remove = Keluarkan
 devices-jam-people = { $count ->
    *[other] { $count } orang dalam Jam ini
 }
-devices-jam-remove-member = Hapus { $name }
+devices-jam-remove-member = Keluarkan { $name }
 devices-jam-invite-title = Gabung Jam { $host }?
 devices-jam-invite-title-anonymous = Gabung Jam ini?
 devices-jam-invite-detail = { $count ->
@@ -76,6 +98,7 @@ devices-session-people = { $count ->
    *[other] { $count } orang dalam Sesi ini
 }
 fullscreen-artwork = Sampul
+fullscreen-lyrics-beside = Sampul dan lirik
 fullscreen-panels = Tampilan sedang diputar
 
 # play button
@@ -97,7 +120,7 @@ lyrics-copy = Salin lirik
 lyrics-source = Lirik dari { $source }
 lyrics-source-local = Lirik dari file lokal
 lyrics-writers = Ditulis oleh { $writers }
-lyrics-instrumental-break = Istirahat instrumental
+lyrics-instrumental-break = Jeda instrumental
 
 player-previous-station = Stasiun sebelumnya
 player-next-station = Stasiun berikutnya
@@ -138,7 +161,6 @@ comments-artist = Artis
 comments-liked-by = Disukai oleh { $name }
 
 comments-replies = { $count ->
-    [one] { $count } balasan
    *[other] { $count } balasan
 }
 
@@ -155,17 +177,14 @@ comments-like = Suka
 comments-unlike = Batal suka
 
 comments-likes = { $count ->
-    [one] { $count } suka
    *[other] { $count } suka
 }
 
 comments-count = { $count ->
-    [one] { $count } komentar
    *[other] { $count } komentar
 }
 
 comments-reposts = { $count ->
-    [one] { $count } repost
    *[other] { $count } repost
 }
 
@@ -190,32 +209,32 @@ comments-send = Kirim
 comments-post-failed = Tidak dapat mengirim komentar
 
 comments-age-minutes = { $count ->
-    [one] Semenit yang lalu
+    [1] Semenit yang lalu
    *[other] { $count } menit yang lalu
 }
 
 comments-age-hours = { $count ->
-    [one] Sejam yang lalu
+    [1] Sejam yang lalu
    *[other] { $count } jam yang lalu
 }
 
 comments-age-days = { $count ->
-    [one] Sehari yang lalu
+    [1] Sehari yang lalu
    *[other] { $count } hari yang lalu
 }
 
 comments-age-weeks = { $count ->
-    [one] Seminggu yang lalu
+    [1] Seminggu yang lalu
    *[other] { $count } minggu yang lalu
 }
 
 comments-age-months = { $count ->
-    [one] Sebulan yang lalu
+    [1] Sebulan yang lalu
    *[other] { $count } bulan yang lalu
 }
 
 comments-age-years = { $count ->
-    [one] Setahun yang lalu
+    [1] Setahun yang lalu
    *[other] { $count } tahun yang lalu
 }
 
@@ -226,6 +245,53 @@ likers-one = Disukai oleh { $first }
 likers-two = Disukai oleh { $first } dan { $second }
 
 likers-more = Disukai oleh { $first }, { $second }, dan { $others ->
-    [one] satu lainnya yang Anda ikuti
+    [1] satu lainnya yang Anda ikuti
    *[other] { $others } lainnya yang Anda ikuti
 }
+
+mini-player-title = Pemutar mini Tafla
+mini-player-new = Buka pemutar mini
+mini-player-main = Tampilkan jendela utama
+
+# the audio stream, as volume mixers list it
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }
+
+player-apple-title = Remote Apple Music
+player-apple-waiting = Menunggu pemutaran. Tekan tombol putar di Apple Music.
+player-apple-connected = Terhubung
+player-apple-unavailable = Windows tidak merespons. Mencoba lagi…
+player-apple-disconnect = Sembunyikan remote Apple Music
+
+phone-connected = Terhubung
+phone-connecting = Menghubungkan…
+phone-lost = Koneksi terputus
+phone-retry = Coba lagi
+phone-unpaired = Ponsel ini belum dipasangkan
+phone-unpaired-detail = Pindai kode di pengaturan Tafla pada komputer Anda.
+phone-nothing = Tidak ada yang sedang diputar
+phone-play = Putar
+phone-pause = Jeda
+phone-next = Berikutnya
+phone-previous = Sebelumnya
+phone-volume = Volume
+phone-position = Posisi
+phone-queue = Antrean
+phone-queue-empty = Antrean kosong
+phone-queue-more = dan { $count } lainnya
+phone-busy = Terlalu banyak ponsel yang terhubung
+phone-outdated = Muat ulang halaman ini
+phone-live = Live
+phone-now-playing = Sedang diputar
+phone-library = Koleksi
+phone-back = Kembali
+phone-play-all = Putar
+phone-shuffle = Acak
+phone-loading = Memuat…
+phone-failed = Tidak dapat memuat ini
+phone-library-empty = Belum ada playlist
+phone-list-empty = Tidak ada lagu di sini
+phone-remote-title = Kendalikan dari ponsel
+phone-remote-about = Membuka halaman di peramban ponsel Anda untuk melihat apa yang diputar dan memilih lagu, melalui jaringan Anda sendiri. Biarkan nonaktif di Wi-Fi publik, karena koneksinya tidak dienkripsi.
+phone-remote-turn-on = Aktifkan
+phone-remote-settings = Pengaturan remote

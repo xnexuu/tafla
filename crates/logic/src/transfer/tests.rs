@@ -312,6 +312,7 @@ async fn a_service_that_only_refuses_writes_is_not_asked_forever() {
         .unwrap_err();
     assert_eq!(halt.problem, Problem::Busy);
     assert_eq!(shop.count("add"), 1 + QUICK.busy_tries as usize);
+    assert_eq!(shop.count("read"), QUICK.busy_tries as usize + 2);
 }
 
 #[tokio::test]
@@ -388,10 +389,35 @@ async fn a_full_playlist_stops_the_copy_and_keeps_its_place() {
         .bad
         .extend((5..20).map(|at| format!("t{at}")));
     let book = Book::default();
-    let halt = book.copy(&plan(20), &place(&shop, 1)).await.unwrap_err();
-    assert_eq!(halt.problem, Problem::Refused);
-    assert_eq!(book.ledger().added, 5);
-    assert!(book.ledger().refused.is_empty());
+    for _ in 0..2 {
+        let halt = book.copy(&plan(20), &place(&shop, 1)).await.unwrap_err();
+        assert_eq!(halt.problem, Problem::Refused);
+        assert_eq!(book.ledger().added, 5);
+        assert!(book.ledger().refused.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn going_on_after_a_stop_passes_over_the_songs_that_caused_it() {
+    for batch in [1, 10] {
+        let shop = Shop::new(Vec::new());
+        shop.shelves
+            .lock()
+            .unwrap()
+            .bad
+            .extend((3..6).map(|at| format!("t{at}")));
+        let place = place(&shop, batch);
+        let book = Book::default();
+        let halt = book.copy(&plan(8), &place).await.unwrap_err();
+        assert_eq!(halt.problem, Problem::Refused);
+        assert_eq!(book.ledger().added, 3);
+        let summary = book.copy(&plan(8), &place).await.unwrap();
+        assert_eq!(
+            shop.holds(&summary.playlist),
+            ["t0", "t1", "t2", "t6", "t7"]
+        );
+        assert_eq!(summary.refused, ["Song 3", "Song 4", "Song 5"]);
+    }
 }
 
 #[tokio::test]
@@ -464,7 +490,20 @@ fn refusals_are_told_apart() {
             Problem::Offline,
         ),
         ("operation timed out", Problem::Offline),
+        (
+            "browse/edit_playlist failed (401 Unauthorized): no credentials",
+            Problem::SignedOut,
+        ),
+        (
+            "apple music answered 401 Unauthorized for POST /me: no reason given",
+            Problem::SignedOut,
+        ),
+        (
+            "tidal refused /tracks/401: not ready (401 Unauthorized, 4005)",
+            Problem::Refused,
+        ),
         ("not a soundcloud track", Problem::Refused),
+        ("YouTube refused the edit: STATUS_FAILED", Problem::Refused),
         ("cannot add the track 1429503", Problem::Refused),
     ];
     for (text, problem) in table {

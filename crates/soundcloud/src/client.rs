@@ -21,6 +21,7 @@ use anyhow::{Context as _, Result, anyhow};
 use music::{Page, Pages, SignInFailure, SignInProblem, Throttled, Track};
 use reqwest::{Method, StatusCode, header};
 use serde_json::Value;
+use tokio::runtime::Handle;
 use tokio::sync::{Mutex, RwLock};
 
 use crate::auth::{self, Account, Credentials};
@@ -97,7 +98,7 @@ pub struct SoundCloudClient {
 }
 
 struct Inner {
-    /// Every request goes through this one: api-v2, the token refresh, media, licenses and the
+    /// Every request but the token refresh goes through this one: api-v2, media, licenses and the
     /// bundle scrape.
     http: reqwest::Client,
     account: Arc<Account>,
@@ -112,6 +113,7 @@ struct Inner {
     revoked: AtomicBool,
     /// Held while a DataDome captcha is in front of the listener, so concurrent calls share one.
     challenging: Mutex<()>,
+    runtime: Handle,
     /// The tracks this session read in full, by id, so a playlist opened again fills its rows
     /// from here instead of asking for them in batches once more.
     known: std::sync::Mutex<HashMap<String, Track>>,
@@ -141,6 +143,7 @@ impl SoundCloudClient {
                 user: String::new(),
                 revoked: AtomicBool::new(false),
                 challenging: Mutex::new(()),
+                runtime: Handle::current(),
                 known: std::sync::Mutex::new(HashMap::new()),
                 waveforms: std::sync::Mutex::new(HashMap::new()),
             }),
@@ -618,7 +621,9 @@ impl SoundCloudClient {
     /// cookie and answers with a new pair of cookies.
     async fn renew(&self, spent: String) -> Result<Renewal> {
         let client = self.clone();
-        tokio::spawn(async move { client.renew_after(&spent).await })
+        self.inner
+            .runtime
+            .spawn(async move { client.renew_after(&spent).await })
             .await
             .context("the session renewal stopped")?
     }
@@ -638,11 +643,10 @@ impl SoundCloudClient {
             }
             (token, credentials.header(), credentials.datadome())
         };
+        let http = http()?;
         let mut last = anyhow!("soundcloud renewed nothing");
         for url in &self.inner.account.sites.refresh {
-            let mut request = self
-                .inner
-                .http
+            let mut request = http
                 .post(url)
                 .header(header::COOKIE, &jar)
                 .header(header::ORIGIN, ORIGIN)

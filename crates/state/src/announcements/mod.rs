@@ -1,5 +1,6 @@
 mod parse;
 
+use std::cell::Cell;
 use std::mem::DropGuard;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -36,6 +37,7 @@ enum Answer {
 pub struct Announcements {
     settings: Entity<AppSettings>,
     signed_in: SignedIn,
+    account: Cell<Option<bool>>,
     http: reqwest::Client,
     io: Io,
     url: String,
@@ -77,6 +79,7 @@ impl Announcements {
         let mut announcements = Self {
             settings,
             signed_in,
+            account: Cell::new(None),
             http: music::tls::client(),
             io,
             url: format!("{address}{ROUTE}"),
@@ -99,10 +102,22 @@ impl Announcements {
             AnnouncementKind::Update => self.put_off.as_deref() == Some(announcement.id.as_str()),
             _ => self.settings.read(cx).announcement_closed(&announcement.id),
         };
+        if closed {
+            return None;
+        }
         let meant = announcement.meant_for(Timestamp::now(), version(), |kind| {
-            (self.signed_in)(kind, cx)
+            self.account.get().unwrap_or_else(|| {
+                let signed_in = (self.signed_in)(kind, cx);
+                self.account.set(Some(signed_in));
+                signed_in
+            })
         });
-        (!closed && meant).then_some(announcement)
+        meant.then_some(announcement)
+    }
+
+    pub(crate) fn recheck_account(&mut self, cx: &mut Context<Self>) {
+        self.account.set(None);
+        cx.notify();
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
@@ -176,6 +191,7 @@ impl Announcements {
 
     fn hear(&mut self, answer: Result<Answer>, cx: &mut Context<Self>) {
         self.looking = None;
+        self.account.set(None);
         match answer {
             Ok(Answer::Unchanged) => {}
             Ok(Answer::Replaced { announcement, etag }) => {

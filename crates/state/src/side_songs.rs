@@ -6,7 +6,10 @@ use anyhow::Result;
 use gpui::{App, AsyncApp, Entity};
 use music::features::{PlainLists, PlainSearch, SongPages};
 use music::link::{self, Linked};
-use music::{Features, MusicApi, PlaylistDetail, SignInFailure, Throttled, Track, trouble};
+use music::{
+    Features, MusicApi, PlaylistDetail, SignInFailure, SignInProblem, Throttled, Track, TrackId,
+    trouble,
+};
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
@@ -19,6 +22,7 @@ const READING: Duration = Duration::from_secs(30);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideTrouble {
     SigningIn,
+    Lapsed,
     Unreachable,
     Unplayable,
     Checked,
@@ -33,6 +37,7 @@ impl SideTrouble {
     pub fn key(self) -> &'static str {
         match self {
             Self::SigningIn => "side-signing-in",
+            Self::Lapsed => "side-lapsed",
             Self::Unreachable => "side-unreachable",
             Self::Unplayable => "side-unplayable",
             Self::Checked => "side-checked",
@@ -42,16 +47,19 @@ impl SideTrouble {
 
     pub(crate) fn of(error: &anyhow::Error) -> Self {
         let reason = format!("{error:#}");
+        let refusal = error.downcast_ref::<SignInFailure>();
         let slowed = error.is::<Throttled>() || error.chain().any(|cause| cause.is::<Throttled>());
         if trouble::challenged(&reason) {
             Self::Checked
+        } else if refusal.is_some_and(|refusal| refusal.0 == SignInProblem::Credentials) {
+            Self::Lapsed
         } else if slowed
             || trouble::busy(&reason)
             || trouble::blocked(&reason)
             || trouble::turned_away(&reason)
         {
             Self::Resting
-        } else if error.downcast_ref::<SignInFailure>().is_some() || trouble::offline(&reason) {
+        } else if refusal.is_some() || trouble::offline(&reason) {
             Self::Unreachable
         } else {
             Self::Unplayable
@@ -68,6 +76,14 @@ pub struct SideSet {
     pub cover: Option<String>,
     pub tracks: Vec<Track>,
     pub cut: bool,
+}
+
+impl SideSet {
+    pub fn holds(&self, id: &TrackId) -> bool {
+        self.tracks
+            .iter()
+            .any(|track| track.id.as_ref() == Some(id))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,7 +128,7 @@ pub(crate) async fn find(
     if !takes(&linked) {
         return Err(Miss::Elsewhere);
     }
-    session.update(cx, |session, cx| session.wake_side(slot, cx));
+    session.update(cx, |session, cx| session.wake_side_now(slot, cx));
     let linked = match linked {
         Linked::Short => {
             let io = cx.update(|cx| Io::global(cx));
@@ -150,6 +166,7 @@ pub(crate) async fn likes(
     slot: &str,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<Track>, bool), SideTrouble> {
+    session.update(cx, |session, cx| session.wake_side_now(slot, cx));
     let reader = reader(&session, slot, cx).await?;
     let tracks = read(cx, async move { reader.liked().await }).await?;
     let cut = overflows(&tracks);
@@ -638,10 +655,43 @@ mod tests {
             Reply::Failed(Failure::SideUnreachable("SoundCloud".to_owned()))
         );
         desk.rig.seat(SideStatus::Failed);
+        let wakes = desk.rig.wakes();
         desk.ask("cloud:track:1");
+        desk.rig.wait(Duration::from_secs(1));
+        assert_eq!(desk.rig.wakes(), wakes + 1);
+        desk.rig.seat(SideStatus::Failed);
         assert!(desk.found().is_empty());
         assert_eq!(desk.note().as_deref(), Some("side-unreachable"));
         assert_eq!(desk.rig.queue(), ["a", "b"]);
+    }
+
+    #[gpui::test]
+    fn a_refused_sign_in_is_told_apart_and_each_press_tries_once(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(3, SideStatus::Failed, cx);
+        let refuse = |desk: &mut Desk| {
+            let (session, _) = desk.rig.deck.owners();
+            session.update(desk.rig.deck.cx, |session, cx| {
+                session.refuse_side(SLOT, cx)
+            });
+        };
+        let wakes = desk.rig.wakes();
+        for press in 1..=2 {
+            desk.ask("");
+            desk.ask("cloud:track:1");
+            desk.rig.wait(Duration::from_secs(1));
+            assert_eq!(desk.note().as_deref(), Some("side-waking"));
+            refuse(&mut desk);
+            assert!(desk.found().is_empty());
+            assert_eq!(desk.note().as_deref(), Some("side-lapsed"));
+            assert_eq!(desk.rig.wakes(), wakes + press);
+        }
+        desk.likes();
+        desk.rig.wait(Duration::from_secs(1));
+        refuse(&mut desk);
+        desk.rig.wait(Duration::from_secs(1));
+        assert!(desk.rig.toasts().contains(&"side-lapsed".to_owned()));
+        assert_eq!(desk.rig.wakes(), wakes + 3);
+        assert_eq!(desk.main_calls(), 0);
     }
 
     #[gpui::test]
@@ -856,7 +906,7 @@ mod tests {
             ),
             (Fault::Blocked.error(), SideTrouble::Resting),
             (Fault::Offline.error(), SideTrouble::Unreachable),
-            (Fault::SignedOut.error(), SideTrouble::Unreachable),
+            (Fault::SignedOut.error(), SideTrouble::Lapsed),
             (Fault::Refused.error(), SideTrouble::Unplayable),
         ];
         for (error, trouble) in cases {

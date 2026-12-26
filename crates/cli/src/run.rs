@@ -354,6 +354,9 @@ fn describe(failure: &Failure) -> String {
             format!("still signing in to {name}; try again in a moment")
         }
         Failure::SideUnreachable(name) => format!("{name} cannot be reached right now"),
+        Failure::SideLapsed(name) => {
+            format!("{name} no longer takes the saved sign-in; sign in to it again in Settings")
+        }
         Failure::SideUnplayable(link) => format!("nothing in '{link}' can be played"),
         Failure::SideRefused(company) => {
             let during = match company {

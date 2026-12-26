@@ -25,6 +25,11 @@ const EXPIRY_MARGIN: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(20);
 const CALLBACK_LIMIT: u64 = 8192;
+const WRITE_PAUSES: [Duration; 3] = [
+    Duration::from_millis(20),
+    Duration::from_millis(80),
+    Duration::from_millis(200),
+];
 
 const SCOPES: &[&str] = &[
     "app-remote-control",
@@ -653,7 +658,7 @@ impl OAuth {
         grant.pending = pending.filter(|next| *next != grant.refresh_token);
         if let Some(next) = &grant.pending {
             stored.refresh_token.clone_from(next);
-            match write(&self.path, &stored) {
+            match patiently(|| write(&self.path, &stored)) {
                 Ok(()) => {
                     grant.refresh_token = stored.refresh_token;
                     grant.pending = None;
@@ -748,6 +753,17 @@ fn saved(path: &Path) -> Result<Option<Stored>> {
     }
 }
 
+fn patiently(mut save: impl FnMut() -> Result<()>) -> Result<()> {
+    for pause in WRITE_PAUSES {
+        let Err(error) = save() else {
+            return Ok(());
+        };
+        log::debug!("spotify: cannot save renewed grant yet: {error:#}");
+        std::thread::sleep(pause);
+    }
+    save()
+}
+
 fn write(path: &Path, stored: &Stored) -> Result<()> {
     use std::io::Write as _;
 
@@ -823,6 +839,19 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         })
         .await?
+    }
+
+    #[test]
+    fn a_grant_that_cannot_be_saved_at_once_is_tried_again() {
+        for (refusals, tries, saved) in [(0, 1, true), (2, 3, true), (9, 4, false)] {
+            let mut tried = 0;
+            let outcome = patiently(|| {
+                tried += 1;
+                anyhow::ensure!(tried > refusals, "the file is held");
+                Ok(())
+            });
+            assert_eq!((tried, outcome.is_ok()), (tries, saved));
+        }
     }
 
     #[tokio::test]

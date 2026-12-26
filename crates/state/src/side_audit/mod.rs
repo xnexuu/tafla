@@ -27,9 +27,9 @@ use crate::sheets::Sheets;
 use crate::sponsorblock::SponsorBlock;
 use crate::statistics::{Look, Period};
 use crate::{
-    AiFilter, Comments, Control, Cover, Devices, DiscordBadge, Hit, Io, Links, Lyrics, Network,
-    Origin, Playback, Portraits, QueuePlacement, QueuePosition, RadioStations, Repeat, Reposts,
-    Scrobbling, Search, Shelf, SideSet, SideStatus, Statistics,
+    AiFilter, Comments, Control, Cover, Devices, DiscordBadge, DiscordName, Hit, Io, Links, Lyrics,
+    Network, Origin, Playback, Portraits, QueuePlacement, QueuePosition, RadioStations, Repeat,
+    Reposts, Scrobbling, Search, Shelf, SideSet, SideStatus, Statistics,
 };
 use main_service::{MAIN, Main, MainLyrics, Service};
 
@@ -201,6 +201,9 @@ const ACTIONS: &[Action] = &[
     ("history.refresh", &["recently_played_page"], |stage, _| {
         stage.history(|it, cx| it.refresh(cx))
     }),
+    ("history.refresh_if_old", &[], |stage, _| {
+        stage.history(|it, cx| it.refresh_if_old(cx))
+    }),
     ("history.reload", &["recently_played_page"], |stage, _| {
         stage.history(|it, cx| it.reload(cx))
     }),
@@ -275,6 +278,18 @@ const ACTIONS: &[Action] = &[
     }),
     ("playback.start_from", &[], |stage, song| {
         stage.playback(|it, cx| it.start_from(song, Duration::from_secs(9), cx))
+    }),
+    ("playback.start_set", &[], |stage, song| {
+        let set = SideSet {
+            id: LIST.to_owned(),
+            slot: SLOT.into(),
+            service: "SoundCloud".to_owned(),
+            name: "Lantern list".to_owned(),
+            cover: None,
+            tracks: vec![song],
+            cut: false,
+        };
+        stage.playback(|it, cx| it.start_set(&set, cx))
     }),
     ("playback.start_any", &[], |stage, song| {
         stage.playback(|it, cx| it.start_any(vec![song], Some(listed()), cx))
@@ -1240,6 +1255,24 @@ fn audits(slot: &'static str, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn hidden_details_say_nothing_of_a_side_song_either(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.listening(|it, cx| it.leave(cx));
+    let (_, settings) = stage.deck.owners();
+    for name in DiscordName::ALL {
+        settings.update(stage.deck.cx, |settings, cx| {
+            settings.set_discord_without_details(true, cx);
+            settings.set_discord_name(name, cx);
+        });
+        stage.starts(vec![side()]);
+        stage.plays();
+        let shown = stage.shows();
+        assert!(shown.starts_with("On("), "{shown}");
+        assert!(!names_the_side_song(&shown), "{}: {shown}", name.id());
+    }
+}
+
+#[gpui::test]
 fn a_side_song_between_two_main_songs_is_heard_of_only_outside(cx: &mut TestAppContext) {
     let mut stage = Stage::new(cx);
     stage.listening(|it, cx| it.leave(cx));
@@ -1809,6 +1842,65 @@ fn a_song_started_from_the_phone_gives_the_mixed_queue_back(cx: &mut TestAppCont
     presses(&mut stage, "side-queue-replaced");
     assert_eq!(stage.queued(), ["before", "after"]);
     assert!(toast(&mut stage, "side-refused-closed").is_some());
+}
+
+#[gpui::test]
+fn moving_a_side_song_to_a_device_moves_the_next_main_one(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let moves = |stage: &mut Stage| {
+        stage.act(|stage, cx| {
+            stage.devices.update(cx, |it, cx| {
+                it.observe();
+                it.transfer("speaker", cx);
+            })
+        });
+    };
+    let connecting = |stage: &mut Stage| {
+        let devices = stage.devices.clone();
+        stage.deck.cx.read_entity(&devices, |devices, _| {
+            devices.connecting().map(str::to_owned)
+        })
+    };
+    let at = Duration::from_secs(160);
+    for songs in [vec![side()], vec![side(), side()]] {
+        stage.starts(songs);
+        stage.plays();
+        stage.forget();
+        moves(&mut stage);
+        assert!(toast(&mut stage, "side-stays-here").is_some());
+        assert_eq!(connecting(&mut stage), None);
+        assert_eq!(stage.told_as("control"), [""; 0]);
+        assert_eq!(stage.deck.state().0, crate::PlaybackState::Playing);
+        stage.deck.cx.update(crate::Toasts::clear);
+    }
+
+    stage.starts(vec![side(), other("next"), side(), other("later")]);
+    stage.plays();
+    stage.says(|id| PlaybackEvent::Seeked { id, at });
+    stage.forget();
+    moves(&mut stage);
+    let told = stage.told_as("control");
+    assert_eq!(told.len(), 1, "{told:?}");
+    let sent = &told[0];
+    assert!(sent.starts_with("control: speaker | Start("), "{sent}");
+    assert_eq!(sent.matches(r#"id: "next""#).count(), 1, "{sent}");
+    let (track, upcoming) = sent.split_once("upcoming: [").unwrap();
+    assert!(track.contains(r#"id: "next""#), "{sent}");
+    assert!(upcoming.contains(r#"id: "later""#), "{sent}");
+    assert!(sent.contains(" position: 0ns"), "{sent}");
+    assert_eq!(connecting(&mut stage).as_deref(), Some("speaker"));
+
+    let file = "local:/tune.mp3";
+    stage.starts(vec![other("a"), song(file), other("b")]);
+    let queue = stage.deck.queue();
+    queue.update(stage.deck.cx, |queue, cx| {
+        queue.select(QueuePosition::Upcoming(0), cx)
+    });
+    stage.forget();
+    moves(&mut stage);
+    let told = stage.told_as("control");
+    assert!(told.concat().contains("track: None"), "{told:?}");
 }
 
 #[gpui::test]

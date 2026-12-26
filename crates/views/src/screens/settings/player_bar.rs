@@ -4,7 +4,7 @@ use gpui::{
     px, relative,
 };
 use i18n::t;
-use state::{PlayerBarIsland, PlayerBarLayout};
+use state::{AppStyle, PlayerBarIsland, PlayerBarLayout};
 use ui::{ActiveTheme as _, OptionCard, Switch};
 
 use super::rows::{Announced as _, grid};
@@ -96,6 +96,10 @@ impl SettingsView {
         let chosen = self.settings.read(cx).player_bar_layout();
         let transparent = self.settings.read(cx).player_bar_translucent();
         let island = self.settings.read(cx).player_bar_island() != PlayerBarIsland::Off;
+        let reason = match self.settings.read(cx).style() {
+            AppStyle::Panels => "settings-player-bar-compact-needs-bar",
+            AppStyle::Capsule => "settings-style-panels-only",
+        };
         let height = cx.theme().metrics.list_row * 1.6;
         grid(PlayerBarLayout::ALL.len() as u16, window, cx)
             .children(
@@ -116,9 +120,7 @@ impl SettingsView {
                             .label(i18n::lookup(layout.key(), None))
                             .selected(layout == chosen)
                             .disabled(held)
-                            .when(held, |card| {
-                                card.tooltip("settings-player-bar-compact-needs-bar")
-                            })
+                            .when(held, |card| card.tooltip(reason))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings.update(cx, |settings, cx| {
                                     settings.set_player_bar_layout(layout, cx);

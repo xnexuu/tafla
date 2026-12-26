@@ -146,10 +146,11 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
     use super::Navigation;
-    use crate::{Destination, SettingsPage};
+    use crate::{Destination, EqualizerPage, SettingsPage};
 
     const GENERAL: Destination = Destination::Settings(SettingsPage::General);
     const LYRICS: Destination = Destination::Settings(SettingsPage::Lyrics);
+    const EQUALIZER: Destination = Destination::Equalizer(EqualizerPage::Sound);
 
     #[gpui::test]
     fn closing_settings_returns_to_the_page_they_opened_from(cx: &mut TestAppContext) {
@@ -158,7 +159,7 @@ mod tests {
             navigation.go(Destination::Radio, cx);
             navigation.go(GENERAL, cx);
             navigation.go(LYRICS, cx);
-            navigation.go(Destination::Equalizer, cx);
+            navigation.go(EQUALIZER, cx);
             assert_eq!(navigation.page(), Destination::Radio);
             navigation.close_settings(cx);
             assert_eq!(navigation.current(), Destination::Radio);

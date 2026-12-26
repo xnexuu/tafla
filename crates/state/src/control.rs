@@ -1124,6 +1124,7 @@ fn missed(session: &Session, slot: &'static str, link: String, miss: Miss) -> Fa
     };
     match miss {
         Miss::Trouble(SideTrouble::SigningIn) => Failure::SideSigningIn(name(slot)),
+        Miss::Trouble(SideTrouble::Lapsed) => Failure::SideLapsed(name(slot)),
         Miss::Trouble(SideTrouble::Unreachable | SideTrouble::Checked | SideTrouble::Resting) => {
             Failure::SideUnreachable(name(slot))
         }

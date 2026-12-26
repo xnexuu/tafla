@@ -1003,7 +1003,7 @@ impl SearchView {
             total,
             chosen,
         } = seat;
-        let current = self.current(hit);
+        let current = self.current(hit, cx);
 
         hit.card(place, compact, current, cx)
             .when(hit.opens(), |card| card.press(pressed(hit, me)))
@@ -1024,8 +1024,8 @@ impl SearchView {
     }
 
     /// Whether `hit` is the song or station loaded in the player now, playing or paused.
-    fn current(&self, hit: &Hit) -> bool {
-        hit.holds(self.playback_status.0.as_ref())
+    fn current(&self, hit: &Hit, cx: &App) -> bool {
+        hit.holds(self.playback.read(cx), self.playback_status.0.as_ref())
     }
 
     /// The play button of a hit. Playing from it files the hit in the search history, as opening
@@ -1033,7 +1033,7 @@ impl SearchView {
     fn transport(&self, hit: &Hit, me: &WeakEntity<Self>, cx: &App) -> Option<(bool, Play)> {
         let playing = match hit {
             Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => {
-                self.current(hit) && self.playback_status.1 == Some(true)
+                self.current(hit, cx) && self.playback_status.1 == Some(true)
             }
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
                 self.playback.read(cx).engaged(&hit.origin()?, cx)

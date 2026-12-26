@@ -118,7 +118,7 @@ impl Install {
         #[cfg(target_os = "windows")]
         if *self == Self::Setup {
             static UNSEEN: OnceLock<bool> = OnceLock::new();
-            return *UNSEEN.get_or_init(|| !for_everyone());
+            return *UNSEEN.get_or_init(for_this_user);
         }
         false
     }
@@ -259,18 +259,13 @@ fn run_installer(mut command: Command) -> Result<()> {
 fn for_everyone() -> bool {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
-    let Some(folder) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.to_path_buf()))
-    else {
+    let Some(folder) = running_folder() else {
         return false;
     };
-    let owns =
-        |root| install_location(root).is_some_and(|location| same_folder(&location, &folder));
-    if owns(HKEY_CURRENT_USER) {
+    if recorded(HKEY_CURRENT_USER, &folder) {
         return false;
     }
-    if owns(HKEY_LOCAL_MACHINE) {
+    if recorded(HKEY_LOCAL_MACHINE, &folder) {
         return true;
     }
     let shared = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
@@ -278,6 +273,24 @@ fn for_everyone() -> bool {
         .filter_map(std::env::var_os)
         .any(|programs| folder.starts_with(programs));
     shared || !writable(&folder)
+}
+
+#[cfg(target_os = "windows")]
+fn for_this_user() -> bool {
+    use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+
+    running_folder().is_some_and(|folder| recorded(HKEY_CURRENT_USER, &folder))
+}
+
+#[cfg(target_os = "windows")]
+fn running_folder() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.to_path_buf())
+}
+
+#[cfg(target_os = "windows")]
+fn recorded(root: windows_sys::Win32::System::Registry::HKEY, folder: &Path) -> bool {
+    install_location(root).is_some_and(|location| same_folder(&location, folder))
 }
 
 /// The folder the installer recorded for Sonora under `root`, read from its uninstall entry.
@@ -503,6 +516,14 @@ mod tests {
         assert!(!quiet.contains(&"/SILENT".to_owned()));
         assert!(quiet.contains(&"/CURRENTUSER".to_owned()));
         assert!(!quiet.contains(&"/relaunch=1".to_owned()));
+    }
+
+    #[test]
+    fn a_moved_copy_is_not_in_the_folder_the_installer_recorded() {
+        let recorded = Path::new(r"C:\Users\Ada\AppData\Local\Programs\Tafla\");
+        let running = Path::new(r"c:\users\ada\appdata\local\programs\tafla");
+        assert!(same_folder(recorded, running));
+        assert!(!same_folder(recorded, Path::new(r"D:\Tafla")));
     }
 
     #[test]

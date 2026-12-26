@@ -19,6 +19,7 @@ pub(crate) const METER_HOLD: Duration = Duration::from_secs(2);
 /// The loudest sample an integer device takes: the largest `f32` below one, since one itself
 /// overflows a 24-bit sample and wraps to the far end of the scale.
 const FULL_SCALE: f32 = 1. - f32::EPSILON / 2.;
+const LIFTING: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct Volume(Arc<AtomicU32>);
 
@@ -272,6 +273,48 @@ impl Chain {
     }
 }
 
+struct Lift {
+    value: f32,
+    target: f32,
+    step: f32,
+    left: u32,
+    frames: u32,
+}
+
+impl Lift {
+    fn new() -> Self {
+        Self {
+            value: 1.,
+            target: 1.,
+            step: 1.,
+            left: 0,
+            frames: 1,
+        }
+    }
+
+    fn settle(&mut self, target: f32, rate: u32) {
+        self.value = target;
+        self.target = target;
+        self.left = 0;
+        self.frames = (LIFTING.as_secs_f64() * f64::from(rate)).round().max(1.) as u32;
+    }
+
+    fn follow(&mut self, target: f32) {
+        if target != self.target {
+            self.target = target;
+            self.left = self.frames;
+            self.step = (target / self.value).powf(1. / self.frames as f32);
+        }
+        if self.left > 0 {
+            self.left -= 1;
+            self.value = match self.left {
+                0 => self.target,
+                _ => self.value * self.step,
+            };
+        }
+    }
+}
+
 /// A player's queue run through its `Chain`: the probe hears it, the equalizer filters it, the
 /// volume ramps it and the limiter holds it under full scale, then the tap and the meter hear it, and an integer device gets it held
 /// within full scale. One frame count places every sample for all of them.
@@ -289,7 +332,7 @@ pub(crate) struct Chained<I> {
     /// Whether the tap hears the samples from before the gain. It is read once per frame so
     /// every channel of a frame agrees.
     unscaled: bool,
-    lift: f32,
+    lift: Lift,
     meter: Meter,
     /// Whether the frame under way feeds the meter, decided at its first sample.
     metering: bool,
@@ -328,7 +371,7 @@ impl<I: Source> Chained<I> {
             volume: chain.volume.clone(),
             tap: chain.spectrum.attach(),
             unscaled: false,
-            lift: 1.,
+            lift: Lift::new(),
             meter: chain.meter.clone(),
             metering: false,
             meter_reads: chain.meter.reads(),
@@ -355,6 +398,7 @@ impl<I: Source> Chained<I> {
         self.limiter.set_format(rate, channels);
         self.probe.format(rate, channels);
         self.tap.format(rate, channels);
+        self.lift.settle(self.tap.lifted(), rate);
         self.ramp_frames = (RAMP.as_secs_f64() * rate as f64).round().max(1.0) as u32;
         self.frames_left = self.frames_left.min(self.ramp_frames);
         self.meter_hold = (METER_HOLD.as_secs_f64() * rate as f64) as u32;
@@ -387,9 +431,10 @@ impl<I: Source> Iterator for Chained<I> {
             self.resync();
         }
         if place.channel == 0 {
-            self.lift = self.tap.lifted();
+            self.lift.follow(self.tap.lifted());
         }
-        self.probe.hear(place.channel, sample * self.lift);
+        let lift = self.lift.value;
+        self.probe.hear(place.channel, sample * lift);
         if place.channel == 0 {
             self.equalizer.begin();
             self.effects.begin();
@@ -426,13 +471,13 @@ impl<I: Source> Iterator for Chained<I> {
         let channel = usize::from(place.channel);
         let equalized = self.equalizer.process(channel, sample);
         let shaped = match self.effects.active() {
-            true => self.effects.process(channel, equalized * self.lift) / self.lift,
+            true => self.effects.process(channel, equalized * lift) / lift,
             false => self.effects.process(channel, equalized),
         };
         let shaped = match self.deck.active() {
-            true => self.deck.process(channel, shaped * self.lift) / self.lift,
+            true => self.deck.process(channel, shaped * lift) / lift,
             false => {
-                self.deck.hear(channel, shaped * self.lift);
+                self.deck.hear(channel, shaped * lift);
                 shaped
             }
         };
@@ -587,7 +632,7 @@ mod tests {
 
     use super::*;
     use crate::audition::{AuditionWriter, Pick};
-    use crate::effects::{Dose, EffectsWriter, SILENT};
+    use crate::effects::{Dose, Effect, EffectsWriter, SILENT};
     use crate::equalizer::{Curve, EqualizerWriter};
 
     fn played(effects: &EffectsWriter, samples: &[f32]) -> Vec<f32> {
@@ -648,7 +693,7 @@ mod tests {
             })
             .collect();
         let quiet: Vec<f32> = usual.iter().map(|sample| sample * DOWN).collect();
-        for effect in crate::effects::Effect::ALL {
+        for effect in Effect::ALL {
             let mut writer = EffectsWriter::new(SILENT);
             writer.set(effect, Dose::new(true, 1.));
             let turned_down = Spectrum::new();
@@ -671,6 +716,50 @@ mod tests {
                 level * ((time * 1_400.).sin() + 0.4 * (time * 5_200.).sin())
             })
             .collect()
+    }
+
+    #[test]
+    fn turning_the_music_down_adds_no_click_to_an_effect() {
+        const TURNED: usize = 48_123;
+        let music = steady(0.05, 72_000);
+        for effect in [Effect::NextDoor, Effect::Circling] {
+            let mut writer = EffectsWriter::new(SILENT);
+            writer.set(effect, Dose::new(true, 1.));
+            let steepest = |lift: f32| {
+                let spectrum = Spectrum::new();
+                let mut chain = chained(
+                    writer.reader(),
+                    Default::default(),
+                    &music,
+                    spectrum.clone(),
+                );
+                let mut heard: Vec<f32> = chain.by_ref().take(TURNED * 2).collect();
+                spectrum.set_lift(lift);
+                heard.extend(chain);
+                let left: Vec<f32> = heard[TURNED * 2 - 2..].iter().step_by(2).copied().collect();
+                left.windows(2)
+                    .fold(0f32, |most, near| most.max((near[1] - near[0]).abs()))
+            };
+            let (still, turned) = (steepest(1.), steepest(8.));
+            assert!(turned < still * 2., "{effect:?}: {turned} over {still}");
+        }
+    }
+
+    #[test]
+    fn the_lift_moves_to_its_target_and_stays_there() {
+        let mut lift = Lift::new();
+        lift.settle(2., 1_000);
+        lift.follow(2.);
+        assert_eq!(lift.value, 2.);
+        let mut last = lift.value;
+        for _ in 0..100 {
+            lift.follow(50.);
+            assert!(lift.value > last && lift.value < last * 1.04);
+            last = lift.value;
+        }
+        assert_eq!(lift.value, 50.);
+        lift.settle(1., 1_000);
+        assert_eq!(lift.value, 1.);
     }
 
     fn scratched(samples: &[f32], spectrum: Spectrum) -> Vec<f32> {

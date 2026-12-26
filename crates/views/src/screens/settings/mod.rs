@@ -12,7 +12,7 @@ use gpui::{
 use i18n::{Language, t};
 use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
 use music::SignInPrompt;
-use router::{Destination, SettingsPage, SettingsTab, navigate};
+use router::{Destination, EqualizerPage, SettingsPage, SettingsTab, navigate};
 use state::{
     AppSettings, AppStyle, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
     SessionState, Sleep, Soloist, Sonora, Updates, Usage,
@@ -25,7 +25,7 @@ use ui::{
 };
 
 use crate::chrome::OutputPicker;
-use crate::screens::equalizer::{Category, effects_text};
+use crate::screens::equalizer::effects_text;
 use crate::shared::part::Part;
 use crate::shared::popups::{Credentials, SearchPopup};
 use crate::shared::text;
@@ -174,7 +174,9 @@ enum Slot {
     Buffer,
     MatchRate,
     Equalizer,
+    Headphones,
     Effects,
+    DeviceRules,
     #[cfg(target_os = "windows")]
     AppleMusicRemote,
     SpotifyConnect,
@@ -1122,7 +1124,9 @@ impl SettingsView {
                     .into_iter()
                     .flat_map(|group| group.slots().collect::<Vec<_>>())
                     .flat_map(|slot| match slot {
-                        Slot::Equalizer => vec![slot, Slot::Effects],
+                        Slot::Equalizer => {
+                            vec![slot, Slot::Headphones, Slot::Effects, Slot::DeviceRules]
+                        }
                         slot => vec![slot],
                     })
                     .map(move |slot| (page, slot))
@@ -1429,7 +1433,12 @@ impl SettingsView {
                 )
                 .into(),
             ),
+            Slot::Headphones => (
+                t!("equalizer-headphones"),
+                t!("equalizer-headphones-detail"),
+            ),
             Slot::Effects => (t!("equalizer-effects"), effects_text()),
+            Slot::DeviceRules => (t!("equalizer-rules"), t!("equalizer-rules-detail")),
             Slot::LyricsSources => (
                 t!("settings-lyrics-sources"),
                 t!("settings-lyrics-providers-detail"),
@@ -1656,7 +1665,9 @@ impl SettingsView {
             Slot::MatchRate => self.match_rate_row(cx),
             Slot::Widevine => self.widevine_row(cx),
             Slot::Soloist => self.soloist_row(cx),
-            Slot::Equalizer | Slot::Effects => self.equalizer_row(cx),
+            Slot::Equalizer | Slot::Headphones | Slot::Effects | Slot::DeviceRules => {
+                self.equalizer_row(cx)
+            }
             #[cfg(target_os = "windows")]
             Slot::AppleMusicRemote => self.apple_music_remote_row(),
             Slot::LyricsSources => self.lyrics_sources_row(cx),
@@ -2095,7 +2106,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         let destination = opened(page, slot);
-        if destination != Destination::Equalizer {
+        if !matches!(destination, Destination::Equalizer(_)) {
             self.reveal = Some(Reveal::Slot(slot));
             self.marked = Some((slot, Instant::now()));
         }
@@ -2104,11 +2115,7 @@ impl SettingsView {
             window.focus(&self.focus, cx);
         }
         self.clear_search(cx);
-        match slot {
-            Slot::Equalizer => Category::Sound.open(cx),
-            Slot::Effects => Category::Effects.open(cx),
-            _ => navigate(destination, cx),
-        }
+        navigate(destination, cx);
         cx.notify();
     }
 
@@ -2307,7 +2314,10 @@ impl Render for SettingsView {
 
 fn opened(page: SettingsPage, slot: Slot) -> Destination {
     match slot {
-        Slot::Equalizer | Slot::Effects => Destination::Equalizer,
+        Slot::Equalizer => Destination::Equalizer(EqualizerPage::Sound),
+        Slot::Headphones => Destination::Equalizer(EqualizerPage::Headphones),
+        Slot::Effects => Destination::Equalizer(EqualizerPage::Effects),
+        Slot::DeviceRules => Destination::Equalizer(EqualizerPage::Rules),
         _ => Destination::Settings(page),
     }
 }

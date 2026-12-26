@@ -19,7 +19,8 @@ use gpui::{
     Subscription, Window, div, img, px, relative, rgb, rgba, svg,
 };
 use i18n::t;
-use state::{DiscordBadge, DiscordName, Sonora};
+use music::features::PublicService;
+use state::{DiscordBadge, DiscordName, Shelf, Sonora};
 use ui::ActiveTheme as _;
 use ui::Glowing as _;
 use ui::{Artwork, HoverFade, Label, Menu, MenuItem, Picker, Popover, Popovers, Text, tabular};
@@ -206,12 +207,18 @@ pub(in crate::screens::settings) fn preview(
     let local = sample.id.as_ref().is_some_and(music::TrackId::is_local);
     // a local track belongs to the local files, so the button it would have stood for is the
     // one of the service in use, and there is none to offer while no service is
-    let listen_on = match local {
+    let linkless = local || sample.id.as_ref().is_some_and(|id| id.side().is_some());
+    let listen_on = match linkless {
         true => session.provider_name(),
         false => provider.map(|(_, name, _)| name),
-    };
+    }
+    .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>());
 
-    let listening: SharedString = match name {
+    let shown_name = match hidden {
+        true => name.without_details(),
+        false => name,
+    };
+    let listening: SharedString = match shown_name {
         DiscordName::Sonora => SONORA.into(),
         DiscordName::Provider => provider
             .map(|(_, _, listening)| SharedString::from(listening))
@@ -292,7 +299,7 @@ pub(in crate::screens::settings) fn preview(
     // while the card can be changed, as the card is the one place it is turned on and off
     let mut buttons = Vec::new();
     if !hidden
-        && (!local || on)
+        && (!linkless || on)
         && let Some(name) = listen_on
     {
         buttons.push(Link {

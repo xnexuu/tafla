@@ -1398,6 +1398,7 @@ impl<O: Clone + PartialEq> Order<O> {
         let origin = self.origin().or_else(|| self.context_origin()).cloned();
         let old_past = std::mem::take(&mut self.past);
         let old_upcoming: Vec<_> = self.upcoming.drain(..).collect();
+        let (mut past_sides, mut upcoming_sides) = (Woven::default(), Woven::default());
         let (earlier, left_past, mut known, left_upcoming, beyond) = match reach {
             Reach::Reported {
                 past: shown_past,
@@ -1409,6 +1410,8 @@ impl<O: Clone + PartialEq> Order<O> {
                     .collect();
                 let mut seen_upcoming = old_upcoming;
                 let beyond = seen_upcoming.split_off(seen_end(&seen_upcoming, shown_upcoming));
+                past_sides = Woven::out_of(&mut seen_past);
+                upcoming_sides = Woven::out_of(&mut seen_upcoming);
                 // what the report left out, such as a local file, stays where it was
                 let (left_past, seen_past): (Vec<_>, Vec<_>) =
                     seen_past.into_iter().partition(|entry| !reported(entry));
@@ -1467,7 +1470,9 @@ impl<O: Clone + PartialEq> Order<O> {
                 }
             })
             .collect();
-        let window: Vec<_> = entries.split_off(past_len);
+        let mut window: Vec<_> = entries.split_off(past_len);
+        past_sides.weave_into(&mut entries);
+        upcoming_sides.weave_into(&mut window);
         self.past = earlier
             .into_iter()
             .chain(left_past)
@@ -1929,6 +1934,27 @@ impl<O: Clone + PartialEq> Order<O> {
         self.current().cloned()
     }
 
+    pub fn pass_to(&mut self, index: usize) -> Option<Track> {
+        let reached = self.upcoming.remove(index)?;
+        self.past.extend(self.current.replace(reached));
+        let behind = self.upcoming.split_off(index);
+        let (ahead, unplayable): (Vec<_>, Vec<_>) = self
+            .upcoming
+            .drain(..)
+            .partition(|entry| entry.track.playable);
+        self.past.extend(unplayable);
+        self.upcoming = ahead.into_iter().chain(behind).collect();
+        self.changed();
+        self.current().cloned()
+    }
+
+    pub fn postpone(&mut self) {
+        if let Some(current) = self.current.take() {
+            self.upcoming.push_front(current);
+            self.changed();
+        }
+    }
+
     /// Ends a queue that has run out. Its last song moves to the queue history.
     pub fn finish(&mut self) {
         let Some(last) = self.current.take() else {
@@ -2001,6 +2027,50 @@ fn joins_manual<'a, O: 'a>(upcoming: impl Iterator<Item = &'a Entry<O>>, at: usi
     match run {
         Some((first, last)) => (first..=last + 1).contains(&at),
         None => at == 0,
+    }
+}
+
+struct Woven<O> {
+    around: Vec<String>,
+    sides: Vec<(usize, Entry<O>)>,
+}
+
+impl<O> Default for Woven<O> {
+    fn default() -> Self {
+        Self {
+            around: Vec::new(),
+            sides: Vec::new(),
+        }
+    }
+}
+
+impl<O> Woven<O> {
+    fn out_of(entries: &mut Vec<Entry<O>>) -> Self {
+        let mut woven = Self::default();
+        for entry in std::mem::take(entries) {
+            match entry.track.is_side() {
+                true => woven.sides.push((woven.around.len(), entry)),
+                false => {
+                    woven.around.push(entry.uid.clone());
+                    entries.push(entry);
+                }
+            }
+        }
+        woven
+    }
+
+    fn weave_into(self, entries: &mut Vec<Entry<O>>) {
+        for (ahead, side) in self.sides {
+            let mut at = self.around[..ahead]
+                .iter()
+                .rev()
+                .find_map(|uid| entries.iter().position(|entry| entry.uid == *uid))
+                .map_or(0, |anchor| anchor + 1);
+            while entries.get(at).is_some_and(|entry| entry.track.is_side()) {
+                at += 1;
+            }
+            entries.insert(at, side);
+        }
     }
 }
 
@@ -2656,6 +2726,65 @@ mod tests {
         "b",
         "side:soundcloud:4",
     ];
+
+    #[test]
+    fn an_edit_from_elsewhere_leaves_the_songs_of_a_service_where_they_were() {
+        let side = |id: &str| format!("side:soundcloud:{id}");
+        let (one, two, three) = (side("1"), side("2"), side("3"));
+        let songs = ["p", &one, "a", &two, "b", &three, "c", "local:/f.mp3", "d"];
+        let edits: [(&[&str], &[&str]); 5] = [
+            (
+                &["b", "c", "d"],
+                &[&two, "b", &three, "c", "d", "local:/f.mp3"],
+            ),
+            (
+                &["c", "b", "d"],
+                &[&two, "c", "b", &three, "d", "local:/f.mp3"],
+            ),
+            (&["d"], &[&two, &three, "d", "local:/f.mp3"]),
+            (
+                &["b", "x", "c", "d"],
+                &[&two, "b", &three, "x", "c", "d", "local:/f.mp3"],
+            ),
+            (&[], &[&two, &three, "local:/f.mp3"]),
+        ];
+        for (edit, expected) in edits {
+            let mut order = super::Order::<()>::new(false);
+            order.start(songs.map(track).to_vec(), 2, None);
+            let listed = |id: &str| (track(id), super::QueuedTrack::new(id.to_owned(), false));
+            order.replace_remote(
+                vec![listed("p")],
+                order.connect_current(),
+                edit.iter().map(|id| listed(id)).collect(),
+                super::Reach::Reported {
+                    past: 10,
+                    upcoming: 80,
+                },
+            );
+            let past: Vec<_> = order.past().map(|track| track.name.as_str()).collect();
+            let ahead: Vec<_> = order.upcoming().map(|track| track.name.as_str()).collect();
+            assert_eq!(past, ["p", &one]);
+            assert_eq!(ahead, expected, "{edit:?}");
+        }
+    }
+
+    #[test]
+    fn songs_passed_over_stay_ahead_of_the_one_reached() {
+        let mut order = super::Order::<()>::new(false);
+        let mut songs: Vec<Track> = ["a", "s1", "gone", "s2", "b", "c"].map(track).to_vec();
+        songs[2].playable = false;
+        order.start(songs, 0, None);
+        assert_eq!(order.pass_to(9), None);
+        assert_eq!(order.pass_to(3).unwrap().name, "b");
+        let names = |tracks: Vec<&Track>| -> Vec<String> {
+            tracks.into_iter().map(|track| track.name.clone()).collect()
+        };
+        assert_eq!(names(order.past().collect()), ["a", "gone"]);
+        assert_eq!(names(order.upcoming().collect()), ["s1", "s2", "c"]);
+        order.postpone();
+        assert!(order.current().is_none());
+        assert_eq!(names(order.upcoming().collect()), ["b", "s1", "s2", "c"]);
+    }
 
     #[test]
     fn songs_that_waited_go_back_into_the_unshuffled_order() {

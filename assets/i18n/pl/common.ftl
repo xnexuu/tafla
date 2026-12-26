@@ -88,6 +88,10 @@ all-services-sign-in = { $names ->
     [SoundCloud] Zaloguj się też do SoundClouda
    *[other] Zaloguj się też do jednego z tych serwisów: { $names }
 }
+all-services-sign-in-first = Najpierw zaloguj się do { $names ->
+    [SoundCloud] SoundClouda
+   *[other] jednego z tych serwisów: { $names }
+}. To przełączy Taflę na ten serwis i opróżni kolejkę
 all-services-switch = Najpierw przełącz się na inny serwis
 all-services-alone = Zaloguj się też do innego serwisu
 account-side-likes = Dodaj polubione z { $name ->
@@ -255,6 +259,7 @@ stations-not-loaded = Nie udało się wczytać stacji radiowych.
 history-clear = Wyczyść historię
 history-clear-title = Wyczyść historię słuchania
 history-clear-confirm = Wszystkie odtworzenia zostaną usunięte z tego urządzenia. Nie można tego cofnąć.
+history-clear-statistics = Znikną też wszystkie statystyki słuchania tego konta.
 filter-library = Filtruj bibliotekę
 filter-album = Filtruj utwory albumu
 filter-reset = Wyczyść filtry

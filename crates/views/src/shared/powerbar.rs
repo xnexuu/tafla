@@ -384,7 +384,7 @@ impl Powerbar {
     fn playing(&self, hit: &Hit, cx: &App) -> bool {
         match hit {
             Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => {
-                self.current(hit) && self.playback_status.1 == Some(true)
+                self.current(hit, cx) && self.playback_status.1 == Some(true)
             }
             _ => hit
                 .origin()
@@ -393,8 +393,8 @@ impl Powerbar {
     }
 
     /// Whether `hit` is the song or station loaded in the player now, playing or paused.
-    fn current(&self, hit: &Hit) -> bool {
-        hit.holds(self.playback_status.0.as_ref())
+    fn current(&self, hit: &Hit, cx: &App) -> bool {
+        hit.holds(self.playback.read(cx), self.playback_status.0.as_ref())
     }
 
     /// The card for one result, marked when the keyboard cursor rests on it and tinted when it
@@ -409,7 +409,7 @@ impl Powerbar {
         cx: &App,
     ) -> Card {
         let chosen = self.selected() == Some(item_idx);
-        let current = self.current(hit);
+        let current = self.current(hit, cx);
 
         hit.card(item_idx, true, current, cx)
             .chosen(chosen)

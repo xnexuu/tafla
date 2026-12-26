@@ -3,7 +3,8 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Entity, SharedString, Window, div};
 use i18n::{FluentArgs, Value as _, t};
 use music::{Track, TrackId};
-use state::{Hit, Outcome, Search, Shelf, SideNote, Sonora, Toast, Toasts};
+use router::{Destination, SettingsPage, navigate};
+use state::{Hit, Outcome, Search, Shelf, SideNote, SideTrouble, Sonora, Toast, Toasts};
 use ui::{
     ActiveTheme as _, Badge, Button, Card, Perch, Pin, PinKind, Spinner, Tipped as _, Vacancy,
 };
@@ -122,10 +123,20 @@ pub(crate) fn note(
     }
     let query = search.read(cx).query().to_owned();
     let search = search.clone();
+    let retry = Button::new(SharedString::from(format!("{id}-retry")))
+        .label(t!("trouble-retry"))
+        .on_click(move |_, _, cx| search.update(cx, |search, cx| search.ask(&query, cx)));
+    let sign_in = (note.trouble == Some(SideTrouble::Lapsed)).then(|| {
+        Button::new(SharedString::from(format!("{id}-sign-in")))
+            .label(t!("toast-sign-in"))
+            .on_click(|_, _, cx| navigate(Destination::Settings(SettingsPage::Accounts), cx))
+    });
     said.action(
-        Button::new(SharedString::from(format!("{id}-retry")))
-            .label(t!("trouble-retry"))
-            .on_click(move |_, _, cx| search.update(cx, |search, cx| search.ask(&query, cx))),
+        div()
+            .flex()
+            .gap(cx.theme().metrics.pad)
+            .children(sign_in)
+            .child(retry),
     )
     .into_any_element()
 }

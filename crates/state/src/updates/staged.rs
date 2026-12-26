@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use super::Channel;
 use super::install::Install;
+use super::{Channel, quiet};
 
 const MANIFEST: &str = "staged.json";
 
@@ -123,6 +123,14 @@ pub fn start_staged(carries_items: bool) -> bool {
     if staged.tried {
         log::warn!(
             "updates: {} was put in place on the last launch but did not start",
+            staged.version
+        );
+        staged.give_up();
+        return false;
+    }
+    if quiet::home().is_some_and(|home| quiet::undone(&home, &staged.version)) {
+        log::warn!(
+            "updates: {} was put back after a bad start and is left to the update card",
             staged.version
         );
         staged.give_up();

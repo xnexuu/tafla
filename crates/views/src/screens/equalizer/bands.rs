@@ -82,6 +82,13 @@ impl Bands {
         self.0.iter().all(|gain| *gain == 0.)
     }
 
+    pub(super) fn is_even(&self) -> bool {
+        Region::ALL.into_iter().all(|region| {
+            let level = self.level(region);
+            self.within(region).all(|gain| (gain - level).abs() < 0.05)
+        })
+    }
+
     pub(super) fn with(&self, index: usize, gain: f64) -> Self {
         let mut bands = self.clone();
         if let Some(band) = bands.0.get_mut(index) {

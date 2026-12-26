@@ -19,12 +19,12 @@ use music::{Ask, PlaybackFactory, TrackId, Transcode};
 use serde::{Deserialize, Serialize};
 use sound::decode::{self, Decoded, Media};
 use sound::mp4::{Input, Prepared, Remote};
-use sound::ranged;
+use sound::ranged::{self, Download};
 use sound::stream::{Plain, Stream};
 
 use crate::client::{Details, SubsonicClient};
 
-/// How long a kept track lets the server take to say its length and loudness.
+/// How long a track lets the server take to say its length and loudness.
 const DETAILS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// A track downloading, and what the server says about its length and loudness.
@@ -94,6 +94,12 @@ impl Subsonic {
         format!("{}|{transcode:?}", self.client.identity())
     }
 
+    async fn details(&self, id: &str) -> Details {
+        tokio::time::timeout(DETAILS_PATIENCE, self.client.details(id))
+            .await
+            .unwrap_or_default()
+    }
+
     /// The track from the vault, when it was kept from this server in this format.
     async fn recall(&self, id: &str, transcode: Transcode) -> Option<Loaded> {
         let kept = self
@@ -130,9 +136,7 @@ impl Subsonic {
                 facts.converted,
             ),
             None => {
-                let details = tokio::time::timeout(DETAILS_PATIENCE, self.client.details(id))
-                    .await
-                    .unwrap_or_default();
+                let details = self.details(id).await;
                 let converted = converted(Some(kept.length), details.size);
                 (details, converted)
             }
@@ -179,6 +183,11 @@ impl Fetch for Subsonic {
                 let total = response.content_length();
                 let remote = Remote::new(&response);
                 let seekable = original && ranged::ranges(&response);
+                let address = remote
+                    .as_ref()
+                    .filter(|_| seekable)
+                    .map(|remote| remote.address("subsonic", self.media.clone()));
+                let source = Download::new(response, address);
                 let body = match &self.shelf {
                     Some(shelf) => {
                         let told = told.clone();
@@ -186,9 +195,9 @@ impl Fetch for Subsonic {
                             let facts = told.get().map(|details| Facts::new(details, total));
                             serde_json::to_vec(&facts).ok()
                         };
-                        shelf.keep(id, &self.variant(ask.transcode), facts, response)
+                        shelf.keep(id, &self.variant(ask.transcode), facts, source)
                     }
-                    None => Recording::through(response),
+                    None => Recording::through(source),
                 };
                 let mut stream = Stream::pulling(body, total, Plain).primed().await?;
                 let prepared = Prepared::load(
@@ -202,7 +211,7 @@ impl Fetch for Subsonic {
                 anyhow::Ok((stream, prepared, file, total))
             },
             async {
-                let details = self.client.details(id).await;
+                let details = self.details(id).await;
                 told.set(details.clone()).ok();
                 details
             },

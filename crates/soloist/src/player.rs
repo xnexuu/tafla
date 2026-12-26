@@ -12,7 +12,7 @@ use anyhow::{Result, anyhow, ensure};
 use futures::future::BoxFuture;
 use futures::{SinkExt as _, StreamExt as _};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -183,7 +183,9 @@ async fn drive(
         })
     });
     let (says, mut said) = mpsc::unbounded_channel();
-    let supervision = supervise(supervised, &launched, stalled, says);
+    let (fails, mut failed) = mpsc::unbounded_channel();
+    let hurry = Notify::new();
+    let supervision = supervise(supervised, &launched, stalled, says, fails, &hurry);
     tokio::pin!(supervision);
     let mut socket: Option<Socket> = None;
     let mut opening: Option<BoxFuture<'static, Socket>> = None;
@@ -246,10 +248,14 @@ async fn drive(
                 desk.confirm(suspicion, outlet, quality, Instant::now());
             }
             Some(sound) = heard.recv() => desk.sound(sound),
+            Some(error) = failed.recv() => desk.unstartable(error),
             _ = ticks.tick() => desk.tick(),
         }
         if std::mem::take(&mut desk.stalled) {
             stalls.send(()).ok();
+        }
+        if std::mem::take(&mut desk.eager) {
+            hurry.notify_one();
         }
         let commands = std::mem::take(&mut desk.outbox);
         if reconnect.is_none()
@@ -317,14 +323,18 @@ fn send(
 }
 
 /// Restarts failed daemons, signalling each new launch, and rolls back after a playback stall.
+/// From the third failure in a row on, each one is told over `fails`.
 async fn supervise(
     supervised: Supervised<'_>,
     launched: &watch::Sender<u64>,
     mut stalls: mpsc::UnboundedReceiver<()>,
     says: mpsc::UnboundedSender<String>,
+    fails: mpsc::UnboundedSender<String>,
+    hurry: &Notify,
 ) {
     const RETRY_FIRST: Duration = Duration::from_secs(5);
     const RETRY_LAST: Duration = Duration::from_secs(60);
+    const FAILURES: u32 = 3;
 
     let Supervised {
         key: api_key,
@@ -351,6 +361,7 @@ async fn supervise(
     let mut delay = RETRY_FIRST;
     let mut refreshed = false;
     let mut refused_before = false;
+    let mut failures = 0;
     'launch: loop {
         let started = Instant::now();
         // a port left by an earlier run would point the connection at nothing
@@ -390,6 +401,7 @@ async fn supervise(
             delay = RETRY_FIRST;
             refreshed = false;
             refused_before = false;
+            failures = 0;
         }
         let refused = matches!(exit, Ok(None));
         if refused && refused_before {
@@ -403,21 +415,33 @@ async fn supervise(
             daemon.stop().await;
         }
         *child = None;
-        match exit {
+        let failure = match exit {
             Ok(Some(status)) if status.code() == Some(binary::EXPIRED) && !refreshed => {
                 match binary::fetch().await {
                     Ok(_) => {
                         refreshed = true;
                         continue;
                     }
-                    Err(error) => log::warn!("soloist: cannot update the daemon: {error:#}"),
+                    Err(error) => Some(format!("cannot update the daemon: {error:#}")),
                 }
             }
-            Ok(Some(status)) => log::warn!("soloist: the daemon stopped: {status}"),
-            Ok(None) => {}
-            Err(error) => log::warn!("soloist: {error:#}"),
+            Ok(Some(status)) => Some(format!("the daemon stopped: {status}")),
+            Ok(None) => None,
+            Err(error) => Some(format!("{error:#}")),
+        };
+        if let Some(failure) = failure {
+            log::warn!("soloist: {failure}");
+            failures += 1;
+            if failures >= FAILURES {
+                fails.send(failure).ok();
+            }
         }
-        tokio::time::sleep(delay).await;
+        match failures >= FAILURES {
+            true => {
+                tokio::time::timeout(delay, hurry.notified()).await.ok();
+            }
+            false => tokio::time::sleep(delay).await,
+        }
         delay = (delay * 2).min(RETRY_LAST);
     }
 }
@@ -471,6 +495,10 @@ async fn read(socket: &mut Option<Socket>) -> Option<String> {
 /// Soloist's volume, from 0 to 100, for a linear gain.
 fn level(gain: f32) -> u8 {
     (gain.clamp(0.0, 1.0).cbrt() * 100.0).round() as u8
+}
+
+pub(super) fn gain(level: u8) -> f32 {
+    (f32::from(level) / 100.0).powi(3)
 }
 
 /// The player Sonora drives. Each call becomes an order for the Soloist thread, and dropping it
@@ -595,5 +623,18 @@ struct Events(mpsc::UnboundedReceiver<PlaybackEvent>);
 impl PlaybackEvents for Events {
     async fn next(&mut self) -> Option<PlaybackEvent> {
         self.0.recv().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_soloist_reports_reads_as_the_gain_behind_it() {
+        for shown in 0..=100 {
+            assert_eq!(level(gain(shown)), shown);
+        }
+        assert_eq!((gain(0), gain(100)), (0.0, 1.0));
     }
 }

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use prost::Message as _;
+use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
 
@@ -156,7 +157,16 @@ pub(crate) async fn login(
         .await
         .map_err(|error| error.without_url())
         .context(AuthError::Network)?;
-        anyhow::ensure!(response.status().is_success(), AuthError::Refused);
+        let status = response.status();
+        let busy = matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+        );
+        anyhow::ensure!(
+            !busy && !status.is_server_error(),
+            "Spotify's login answered {status}"
+        );
+        anyhow::ensure!(status.is_success(), AuthError::Refused);
         let bytes = response.bytes().await.context(AuthError::Network)?;
         let reply = LoginResponse::decode(bytes).context("cannot read Spotify's login answer")?;
         if let Some(ok) = reply.ok {

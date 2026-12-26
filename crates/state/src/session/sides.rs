@@ -3,12 +3,13 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
-use gpui::{Context, Task};
+use futures::future::BoxFuture;
+use gpui::{App, Context, Task};
 use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId, challenge};
 
 use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
-use crate::{Outcome, SideTrouble, Toasts, side_songs};
+use crate::{Outcome, SideTrouble, Target, Toast, Toasts, side_songs};
 
 const LET_GO: Duration = Duration::from_secs(5);
 const QUIT_WAIT: Duration = Duration::from_secs(3);
@@ -27,6 +28,13 @@ enum SideState {
     Waking,
     Live(Arc<Live>),
     Failed(Failure),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rouse {
+    Quiet,
+    Due,
+    Asked,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,31 +104,45 @@ impl Side {
         self.quiet && matches!(self.state, SideState::Waking)
     }
 
+    fn refused(&self) -> bool {
+        match &self.state {
+            SideState::Waking => false,
+            SideState::Live(live) => !live.api.alive(),
+            SideState::Failed(failure) => failure.problem == Some(SignInProblem::Credentials),
+        }
+    }
+
     fn may_retry(&self, now: Instant) -> bool {
         match &self.state {
             SideState::Waking => false,
             SideState::Live(live) => !live.api.alive(),
-            SideState::Failed(failure) => {
-                failure.problem != Some(SignInProblem::Credentials) && now >= self.retry_at
-            }
+            SideState::Failed(_) => now >= self.retry_at,
         }
     }
 }
 
 impl Session {
     pub fn wake_side(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
-        self.rouse_side(slot, false, cx)
+        self.rouse_side(slot, Rouse::Due, cx)
+    }
+
+    pub fn wake_side_now(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
+        self.rouse_side(slot, Rouse::Asked, cx)
     }
 
     pub(crate) fn wake_side_quietly(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
-        self.rouse_side(slot, true, cx)
+        self.rouse_side(slot, Rouse::Quiet, cx)
     }
 
-    fn rouse_side(&mut self, slot: &str, quiet: bool, cx: &mut Context<Self>) -> SideStatus {
+    fn rouse_side(&mut self, slot: &str, how: Rouse, cx: &mut Context<Self>) -> SideStatus {
         self.follow_services(cx);
         let now = cx.background_executor().now();
         let known = self.side_at(slot);
-        let settled = |side: &&Side| !side.may_retry(now) && (quiet || !side.wakes_quietly());
+        let quiet = how == Rouse::Quiet;
+        let settled = |side: &&Side| match &side.state {
+            SideState::Failed(_) if how == Rouse::Asked => false,
+            _ => !side.may_retry(now) && (quiet || !side.wakes_quietly()),
+        };
         if let Some(side) = known.filter(settled) {
             return side.status();
         }
@@ -187,10 +209,32 @@ impl Session {
     }
 
     pub(crate) fn side_trouble(&self, slot: &str) -> SideTrouble {
+        if self.side_refused(slot) {
+            return SideTrouble::Lapsed;
+        }
         let known = self.side_at(slot).and_then(|side| side.trouble);
         known
             .filter(|trouble| *trouble != SideTrouble::Unplayable)
             .unwrap_or(SideTrouble::Unreachable)
+    }
+
+    pub fn side_refused(&self, slot: &str) -> bool {
+        self.side_at(slot).is_some_and(Side::refused)
+    }
+
+    pub(super) fn side_lapse(&self, index: usize) -> Option<Failure> {
+        let mut sides = self.sides.iter();
+        let side = sides
+            .find(|side| side.index == index && side.refused())
+            .filter(|_| self.awaiting != Some(index))?;
+        Some(match &side.state {
+            SideState::Failed(failure) => failure.clone(),
+            SideState::Waking | SideState::Live(_) => Failure {
+                problem: Some(SignInProblem::Credentials),
+                summary: "the stored sign-in was refused".to_owned(),
+                detail: None,
+            },
+        })
     }
 
     pub fn side_eligible(&self, slot: &str) -> bool {
@@ -204,17 +248,28 @@ impl Session {
     }
 
     pub fn search_sides(&self) -> Vec<SideSeat> {
-        if !self.all_services {
-            return Vec::new();
-        }
-        self.side_accounts
-            .iter()
-            .filter(|slot| self.side_eligible(slot))
+        self.eligible_sides()
+            .into_iter()
             .filter_map(|slot| {
                 let name = self.service_name(slot)?;
                 Some(SideSeat { slot, name })
             })
             .collect()
+    }
+
+    pub(crate) fn eligible_sides(&self) -> Vec<&'static str> {
+        let accounts = self.side_accounts.iter().copied();
+        accounts.filter(|slot| self.side_eligible(slot)).collect()
+    }
+
+    pub(crate) fn side_probe(&self, slot: &str) -> Option<BoxFuture<'static, bool>> {
+        let index = self.position(slot).filter(|_| self.side_eligible(slot))?;
+        self.providers[index].network_probe()
+    }
+
+    pub(crate) fn side_unreached(&self, slot: &str) -> bool {
+        self.side_at(slot)
+            .is_some_and(|side| matches!(&side.state, SideState::Failed(why) if why.offline()))
     }
 
     pub(super) fn look_up_sides(&mut self) {
@@ -310,11 +365,67 @@ impl Session {
         self.sides.retain(|side| side.index != index);
     }
 
+    pub(super) fn free_side(&mut self, index: usize) {
+        self.sides
+            .retain(|side| side.index != index || side.status() == SideStatus::Failed);
+    }
+
     pub(super) fn release_sides(&mut self, cx: &mut Context<Self>) {
         if !self.sides.is_empty() {
             self.sides.clear();
             cx.notify();
         }
+    }
+
+    pub(super) fn joins_beside(&self, live: &Live, index: usize, cx: &App) -> bool {
+        self.settings.read(cx).all_services()
+            && !self.local_only
+            && live.authenticated
+            && self.providers[index].plays_beside()
+            && self
+                .resume
+                .as_ref()
+                .is_some_and(|resume| resume.index != index)
+    }
+
+    pub(super) fn seat_beside(&mut self, live: Arc<Live>, index: usize, cx: &mut Context<Self>) {
+        let Some(resume) = self.resume.take() else {
+            return;
+        };
+        self.active = Some(resume.index);
+        self.state = resume.state;
+        self.awaiting = None;
+        self.look_up_sides();
+        self.keep_spares();
+        self.release_side(index);
+        if self.all_services && matches!(self.state, SessionState::SignedIn(_)) {
+            self.sides.push(Side {
+                index,
+                state: SideState::Live(live),
+                attempt: 0,
+                retry_at: cx.background_executor().now(),
+                quiet: false,
+                trouble: None,
+                _task: Task::ready(()),
+            });
+        }
+        let slot = self.providers[index].slug();
+        let session = cx.entity().downgrade();
+        let toast = Toast::new(Outcome::Done, "side-signed-in")
+            .name(self.providers[index].name())
+            .note("side-signed-in-note")
+            .action("side-link-switch", move |cx| {
+                session
+                    .update(cx, |session, cx| {
+                        if session.side_stored(slot) {
+                            session.switch(slot, cx);
+                        }
+                    })
+                    .ok();
+            })
+            .lasting();
+        Toasts::post(toast, cx);
+        cx.notify();
     }
 
     fn position(&self, slot: &str) -> Option<usize> {
@@ -354,11 +465,23 @@ impl Session {
                 log::warn!("session: cannot open {name} beside the main service: {error:#}");
                 let first = side.attempt == 0;
                 side.attempt += 1;
-                let wait = BACKOFF[side.attempt.min(BACKOFF.len() - 1)];
+                let failure = Failure::new(&error);
+                let lapsed = failure.problem == Some(SignInProblem::Credentials);
+                let longest = BACKOFF.len() - 1;
+                let wait = match lapsed {
+                    true => BACKOFF[longest],
+                    false => BACKOFF[side.attempt.min(longest)],
+                };
                 side.retry_at = cx.background_executor().now() + wait;
-                side.state = SideState::Failed(Failure::new(&error));
+                side.state = SideState::Failed(failure);
                 side.trouble = Some(SideTrouble::of(&error));
-                if first {
+                if first && lapsed {
+                    let toast = Toast::new(Outcome::Failed, "side-lapsed")
+                        .name(name)
+                        .open("toast-sign-in", Target::ProviderSettings)
+                        .lasting();
+                    Toasts::post(toast, cx);
+                } else if first {
                     Toasts::with_detail(
                         Outcome::Failed,
                         "toast-restore-failed",
@@ -446,6 +569,15 @@ impl Session {
         cx.notify();
     }
 
+    pub(crate) fn refuse_side(&mut self, slot: &str, cx: &mut Context<Self>) {
+        let index = self.position(slot);
+        let refusal = anyhow::Error::new(music::SignInFailure(SignInProblem::Credentials));
+        if let Some(side) = self.sides.iter_mut().find(|side| Some(side.index) == index) {
+            side.state = SideState::Failed(Failure::new(&refusal));
+            cx.notify();
+        }
+    }
+
     pub(crate) fn serve_side(&mut self, slot: &str, api: Arc<dyn music::MusicApi>) {
         let index = self.position(slot);
         let side = self.sides.iter_mut().find(|side| Some(side.index) == index);
@@ -509,7 +641,7 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::session::Opening;
+    use crate::session::{Opening, SessionEvent};
 
     #[test]
     fn all_services_works_only_with_a_second_service_beside_the_main_one() {
@@ -1198,11 +1330,78 @@ mod tests {
         bench.wake(cx);
         bench.turns(SideStatus::Failed, cx);
         bench.main_untouched(cx);
-        cx.executor().advance_clock(Duration::from_secs(600));
+        cx.executor().advance_clock(Duration::from_secs(299));
         assert_eq!(bench.wake(cx), SideStatus::Failed);
         assert_eq!(bench.cloud.restores(), 1);
         assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
         assert!(bench.cloud.stored());
+
+        cx.executor().advance_clock(Duration::from_secs(1));
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn a_press_tries_a_refused_side_again_and_an_automatic_wake_does_not(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let refused = |cx: &mut TestAppContext| {
+            bench
+                .session
+                .read_with(cx, |session, _| session.side_refused("soundcloud"))
+        };
+        let error = |cx: &mut TestAppContext| {
+            bench.session.read_with(cx, |session, _| {
+                let mut infos = session.providers();
+                infos.find(|info| info.slug == "soundcloud").unwrap().error
+            })
+        };
+        let press = |cx: &mut TestAppContext| {
+            bench.act(cx, |session, cx| session.wake_side_now("soundcloud", cx))
+        };
+        for fault in [Fault::SignedOut, Fault::SignedOut, Fault::Offline] {
+            bench.cloud.answers(Answer::Fault(fault));
+        }
+        for (restores, lapsed) in [(1, true), (2, true), (3, false)] {
+            assert_eq!(press(cx), SideStatus::Waking);
+            bench.turns(SideStatus::Failed, cx);
+            assert_eq!(refused(cx), lapsed);
+            assert_eq!(error(cx).is_some(), lapsed);
+            assert_eq!(bench.wake(cx), SideStatus::Failed);
+            assert_eq!(bench.cloud.restores(), restores);
+        }
+        assert_eq!(press(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(press(cx), SideStatus::Live);
+        assert_eq!(bench.cloud.restores(), 4);
+        bench.main_untouched(cx);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_cancelled_sign_in_still_tells_that_the_old_one_lapsed(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.cloud.answers(Answer::Fault(Fault::SignedOut));
+        bench.wake(cx);
+        bench.turns(SideStatus::Failed, cx);
+        let refused = |cx: &mut TestAppContext| {
+            bench
+                .session
+                .read_with(cx, |session, _| session.side_refused("soundcloud"))
+        };
+        bench.session.update(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx);
+            session.cancel_sign_in(cx);
+        });
+        assert!(refused(cx));
+        bench.main_untouched(cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.turns(SideStatus::Live, cx);
+        assert!(!refused(cx));
+        bench.main_untouched(cx);
     }
 
     #[gpui::test]
@@ -1286,8 +1485,76 @@ mod tests {
         bench.act(cx, |session, cx| {
             session.sign_in("soundcloud", SignIn::Secret, cx)
         });
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(told(&bench, cx), (true, true, true));
+    }
+
+    #[gpui::test]
+    fn a_sign_in_beside_the_main_service_leaves_it_alone(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.cloud.stored.store(false, Ordering::SeqCst);
+        let events = Arc::new(AtomicUsize::new(0));
+        let heard = events.clone();
+        cx.update(|cx| {
+            cx.subscribe(&bench.session, move |_, _: &SessionEvent, _| {
+                heard.fetch_add(1, Ordering::SeqCst);
+            })
+            .detach();
+        });
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.turns(SideStatus::Live, cx);
+        bench.main_untouched(cx);
+        assert_eq!(events.load(Ordering::SeqCst), 0);
+        assert_eq!(bench.cloud.restores(), 0);
+        assert!(bench.cloud.stored());
+        assert_eq!(bench.cloud.living().len(), 1);
+
+        let toast = cx.update(|cx| {
+            let toasts = Toasts::entity(cx);
+            let toasts = toasts.read(cx);
+            let told = |toast: &&Toast| toast.key == "side-signed-in";
+            toasts.shown().iter().find(told).cloned()
+        });
+        cx.update(|cx| toast.unwrap().action.unwrap().run(cx));
         bench.main_is("soundcloud", cx);
-        assert_eq!(told(&bench, cx), (true, false, false));
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_sign_in_while_the_main_service_is_out_of_reach_waits_for_it(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let failure = Failure::new(&Fault::Offline.error());
+        bench.act(cx, |session, _| {
+            session.state = SessionState::Offline(failure.clone());
+        });
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.until(cx, |session| !session.is_pending());
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.state(), &SessionState::Offline(failure));
+            assert_eq!(session.provider_slug(), Some("spotify"));
+        });
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        assert!(bench.cloud.stored());
+    }
+
+    #[gpui::test]
+    fn a_sign_in_with_the_switch_off_takes_over(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        bench.set(true, cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("deezer", SignIn::Secret, cx)
+        });
+        bench.main_is("deezer", cx);
     }
 
     #[gpui::test]
@@ -1296,7 +1563,7 @@ mod tests {
         bench.act(cx, |session, cx| {
             session.sign_in("soundcloud", SignIn::Secret, cx)
         });
-        bench.main_is("soundcloud", cx);
+        bench.turns(SideStatus::Live, cx);
         assert_eq!(bench.cloud.restores(), 1);
         assert_eq!(bench.cloud.living().len(), 1);
         bench.cloud.let_through();
@@ -1315,6 +1582,28 @@ mod tests {
         assert_eq!(bench.wake(cx), SideStatus::Asleep);
         bench.until(cx, |_| bench.cloud.living().is_empty());
         assert_eq!(bench.cloud.restores(), 1);
+    }
+
+    #[gpui::test]
+    fn a_restore_left_behind_by_offline_mode_holds_up_no_other(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        bench.cloud.shut();
+        bench.act(cx, |session, cx| session.switch("soundcloud", cx));
+        bench.until(cx, |_| bench.cloud.running() == 1);
+        let offline = |on: bool, cx: &mut TestAppContext| {
+            bench
+                .settings
+                .update(cx, |settings, cx| settings.set_offline_mode(on, cx));
+        };
+        offline(true, cx);
+        bench.act(cx, |session, cx| session.go_offline(cx));
+        offline(false, cx);
+        bench.act(cx, |session, cx| session.restore_if_offline(cx));
+        bench.until(cx, |_| bench.cloud.restores() == 2);
+        bench.cloud.let_through();
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.living().len(), 1);
+        assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
     }
 
     #[gpui::test]
@@ -1418,7 +1707,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(bench.cloud.sign_ins.load(Ordering::SeqCst), 0);
         bench.cloud.let_through();
-        bench.main_is("soundcloud", cx);
+        bench.turns(SideStatus::Live, cx);
         assert_eq!(bench.cloud.sign_ins.load(Ordering::SeqCst), 1);
         assert_eq!(bench.cloud.restores(), 1);
         bench.until(cx, |_| bench.cloud.living().len() == 1);

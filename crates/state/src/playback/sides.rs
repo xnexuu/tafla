@@ -7,16 +7,21 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::{App, Context, Task};
 use logic::queue::{Order, Waiting, collected};
 use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
-use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId};
+use music::{
+    PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId, Unplayable,
+};
 
 use super::{
-    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Start, Station, retire, song_target,
+    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Refusal, Start, Station, Unreachable,
+    retire, song_target,
 };
-use crate::queue::{CLOSED, Queue};
+use crate::queue::{CLOSED, Queue, QueueKind};
+use crate::recovery::Verdict;
 use crate::session::sides::SideStatus;
 use crate::side_songs;
 use crate::{
-    Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, Toast, Toasts,
+    Elsewhere, Outcome, QueuePlacement, QueuePosition, SessionState, SideSet, Sounded, Toast,
+    Toasts,
 };
 
 pub(super) const WAKE_PATIENCE: Duration = Duration::from_secs(20);
@@ -26,6 +31,7 @@ pub(super) const QUIET_PATIENCE: Duration = Duration::from_millis(1500);
 const QUIET_GLANCE: Duration = Duration::from_millis(20);
 const LEAPS: usize = 2;
 const BLOCKS: u8 = 2;
+const DOUBT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideRefusal {
@@ -81,7 +87,14 @@ impl Service {
 pub(super) enum Reach {
     Ready,
     Waking,
+    Unreached,
     Out,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Passes {
+    main: bool,
+    out: bool,
 }
 
 enum Bar {
@@ -123,6 +136,8 @@ pub(super) struct Sides {
     allowed: bool,
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
+    set: Option<(Arc<str>, String)>,
+    told_out: bool,
 }
 
 pub(crate) struct Left {
@@ -169,8 +184,13 @@ impl Sides {
         self.entry(slot).task = task;
     }
 
+    pub(super) fn leave_set(&mut self) {
+        self.set = None;
+    }
+
     pub(super) fn settled(&mut self) {
         self.leaps = 0;
+        self.told_out = false;
     }
 
     pub(super) fn main_replaced(&mut self) {
@@ -239,6 +259,29 @@ impl Playback {
         }
     }
 
+    pub fn start_set(&mut self, set: &SideSet, cx: &mut Context<Self>) {
+        self.start_any(set.tracks.clone(), None, cx);
+        let current = self.track.as_ref().and_then(|track| track.id.as_ref());
+        if current.is_some_and(|id| set.holds(id)) {
+            self.sides.set = Some((set.slot.clone(), set.id.clone()));
+        }
+    }
+
+    pub fn started_set(&self, set: &SideSet) -> bool {
+        let started = self.sides.set.as_ref();
+        started.is_some_and(|(slot, id)| *slot == set.slot && *id == set.id)
+    }
+
+    pub fn first_to_start(&self, tracks: &[Track], cx: &App) -> usize {
+        let starts = |track: &Track| {
+            track.playable
+                && self
+                    .sides_refused(std::slice::from_ref(track), cx)
+                    .is_none()
+        };
+        tracks.iter().position(starts).unwrap_or_default()
+    }
+
     pub(super) fn turn_sides_away(
         &self,
         tracks: &mut Vec<Track>,
@@ -251,7 +294,9 @@ impl Playback {
             return;
         }
         if let Some(refusal) = self.side_refusal(cx) {
-            Toasts::show(Outcome::Info, refusal.key(), cx);
+            if picked.is_none_or(|picked| picked.side().is_some()) {
+                Toasts::show(Outcome::Info, refusal.key(), cx);
+            }
             tracks.retain(|track| !track.is_side());
             return;
         }
@@ -434,6 +479,23 @@ impl Playback {
         }
     }
 
+    pub(super) fn main_refused(
+        &mut self,
+        event: &BackendEvent,
+        from: &Service,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let refused =
+            matches!(event, BackendEvent::Refused) && *from == Service::Main && self.on_side();
+        if refused {
+            log::warn!("playback: the main service refuses to play from now on");
+            self.refused = Some(Refusal::Keys);
+            self.tell_refused(cx);
+            cx.notify();
+        }
+        refused
+    }
+
     pub(super) fn called_back(
         &mut self,
         event: &BackendEvent,
@@ -611,20 +673,168 @@ impl Playback {
         if side.bar.is_some() {
             return Reach::Out;
         }
-        let status = self
-            .session
-            .update(cx, |session, cx| session.wake_side(slot, cx));
+        let status = self.session.update(cx, |session, cx| match asked {
+            true => session.wake_side_now(slot, cx),
+            false => session.wake_side(slot, cx),
+        });
         match status {
             SideStatus::Live if self.raise_side(slot, cx) => Reach::Ready,
             SideStatus::Waking => {
                 self.sides.entry(slot).drop_player();
                 Reach::Waking
             }
+            SideStatus::Failed if self.session.read(cx).side_unreached(slot) => Reach::Unreached,
             SideStatus::Live | SideStatus::Asleep | SideStatus::Failed => {
                 self.bar_side(slot, cx);
                 Reach::Out
             }
         }
+    }
+
+    pub(super) fn gone_to(&self, service: &Service, cx: &App) -> bool {
+        let Some(network) = &self.network else {
+            return false;
+        };
+        let network = network.read(cx);
+        match service {
+            Service::Side(slot) => network.gone_to(slot),
+            Service::Main | Service::Local => network.gone(),
+        }
+    }
+
+    pub(super) fn main_out(&self, cx: &App) -> bool {
+        self.lost(cx)
+            && !self.switched_off(cx)
+            && self
+                .queue
+                .read(cx)
+                .side_slots()
+                .into_iter()
+                .any(|slot| !self.gone_to(&Service::Side(slot), cx))
+    }
+
+    pub(super) fn side_waits(&self, slot: &str, cx: &App) -> bool {
+        self.sides.player(slot).is_none()
+            && (self.gone_to(&Service::Side(slot.into()), cx)
+                || matches!(
+                    self.session.read(cx).state(),
+                    SessionState::Offline(_) | SessionState::Restoring
+                ))
+    }
+
+    pub(super) fn awaited_network(&self, id: &TrackId) -> bool {
+        self.network_wait.waited()
+            && self.track.as_ref().and_then(|track| track.id.as_ref()) == Some(id)
+    }
+
+    pub(super) fn pick_side(&mut self, track: &Track) {
+        if let Some(side) = track.id.as_ref().and_then(TrackId::side) {
+            self.sides.entry(&side.slot).bar = None;
+        }
+    }
+
+    pub(super) fn side_unreached(&mut self, id: TrackId, cx: &mut Context<Self>) {
+        if self.wait_for_network(Unplayable::Unreachable, cx) {
+            return;
+        }
+        if let Some(side) = id.side() {
+            self.bar_side(&side.slot, cx);
+        }
+        self.postpone(Some(&id), cx);
+        self.pass_side(Some(id), cx);
+    }
+
+    pub(super) fn wait_for_side(
+        &mut self,
+        slot: &str,
+        at: Duration,
+        lost: bool,
+        verdict: Verdict,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if verdict == Verdict::Pause || self.intent == Intent::Pause {
+            self.hold(at, cx);
+            return true;
+        }
+        self.await_network(at, cx);
+        match (lost, self.network.clone()) {
+            (false, Some(network)) => {
+                let wait = DOUBT * u32::from(self.network_wait.misses().max(1));
+                network.update(cx, |network, cx| network.doubt(slot, wait, cx));
+            }
+            _ => self.tell_out(cx),
+        }
+        true
+    }
+
+    fn tell_out(&mut self, cx: &mut Context<Self>) {
+        if mem::replace(&mut self.sides.told_out, true) {
+            return;
+        }
+        match self.lost(cx) {
+            true => Unreachable::Offline.toast(cx),
+            false => {
+                let name = self.service_name(cx);
+                Toasts::about(Outcome::Info, "side-unreachable", name, cx);
+            }
+        }
+    }
+
+    pub(super) fn sounded(&mut self, sounded: &Sounded, cx: &mut Context<Self>) {
+        if !self.awaits_network() {
+            return;
+        }
+        match self.service() {
+            Some(Service::Side(slot)) if *slot == *sounded.slot => match sounded.reached {
+                true => self.ask_again(cx),
+                false => {
+                    self.tell_out(cx);
+                    let id = self.track.as_ref().and_then(|track| track.id.clone());
+                    if !self.lost(cx) && self.other_ahead(Some(&Service::Side(slot)), cx) {
+                        log::info!("playback: only this service is out of reach, moving on");
+                        self.postpone(id.as_ref(), cx);
+                        self.pass_side(id, cx);
+                    }
+                }
+            },
+            Some(Service::Main) if sounded.reached => self.look_aside(cx),
+            _ => {}
+        }
+    }
+
+    pub(super) fn watch_aside(&mut self, cx: &mut Context<Self>) {
+        if self.service() != Some(Service::Main) || !self.queue.read(cx).holds_sides() {
+            return;
+        }
+        let lasted = self.network_wait.lasted(cx.background_executor().now());
+        let left = WAKE_PATIENCE.saturating_sub(lasted);
+        self.load = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
+            this.update(cx, |this, cx| this.look_aside(cx)).ok();
+        }));
+    }
+
+    fn look_aside(&mut self, cx: &mut Context<Self>) {
+        let waited = self.network_wait.lasted(cx.background_executor().now()) >= WAKE_PATIENCE;
+        let leaves = waited
+            && self.awaits_network()
+            && self.service() == Some(Service::Main)
+            && self.main_out(cx);
+        if leaves {
+            self.step_aside(cx);
+        }
+    }
+
+    pub(super) fn step_aside(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.may_leave(&Service::Main, cx) {
+            return false;
+        }
+        let name = self.service_name(cx);
+        log::info!("playback: {name} stays out of reach, moving on to another service");
+        Toasts::about(Outcome::Info, "side-unreachable", name, cx);
+        let id = self.track.as_ref().and_then(|track| track.id.clone());
+        self.postpone(id.as_ref(), cx);
+        self.leave_service(cx)
     }
 
     pub(super) fn raise_side(&mut self, slot: &str, cx: &mut Context<Self>) -> bool {
@@ -729,9 +939,22 @@ impl Playback {
         let Some(id) = self.sides.awaited.take() else {
             return;
         };
-        if let Some(side) = id.side() {
-            self.bar_side(&side.slot, cx);
+        let Some(side) = id.side() else {
+            return;
+        };
+        let service = Service::of(&id);
+        let session = self.session.read(cx);
+        let slow = session.side_status(&side.slot) == SideStatus::Waking;
+        let unreached = session.side_unreached(&side.slot)
+            || self.gone_to(&service, cx)
+            || slow && !self.other_ahead(Some(&service), cx);
+        if unreached {
+            self.load = None;
+            self.position = self.unsent.take().unwrap_or(self.position);
+            return self.side_unreached(id, cx);
         }
+        self.bar_side(&side.slot, cx);
+        self.postpone(Some(&id), cx);
         self.pass_side(Some(id), cx);
     }
 
@@ -742,8 +965,11 @@ impl Playback {
             return;
         };
         let at = self.unsent.take().unwrap_or(self.position);
-        if self.unreachable_reason(&track, cx).is_some() {
+        if self.switched_off(cx) {
             return self.hold(at, cx);
+        }
+        if let (Some(Service::Side(slot)), Some(network)) = (self.service(), self.network.clone()) {
+            network.update(cx, |network, cx| network.heard(&slot, cx));
         }
         self.internal = true;
         self.load_from(&track, at, Start::Retry, cx);
@@ -775,7 +1001,7 @@ impl Playback {
                 }
                 SideStatus::Failed if awaited => self.side_failed(cx),
                 SideStatus::Failed => {
-                    if !up {
+                    if !up && !self.session.read(cx).side_unreached(&slot) {
                         self.bar_side(&slot, cx);
                     }
                 }
@@ -806,7 +1032,7 @@ impl Playback {
         }
         let at = self.unsent.take().unwrap_or_else(|| self.live_position());
         let signed_in = matches!(self.session.read(cx).state(), SessionState::SignedIn(_));
-        match self.wants_playing() && signed_in && !Network::lost(cx) {
+        match self.wants_playing() && signed_in && !self.lost(cx) {
             true => {
                 self.bar_side(slot, cx);
                 let id = self.track.as_ref().and_then(|track| track.id.clone());
@@ -832,8 +1058,22 @@ impl Playback {
     }
 
     pub(super) fn allow_sides(&mut self, allowed: bool, cx: &mut Context<Self>) {
-        if mem::replace(&mut self.sides.allowed, allowed) && !allowed {
-            self.drop_sides(|_| true, true, cx);
+        match (mem::replace(&mut self.sides.allowed, allowed), allowed) {
+            (true, false) => self.drop_sides(|_| true, true, cx),
+            (false, true) => {
+                self.sides.company = self.company(cx);
+                self.return_waiting(cx);
+                self.hold_what_came_back(cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn hold_what_came_back(&mut self, cx: &mut Context<Self>) {
+        let queue = self.queue.read(cx);
+        let idle = self.track.is_none() && self.fetch.is_none() && queue.current().is_none();
+        if idle && queue.holds_sides() && self.side_refusal(cx).is_none() {
+            self.hold_next(cx);
         }
     }
 
@@ -865,7 +1105,11 @@ impl Playback {
         self.queue
             .update(cx, |queue, cx| queue.wait_again(waiting, cx));
         self.sides.company = self.company(cx);
-        if self.sides.company.is_none() {
+        self.return_waiting(cx);
+    }
+
+    fn return_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.sides.allowed && self.sides.company.is_none() {
             self.queue
                 .update(cx, |queue, cx| queue.return_sides("side-back", cx));
         }
@@ -897,7 +1141,7 @@ impl Playback {
     }
 
     fn bring_back(&mut self, company: SideRefusal, cx: &mut Context<Self>) {
-        if !self.queue.read(cx).waits() {
+        if !self.sides.allowed || !self.queue.read(cx).waits() {
             return;
         }
         let key = match company {
@@ -926,12 +1170,9 @@ impl Playback {
             }
         }
         self.sides.engines.retain(|side| !leaves(&side.slot));
-        let lost = self
-            .queue
-            .update(cx, |queue, cx| queue.forget_waiting(&leaves, cx));
-        if lost > 0 {
-            Toasts::post(Toast::new(Outcome::Info, "side-left-out").count(lost), cx);
-        }
+        self.queue.update(cx, |queue, cx| {
+            queue.drop_waiting(&leaves, switched_off, cx)
+        });
         if current {
             self.clear_track(cx);
         }
@@ -951,6 +1192,8 @@ impl Playback {
         self.load = None;
         self.unsent = None;
         self.mend = None;
+        self.awaiting_network = false;
+        self.awaiting_reconnect = false;
         self.settling = None;
         self.resume_at = None;
         self.resume_ready = false;
@@ -996,7 +1239,10 @@ impl Playback {
         Toasts::post(toast, cx);
         self.sides.entry(&slot).bar = Some(Bar::Refused);
         match self.intent {
-            Intent::Play => self.pass_side(track.id, cx),
+            Intent::Play => {
+                self.postpone(track.id.as_ref(), cx);
+                self.pass_side(track.id, cx);
+            }
             Intent::Pause => self.hold(self.position, cx),
         }
     }
@@ -1056,7 +1302,9 @@ impl Playback {
             .and_then(|next| next.id.as_ref())
             .and_then(TrackId::side)
             .map(|side| side.slot.clone());
-        if let Some(slot) = slot.filter(|slot| self.sides.player(slot).is_none()) {
+        let asleep =
+            |slot: &Arc<str>| self.sides.player(slot).is_none() && !self.side_waits(slot, cx);
+        if let Some(slot) = slot.filter(asleep) {
             self.reach_side(&slot, false, cx);
         }
     }
@@ -1072,33 +1320,93 @@ impl Playback {
     }
 
     pub(super) fn reaches(&self, track: &Track, cx: &App) -> bool {
-        self.fits(track, None, self.passes_main(self.queue.read(cx)))
+        self.open(track, None, self.passes(self.queue.read(cx), cx), cx)
     }
 
-    fn passes_main(&self, queue: &Queue) -> bool {
-        self.refused.is_some()
-            && queue.upcoming().any(|track| {
-                track.playable
-                    && Service::of_track(track).is_some_and(|service| service.is_side())
-                    && !self.sides.barred(track)
-            })
+    pub(super) fn side_follows(&self, queue: &Queue, line: usize) -> bool {
+        match queue.upcoming().nth(line) {
+            Some(next) => next.is_side(),
+            None => self.repeat == Repeat::All && queue.holds_sides(),
+        }
     }
 
-    fn fits(&self, track: &Track, leaving: Option<&Service>, passes_main: bool) -> bool {
-        let service = Service::of_track(track);
+    pub(super) fn passes(&self, queue: &Queue, cx: &App) -> Passes {
+        let holds = |sounds: &dyn Fn(&Track) -> bool| {
+            queue.upcoming().any(sounds) || self.repeat == Repeat::All && queue.tracks().any(sounds)
+        };
+        let lost = self.lost(cx) && !self.switched_off(cx);
+        let refused = self.refused.is_some();
+        let beside = |track: &Track| {
+            track.playable
+                && track.is_side()
+                && !self.sides.barred(track)
+                && (refused || !self.out(track, cx))
+        };
+        let main = (refused || lost) && holds(&beside);
+        let near = |track: &Track| {
+            track.playable
+                && !self.sides.barred(track)
+                && !(refused && track.id.as_ref().is_some_and(TrackId::of_main))
+                && !self.out(track, cx)
+        };
+        let out = !lost && !self.sides.unused() && holds(&near);
+        Passes { main, out }
+    }
+
+    fn out(&self, track: &Track, cx: &App) -> bool {
+        let id = track.id.as_ref();
+        id.is_some_and(|id| id.side().is_some() && self.gone_to(&Service::of(id), cx))
+    }
+
+    fn closed(&self, track: &Track, passes: Passes, cx: &App) -> bool {
+        let main = track.id.as_ref().is_some_and(TrackId::of_main);
+        let shut = || self.refused.is_some() || self.unreachable_reason(track, cx).is_some();
+        passes.main && main && shut() || passes.out && self.out(track, cx)
+    }
+
+    pub(super) fn postpone(&mut self, id: Option<&TrackId>, cx: &mut Context<Self>) {
+        let current = self.queue.read(cx).current();
+        if current.is_some_and(|track| track.id.as_ref() == id) && self.other_ahead(None, cx) {
+            self.queue.update(cx, |queue, cx| queue.postpone(cx));
+        }
+    }
+
+    pub(super) fn left_to_play(&self, cx: &App) -> usize {
+        let queue = self.queue.read(cx);
+        let barred = match self.sides.unused() {
+            true => 0,
+            false => queue
+                .upcoming()
+                .filter(|track| track.playable && self.sides.barred(track))
+                .count(),
+        };
+        queue.ahead().saturating_sub(barred)
+    }
+
+    pub(super) fn fits(
+        &self,
+        track: &Track,
+        leaving: Option<&Service>,
+        passes: Passes,
+        cx: &App,
+    ) -> bool {
         track.playable
             && !self.sides.barred(track)
-            && !(passes_main && service == Some(Service::Main))
-            && leaving.is_none_or(|leaving| service.as_ref() != Some(leaving))
+            && !self.closed(track, passes, cx)
+            && leaving.is_none_or(|leaving| Service::of_track(track).as_ref() != Some(leaving))
+    }
+
+    fn open(&self, track: &Track, leaving: Option<&Service>, passes: Passes, cx: &App) -> bool {
+        self.fits(track, leaving, passes, cx) && !self.passes_over(track, cx)
     }
 
     pub(super) fn dry(&self, cx: &App) -> bool {
         let queue = self.queue.read(cx);
-        let passes_main = self.passes_main(queue);
+        let passes = self.passes(queue, cx);
         !self.sides.unused()
             && !queue
                 .upcoming()
-                .any(|track| self.fits(track, None, passes_main))
+                .any(|track| self.open(track, None, passes, cx))
     }
 
     pub(super) fn other_ahead(&self, leaving: Option<&Service>, cx: &App) -> bool {
@@ -1106,15 +1414,23 @@ impl Playback {
         if leaving.is_some() && !queue.holds_sides() {
             return false;
         }
-        let passes_main = self.passes_main(queue);
+        let passes = self.passes(queue, cx);
         queue
             .upcoming()
-            .any(|track| self.fits(track, leaving, passes_main))
+            .any(|track| self.open(track, leaving, passes, cx))
             || self.repeat == Repeat::All
                 && queue
                     .past()
                     .chain(queue.current())
-                    .any(|track| self.fits(track, leaving, self.refused.is_some()))
+                    .any(|track| self.open(track, leaving, self.passes_all(cx), cx))
+    }
+
+    fn passes_all(&self, cx: &App) -> Passes {
+        let lost = self.lost(cx) && !self.switched_off(cx);
+        Passes {
+            main: self.refused.is_some() || lost && self.main_out(cx),
+            out: !lost,
+        }
     }
 
     pub(super) fn next_that_fits(
@@ -1122,15 +1438,18 @@ impl Playback {
         leaving: Option<&Service>,
         cx: &mut Context<Self>,
     ) -> Option<Track> {
-        let passes_main = self.passes_main(self.queue.read(cx));
-        if leaving.is_some() || !self.sides.unused() {
-            let queue = self.queue.read(cx);
-            let ahead = queue
+        let queue = self.queue.read(cx);
+        let passes = self.passes(queue, cx);
+        if leaving.is_some() || passes.main || !self.sides.unused() {
+            let index = queue
                 .upcoming()
-                .any(|track| self.fits(track, leaving, passes_main));
-            if !ahead {
-                return None;
+                .position(|track| self.open(track, leaving, passes, cx))?;
+            let suggested =
+                queue.kind(QueuePosition::Upcoming(index)) == Some(QueueKind::Suggested);
+            if suggested {
+                self.leave_station(cx);
             }
+            return self.queue.update(cx, |queue, cx| queue.pass_to(index, cx));
         }
         loop {
             let suggested = self.queue.read(cx).next_is_suggested();
@@ -1138,7 +1457,7 @@ impl Playback {
             if suggested {
                 self.leave_station(cx);
             }
-            if self.fits(&track, leaving, passes_main) {
+            if track.playable && !self.passes_over(&track, cx) {
                 return Some(track);
             }
         }
@@ -1153,7 +1472,7 @@ impl Playback {
             None => {
                 let first = self.queue.update(cx, |queue, cx| queue.rewind(cx));
                 match first {
-                    Some(first) if self.fits(&first, leaving, self.refused.is_some()) => {
+                    Some(first) if self.open(&first, leaving, self.passes_all(cx), cx) => {
                         Some(first)
                     }
                     _ => self.next_that_fits(leaving, cx),
@@ -1242,9 +1561,11 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::SessionEvent;
+    use crate::playback::Sleep;
     use crate::playback::tests::{Deck, Gains, Maker, Voice};
-    use crate::playback::{Refusal, Sleep};
     use crate::transition::TransitionKind;
+
+    mod losses;
 
     pub(crate) const SLOT: &str = "soundcloud";
     const SECOND: Duration = Duration::from_secs(1);
@@ -1652,7 +1973,6 @@ pub(crate) mod tests {
             BackendEvent::Ended {
                 id: Some("a".into()),
             },
-            BackendEvent::Refused,
             BackendEvent::Position {
                 id: Some("a".into()),
                 at,
@@ -1709,6 +2029,7 @@ pub(crate) mod tests {
         }
         assert!(!heeds(&mut rig, edit(), Service::Main));
         assert!(heeds(&mut rig, Command::Repeat(Repeat::All), Service::Main));
+        assert!(heeds(&mut rig, Command::Pause, Service::Main));
         assert!(rig.deck.calls().is_empty());
         assert_eq!(rig.shows().1, PlaybackState::Playing);
 
@@ -1737,6 +2058,25 @@ pub(crate) mod tests {
         rig.wait(SECOND);
         assert_eq!(rig.loads(), ["side load 1 30"]);
         assert_eq!(rig.wakes(), 1);
+    }
+
+    #[gpui::test]
+    fn only_a_press_tries_a_failed_service_again_at_once(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1, S2, "b"], SideStatus::Failed, cx);
+        let wakes = rig.wakes();
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!((rig.now(), rig.wakes()), (Some("b".into()), wakes));
+        rig.deck.act(|playback, cx| {
+            let first = playback.queue_uid(QueuePosition::Upcoming(0), cx).unwrap();
+            playback.play_queue(&first, cx);
+        });
+        rig.wait(SECOND);
+        assert_eq!((rig.now(), rig.wakes()), (Some(S1.into()), wakes + 1));
+        rig.seat(SideStatus::Live);
+        rig.wait(SECOND);
+        assert!(rig.loads().contains(&"side load 1 0".to_owned()));
     }
 
     #[gpui::test]
@@ -1853,9 +2193,13 @@ pub(crate) mod tests {
         assert_eq!(rig.loads(), ["side load 2 0", "side load 1 0", "load a 0"]);
         for _ in 0..3 {
             assert_ne!(rig.shows().1, PlaybackState::Paused);
-            rig.deck.hear(broken);
+            match rig.now().is_some_and(|id| id.side().is_some()) {
+                true => rig.says(broken),
+                false => rig.deck.hear(broken),
+            }
             rig.wait(Duration::from_secs(2));
         }
+        assert_eq!(rig.loads(), ["side load 2 0", "load b 0"]);
         assert_eq!(rig.shows().1, PlaybackState::Paused);
 
         let mut rig = Rig::new(&["a", S1], SideStatus::Live, cx);
@@ -1899,6 +2243,75 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    fn the_engine_is_told_where_another_service_takes_over(cx: &mut TestAppContext) {
+        for (songs, repeat, cut) in [
+            (&["a", S1, "b"][..], Repeat::Off, true),
+            (&["a", "b", S1], Repeat::Off, true),
+            (&["a", "local:/b.mp3", S1], Repeat::Off, false),
+            (&["a", "b"], Repeat::All, false),
+        ] {
+            let mut rig = Rig::new(songs, SideStatus::Live, cx);
+            rig.deck.act(|playback, cx| playback.set_repeat(repeat, cx));
+            rig.deck.act(|playback, cx| {
+                assert_eq!(playback.window(cx).cut, cut, "{songs:?}");
+            });
+        }
+
+        let mut rig = Rig::new(&["a", S1, "b"], SideStatus::Live, cx);
+        rig.deck.act(|playback, cx| {
+            let last = playback.queue_uid(QueuePosition::Upcoming(1), cx).unwrap();
+            playback.play_queue(&last, cx);
+        });
+        for (repeat, cut) in [(Repeat::Off, false), (Repeat::All, true)] {
+            rig.deck.act(|playback, cx| playback.set_repeat(repeat, cx));
+            rig.deck
+                .act(|playback, cx| assert_eq!(playback.window(cx).cut, cut));
+        }
+    }
+
+    #[gpui::test]
+    fn a_main_service_refused_behind_a_side_song_says_so_once(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&[S1, "b", S2, "c"], SideStatus::Live, cx);
+        rig.side_plays(0);
+        rig.deck.calls();
+        rig.main_says(BackendEvent::Refused);
+        assert_eq!(rig.toasts(), ["toast-keys-error"]);
+        assert_eq!(rig.shows(), (S1.to_owned(), PlaybackState::Playing, 0));
+        assert!(rig.deck.calls().is_empty());
+        rig.deck.cx.update(Toasts::clear);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["side load 2 0"]);
+        assert!(rig.toasts().is_empty());
+        rig.side_plays(0);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.toasts(), ["toast-keys-error"]);
+        assert!(matches!(rig.shows().1, PlaybackState::Failed(_)));
+    }
+
+    #[gpui::test]
+    fn a_side_song_leaves_the_last_suggestions_in_the_queue(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1], SideStatus::Live, cx);
+        let queue = rig.deck.queue();
+        let suggested = ["x", "y"].map(song).to_vec();
+        rig.deck.act(|playback, _| playback.radio = false);
+        queue.update(rig.deck.cx, |queue, cx| {
+            queue.suggest(suggested, Origin::radio(&"a".into()), cx)
+        });
+        rig.deck.act(|playback, cx| playback.next(cx));
+        rig.wait(Duration::from_secs(2));
+        rig.side_plays(0);
+        rig.deck.act(|playback, _| playback.radio = true);
+        queue.update(rig.deck.cx, |_, cx| cx.notify());
+        rig.deck.cx.run_until_parked();
+        assert_eq!(ahead(&mut rig), ["x", "y"]);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("x".into()));
+    }
+
+    #[gpui::test]
     fn a_side_that_refuses_is_passed_over_until_it_is_chosen(cx: &mut TestAppContext) {
         let mut rig = Rig::new(&[S1, "a", S2, "b"], SideStatus::Live, cx);
         rig.says(|_| BackendEvent::Gated);
@@ -1929,7 +2342,8 @@ pub(crate) mod tests {
         }
         rig.deck.act(|playback, _| playback.blocked_until = None);
         rig.wait(SECOND);
-        assert_eq!(rig.now(), Some(S1.into()));
+        assert_eq!(rig.now(), Some(S2.into()));
+        assert_eq!(rig.queue(), [S1, "a", S2, "b", S1]);
     }
 
     const T1: &str = "side:youtube:1";
@@ -2007,7 +2421,7 @@ pub(crate) mod tests {
         rig.deck.hear(ended);
         rig.wait(Duration::from_secs(2));
         assert_eq!(rig.loads(), ["side load 2 0"]);
-        assert_eq!(rig.queue(), queue);
+        assert_eq!(rig.queue(), [S1, "a", S2, T1, T2]);
     }
 
     #[gpui::test]
@@ -2032,7 +2446,7 @@ pub(crate) mod tests {
         assert_eq!(rig.now(), Some("d".into()));
         rig.wait(BARRED);
         over(&mut rig);
-        assert_eq!(rig.now(), Some(T2.into()));
+        assert_eq!(rig.now(), Some(T1.into()));
     }
 
     #[gpui::test]
@@ -2082,7 +2496,72 @@ pub(crate) mod tests {
         rig.deck.hear(ended);
         rig.wait(SECOND);
         assert!(matches!(rig.shows().1, PlaybackState::Loading));
-        assert_eq!(rig.now(), Some(S2.into()));
+        assert_eq!(rig.now(), Some(S1.into()));
+        assert_eq!(rig.queue(), ["a", dead, "dead", S1, "b", S2]);
+    }
+
+    fn ahead(rig: &mut Rig) -> Vec<String> {
+        let queue = rig.deck.queue();
+        rig.deck.cx.read_entity(&queue, |queue, _| {
+            let names = queue.upcoming().map(|track| track.name.clone());
+            names.collect()
+        })
+    }
+
+    #[gpui::test]
+    fn songs_of_a_service_that_fails_for_a_while_stay_ahead(cx: &mut TestAppContext) {
+        let s3 = "side:soundcloud:3";
+        let mut rig = Rig::new(&["a", S1, S2, s3, "b", "c", "d"], SideStatus::Failed, cx);
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("b".into()));
+        assert_eq!(ahead(&mut rig), [S1, S2, s3, "c", "d"]);
+        rig.deck.plays(0);
+        rig.wait(BARRED + SECOND);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("c".into()));
+        assert_eq!(ahead(&mut rig), [S1, S2, s3, "d"]);
+        rig.deck.plays(0);
+        rig.seat(SideStatus::Live);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some(S1.into()));
+        assert_eq!(ahead(&mut rig), [S2, s3, "d"]);
+    }
+
+    #[gpui::test]
+    fn songs_that_can_play_are_not_lost_with_the_ones_that_failed(cx: &mut TestAppContext) {
+        let ids: Vec<String> = (1..8).map(|id| format!("side:soundcloud:{id}")).collect();
+        let songs: Vec<&str> = ids.iter().map(String::as_str).chain(["a", "b"]).collect();
+        let mut rig = Rig::new(&songs, SideStatus::Live, cx);
+        for _ in 0..3 {
+            rig.says(broken);
+            rig.wait(Duration::from_secs(2));
+        }
+        assert_eq!(rig.now(), Some("a".into()));
+        assert_eq!(ahead(&mut rig), [&songs[3..7], &["b"]].concat());
+    }
+
+    #[gpui::test]
+    fn a_refused_main_service_is_passed_over_on_every_round(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1, "b", "c"], SideStatus::Live, cx);
+        rig.deck
+            .act(|playback, cx| playback.set_repeat(Repeat::All, cx));
+        rig.main_says(BackendEvent::Gated);
+        rig.wait(SECOND);
+        rig.side_plays(0);
+        rig.deck.calls();
+        rig.deck.cx.update(Toasts::clear);
+        for _ in 0..2 {
+            rig.says(ended);
+            rig.wait(SECOND);
+            assert_eq!(rig.loads(), ["side load 1 0"]);
+            rig.side_plays(0);
+        }
+        assert!(rig.toasts().is_empty());
+        assert_eq!(rig.queue().len(), 4);
     }
 
     #[gpui::test]
@@ -2479,6 +2958,49 @@ pub(crate) mod tests {
         }
     }
 
+    #[gpui::test]
+    fn a_settings_file_that_cannot_be_read_costs_no_side_songs(cx: &mut TestAppContext) {
+        for (songs, together) in [
+            (["a", S1, "b"], false),
+            ([S1, "a", "b"], false),
+            ([S1, S1, S1], false),
+            (["a", S1, "b"], true),
+        ] {
+            let mut rig = Rig::new(&["a", S1], SideStatus::Asleep, cx);
+            keeps(&mut rig, &songs, 0);
+            rig.deck
+                .act(|playback, cx| playback.keep_together(together, cx));
+            let saved = kept(&mut rig).unwrap();
+            let queue = rig.deck.queue();
+            queue.update(rig.deck.cx, |queue, cx| {
+                queue.forget_waiting(|_| true, cx);
+            });
+            rig.deck.act(|playback, _| {
+                playback.in_company = false;
+                playback.sides.company = None;
+                playback.sides.allowed = false;
+            });
+            let (_, settings) = rig.deck.owners();
+            settings.update(rig.deck.cx, |settings, cx| {
+                settings.set_resume(Some(saved.clone()), cx);
+                settings.lock();
+            });
+            launches(&mut rig, false);
+            let read = |resume: &crate::queue::Resume| {
+                let held = serde_json::to_string(resume).unwrap();
+                held.matches("side:soundcloud").count()
+            };
+            let still = kept(&mut rig).unwrap();
+            assert_eq!(read(&still), read(&saved), "{songs:?} {together}");
+            assert_eq!(still.waiting.is_empty(), !together);
+
+            switches(&mut rig, true);
+            assert_eq!(rig.queue(), songs);
+            assert_eq!(rig.now(), Some(songs[0].into()));
+            assert!(kept(&mut rig).unwrap().waiting.is_empty());
+        }
+    }
+
     fn switches(rig: &mut Rig, on: bool) {
         let (_, settings) = rig.deck.owners();
         settings.update(rig.deck.cx, |settings, cx| {
@@ -2518,6 +3040,32 @@ pub(crate) mod tests {
         rig.deck.cx.run_until_parked();
         assert_eq!(rig.queue(), ["a", "b"]);
         assert!(rig.toasts().contains(&CLOSED.to_owned()));
+    }
+
+    #[gpui::test]
+    fn undoing_the_switch_leaves_a_song_that_play_starts(cx: &mut TestAppContext) {
+        for (songs, played, held, left) in [
+            (&[S1, S2][..], 0, S1, &[S2][..]),
+            (&["a", S1, S2], 1, S1, &[S2]),
+        ] {
+            let mut rig = Rig::new(songs, SideStatus::Live, cx);
+            for _ in 0..played {
+                rig.deck.act(|playback, cx| playback.next(cx));
+                rig.wait(Duration::from_secs(2));
+            }
+            rig.side_plays(9);
+            switches(&mut rig, false);
+            assert_eq!(rig.now(), None);
+            undo(&mut rig, "toast-queue-removed-tracks");
+            assert_eq!(rig.shows(), (held.to_owned(), PlaybackState::Paused, 0));
+            assert_eq!(ahead(&mut rig), left);
+            rig.deck.calls();
+            rig.deck.act(|playback, cx| playback.resume(cx));
+            assert_eq!(rig.shows().1, PlaybackState::Loading);
+            rig.seat(SideStatus::Live);
+            rig.wait(Duration::from_secs(2));
+            assert_eq!(rig.loads(), ["side load 1 0"]);
+        }
     }
 
     #[gpui::test]
@@ -2790,6 +3338,30 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    fn waiting_songs_dropped_with_the_switch_can_be_undone(cx: &mut TestAppContext) {
+        for ends_first in [false, true] {
+            let mut rig = Rig::new(&["a", S1, "b", S2], SideStatus::Live, cx);
+            rig.deck.plays(0);
+            let gathers = |rig: &mut Rig, on: bool| {
+                rig.deck.act(|playback, cx| playback.keep_together(on, cx));
+            };
+            gathers(&mut rig, true);
+            switches(&mut rig, false);
+            if ends_first {
+                gathers(&mut rig, false);
+            }
+            assert_eq!(rig.queue(), ["a", "b"]);
+            undo(&mut rig, "side-left-out");
+            if !ends_first {
+                assert_eq!(rig.queue(), ["a", "b"]);
+                gathers(&mut rig, false);
+            }
+            assert_eq!(rig.queue(), ["a", S1, "b", S2]);
+            assert_eq!(rig.now(), Some("a".into()));
+        }
+    }
+
+    #[gpui::test]
     fn a_jam_silences_a_side_song_and_starts_nothing_of_its_own(cx: &mut TestAppContext) {
         let mut rig = Rig::new(&[S1, "b"], SideStatus::Live, cx);
         rig.side_plays(0);
@@ -2832,6 +3404,66 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(rig.queue(), ["a", S2, S1, S1]);
+    }
+
+    #[gpui::test]
+    fn a_set_counts_as_playing_only_once_it_was_started(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&[S1, "b"], SideStatus::Live, cx);
+        let set = |id: &str, songs: &[&str]| SideSet {
+            id: id.to_owned(),
+            slot: SLOT.into(),
+            service: "SoundCloud".to_owned(),
+            name: String::new(),
+            cover: None,
+            tracks: songs.iter().map(|id| song(id)).collect(),
+            cut: false,
+        };
+        let (list, other) = (set("7", &[S2, S1]), set("8", &[S1, S2]));
+        let plays = |rig: &mut Rig| {
+            let id = rig.now().unwrap();
+            let playback = rig.deck.playback.clone();
+            rig.deck.cx.read_entity(&playback, |playback, _| {
+                [&list, &other].map(|set| playback.started_set(set) && set.holds(&id))
+            })
+        };
+        assert_eq!(plays(&mut rig), [false, false]);
+        rig.deck.act(|playback, cx| playback.start_set(&list, cx));
+        assert_eq!(rig.queue(), [S2, S1]);
+        assert_eq!(plays(&mut rig), [true, false]);
+        rig.deck.act(|playback, cx| playback.next(cx));
+        assert_eq!(rig.now(), Some(S1.into()));
+        assert_eq!(plays(&mut rig), [true, false]);
+        rig.deck
+            .act(|playback, cx| playback.play_radio(&song(S1), cx));
+        assert_eq!(plays(&mut rig), [false, false]);
+    }
+
+    #[gpui::test]
+    fn a_list_led_by_a_side_song_starts_during_a_session(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a"], SideStatus::Live, cx);
+        let top = || {
+            let mut songs = [S1, "gone", "b", "c"].map(song).to_vec();
+            songs[1].playable = false;
+            songs
+        };
+        for (company, first, queue) in [(false, 0, S1), (true, 2, "b")] {
+            rig.deck
+                .act(|playback, cx| playback.keep_together(company, cx));
+            rig.deck.act(|playback, cx| {
+                assert_eq!(playback.first_to_start(&top(), cx), first);
+                playback.start(top(), first, None, cx);
+            });
+            assert_eq!(rig.now(), Some(queue.into()));
+        }
+        let told = |rig: &mut Rig| rig.toasts().contains(&"side-refused-session".to_owned());
+        assert!(!told(&mut rig));
+        rig.deck
+            .act(|playback, cx| playback.start(top(), 0, None, cx));
+        assert!(told(&mut rig));
+        rig.deck.cx.update(Toasts::clear);
+        rig.deck
+            .act(|playback, cx| playback.enqueue_tracks(top(), None, QueuePlacement::End, cx));
+        assert!(told(&mut rig));
     }
 
     #[gpui::test]

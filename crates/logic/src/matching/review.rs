@@ -57,6 +57,12 @@ enum Agreement {
     None,
 }
 
+struct Spelling {
+    bare: Reading,
+    whole: Reading,
+    aside: bool,
+}
+
 struct Names {
     lead: String,
     first: String,
@@ -92,6 +98,8 @@ pub fn queries(song: &SongRef) -> Vec<String> {
             [&title.head, aside, &version],
             [artist, &title.head, ""],
             ["", &title.head, aside],
+            ["", &title.head, ""],
+            ["", aside, ""],
         ],
     };
     let mut asked = Vec::new();
@@ -260,11 +268,20 @@ fn naming(title: &Reading, names: &Names, theirs: &Reading, their_names: &Names)
         mine.iter()
             .flat_map(|mine| other.iter().map(move |other| (mine, other)))
     };
-    if pairs().any(|(mine, other)| mine.names_exactly(other) && mine.same_script(other)) {
+    let same = pairs().any(|(mine, other)| {
+        !(mine.aside && other.aside)
+            && mine.whole.names_exactly(&other.whole)
+            && mine.whole.same_script(&other.whole)
+    });
+    if same {
         return Agreement::Same;
     }
     let near = pairs().any(|(mine, other)| {
-        mine.names_exactly(other)
+        let whole = mine.whole.names_exactly(&other.whole);
+        let (mine, other) = (&mine.bare, &other.bare);
+        whole
+            || mine.names_exactly(other)
+            || mine.censors(other)
             || mine.stem == other.stem && !mine.stem.is_empty()
             || mine.base == other.base && !mine.base.is_empty()
             || alike(&mine.full, &other.full)
@@ -275,14 +292,37 @@ fn naming(title: &Reading, names: &Names, theirs: &Reading, their_names: &Names)
     }
 }
 
-fn spellings(title: &Reading, names: &Names, others: &Names) -> Vec<Reading> {
-    let head = plain_name(&title.head);
-    let leads = !head.is_empty() && (names.holds(&head) || others.holds(&head));
-    let asides = title.asides.iter().map(|aside| Reading::of(aside));
-    match (leads, title.asides.is_empty()) {
-        (true, false) => asides.collect(),
-        _ => std::iter::once(title.clone()).chain(asides).collect(),
-    }
+fn spellings(title: &Reading, names: &Names, others: &Names) -> Vec<Spelling> {
+    let held = |text: &str| {
+        let name = plain_name(text);
+        !name.is_empty() && (names.holds(&name) || others.holds(&name))
+    };
+    let named = |text: &str| held(text) || split_people(text).iter().all(|part| held(part));
+    let told = |spelled: Option<usize>| {
+        title
+            .asides
+            .iter()
+            .enumerate()
+            .filter(|(at, aside)| Some(*at) != spelled && !named(aside))
+            .map(|(_, aside)| joined(&words(aside)))
+            .collect::<Vec<_>>()
+    };
+    let leads = named(&title.head) && !title.asides.is_empty();
+    let head = (!leads).then(|| Spelling {
+        bare: title.clone(),
+        whole: title.with(told(None)),
+        aside: false,
+    });
+    let asides = title.asides.iter().enumerate().map(|(at, aside)| {
+        let bare = Reading::of(aside);
+        let brackets = title.extras.iter().cloned();
+        Spelling {
+            whole: bare.with(brackets.chain(told(Some(at)))),
+            bare,
+            aside: !leads,
+        }
+    });
+    head.into_iter().chain(asides).collect()
 }
 
 fn same_versions(song: &SongRef, title: &Reading, track: &Track, theirs: &Reading) -> bool {
@@ -771,6 +811,69 @@ mod tests {
                 ),
                 Sure,
             ),
+            (
+                ("Kiss Me - Japanese Version", "Sixpence", 200),
+                ("Kiss Me", "Sixpence", 200),
+                Unsure,
+            ),
+            (
+                ("Kiss Me - Japanese Version", "Sixpence", 200),
+                ("Kiss Me (Japanese Version)", "Sixpence", 200),
+                Sure,
+            ),
+            (
+                ("Kiss Me - Japanese Version", "Sixpence", 200),
+                ("Hold On - Japanese Version", "Sixpence", 200),
+                Unsure,
+            ),
+            (
+                ("Mała chmura", "Zespół", 200),
+                ("Mała chmura - Na żywo", "Zespół", 200),
+                Unsure,
+            ),
+            (
+                ("Love Story", "Taylor Swift", 235),
+                ("Love Story - Taylor’s Version", "Taylor Swift", 235),
+                Unsure,
+            ),
+            (
+                (
+                    "Taylor Swift - Love Story (Taylor’s Version)",
+                    "TaylorSwiftVEVO",
+                    235,
+                ),
+                ("Love Story", "Taylor Swift", 235),
+                Unsure,
+            ),
+            (
+                (
+                    "Taylor Swift - Love Story (Taylor’s Version)",
+                    "TaylorSwiftVEVO",
+                    235,
+                ),
+                ("Love Story (Taylor’s Version)", "Taylor Swift", 235),
+                Sure,
+            ),
+            (
+                ("Requiem, K. 626 - Lacrimosa", "Orchestra", 200),
+                ("Requiem, K. 626 - Confutatis", "Orchestra", 200),
+                Unsure,
+            ),
+            (
+                ("Bohemian Rhapsody | Queen", "Queen", 354),
+                ("Bohemian Rhapsody", "Queen", 354),
+                Sure,
+            ),
+            (
+                ("Shallow | Lady Gaga & Bradley Cooper", "Lady Gaga", 216),
+                ("Shallow", "Lady Gaga / Bradley Cooper", 216),
+                Sure,
+            ),
+            (
+                ("F**k It", "Eamon", 225),
+                ("Fuck It (I Don't Want You Back)", "Eamon", 225),
+                Unsure,
+            ),
             (("她", "歌手", 200), ("他", "歌手", 200), Unsure),
             (("…", "Artist", 200), ("…", "Artist", 200), Sure),
             (
@@ -904,8 +1007,13 @@ mod tests {
             ["Queen Bohemian Rhapsody", "Bohemian Rhapsody"]
         );
         assert_eq!(
-            queries(&song("Queen - Bohemian Rhapsody", "someuploader", 354))[0],
-            "Queen Bohemian Rhapsody"
+            queries(&song("Queen - Bohemian Rhapsody", "someuploader", 354)),
+            [
+                "Queen Bohemian Rhapsody",
+                "someuploader Queen",
+                "Queen",
+                "Bohemian Rhapsody"
+            ]
         );
     }
 }

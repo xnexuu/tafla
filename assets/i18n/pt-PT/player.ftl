@@ -2,22 +2,41 @@
 queue-title = Fila
 queue-history = Histórico
 queue-now-playing = Em reprodução
+playing-open-lyrics = Abrir letras
+lyrics-centre = Letras ao centro
+lyrics-centre-leave = Voltar à capa
+friends-title = Atividade dos amigos
+friends-now = Agora
+friends-row = { $name }: { $title }, { $artists }
+friends-own-row = Você, { $name }: { $title }, { $artists }
+friends-you = Você
+friends-loading = A ver o que os seus amigos estão a ouvir…
+friends-empty = Nenhum dos seus amigos está ativo
+friends-empty-detail = As pessoas que segue aparecem aqui quando partilham o que ouvem.
+friends-failed = Não foi possível carregar a atividade dos amigos
+friends-failed-detail = O seu serviço de música disponibiliza-a de forma não oficial, por isso pode nem sempre funcionar.
 queue-from = De
 queue-from-radio = Rádio de { $name }
 queue-next-in-queue = A seguir na fila
 queue-up-next = A seguir
 queue-reset = Repor
 queue-clear = Limpar
+queue-save = Guardar como playlist
+player-add-to-playlist = Adicionar à playlist
 queue-added-by = Adicionado por { $name }
 queue-empty = A sua fila está vazia
 queue-similar = Faixas semelhantes
 queue-radio = Reprodução automática de faixas semelhantes
 queue-recommended = Recomendada pelo aleatório inteligente
 queue-return-playing = Voltar ao que está a tocar
+queue-peek-next = A seguir
+queue-peek-open = Abrir fila
 
 # player bar
 player-nothing-playing = Nada em reprodução
 player-shuffle = Aleatório
+player-shuffle-on = Aleatório ligado
+player-shuffle-smart = Aleatório inteligente
 player-repeat = Repetir
 player-repeat-all = Repetir tudo
 player-repeat-one = Repetir uma
@@ -25,12 +44,17 @@ player-mute = Silenciar
 player-unmute = Ativar som
 player-previous = Faixa anterior
 player-next = Faixa seguinte
+player-previous-station = Estação anterior
+player-next-station = Estação seguinte
 player-fullscreen = Em reprodução
 player-fullscreen-leave = Sair de Em reprodução
 player-time-left = -{ $time }
 player-time-left-spoken = Faltam { $time }
 devices-this-computer = Este computador
 devices-connecting = A ligar…
+player-away = A tocar em { $device }
+player-away-connecting = A ligar a { $device }
+player-away-here = Tocar aqui
 devices-jam-join = Entrar numa Jam…
 devices-jam-join-title = Entrar numa Jam
 devices-jam-join-detail = Cole a ligação que um amigo partilhou consigo
@@ -65,10 +89,13 @@ devices-session-join = Entrar numa Sessão…
 devices-session-join-title = Entrar numa Sessão
 devices-session-join-detail = Introduza o código que um amigo partilhou consigo
 devices-session-join-confirm = Entrar
+player-session-looking = A procurar { $name } no seu serviço
+player-session-held = A aguardar que { $name } termine na Sessão
 devices-session-code = Código da Sessão
 devices-session-code-menu = Mostrar código da Sessão
 devices-session-code-title = O código da sua Sessão
 devices-session-code-detail = Qualquer pessoa com sessão iniciada no { $provider } pode entrar com este código
+devices-session-code-detail-any = Qualquer pessoa pode entrar com este código, seja qual for o serviço em que ouve
 devices-session-code-close = Concluído
 devices-session-copy = Copiar código
 devices-session-leave = Sair da Sessão
@@ -79,14 +106,88 @@ devices-session-people = { $count ->
    *[other] { $count } pessoas nesta Sessão
     }
 fullscreen-artwork = Capa
+fullscreen-lyrics-beside = Capa e letras
 fullscreen-panels = Vistas Em reprodução
 
 # play button
 play-pause = Pausar
+play-stop = Parar
 play-resume = Retomar
 signal-path-codec-alac = ALAC
 signal-path-codec-pcm = PCM
 signal-path-codec-other = Outro codec
+
+# comments
+comments-title = Comentários
+comments-nothing = Toque algo para ler o que dizem os ouvintes
+comments-unsupported = O serviço desta música não tem comentários
+comments-failed = Não foi possível carregar os comentários
+comments-empty = Ainda ninguém comentou esta música
+comments-closed = Os comentários estão desativados para esta música
+comments-loading = A carregar mais comentários…
+comments-row = { $name }: { $text }
+comments-row-at = { $name } em { $time }: { $text }
+comments-play-from = Tocar a partir de { $time }
+comments-reply = Responder
+comments-delete = Eliminar
+comments-artist = Artista
+comments-liked-by = { $name } gosta disto
+comments-replies = { $count ->
+    [one] { $count } resposta
+   *[other] { $count } respostas
+}
+comments-replies-hide = Ocultar respostas
+comments-replies-more = Mais respostas
+comments-read-more = Ler mais
+comments-loading-replies = A carregar respostas…
+comments-like = Gosto
+comments-unlike = Remover gosto
+comments-likes = { $count ->
+    [one] { $count } gosto
+   *[other] { $count } gostos
+}
+comments-count = { $count ->
+    [one] { $count } comentário
+   *[other] { $count } comentários
+}
+comments-reposts = { $count ->
+    [one] { $count } republicação
+   *[other] { $count } republicações
+}
+comments-repost = Republicar
+comments-unrepost = Remover republicação
+comments-count-thousands = { $value } mil
+comments-count-millions = { $value } M
+comments-write-hint = Escreva um comentário
+comments-reply-hint = Escreva uma resposta
+comments-replying = A responder a { $name }
+comments-reply-cancel = Cancelar a resposta
+comments-send = Enviar
+comments-post-failed = Não foi possível publicar o comentário
+comments-age-minutes = { $count ->
+    [one] Há um minuto
+   *[other] Há { $count } minutos
+}
+comments-age-hours = { $count ->
+    [one] Há uma hora
+   *[other] Há { $count } horas
+}
+comments-age-days = { $count ->
+    [one] Há um dia
+   *[other] Há { $count } dias
+}
+comments-age-weeks = { $count ->
+    [one] Há uma semana
+   *[other] Há { $count } semanas
+}
+comments-age-months = { $count ->
+    [one] Há um mês
+   *[other] Há { $count } meses
+}
+comments-age-years = { $count ->
+    [one] Há um ano
+   *[other] Há { $count } anos
+}
 
 # lyrics
 lyrics-title = Letras
@@ -95,9 +196,63 @@ lyrics-loading = A procurar letras…
 lyrics-missing = Nenhuma letra encontrada, lamentamos!
 lyrics-instrumental = Esta música é instrumental
 lyrics-failed = Não foi possível aceder ao serviço de letras
-lyrics-follow = Acompanhe a música novamente
+lyrics-follow = Voltar a acompanhar a música
 lyrics-copy = Copiar letra
 lyrics-source = Letras de { $source }
 lyrics-source-local = Letras do ficheiro local
 lyrics-writers = Escrita por { $writers }
+lyrics-submitter = Enviadas por { $name }
 lyrics-instrumental-break = Pausa instrumental
+likers-one = { $first } gosta disto
+likers-two = { $first } e { $second } gostam disto
+likers-more = { $first }, { $second } e mais { $others ->
+    [one] uma pessoa que segue gostam disto
+   *[other] { $others } pessoas que segue gostam disto
+}
+
+mini-player-title = Mini leitor do Tafla
+mini-player-new = Abrir mini leitor
+mini-player-main = Mostrar janela principal
+
+# the audio stream, as volume mixers list it
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }
+
+player-apple-title = Comando do Apple Music
+player-apple-waiting = A aguardar a reprodução. Prima Reproduzir no Apple Music.
+player-apple-connected = Ligado
+player-apple-unavailable = O Windows não responde. A tentar novamente…
+player-apple-disconnect = Ocultar o comando do Apple Music
+
+phone-connected = Ligado
+phone-connecting = A ligar…
+phone-lost = Ligação perdida
+phone-retry = Tentar novamente
+phone-unpaired = Este telemóvel não está emparelhado
+phone-unpaired-detail = Digitalize o código nas definições do Tafla no computador.
+phone-nothing = Nada em reprodução
+phone-play = Tocar
+phone-pause = Pausar
+phone-next = Seguinte
+phone-previous = Anterior
+phone-volume = Volume
+phone-position = Posição
+phone-queue = Fila
+phone-queue-empty = A fila está vazia
+phone-queue-more = e mais { $count }
+phone-busy = Há demasiados telemóveis ligados
+phone-outdated = Recarregue esta página
+phone-live = Em direto
+phone-now-playing = Em reprodução
+phone-library = Biblioteca
+phone-back = Voltar
+phone-play-all = Tocar
+phone-shuffle = Aleatório
+phone-loading = A carregar…
+phone-failed = Não foi possível carregar
+phone-library-empty = Nenhuma playlist ainda
+phone-list-empty = Nenhuma música aqui
+phone-remote-title = Controlar pelo telemóvel
+phone-remote-about = Abre uma página no navegador do telemóvel onde vê o que está a tocar e escolhe músicas, através da sua própria rede. Mantenha isto desligado em redes Wi-Fi públicas, pois a ligação não é encriptada.
+phone-remote-turn-on = Ligar
+phone-remote-settings = Definições do comando

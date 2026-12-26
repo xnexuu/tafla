@@ -56,6 +56,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - biblioteka, playlisty, foldery playlist, polubione utwory i wyszukiwarka z twojego konta
 - playlisty z wyszukiwarką, sortowaniem, liczbą odtworzeń, informacją, kto dodał utwór, i filtrem powtórek
 - kolejka, którą przestawiasz i zapisujesz jako playlistę, radio z utworu, wykonawcy albo playlisty i inteligentne losowanie
+- **wszystkie serwisy w jednym**, wyłączone, dopóki tego nie włączysz: utwory ze Spotify i SoundCloud w jednej kolejce (na próbę)
 - stacje radia internetowego oraz foldery z muzyką i playlisty M3U z komputera
 - kopiowanie playlisty albo polubionych utworów do innego serwisu, a każde dopasowanie najpierw widzisz
 - tryb offline i pobieranie z własnych serwerów
@@ -84,7 +85,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - status na Discordzie, klawisze multimedialne, własne skróty i szybkie wyszukiwanie z każdego miejsca w Windows
 - wyłącznik czasowy, który powoli wycisza muzykę, start w zasobniku i sterowanie z wiersza poleceń
 - automatyczne aktualizacje, w Windows także wtedy, gdy Tafla siedzi w zasobniku, i mała karta, gdy dzieje się coś ważnego, na przykład awaria serwisu
-- 21 języków, część przetłumaczona tylko częściowo
+- 21 języków
 
 Część z tego zależy od serwisu i systemu. Na przykład na macOS i Linuksie korektor i efekty nie działają na Spotify granym przez Soloist.
 
@@ -141,7 +142,7 @@ Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim p
 
 Klucz działa jak hasło, więc nikomu go nie pokazuj. Jeśli łączenie utknie, wyłącz na chwilę VPN.
 
-Na Windows korektor działa też przy Soloist: włącz **Korektor dla Spotify** na stronie korektora. To funkcja eksperymentalna. Na macOS i Linuksie, gdy Spotify gra przez Soloist, korektor działa tylko na pliki z komputera.
+Na Windows korektor działa też przy Soloist: włącz **Działa też na Spotify** na stronie korektora. To funkcja eksperymentalna. Na macOS i Linuksie, gdy Spotify gra przez Soloist, korektor działa tylko na pliki z komputera.
 
 Na Windows wizualizator rysuje falę, która podąża za głośnością muzyki, a na macOS i Linuksie jest wtedy ukryty.
 

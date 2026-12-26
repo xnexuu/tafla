@@ -50,7 +50,7 @@ pub(crate) trait HitActions {
     /// provider's station and an artist the provider gave no id open nothing.
     fn open_page(&self, cx: &mut App);
 
-    fn holds(&self, playing: Option<&TrackId>) -> bool;
+    fn holds(&self, playback: &Playback, playing: Option<&TrackId>) -> bool;
 
     fn queues(&self) -> Vec<Track>;
 
@@ -176,7 +176,7 @@ impl HitActions for Hit {
 
     fn toggle(&self, playback: &Entity<Playback>, cx: &mut App) {
         self.remember(cx);
-        let current = self.holds(playback_status(playback, cx).0.as_ref());
+        let current = self.holds(playback.read(cx), playback_status(playback, cx).0.as_ref());
         match self {
             Hit::Song(track) => playback.update(cx, |playback, cx| match current {
                 true => playback.toggle_play(cx),
@@ -188,7 +188,7 @@ impl HitActions for Hit {
             },
             Hit::Set(set) => playback.update(cx, |playback, cx| match current {
                 true => playback.toggle_play(cx),
-                false => playback.start_any(set.tracks.clone(), None, cx),
+                false => playback.start_set(set, cx),
             }),
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
                 if let Some(origin) = self.origin() {
@@ -219,17 +219,14 @@ impl HitActions for Hit {
         }
     }
 
-    fn holds(&self, playing: Option<&TrackId>) -> bool {
+    fn holds(&self, playback: &Playback, playing: Option<&TrackId>) -> bool {
         let Some(playing) = playing else {
             return false;
         };
         match self {
             Hit::Song(track) => track.id.as_ref() == Some(playing),
             Hit::Radio(station) => station.track().id.as_ref() == Some(playing),
-            Hit::Set(set) => set
-                .tracks
-                .iter()
-                .any(|track| track.id.as_ref() == Some(playing)),
+            Hit::Set(set) => playback.started_set(set) && set.holds(playing),
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => false,
         }
     }

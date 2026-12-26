@@ -5,13 +5,16 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Error, Result};
 use music::{
-    Features, MusicApi, MusicProvider, PlaybackFactory, ProviderSession, Shape, UserProfile,
+    Features, MusicApi, MusicProvider, PlaybackFactory, ProviderSession, Shape, SignInFailure,
+    SignInProblem, UserProfile,
 };
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+const RESTORE_PATIENCE: Duration = Duration::from_secs(60);
+const RESTORE_LIMIT: Duration = Duration::from_secs(300);
 const LOOK: Duration = Duration::from_millis(20);
 const TURN_WAIT: Duration = match cfg!(test) {
     true => Duration::from_secs(1),
@@ -55,6 +58,28 @@ impl Live {
             shape: Shape::Saved,
             authenticated: true,
         }
+    }
+}
+
+async fn reopen(provider: Arc<dyn MusicProvider>) -> Result<Option<Arc<Live>>> {
+    let work = async move { provider.restore().await };
+    let work = tokio::spawn(tokio::time::timeout(RESTORE_LIMIT, work));
+    let session = match tokio::time::timeout(RESTORE_PATIENCE, work).await {
+        Ok(answer) => answer???,
+        Err(_) => return Err(too_slow()),
+    };
+    Ok(session.map(|session| Arc::new(session.into())))
+}
+
+fn too_slow() -> Error {
+    anyhow::anyhow!("opening the stored account timed out")
+}
+
+pub(super) fn held_up(error: Error) -> Error {
+    let unnamed = error.downcast_ref::<SignInFailure>().is_none();
+    match unnamed && music::trouble::passing(&format!("{error:#}")) {
+        true => error.context(SignInFailure(SignInProblem::Network)),
+        false => error,
     }
 }
 
@@ -106,10 +131,15 @@ impl Clients {
     ) -> impl Future<Output = Result<Option<Arc<Live>>>> + Send + use<> {
         let ask = self.berth(&*provider).map(Ask::new);
         async move {
-            match ask {
-                Some(ask) => ask.answer(&*provider, patience).await,
-                None => Ok(provider.restore().await?.map(|it| Arc::new(it.into()))),
-            }
+            let opened = match ask {
+                Some(ask) => {
+                    let answer = ask.answer(&*provider, patience);
+                    let answer = tokio::time::timeout(RESTORE_PATIENCE, answer).await;
+                    answer.unwrap_or_else(|_| Err(too_slow()))
+                }
+                None => reopen(provider).await,
+            };
+            opened.map_err(held_up)
         }
     }
 
@@ -145,6 +175,12 @@ impl Clients {
     pub fn forget(&self, provider: &dyn MusicProvider) {
         if let Some(berth) = self.berth(provider) {
             berth.forget();
+        }
+    }
+
+    pub fn give_up(&self, provider: &dyn MusicProvider) {
+        if let Some(berth) = self.berth(provider) {
+            berth.give_up();
         }
     }
 
@@ -310,5 +346,91 @@ impl Drop for Ask {
             }
         };
         drop(left);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use logic::transfer::shop::Shop;
+    use music::{InputSource, PlaybackConfig, PlaybackEvents, Player, PromptSink, SignIn};
+
+    use super::*;
+    use crate::session::Failure;
+
+    struct Silent;
+
+    impl PlaybackFactory for Silent {
+        fn start(&self, _: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+            panic!("nothing plays here")
+        }
+    }
+
+    struct Slow {
+        slug: &'static str,
+        restores: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Slow {
+        fn name(&self) -> &'static str {
+            self.slug
+        }
+
+        fn slug(&self) -> &'static str {
+            self.slug
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            Vec::new()
+        }
+
+        fn stored(&self) -> bool {
+            true
+        }
+
+        async fn restore(&self) -> Result<Option<ProviderSession>> {
+            if self.restores.fetch_add(1, Ordering::SeqCst) == 0 {
+                return std::future::pending().await;
+            }
+            Ok(Some(ProviderSession {
+                profile: UserProfile::default(),
+                api: Shop::new(Vec::new()),
+                playback: Arc::new(Silent),
+                shape: Shape::Saved,
+                authenticated: true,
+                features: Features::default(),
+            }))
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> Result<ProviderSession> {
+            anyhow::bail!("nothing to sign in to")
+        }
+
+        fn sign_out(&self) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restore_that_never_answers_reads_as_no_network_and_blocks_no_other() {
+        for slug in ["soundcloud", "deezer"] {
+            let clients = Clients::default();
+            let slow = Arc::new(Slow {
+                slug,
+                restores: AtomicUsize::new(0),
+            });
+            let start = Instant::now();
+            let hung = clients.open(slow.clone(), Duration::ZERO).await;
+            assert!(Failure::new(&hung.err().unwrap()).offline(), "{slug}");
+            assert_eq!(start.elapsed().as_secs(), RESTORE_PATIENCE.as_secs());
+            let opened = clients.open(slow, Duration::ZERO).await.unwrap();
+            assert!(opened.is_some(), "{slug}");
+            assert_eq!(start.elapsed().as_secs(), RESTORE_PATIENCE.as_secs());
+        }
     }
 }

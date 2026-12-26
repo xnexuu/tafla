@@ -653,7 +653,7 @@ impl Session {
                     pending: self.awaiting == Some(index),
                     error: match &self.error {
                         Some((failed, failure)) if *failed == index => Some(failure.clone()),
-                        _ => None,
+                        _ => self.side_lapse(index),
                     },
                 }
             },
@@ -1276,7 +1276,7 @@ impl Session {
             _ => None,
         };
         self.error = None;
-        self.release_side(index);
+        self.free_side(index);
         self.paces.forget(self.providers[index].slug());
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
@@ -1580,6 +1580,11 @@ impl Session {
             return;
         }
         log::info!("session: offline mode is on, letting go of the account");
+        if matches!(self.state, SessionState::Restoring)
+            && let Some(index) = self.active
+        {
+            self.clients.give_up(&*self.providers[index]);
+        }
         self.task = None;
         self.watch = None;
         self.reconnect = None;
@@ -1630,6 +1635,9 @@ impl Session {
     }
 
     fn signed_in(&mut self, session: Arc<Live>, index: usize, cx: &mut Context<Self>) {
+        if self.joins_beside(&session, index, cx) {
+            return self.seat_beside(session, index, cx);
+        }
         let local = self.local_only;
         self.local_only = false;
         let location = self.providers[index].location();
@@ -2113,4 +2121,32 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     let a = std::fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf());
     let b = std::fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
     a == b || a.starts_with(&b) || b.starts_with(&a)
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::anyhow;
+    use music::{SignInFailure, SignInProblem};
+
+    use super::Failure;
+    use super::clients::held_up;
+
+    #[test]
+    fn a_service_that_is_down_keeps_the_account_and_is_tried_again() {
+        let down = held_up(anyhow!(
+            "Spotify token exchange returned 503 Service Unavailable"
+        ));
+        assert!(Failure::new(&down).offline());
+        assert!(music::trouble::offline(&format!("{down:#}")));
+
+        let refused =
+            held_up(anyhow!("502 Bad Gateway").context(SignInFailure(SignInProblem::Credentials)));
+        assert_eq!(
+            Failure::new(&refused).problem,
+            Some(SignInProblem::Credentials)
+        );
+
+        let unknown = held_up(anyhow!("the answer names no account"));
+        assert_eq!(Failure::new(&unknown).problem, None);
+    }
 }

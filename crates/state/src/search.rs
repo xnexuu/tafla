@@ -841,7 +841,7 @@ impl Search {
             let noted = this.update(cx, |this, cx| {
                 let status = this
                     .session
-                    .update(cx, |session, cx| session.wake_side(slot, cx));
+                    .update(cx, |session, cx| session.wake_side_now(slot, cx));
                 let session = this.session.read(cx);
                 let service = session.account(slot).map_or(slot, |(name, _)| name);
                 this.side = (status == SideStatus::Waking).then_some(SideNote {

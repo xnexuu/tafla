@@ -302,6 +302,58 @@ fn moving_the_sliders_never_clicks() {
 }
 
 #[test]
+fn the_first_change_in_a_song_leaves_no_gap_and_no_click() {
+    let stereo = tones(4., RATE, &[220.]);
+    let mono: Vec<f32> = stereo.iter().step_by(2).copied().collect();
+    for (music, channels) in [(stereo, 2u16), (mono, 1)] {
+        let second = RATE as usize * usize::from(channels);
+        let own = steepest(&music);
+        for tempo in [sped(1.25), apart(1.25, 0.), apart(1., 2.)] {
+            let mut rig = Rig::new(Tempo::USUAL, music.clone());
+            rig.channels = channels;
+            rig.bench_all(second);
+            rig.writer.set(tempo);
+            let heard = rig.bench_all(second);
+            let gap = heard
+                .split(|sample| *sample != 0.)
+                .map(<[f32]>::len)
+                .max()
+                .unwrap();
+            assert!(gap < 8, "{tempo:?} in {channels}: {gap} silent samples");
+            let most = steepest(&heard);
+            assert!(
+                most < own * 1.5,
+                "{tempo:?} in {channels}: {most} over {own}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mono_song_follows_every_change_of_speed() {
+    let music = tones(18., RATE, &[440.]).into_iter().step_by(2).collect();
+    let mut rig = Rig::new(Tempo::USUAL, music);
+    rig.channels = 1;
+    for (tempo, hz) in [
+        (sped(1.25), 550.),
+        (sped(1.), 440.),
+        (sped(1.25), 550.),
+        (sped(1.), 440.),
+        (sped(0.8), 352.),
+    ] {
+        rig.writer.set(tempo);
+        rig.bench_all(RATE as usize * 2);
+        let heard: Vec<f64> = rig
+            .bench_all(RATE as usize)
+            .iter()
+            .map(|sample| f64::from(*sample))
+            .collect();
+        let off = rest(&heard, RATE, &[hz]);
+        assert!(off < -60., "{tempo:?}: {off} dB");
+    }
+}
+
+#[test]
 fn turning_it_off_ends_in_the_untouched_song() {
     let music = noise(30., 0.5);
     for tempo in [sped(1.25), sped(0.8), apart(0.85, 0.), apart(1., 3.)] {

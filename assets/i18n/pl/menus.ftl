@@ -241,6 +241,7 @@ transfer-review = Sprawdź utwory, zanim skopiujesz „{ $name }” ({ $service 
 transfer-private = Nowa playlista będzie prywatna.
 transfer-visibility = Tafla nie może ustawić, kto widzi playlisty w { $service }, więc sprawdź to tam po skopiowaniu.
 transfer-single = Powtórzony utwór trafi tam tylko raz.
+transfer-limit = Playlista w { $service } mieści najwyżej { $count } utworów, więc trafi tam tylko { $count } pierwszych.
 transfer-unsure-note = { $count ->
     [one] Jeden utwór, którego Tafla nie jest pewna, zostanie pominięty, jeśli go nie zaakceptujesz.
     [few] { $count } utwory, których Tafla nie jest pewna, zostaną pominięte, jeśli ich nie zaakceptujesz.

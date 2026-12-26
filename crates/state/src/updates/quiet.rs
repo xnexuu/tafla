@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::Channel;
 use super::staged::Staged;
-use crate::{CdmState, PlaybackState, SessionState, SoloistState, Sonora};
+use crate::{CdmState, PlaybackState, SessionState, SoloistState, Sonora, TransferStage};
 
 pub(super) const LULL: Duration = Duration::from_secs(15 * 60);
 pub(super) const GLANCE: Duration = Duration::from_secs(60);
@@ -28,6 +28,7 @@ pub(super) struct Signs {
     pub jam: bool,
     pub session: bool,
     pub download: bool,
+    pub copying: bool,
     pub sleep: bool,
     pub signing_in: bool,
     pub dialog: bool,
@@ -44,6 +45,7 @@ impl Signs {
         let playback = sonora.playback.read(cx);
         let devices = sonora.devices.read(cx);
         let listening = sonora.listening.read(cx);
+        let transfer = sonora.transfer.read(cx);
         let drm = sonora.drm.read(cx).state();
         Some(Self {
             window: !cx.windows().is_empty(),
@@ -61,6 +63,11 @@ impl Signs {
             download: sonora.downloads.read(cx).remaining().is_some()
                 || sonora.scan.read(cx).progress().is_some()
                 || matches!(drm, CdmState::Offering),
+            copying: copies(
+                transfer.stage(),
+                transfer.copying(),
+                transfer.draft().rows().len(),
+            ),
             sleep: playback.sleep().is_some(),
             signing_in: matches!(
                 sonora.session.read(cx).state(),
@@ -77,6 +84,19 @@ impl Signs {
                 || matches!(drm, CdmState::Wanted | CdmState::Offered(_)),
             editing: sonora.settings.read(cx).previews_theme(),
         })
+    }
+}
+
+fn copies(stage: Option<&TransferStage>, kept: bool, songs: usize) -> bool {
+    match stage {
+        Some(
+            TransferStage::Opening
+            | TransferStage::Looking
+            | TransferStage::Review
+            | TransferStage::Copying,
+        ) => true,
+        Some(TransferStage::Paused(_)) => !kept && songs > 0,
+        _ => false,
     }
 }
 
@@ -189,6 +209,11 @@ pub(super) fn checked(
     }
 }
 
+pub(super) fn undone(home: &Path, version: &str) -> bool {
+    Attempt::read(home)
+        .is_some_and(|attempt| attempt.version == version && attempt.undone.is_some())
+}
+
 pub(super) fn begin(
     staged: Staged,
     folder: &Path,
@@ -296,6 +321,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::TransferProblem;
 
     const VERSION: &str = "1.13.0";
 
@@ -404,6 +430,10 @@ mod tests {
                 ..calm
             },
             Signs {
+                copying: true,
+                ..calm
+            },
+            Signs {
                 sleep: true,
                 ..calm
             },
@@ -425,6 +455,24 @@ mod tests {
             let mut wait = Wait::default();
             assert_eq!(glances(&mut wait, signs.calm(), 0, 60), None, "{signs:?}");
         }
+    }
+
+    #[test]
+    fn a_playlist_copy_is_a_sign_while_a_restart_would_lose_or_cut_it() {
+        for stage in [
+            TransferStage::Opening,
+            TransferStage::Looking,
+            TransferStage::Review,
+            TransferStage::Copying,
+        ] {
+            assert!(copies(Some(&stage), false, 0), "{stage:?}");
+        }
+        let paused = TransferStage::Paused(TransferProblem::Offline);
+        assert!(copies(Some(&paused), false, 12));
+        assert!(!copies(Some(&paused), false, 0));
+        assert!(!copies(Some(&paused), true, 12));
+        assert!(!copies(Some(&TransferStage::Choosing), false, 0));
+        assert!(!copies(None, false, 0));
     }
 
     #[test]
@@ -633,6 +681,24 @@ mod tests {
         assert!(!Attempt::read(&bench.home()).unwrap().settled);
         bench.stage_verified();
         assert!(matches!(bench.checked(), Err(Stopped::Tried)));
+    }
+
+    #[test]
+    fn only_a_version_that_was_put_back_is_refused_by_later_starts() {
+        let bench = Bench::new();
+        assert!(!undone(&bench.home(), VERSION));
+        bench.stage_verified();
+        bench.begin(|_| Ok(())).unwrap();
+        assert!(!undone(&bench.home(), VERSION));
+        let attempt = Attempt {
+            undone: Some("the new version never came up".to_owned()),
+            ..Attempt::read(&bench.home()).unwrap()
+        };
+        attempt.write(&bench.home()).unwrap();
+        assert!(undone(&bench.home(), VERSION));
+        assert!(!undone(&bench.home(), "1.13.1"));
+        arrived(&bench.home(), "1.12.0", moment(30));
+        assert!(undone(&bench.home(), VERSION));
     }
 
     #[test]

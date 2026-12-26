@@ -63,6 +63,12 @@ side-signing-in = Logowanie do { $name ->
     [SoundCloud] SoundClouda
    *[other] { $name }
 } jeszcze trwa. Spróbuj ponownie za chwilę
+side-signed-in = Zalogowano do { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}. Główny serwis i kolejka zostają bez zmian
+side-signed-in-note = Aby był głównym serwisem, przełącz się na niego. To opróżni kolejkę
+side-lapsed = { $name } nie przyjmuje już zapisanego logowania. Zaloguj się ponownie w ustawieniach
 side-unreachable = Nie można teraz połączyć się z { $name ->
     [SoundCloud] SoundCloudem
    *[other] { $name }
@@ -73,7 +79,8 @@ side-resting = { $name } prosi o przerwę. Spróbuj ponownie za kilka minut
 side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, więc nie można ich dodać, gdy odtwarza inne urządzenie
 side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
 side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu
-side-refused-closed = Aby odtworzyć ten utwór, włącz w menu konta „Wszystkie serwisy w jednym” i zaloguj się do jego serwisu
+side-refused-closed = Aby odtworzyć ten utwór, zaloguj się do jego serwisu i włącz w ustawieniach „Wszystkie serwisy w jednym”
+side-stays-here = Utwory z innego serwisu grają tylko na tym komputerze, a w kolejce nie ma nic innego do przeniesienia na inne urządzenie
 side-not-pinned = Utworów z innego serwisu nie można przypinać ani dodawać do playlist
 side-left-out = { $count ->
     [one] Pominięto { $count } utwór z innego serwisu
@@ -189,6 +196,7 @@ toast-keys-soloist = Spotify nie daje wbudowanemu odtwarzaczowi kluczy do całyc
 toast-why = Dlaczego?
 toast-soloist-refused = Soloist nie może się już zalogować
 toast-soloist-remove-failed = Nie udało się usunąć Soloist
+toast-soloist-unstartable = Odtwarzacz Spotify nie chce się uruchomić, więc Tafla robi pauzę. Naciśnij Odtwórz, żeby spróbować ponownie
 toast-sign-in-to-play = { $name } udostępnia muzykę tylko po zalogowaniu
 toast-plan-refused = { $name } odtwarza muzykę tylko w płatnym planie
 toast-plan-upgrade = Zobacz plany
@@ -281,6 +289,7 @@ toast-jam-left = Opuszczono Jam
 toast-jam-leave-failed = Nie udało się zakończyć ani opuścić Jamu.
 toast-session-needs-provider = Zaloguj się do serwisu streamingowego, aby rozpocząć Sesję.
 toast-session-join-needs-provider = Zaloguj się do serwisu streamingowego, aby dołączyć do Sesji.
+toast-session-needs-server = Oficjalny serwer Sesji jest wyłączony. Włącz go albo zapisz w ustawieniach adres swojego serwera.
 toast-session-not-found = Nie ma Sesji o tym kodzie.
 toast-session-provider = Ta Sesja odtwarza z { $name }. Zaloguj się do { $name }, aby dołączyć.
 toast-session-not-here = W tym serwisie nie ma { $name }. Odtwarzanie poczeka, aż Sesja przejdzie dalej.
@@ -336,6 +345,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Popraw wiersz { $name } w settings.toml, aby zapisać zmiany
 toast-settings-unmoved = Popraw { $name } i uruchom Taflę ponownie, aby zachować ustawienia
+toast-state-unread = Tafla nie odczytała wszystkiego, co miała zapisane, na przykład przypiętych pozycji lub kolejki
 toast-tray-unavailable = Brak zasobnika systemowego, w którym można umieścić ikonę
 toast-autostart-failed = Nie udało się zmienić uruchamiania Tafli po zalogowaniu
 toast-link-copied = Skopiowano link
@@ -429,6 +439,11 @@ toast-playlist-copy-copying = Kopiuję { $name }
 toast-playlist-copy-review = { $name } czeka na sprawdzenie
 toast-playlist-copy-paused = Kopiowanie { $name } zostało przerwane
 toast-playlist-copy-done = Skopiowano { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] Skopiowano { $name }, ale playlista może nie być prywatna
+    [one] Skopiowano { $name } bez jednego utworu
+   *[other] Skopiowano { $name } bez { $count } utworów
+}
 toast-playlist-copy-show = Pokaż
 toast-playlist-copy-search-failed = Nie udało się poszukać innego dopasowania
 toast-phone-remote-unsaved = Nie udało się zapisać nowego kodu. Po ponownym uruchomieniu Tafli rozłącz wszystkie telefony jeszcze raz i zeskanuj kod.

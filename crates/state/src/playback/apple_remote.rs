@@ -19,6 +19,8 @@ use crate::{Outcome, Toasts};
 const PACKAGE: &str = "AppleInc.AppleMusicWin_nzyj5cx40ttqa";
 const HOME: &str = "music://music.apple.com/";
 const INTERVAL: Duration = Duration::from_secs(1);
+const AWAY_INTERVAL: Duration = Duration::from_secs(5);
+const AWAY_AFTER: u32 = 30;
 const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +90,13 @@ fn catalog(link: &str) -> Option<String> {
         _ => false,
     };
     valid.then(|| format!("{HOME}{path}"))
+}
+
+fn rest(missed: u32, playing: bool) -> Duration {
+    match playing || missed < AWAY_AFTER {
+        true => INTERVAL,
+        false => AWAY_INTERVAL,
+    }
 }
 
 fn is_apple(id: &str) -> bool {
@@ -247,6 +256,7 @@ impl Playback {
             {
                 return;
             }
+            let mut missed = 0u32;
             loop {
                 let timeout = cx.background_executor().timer(TIMEOUT);
                 let result = match select(Box::pin(read(&mut manager)), timeout).await {
@@ -260,23 +270,25 @@ impl Playback {
                         ..Default::default()
                     }
                 });
-                if this
-                    .update(cx, |this, cx| {
-                        let started =
-                            now.playing && !this.apple_now().is_some_and(|before| before.playing);
-                        if started && this.wants_playing() && this.steered(cx).is_none() {
-                            this.pause(cx);
-                        }
-                        if this.apple.now.as_ref() != Some(&now) {
-                            this.apple.now = Some(now);
-                            cx.notify();
-                        }
-                    })
-                    .is_err()
-                {
+                missed = match now.connected {
+                    true => 0,
+                    false => missed.saturating_add(1),
+                };
+                let Ok(playing) = this.update(cx, |this, cx| {
+                    let started =
+                        now.playing && !this.apple_now().is_some_and(|before| before.playing);
+                    if started && this.wants_playing() && this.steered(cx).is_none() {
+                        this.pause(cx);
+                    }
+                    if this.apple.now.as_ref() != Some(&now) {
+                        this.apple.now = Some(now);
+                        cx.notify();
+                    }
+                    this.wants_playing()
+                }) else {
                     break;
-                }
-                cx.background_executor().timer(INTERVAL).await;
+                };
+                cx.background_executor().timer(rest(missed, playing)).await;
             }
         }));
     }
@@ -342,6 +354,13 @@ mod tests {
         ] {
             assert!(!is_apple(id));
         }
+    }
+
+    #[test]
+    fn a_closed_app_is_looked_for_less_often_only_while_nothing_plays_here() {
+        assert_eq!(rest(AWAY_AFTER - 1, false), INTERVAL);
+        assert_eq!(rest(AWAY_AFTER, false), AWAY_INTERVAL);
+        assert_eq!(rest(AWAY_AFTER, true), INTERVAL);
     }
 
     #[test]

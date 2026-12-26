@@ -2,18 +2,35 @@
 queue-title = 재생 목록
 queue-history = 재생 기록
 queue-now-playing = 지금 재생 중
+playing-open-lyrics = 가사 열기
+lyrics-centre = 가사를 가운데에 표시
+lyrics-centre-leave = 커버로 돌아가기
+friends-title = 친구 활동
+friends-now = 지금
+friends-row = { $name }: { $title }, { $artists }
+friends-own-row = 나, { $name }: { $title }, { $artists }
+friends-you = 나
+friends-loading = 친구들이 듣는 음악 확인 중…
+friends-empty = 지금 활동 중인 친구가 없습니다.
+friends-empty-detail = 팔로우하는 사용자가 듣고 있는 음악을 공유하면 여기에 표시됩니다.
+friends-failed = 친구 활동을 불러올 수 없습니다.
+friends-failed-detail = 음악 서비스에서 비공식적으로 제공하는 기능이므로 항상 작동하지는 않을 수 있습니다.
 queue-from = 재생 출처:
 queue-from-radio = { $name } 라디오
-queue-next-in-queue = 다음 대기열
+queue-next-in-queue = 재생 목록의 다음 곡
 queue-up-next = 다음 재생할 곡
 queue-reset = 재설정
 queue-clear = 비우기
+queue-save = 플레이리스트로 저장
+player-add-to-playlist = 플레이리스트에 추가
 queue-added-by = { $name }님이 추가함
 queue-empty = 재생 목록이 비어 있습니다.
 queue-similar = 비슷한 트랙
 queue-radio = 비슷한 트랙 자동 재생
 queue-recommended = 스마트 셔플 추천 곡
 queue-return-playing = 지금 재생 중인 곡으로 돌아가기
+queue-peek-next = 다음
+queue-peek-open = 재생 목록 열기
 
 # player bar
 player-nothing-playing = 재생 중인 곡 없음
@@ -35,6 +52,9 @@ player-time-left = -{ $time }
 player-time-left-spoken = { $time } 남음
 devices-this-computer = 이 컴퓨터
 devices-connecting = 연결 중…
+player-away = { $device }에서 재생 중
+player-away-connecting = { $device }에 연결 중
+player-away-here = 여기에서 재생
 devices-jam-join = Jam 참여…
 devices-jam-join-title = Jam 참여
 devices-jam-join-detail = 친구가 공유한 링크를 붙여넣으세요.
@@ -51,14 +71,12 @@ devices-jam-host = 호스트
 devices-jam-you = 나
 devices-jam-remove = 내보내기
 devices-jam-people = { $count ->
-    [one] 이 Jam에 { $count }명 참여 중
    *[other] 이 Jam에 { $count }명 참여 중
     }
 devices-jam-remove-member = { $name } 내보내기
 devices-jam-invite-title = { $host }님의 Jam에 참여하시겠습니까?
 devices-jam-invite-title-anonymous = 이 Jam에 참여하시겠습니까?
 devices-jam-invite-detail = { $count ->
-    [one] 이미 { $count }명이 이 Jam에 참여하고 있습니다.
    *[other] 이미 { $count }명이 이 Jam에 참여하고 있습니다.
 }
 devices-jam-invite-join = 참여
@@ -82,10 +100,10 @@ devices-session-leave = 세션 나가기
 devices-session-end = 세션 종료
 devices-session-reconnecting = 다시 연결하는 중…
 devices-session-people = { $count ->
-    [one] 이 세션에 { $count }명 참여 중
    *[other] 이 세션에 { $count }명 참여 중
     }
 fullscreen-artwork = 앨범 아트
+fullscreen-lyrics-beside = 커버와 가사
 fullscreen-panels = 재생 화면 보기
 
 # play button
@@ -112,7 +130,6 @@ comments-delete = 삭제
 comments-artist = 아티스트
 comments-liked-by = { $name }님이 좋아함
 comments-replies = { $count ->
-    [one] 답글 { $count }개
    *[other] 답글 { $count }개
 }
 comments-replies-hide = 답글 숨기기
@@ -122,15 +139,12 @@ comments-loading-replies = 답글 불러오는 중…
 comments-like = 좋아요
 comments-unlike = 좋아요 취소
 comments-likes = { $count ->
-    [one] 좋아요 { $count }개
    *[other] 좋아요 { $count }개
 }
 comments-count = { $count ->
-    [one] 댓글 { $count }개
    *[other] 댓글 { $count }개
 }
 comments-reposts = { $count ->
-    [one] 재게시 { $count }회
    *[other] 재게시 { $count }회
 }
 comments-repost = 재게시
@@ -144,27 +158,21 @@ comments-reply-cancel = 답글 취소
 comments-send = 보내기
 comments-post-failed = 댓글을 게시할 수 없습니다.
 comments-age-minutes = { $count ->
-    [one] 1분 전
    *[other] { $count }분 전
 }
 comments-age-hours = { $count ->
-    [one] 1시간 전
    *[other] { $count }시간 전
 }
 comments-age-days = { $count ->
-    [one] 1일 전
    *[other] { $count }일 전
 }
 comments-age-weeks = { $count ->
-    [one] 1주 전
    *[other] { $count }주 전
 }
 comments-age-months = { $count ->
-    [one] 1개월 전
    *[other] { $count }개월 전
 }
 comments-age-years = { $count ->
-    [one] 1년 전
    *[other] { $count }년 전
 }
 
@@ -185,9 +193,8 @@ lyrics-instrumental-break = 간주 중
 likers-one = { $first }님이 좋아함
 likers-two = { $first }님과 { $second }님이 좋아함
 likers-more = { $first }님, { $second }님 외 팔로우하는 { $others ->
-    [one] 1명
    *[other] { $others }명
-}이 좋아함
+    }이 좋아함
 
 mini-player-title = Tafla 미니 플레이어
 mini-player-new = 미니 플레이어 열기
@@ -196,3 +203,42 @@ mini-player-main = 기본 창 표시
 # the audio stream, as volume mixers list it
 output-stream-track = Tafla · { $title } - { $artists }
 output-stream-title = Tafla · { $title }
+
+player-apple-title = Apple Music 원격 제어
+player-apple-waiting = 재생을 기다리는 중입니다. Apple Music에서 재생 버튼을 누르세요.
+player-apple-connected = 연결됨
+player-apple-unavailable = Windows가 응답하지 않습니다. 다시 시도하는 중…
+player-apple-disconnect = Apple Music 원격 제어 숨기기
+
+phone-connected = 연결됨
+phone-connecting = 연결 중…
+phone-lost = 연결 끊김
+phone-retry = 다시 시도
+phone-unpaired = 페어링되지 않은 휴대폰입니다.
+phone-unpaired-detail = 컴퓨터의 Tafla 설정에 있는 코드를 스캔하세요.
+phone-nothing = 재생 중인 곡 없음
+phone-play = 재생
+phone-pause = 일시정지
+phone-next = 다음
+phone-previous = 이전
+phone-volume = 볼륨
+phone-position = 재생 위치
+phone-queue = 재생 목록
+phone-queue-empty = 재생 목록이 비어 있습니다.
+phone-queue-more = 외 { $count }곡
+phone-busy = 연결된 휴대폰이 너무 많습니다.
+phone-outdated = 이 페이지를 새로고침하세요.
+phone-live = 라이브
+phone-now-playing = 지금 재생 중
+phone-library = 라이브러리
+phone-back = 뒤로
+phone-play-all = 재생
+phone-shuffle = 셔플
+phone-loading = 불러오는 중…
+phone-failed = 불러올 수 없습니다.
+phone-library-empty = 플레이리스트가 아직 없습니다.
+phone-list-empty = 여기에 곡이 없습니다.
+phone-remote-title = 휴대폰으로 제어
+phone-remote-about = 휴대폰 브라우저에서 재생 중인 곡을 확인하고 곡을 고를 수 있는 페이지를 엽니다. 내 네트워크를 통해서만 작동합니다. 연결이 암호화되지 않으므로 공용 Wi-Fi에서는 꺼 두세요.
+phone-remote-turn-on = 켜기
+phone-remote-settings = 리모컨 설정

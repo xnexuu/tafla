@@ -482,10 +482,8 @@ impl StatisticsView {
             .on_click(move |_, _, cx| {
                 let queue = rankings.queue(MIX);
                 rankings.playback.update(cx, |playback, cx| {
-                    let first = queue
-                        .iter()
-                        .position(|track| track.playable && !playback.side_closed(track, cx));
-                    playback.start(queue, first.unwrap_or_default(), None, cx)
+                    let first = playback.first_to_start(&queue, cx);
+                    playback.start(queue, first, None, cx)
                 });
             })
     }

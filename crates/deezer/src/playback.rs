@@ -12,20 +12,22 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use engine::{self, Fetch, Loudness};
 use music::vault::{Recording, Shelf};
-use music::{Ask, Encoding, PlaybackFactory, TrackId};
+use music::{Ask, Encoding, PlaybackFactory, Quality, TrackId};
 use reqwest::header::HeaderMap;
 use rodio::Source as _;
 use serde::{Deserialize, Serialize};
 use sound::decode::{self, Decoded, Media};
-use sound::ranged::{self, Address, Reach};
+use sound::ranged::{self, Address, Download, Reach};
 
 use crate::client::{self, DeezerClient, Opened};
 use crate::decrypt::BLOCK;
 use crate::{Stream, Striped};
+
+const PRIMING: Duration = Duration::from_secs(30);
 
 /// A track downloading and decrypting, and how long and how loud Deezer says it is.
 #[derive(Clone)]
@@ -109,19 +111,52 @@ impl Deezer {
         })
     }
 
-    /// What a seek past the download of `opened` fetches it through. It has to be made on the
-    /// runtime.
-    fn reach(&self, id: &str, opened: &Opened) -> Reach<Striped> {
-        let (media, url, key) = (self.media.clone(), opened.url.clone(), opened.key);
+    async fn arrive(&self, id: &str, served: &str, quality: Quality) -> Result<Loaded> {
+        let opened = self.client.open_stream(id, quality).await?;
+        let total = opened.response.content_length();
+        let reach = self.reach(id, &opened);
+        let address = self.address(id, &opened);
+        let source = Download::new(opened.response, Some(address));
+        let body = match &self.shelf {
+            Some(shelf) => {
+                let facts = Facts {
+                    effective_id: opened.effective_id.clone(),
+                    duration_s: opened.duration.map(|duration| duration.as_secs()),
+                    lufs: opened.loudness.map(|loudness| loudness.lufs),
+                    format: Some(opened.format.to_owned()),
+                };
+                shelf.keep(id, served, move || serde_json::to_vec(&facts).ok(), source)
+            }
+            None => Recording::through(source),
+        };
+        let stream = Stream::pulling(body, total, Striped::new(&opened.key))
+            .primed()
+            .await?;
+        Ok(Loaded {
+            leap: ranged::File::detect(&stream, reach),
+            encoding: encoding(opened.format, &stream),
+            stream,
+            duration: opened.duration,
+            loudness: opened.loudness,
+        })
+    }
+
+    fn address(&self, id: &str, opened: &Opened) -> Address {
         let renewal: Arc<dyn ranged::Renew> = Arc::new(Renewal {
             client: self.client.clone(),
             id: id.to_owned(),
             effective_id: opened.effective_id.clone(),
             format: opened.format,
         });
+        Address::new("deezer", self.media.clone(), opened.url.clone()).renewed(renewal)
+    }
+
+    /// What a seek past the download of `opened` fetches it through. It has to be made on the
+    /// runtime.
+    fn reach(&self, id: &str, opened: &Opened) -> Reach<Striped> {
+        let (address, key) = (self.address(id, opened), opened.key);
         Reach::new("deezer", id, move |start| {
-            let address = Address::new("deezer", media.clone(), url.clone());
-            (address.renewed(renewal.clone()), Striped::at(&key, start))
+            (address.clone(), Striped::at(&key, start))
         })
         .aligned(BLOCK as u64)
     }
@@ -158,36 +193,9 @@ impl Fetch for Deezer {
         if let Some(loaded) = self.recall(id, served).await {
             return Ok(loaded);
         }
-        let opened = self.client.open_stream(id, ask.quality).await?;
-        let total = opened.response.content_length();
-        let reach = self.reach(id, &opened);
-        let body = match &self.shelf {
-            Some(shelf) => {
-                let facts = Facts {
-                    effective_id: opened.effective_id.clone(),
-                    duration_s: opened.duration.map(|duration| duration.as_secs()),
-                    lufs: opened.loudness.map(|loudness| loudness.lufs),
-                    format: Some(opened.format.to_owned()),
-                };
-                shelf.keep(
-                    id,
-                    served,
-                    move || serde_json::to_vec(&facts).ok(),
-                    opened.response,
-                )
-            }
-            None => Recording::through(opened.response),
-        };
-        let stream = Stream::pulling(body, total, Striped::new(&opened.key))
-            .primed()
-            .await?;
-        Ok(Loaded {
-            leap: ranged::File::detect(&stream, reach),
-            encoding: encoding(opened.format, &stream),
-            stream,
-            duration: opened.duration,
-            loudness: opened.loudness,
-        })
+        tokio::time::timeout(PRIMING, self.arrive(id, served, ask.quality))
+            .await
+            .context("the deezer track did not start arriving in time")?
     }
 
     fn length(&self, loaded: &Loaded) -> Option<Duration> {

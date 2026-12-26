@@ -276,6 +276,37 @@ async fn a_call_dropped_during_a_renewal_still_keeps_its_cookie() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_outlives_the_runtime_of_the_call_that_needed_it() {
+    let bench = Bench::new(HOUR).await;
+    let provider = bench.provider();
+    let api = live(&provider).await.api;
+    bench.end_token();
+    bench.cloud.renewing.forget_permits(OPEN);
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let engine = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            tokio::select! {
+                _ = api.profile() => panic!("the call never waited for the renewal"),
+                _ = stopped => {}
+            }
+        });
+    });
+    until(|| bench.renewals() == 1).await;
+    stop.send(()).unwrap();
+    let ended = tokio::task::spawn_blocking(move || engine.join());
+    ended.await.unwrap().unwrap();
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-0");
+
+    bench.cloud.renewing.add_permits(OPEN);
+    provider.account.finish_renewals().await;
+    assert_eq!(bench.cookie("oauth_refresh_token"), "refresh-1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn quitting_waits_for_the_renewal_under_way_and_allows_no_other() {
     let bench = Bench::new(-HOUR).await;
     bench.cloud.renewing.forget_permits(OPEN);

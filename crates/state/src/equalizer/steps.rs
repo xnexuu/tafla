@@ -1,95 +1,136 @@
 use gpui::{App, Context};
 use music::equalizer::{Curve, Edit};
 
-use super::Equalizer;
+use super::{Equalizer, UNDO_STEPS};
 
 pub(super) struct Step {
-    curve: Curve,
+    id: u64,
     place: Place,
+    curve: Curve,
+    unsaved: Option<Curve>,
 }
 
-enum Place {
-    Playing,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    BuiltIn,
     Dice,
+    Unsaved,
     Named(String),
+}
+
+/// The playing profile's curves from before each edit and from before each undo, newest last.
+/// It is kept in memory only.
+#[derive(Default)]
+pub(super) struct History {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    recorded: u64,
+}
+
+impl History {
+    /// Remembers `step`, what an edit is about to replace, and forgets what was undone.
+    pub(super) fn record(&mut self, step: Step) {
+        if self.undo.len() == UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        self.recorded += 1;
+        self.undo.push(Step {
+            id: self.recorded,
+            ..step
+        });
+        self.redo.clear();
+    }
+
+    pub(super) fn latest(&self) -> Option<u64> {
+        self.undo.last().map(|step| step.id)
+    }
+
+    pub(super) fn open(&self) -> (bool, bool) {
+        (!self.undo.is_empty(), !self.redo.is_empty())
+    }
+
+    pub(super) fn rename(&mut self, from: &str, to: &str) {
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            if let Place::Named(name) = &mut step.place
+                && name == from
+            {
+                *name = to.to_owned();
+            }
+        }
+    }
+
+    pub(super) fn forget(&mut self, gone: &str) {
+        let stays = |step: &Step| !matches!(&step.place, Place::Named(name) if name == gone);
+        self.undo.retain(stays);
+        self.redo.retain(stays);
+    }
 }
 
 impl Equalizer {
     pub fn roll(&mut self, cx: &mut Context<Self>) {
         self.store_glided(cx);
-        let settings = self.settings.read(cx);
-        let on_scratch = settings.equalizer_scratch() == Some(settings.equalizer_profile());
-        let elsewhere = (!on_scratch).then(|| self.step(true, cx));
+        self.history.record(self.step(cx));
         self.keep_edited(cx);
-        let before = elsewhere.unwrap_or_else(|| self.step(true, cx));
         let curve = self.dice.roll(self.writer.curve());
-        self.history.record(before);
-        self.play_roll(curve, cx);
+        self.settings.update(cx, |settings, cx| {
+            settings.play_equalizer_scratch(&curve, true, cx)
+        });
+        self.hear(curve, cx);
         if !self.enabled() {
             self.set_enabled(true, cx);
         }
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
+        self.store_glided(cx);
         let Some(step) = self.history.undo.pop() else {
             return;
         };
-        let current = self.step(!matches!(step.place, Place::Playing), cx);
+        let current = Step {
+            id: step.id,
+            ..self.step(cx)
+        };
         self.history.redo.push(current);
         self.restore(step, cx);
     }
 
+    pub(super) fn undo_back_to(&mut self, id: u64, cx: &mut Context<Self>) {
+        while self.history.undo.iter().any(|step| step.id == id) {
+            self.undo(cx);
+        }
+    }
+
     pub fn redo(&mut self, cx: &mut Context<Self>) {
+        self.store_glided(cx);
         let Some(step) = self.history.redo.pop() else {
             return;
         };
-        let current = self.step(!matches!(step.place, Place::Playing), cx);
+        let current = Step {
+            id: step.id,
+            ..self.step(cx)
+        };
         self.history.undo.push(current);
         self.restore(step, cx);
     }
 
-    pub(super) fn step(&self, switching: bool, cx: &App) -> Step {
+    pub(super) fn step(&self, cx: &App) -> Step {
         let settings = self.settings.read(cx);
-        let on_scratch = settings.equalizer_scratch() == Some(settings.equalizer_profile());
-        let place = match on_scratch && settings.equalizer_dice() {
-            true => Place::Dice,
-            false if switching => Place::Named(settings.equalizer_profile_name().to_owned()),
-            false => Place::Playing,
-        };
         Step {
+            id: 0,
+            place: settings.equalizer_place(),
             curve: self.writer.curve().clone(),
-            place,
+            unsaved: settings
+                .equalizer_unsaved()
+                .and_then(|index| settings.equalizer_profile_curve(index)),
         }
     }
 
     fn restore(&mut self, step: Step, cx: &mut Context<Self>) {
-        let Step { curve, place } = step;
-        match place {
-            Place::Playing => self.replace_curve(curve, cx),
-            Place::Dice => self.play_roll(curve, cx),
-            Place::Named(name) => match self.settings.read(cx).equalizer_profile_named(&name) {
-                Some(index) => {
-                    self.settings.update(cx, |settings, cx| {
-                        settings.select_equalizer_profile(index, cx)
-                    });
-                    let curve = self.settings.read(cx).equalizer_curve();
-                    self.hear(curve, cx);
-                }
-                None => {
-                    self.settings.update(cx, |settings, cx| {
-                        settings.select_equalizer_scratch(&curve, cx);
-                        settings.set_equalizer_curve(&curve, cx);
-                    });
-                    self.hear(curve, cx);
-                }
-            },
-        }
-    }
-
-    fn play_roll(&mut self, curve: Curve, cx: &mut Context<Self>) {
-        self.settings
-            .update(cx, |settings, cx| settings.play_equalizer_dice(&curve, cx));
-        self.hear(curve, cx);
+        let name = i18n::lookup("settings-equalizer-custom", None);
+        self.settings.update(cx, |settings, cx| {
+            settings.restore_equalizer(&step.place, &step.curve, step.unsaved.as_ref(), &name, cx)
+        });
+        self.hear(step.curve, cx);
     }
 
     fn hear(&mut self, curve: Curve, cx: &mut Context<Self>) {
