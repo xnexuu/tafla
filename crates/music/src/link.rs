@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use reqwest::Url;
+use reqwest::header::{COOKIE, HeaderMap, HeaderValue};
 
 /// How long a short link may take to answer before it is given up on.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -14,6 +15,8 @@ const REDIRECTS: usize = 10;
 const PAGE_LIMIT: usize = 2 * 1024 * 1024;
 /// What ends an address written into a page.
 const ADDRESS_END: [char; 7] = ['"', '\'', '<', '>', '\\', ' ', '`'];
+const YOUTUBE: [&str; 2] = ["youtube.com", "music.youtube.com"];
+const YOUTUBE_CONSENT_DECLINED: &str = "SOCS=CAI";
 
 /// What a link points at, in the ids its provider's client takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,8 +85,10 @@ pub async fn follow(link: &str) -> Option<Followed> {
                 .ok()
         })
         .as_ref()?;
+    let headers = follow_headers(&url);
     let mut response = client
         .get(url)
+        .headers(headers)
         .send()
         .await
         .inspect_err(|error| log::warn!("links: cannot follow a short link: {error}"))
@@ -111,10 +116,22 @@ pub fn addresses(page: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Resolves YouTube Music handles on YouTube, whose page exposes the channel id.
-/// Other addresses retain their original host, path and query.
+fn is_youtube(url: &Url) -> bool {
+    host(url).is_some_and(|host| YOUTUBE.contains(&host))
+}
+
+fn follow_headers(url: &Url) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if is_youtube(url) {
+        headers.insert(COOKIE, HeaderValue::from_static(YOUTUBE_CONSENT_DECLINED));
+    }
+    headers
+}
+
+/// Resolves YouTube and YouTube Music handles on www.youtube.com, whose page exposes the channel
+/// id. Other addresses retain their original host, path and query.
 fn follow_address(mut url: Url) -> Option<Url> {
-    if host(&url) == Some("music.youtube.com")
+    if is_youtube(&url)
         && segments(&url)
             .first()
             .is_some_and(|part| part.starts_with('@') && part.len() > 1)
@@ -132,5 +149,26 @@ fn https_only(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action 
         attempt.error("too many redirects")
     } else {
         attempt.follow()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_youtube_handle_is_followed_past_the_consent_page() {
+        for link in [
+            "https://youtube.com/@someone",
+            "https://m.youtube.com/@someone",
+            "https://music.youtube.com/@someone",
+        ] {
+            let followed = follow_address(address(link).unwrap()).unwrap();
+            assert_eq!(followed.as_str(), "https://www.youtube.com/@someone");
+            assert_eq!(follow_headers(&followed)[COOKIE], YOUTUBE_CONSENT_DECLINED);
+        }
+        let other = address("https://link.deezer.com/s/abc").unwrap();
+        assert!(follow_headers(&other).is_empty());
+        assert_eq!(follow_address(other.clone()), Some(other));
     }
 }
