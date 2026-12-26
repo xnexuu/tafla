@@ -1620,6 +1620,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn removing_a_download_leaves_every_other_file_alone() {
+        fn files(folder: &Path) -> HashMap<PathBuf, Vec<u8>> {
+            let mut found = HashMap::new();
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                match path.is_dir() {
+                    true => found.extend(files(&path)),
+                    false => {
+                        found.insert(path.clone(), fs::read(&path).unwrap());
+                    }
+                }
+            }
+            found
+        }
+        let facts = || Some(b"null".to_vec());
+        let folder = tempfile::tempdir().unwrap();
+        let vault = unlocked(folder.path());
+        let shelves = [
+            vault.shelf("deezer"),
+            vault.shelf("spotify"),
+            vault.shelf("subsonic").plain(),
+        ];
+        for shelf in &shelves {
+            for id in ["1", "2"] {
+                shelf.want(id, Some(format!("song {id}")));
+                drain(shelf.keep(id, "high", facts, whole(b"song"))).await;
+                shelf.unwant(id);
+            }
+        }
+        let own = folder
+            .path()
+            .join("downloads")
+            .join("subsonic")
+            .join("own.mp3");
+        fs::write(&own, b"the listener's own").unwrap();
+
+        for (at, shelf) in shelves.iter().enumerate() {
+            let before = files(folder.path());
+            shelf.reject("1", "high");
+            assert_eq!(files(folder.path()), before);
+            shelf.discard("1");
+            let after = files(folder.path());
+            assert!(!shelf.holds("1") && shelf.holds("2"));
+            assert!(after.iter().all(|(path, held)| before[path] == *held));
+            let gone = before.len() - after.len();
+            assert_eq!(gone, [1, 1, 2][at]);
+            for other in &shelves[at + 1..] {
+                assert!(other.holds("1") && other.holds("2"));
+            }
+        }
+        assert!(own.exists());
+    }
+
+    #[tokio::test]
     async fn a_rejected_copy_is_fetched_again_but_a_download_stays() {
         let folder = tempfile::tempdir().unwrap();
         let vault = unlocked(folder.path());

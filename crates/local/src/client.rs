@@ -1485,6 +1485,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_the_file_asked_for_is_edited_exported_or_deleted() {
+        type Files = std::collections::BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)>;
+        fn files(folder: &Path) -> Files {
+            let mut found = Files::new();
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    found.extend(files(&path));
+                    continue;
+                }
+                let modified = path.metadata().unwrap().modified().unwrap();
+                found.insert(path.clone(), (std::fs::read(&path).unwrap(), modified));
+            }
+            found
+        }
+        fn changed(before: &Files, after: &Files) -> Vec<String> {
+            let paths: std::collections::BTreeSet<_> = before.keys().chain(after.keys()).collect();
+            paths
+                .into_iter()
+                .filter(|path| before.get(*path) != after.get(*path))
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let music = root.path().join("music");
+        let album = music.join("album");
+        for folder in [&state, &album] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let song = |path: PathBuf| {
+            tags::tests::flac(&path, &["ALBUM=Mix", "DATE=1999", "TRACKNUMBER=A1"]);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(old))
+                .unwrap();
+            wire::track_from_file(&path, None, None, &state)
+                .unwrap()
+                .track
+        };
+        let tracks: Vec<Track> = ["album/a.flac", "album/b.flac", "loose.flac"]
+            .map(|name| song(music.join(name)))
+            .into();
+        for (name, bytes) in [
+            ("album/a.lrc", &b"[00:01.00]line"[..]),
+            ("album/cover.jpg", &[0xFF, 0xD8, 0xFF]),
+            ("old.m3u", b"album/a.flac"),
+        ] {
+            std::fs::write(music.join(name), bytes).unwrap();
+        }
+        let ids: Vec<String> = tracks
+            .iter()
+            .map(|track| track.id.as_ref().unwrap().to_string())
+            .collect();
+        let client = LocalClient::new(
+            Scanned {
+                tracks,
+                ..Scanned::default()
+            },
+            Database::at(state.join("state.sqlite")),
+            Index::new(storage::Cache::at(state.join("cache.sqlite"))),
+        );
+
+        let mut before = files(&music);
+        let mut step = |expected: &[&str]| {
+            let after = files(&music);
+            assert_eq!(changed(&before, &after), expected);
+            before = after;
+        };
+        for keep_dates in [false, true] {
+            let mut updated = client.track_tags(&ids[0]).await.unwrap();
+            updated.title = format!("Renamed {keep_dates}");
+            updated.date = format!("200{}", u8::from(keep_dates));
+            client
+                .set_track_tags(&ids[0], updated, keep_dates)
+                .await
+                .unwrap();
+            step(&["a.flac"]);
+        }
+
+        let playlist = client
+            .import_playlist(&music.join("old.m3u"))
+            .await
+            .unwrap()
+            .playlist
+            .unwrap()
+            .id;
+        step(&[]);
+        client
+            .export_playlist(playlist.as_str(), &music.join("new.m3u8"))
+            .await
+            .unwrap();
+        step(&["new.m3u8"]);
+        client.delete_playlist(playlist.as_str()).await.unwrap();
+        step(&[]);
+        client.delete_track_file(&ids[1]).await.unwrap();
+        step(&["b.flac"]);
+    }
+
+    #[tokio::test]
     async fn moves_a_playlist_track_down_and_up_and_keeps_the_order() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path();

@@ -1367,7 +1367,7 @@ mod tests {
 
         fs::rename(&disk, &unplugged).unwrap();
         let missed = scan(&roots, root.path(), &index);
-        assert_eq!(missed.report.away, [disk.clone()]);
+        assert_eq!(missed.report.away, std::slice::from_ref(&disk));
         let playable = |scanned: &Scanned| -> Vec<bool> {
             scanned.tracks.iter().map(|track| track.playable).collect()
         };
