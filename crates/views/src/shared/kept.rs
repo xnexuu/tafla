@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, SharedString, Window, div};
+use gpui::{App, SharedString, Window, div, svg};
 use i18n::{FluentArgs, Value as _, t};
 use music::kept::Away;
 use music::{Track, TrackId};
@@ -229,18 +229,24 @@ impl RenderOnce for AbsenceNote {
             };
             div()
                 .flex()
-                .flex_wrap()
+                .min_w_0()
                 .items_center()
                 .gap(theme.metrics.pad)
                 .child(
+                    svg()
+                        .path(icons::path("icons/circle-alert.svg"))
+                        .size(theme.text(Text::Small))
+                        .flex_none()
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
                     Label::new(said(absent.key(), absent))
-                        .icon("icons/circle-alert.svg")
                         .status(("absence", place))
                         .min_w_0()
                         .text_size(theme.text(Text::Label))
                         .text_color(theme.muted_foreground),
                 )
-                .children(help.map(|button| button.outline().small()))
+                .children(help.map(|button| button.outline().small().flex_none()))
         });
         div().flex().flex_col().gap_2().min_w_0().children(lines)
     }
