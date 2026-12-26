@@ -417,7 +417,8 @@ mod tests {
         let cases = [
             ("search-service-asking", "w SoundCloudzie…"),
             ("search-service-lost", "z SoundCloudem."),
-            ("search-service-found", "SoundCloud: 22 utwory."),
+            ("search-service-found", "SoundCloud: 22 wyniki"),
+            ("search-plays-from", "Zagra z SoundClouda"),
             ("search-service-checked", "SoundCloud chce"),
             ("side-checked", "SoundCloud chce"),
             ("side-resting", "SoundCloud prosi"),
