@@ -30,6 +30,7 @@ use crate::{
     Origin, Playback, Portraits, QueuePlacement, QueuePosition, Repeat, Reposts, Scrobbling, Shelf,
     SideSet, SideStatus, Statistics,
 };
+use drawer::{Drawer, Silent};
 use main_service::{MAIN, Main, MainLyrics, Service};
 
 pub(crate) mod drawer;
@@ -534,10 +535,34 @@ const ACTIONS: &[Action] = &[
                 .update(cx, |it, cx| it.share(MediaKind::Track, id, cx))
         })
     }),
+    (
+        "library.add_tracks_to_playlist, kept here",
+        &[],
+        |stage, song| {
+            stage.opens_the_drawer();
+            let songs = Addition::Songs(vec![song.clone(), song]);
+            stage.library(|it, cx| it.add_tracks_to_playlist(here(), songs, cx))
+        },
+    ),
+    ("library.add_to_playlist, kept here", &[], |stage, song| {
+        stage.opens_the_drawer();
+        stage.library(|it, cx| it.add_to_playlist(here(), id(&song), cx))
+    }),
+    ("library.create_playlist, kept here", &[], |stage, song| {
+        stage.opens_the_drawer();
+        let songs = Addition::Songs(vec![song]);
+        stage.library(|it, cx| it.create_playlist("Road".to_owned(), songs, Shelf::Local, cx))
+    }),
+    ("library.move_to_playlist, kept here", &[], |stage, song| {
+        stage.opens_the_drawer();
+        let from = Leaving::Playlist(ItemId::provider("left"));
+        stage.library(|it, cx| it.move_to_playlist(here(), id(&song), from, cx))
+    }),
 ];
 
 const WATCHED: &[(&str, &str)] = &[
     ("library", include_str!("../library.rs")),
+    ("library", include_str!("../library/filling.rs")),
     ("pins", include_str!("../pins.rs")),
     ("history", include_str!("../history.rs")),
     ("lyrics", include_str!("../lyrics.rs")),
@@ -678,6 +703,7 @@ struct Stage<'a> {
     deck: Deck<'a>,
     voice: Voice,
     main: Arc<Main>,
+    drawer: Arc<Drawer>,
     outside: Arc<Outside>,
     database: Database,
     session_told: Box<dyn FnMut() -> Vec<String>>,
@@ -877,6 +903,7 @@ impl<'a> Stage<'a> {
             deck,
             voice,
             main,
+            drawer: Arc::default(),
             outside,
             database,
             session_told: Box::new(session_told),
@@ -901,6 +928,20 @@ impl<'a> Stage<'a> {
         stage.settle();
         stage.forget();
         stage
+    }
+
+    fn opens_the_drawer(&mut self) {
+        let (session, _) = self.deck.owners();
+        let open = self
+            .deck
+            .cx
+            .read_entity(&session, |session, _| session.local_client().is_some());
+        if open {
+            return;
+        }
+        let files = self.drawer.session(Arc::new(Silent));
+        session.update(self.deck.cx, |session, cx| session.serve_files(files, cx));
+        self.settle();
     }
 
     fn act(&mut self, act: impl FnOnce(&Self, &mut App)) {
@@ -1161,6 +1202,10 @@ fn mix() -> ItemId {
     ItemId::provider(MIX)
 }
 
+fn here() -> ItemId {
+    ItemId::local("local-playlist:road")
+}
+
 fn pin(track: &Track) -> Pin {
     Pin::new(PinKind::Song, id(track).to_string(), track.name.clone())
 }
@@ -1326,6 +1371,88 @@ fn a_queue_kept_as_a_playlist_leaves_its_side_songs_out(cx: &mut TestAppContext)
         .collect();
     assert_eq!(added.len(), 2, "{told:#?}");
     assert!(added.iter().all(|call| call.ends_with(r#"["a", "b"]"#)));
+}
+
+#[gpui::test]
+fn a_playlist_kept_here_takes_every_song_in_one_write(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    stage.opens_the_drawer();
+    stage.forget();
+    let songs = || Addition::Songs(vec![side(), other("a"), other("local:/b.mp3")]);
+    let rows = [
+        format!("side:{SLOT}:{NATIVE}"),
+        format!("side:{MAIN}:a"),
+        "local:/b.mp3".to_owned(),
+    ];
+    stage.library(|it, cx| it.add_tracks_to_playlist(here(), songs(), cx));
+    stage.idles();
+    assert_eq!(stage.drawer.rows(), [rows.clone()]);
+    stage.library(|it, cx| it.create_playlist("Road".to_owned(), songs(), Shelf::Local, cx));
+    stage.idles();
+    assert_eq!(stage.drawer.rows(), [rows.clone(), rows]);
+    let told = stage.told_the_main_account().concat();
+    assert!(!told.contains("local-playlist:"), "{told}");
+    assert!(!names_the_side_song(&told), "{told}");
+
+    stage.library(|it, cx| it.add_tracks_to_playlist(mix(), songs(), cx));
+    let left = toast(&mut stage, "kept-refused-other-service").unwrap();
+    assert_eq!(left.count, Some(2));
+    stage.idles();
+    let told = stage.told_as("add_tracks_to_playlist");
+    assert_eq!(told.len(), 1, "{told:#?}");
+    assert!(told[0].ends_with(r#"["a"]"#), "{told:#?}");
+}
+
+#[gpui::test]
+fn a_song_is_kept_under_the_account_it_was_picked_from(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    stage.opens_the_drawer();
+    let (session, _) = stage.deck.owners();
+    let picked = stage.deck.cx.read_entity(&session, |session, _| {
+        Addition::songs(vec![other("a")], session)
+    });
+    let main = Main::new();
+    let api = main.clone();
+    session.update(stage.deck.cx, |session, cx| {
+        session.serve(SLOT, api, music::Features::default());
+        cx.notify();
+    });
+    stage.settle();
+    assert_eq!(stage.drawer.main().as_deref(), Some(SLOT));
+    let songs = picked.clone();
+    stage.library(|it, cx| it.create_playlist("Road".to_owned(), songs, Shelf::Local, cx));
+    stage.idles();
+    let now = Addition::Songs(vec![other("a")]);
+    stage.library(|it, cx| it.add_tracks_to_playlist(here(), now, cx));
+    stage.idles();
+    let rows = [[format!("side:{MAIN}:a")], [format!("side:{SLOT}:a")]];
+    assert_eq!(stage.drawer.rows(), rows);
+
+    main.forget();
+    stage.library(|it, cx| it.add_tracks_to_playlist(mix(), picked, cx));
+    assert!(toast(&mut stage, "kept-refused-other-service").is_some());
+    stage.idles();
+    let calls = main.calls();
+    assert!(!calls.iter().any(|call| call.name.starts_with("add_track")));
+}
+
+#[gpui::test]
+fn with_the_switch_off_no_song_of_a_service_is_kept_here(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.opens_the_drawer();
+    let (_, settings) = stage.deck.owners();
+    settings.update(stage.deck.cx, |settings, cx| {
+        settings.set_all_services(false, cx)
+    });
+    stage.settle();
+    let songs = Addition::Songs(vec![side(), other("a")]);
+    stage.library(|it, cx| it.add_tracks_to_playlist(here(), songs, cx));
+    let left = toast(&mut stage, "kept-refused-switch-off").unwrap();
+    assert_eq!(left.count, Some(2));
+    stage.idles();
+    assert!(stage.drawer.rows().is_empty());
 }
 
 #[gpui::test]

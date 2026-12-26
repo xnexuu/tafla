@@ -497,7 +497,7 @@ mod tests {
     fn a_song_is_claimed_for_the_account_it_plays_from(cx: &mut TestAppContext) {
         let bench = Bench::new(None, true, cx);
         bench.serves_files(cx);
-        let kept = |row: &str| Ok(row.to_owned());
+        let kept = |row: &str| Ok::<_, Unkept>(row.to_owned());
         assert_eq!(bench.claimed("7", cx), kept("side:spotify:7"));
         assert_eq!(
             bench.claimed("side:soundcloud:7", cx),
