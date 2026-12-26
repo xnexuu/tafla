@@ -1025,6 +1025,24 @@ async fn disabled_button_reads_its_reason_as_description(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+async fn explained_button_reads_its_state_as_description(cx: &mut TestAppContext) {
+    let lines = open_probe(cx, |window, cx| {
+        let element = Button::new("service")
+            .label("Example")
+            .explained("Searching Example")
+            .render(window, cx)
+            .into_element();
+        snapshot("service-button", &element)
+    });
+    let lines = rendered(&lines, "service-button");
+    assert!(
+        lines.iter().any(|line| line.contains("Example")
+            && line.contains("description=Some(\"Searching Example\")")),
+        "a button that explains its state is heard without it: {lines:?}"
+    );
+}
+
+#[gpui::test]
 async fn swatch_reads_as_a_named_choice(cx: &mut TestAppContext) {
     let lines = open_probe(cx, |window, cx| {
         let element = Swatch::new("coral", gpui::red(), "Coral")

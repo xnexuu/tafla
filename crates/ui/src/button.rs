@@ -150,6 +150,7 @@ pub struct Button {
     /// the one thing worth hovering for, and screen readers hear it as the button's
     /// description.
     reason: Option<SharedString>,
+    explained: Option<SharedString>,
     on_click: Option<Click>,
     /// The caller's hover listener, which the button calls from its own.
     on_hover: Option<Hover>,
@@ -196,6 +197,7 @@ impl Button {
             tint: None,
             tooltip: None,
             reason: None,
+            explained: None,
             on_click: None,
             on_hover: None,
         }
@@ -474,6 +476,11 @@ impl Button {
         self
     }
 
+    pub fn explained(mut self, text: impl Into<SharedString>) -> Self {
+        self.explained = Some(text.into());
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -559,11 +566,12 @@ impl RenderOnce for Button {
             tint,
             tooltip,
             reason,
+            explained,
             on_click,
             on_hover,
         } = self;
         // a button with a tooltip of its own keeps a cut-short label from raising a second one
-        let tipped = tooltip.is_some() || reason.is_some();
+        let tipped = tooltip.is_some() || reason.is_some() || explained.is_some();
 
         let shape = window.use_keyed_state(
             ElementId::NamedChild(Arc::new(id.clone()), "shape".into()),
@@ -852,13 +860,17 @@ impl RenderOnce for Button {
         let (accessible, description) = match name {
             Some(name) => (
                 Some(name),
-                label.clone().or_else(|| detail.clone()).or(spoken),
+                label
+                    .clone()
+                    .or_else(|| detail.clone())
+                    .or(spoken)
+                    .or_else(|| explained.clone()),
             ),
             None => (
                 label
                     .clone()
                     .or_else(|| tooltip.as_ref().map(|(key, _)| i18n::lookup(key, None))),
-                detail.clone().or(spoken),
+                detail.clone().or(spoken).or_else(|| explained.clone()),
             ),
         };
 
@@ -906,6 +918,9 @@ impl RenderOnce for Button {
                 tooltip.filter(|_| interactive && expanded != Some(true)),
                 |this, (key, perch)| this.tip(key, perch),
             )
+            .when_some(explained.filter(|_| interactive), |this, text| {
+                this.tip_label(text, Perch::Below)
+            })
             .when_some(reason.filter(|_| !interactive), |this, reason| {
                 this.tip_label(reason, perch)
             })
