@@ -1842,6 +1842,7 @@ struct Membership {
 /// The result of adding tracks, with a separate read outcome for a confirmed local write.
 enum PlaylistAddition {
     Streaming(Vec<TrackId>),
+    Partial,
     Local(anyhow::Result<LocalPlaylistSnapshot>),
 }
 
@@ -1877,6 +1878,7 @@ pub struct Library {
     /// Tracks and albums on their way into or out of the provider's own library, by id.
     pending_library: HashMap<Subject, Task<()>>,
     contents: HashMap<ItemId, Membership>,
+    doubted: HashSet<ItemId>,
     hidden_local_tracks: HashSet<TrackId>,
     reading: HashMap<ItemId, Rc<Task<()>>>,
     mosaics: mosaic::Tasks,
@@ -1975,6 +1977,7 @@ impl Library {
                 this.pin_targets_task = None;
                 this.pin_targets = None;
                 this.contents.clear();
+                this.doubted.clear();
                 this.reading.clear();
                 this.mosaics.clear();
                 this.playlist_task = None;
@@ -2050,6 +2053,7 @@ impl Library {
             held_back: HashMap::new(),
             pending_library: HashMap::new(),
             contents: HashMap::new(),
+            doubted: HashSet::new(),
             hidden_local_tracks: HashSet::new(),
             reading: HashMap::new(),
             mosaics: HashMap::new(),
@@ -3132,7 +3136,7 @@ impl Library {
         self.mutate_playlist(
             PlaylistMutation {
                 action: "create playlist",
-                done: Some("toast-playlist-created"),
+                done: None,
                 name: None,
                 target: None,
                 invalidated: Vec::new(),
@@ -3141,7 +3145,11 @@ impl Library {
             move |client| async move {
                 let tracks = addition.resolve(&client).await?;
                 let id = client.create_playlist(&name).await?;
-                client.add_tracks_to_playlist(&id, &texts(&tracks)).await?;
+                let filled = client.add_tracks_to_playlist(&id, &texts(&tracks)).await;
+                if let Err(error) = &filled {
+                    log::warn!("library: cannot fill a new playlist: {error:#}");
+                }
+                let whole = filled.is_ok();
                 let (playlist, contents) = match client.playlist(&id).await {
                     Ok(detail) => {
                         let contents = if tracks.is_empty() {
@@ -3171,16 +3179,30 @@ impl Library {
                             id: shelf.id(id),
                             name,
                             owned: true,
-                            track_count: tracks.len() as u32,
+                            track_count: match whole {
+                                true => tracks.len() as u32,
+                                false => 0,
+                            },
                             ..Default::default()
                         };
                         let contents = tracks.is_empty().then(HashSet::new);
                         (playlist, contents)
                     }
                 };
-                Ok((playlist, contents))
+                Ok((playlist, contents, whole))
             },
-            move |this, (playlist, contents), cx| {
+            move |this, (playlist, contents, whole), cx| {
+                match whole {
+                    true => Toasts::show(Outcome::Done, "toast-playlist-created", cx),
+                    false => {
+                        this.doubted.insert(playlist.id.clone());
+                        let toast = Toast::new(Outcome::Warning, "toast-playlist-created-partly")
+                            .name(playlist.name.clone())
+                            .target(Some(Target::Playlist(playlist.id.text().into())))
+                            .note("toast-playlist-add-again");
+                        Toasts::post(toast, cx);
+                    }
+                }
                 let unread = contents.is_none();
                 if let Some(tracks) = contents {
                     this.contents.insert(
@@ -3665,6 +3687,7 @@ impl Library {
                 .unwrap_or_default(),
             _ => HashSet::new(),
         };
+        let doubted = self.doubted.contains(&playlist_id);
         let name = self
             .playlist(&playlist_id)
             .map(|playlist| playlist.name.clone());
@@ -3672,15 +3695,21 @@ impl Library {
         self.mutate_playlist(
             PlaylistMutation {
                 action: "add track to playlist",
-                done: Some("toast-track-added"),
-                name,
-                target,
+                done: None,
+                name: None,
+                target: None,
                 shelf,
                 invalidated: vec![playlist_id.clone()],
             },
             move |client| async move {
                 let mut track_ids = addition.resolve(&client).await?;
                 track_ids.retain(|id| !known.contains(id));
+                if doubted {
+                    let listed = client.playlist_tracks(playlist_id.as_str()).await?;
+                    let held: HashSet<TrackId> =
+                        listed.into_iter().filter_map(|track| track.id).collect();
+                    track_ids.retain(|id| !held.contains(id));
+                }
                 let ids = texts(&track_ids);
                 let write = client.add_tracks_to_playlist(playlist_id.as_str(), &ids);
                 if shelf.local() {
@@ -3689,13 +3718,34 @@ impl Library {
                             .await?;
                     Ok(PlaylistAddition::Local(snapshot))
                 } else {
-                    write.await?;
-                    Ok(PlaylistAddition::Streaming(track_ids))
+                    match write.await {
+                        Ok(()) => Ok(PlaylistAddition::Streaming(track_ids)),
+                        Err(error) if track_ids.len() > 1 => {
+                            log::warn!("library: cannot add every track to a playlist: {error:#}");
+                            Ok(PlaylistAddition::Partial)
+                        }
+                        Err(error) => Err(error),
+                    }
                 }
             },
             move |this, outcome, cx| match outcome {
-                PlaylistAddition::Streaming(track_ids) => this.note_added(&added, track_ids, cx),
+                PlaylistAddition::Partial => {
+                    this.doubted.insert(added.clone());
+                    this.reading.remove(&added);
+                    this.contents.remove(&added);
+                    let toast = Toast::new(Outcome::Failed, "toast-playlist-failed")
+                        .note("toast-playlist-add-again");
+                    Toasts::post(toast, cx);
+                    this.relist(HashMap::from([(added.clone(), None)]), cx);
+                    cx.emit(LibraryEvent::PlaylistChanged(added));
+                }
+                PlaylistAddition::Streaming(track_ids) => {
+                    this.doubted.remove(&added);
+                    this.note_added(&added, track_ids, cx);
+                    say_added(name, target, cx);
+                }
                 PlaylistAddition::Local(snapshot) => {
+                    say_added(name, target, cx);
                     if this.epochs[shelf.slot()] == epoch {
                         this.note_local_add(&added, snapshot, cx);
                     } else {
@@ -4995,6 +5045,7 @@ impl Library {
                                 for held in this.withheld(&id) {
                                     tracks.remove(&held);
                                 }
+                                this.doubted.remove(&id);
                                 this.contents.insert(
                                     id,
                                     Membership {
@@ -5887,6 +5938,13 @@ impl Library {
             self.keep(shelf, Kind::Starred, part, cx);
         }
         cx.notify();
+    }
+}
+
+fn say_added(name: Option<String>, target: Option<Target>, cx: &mut App) {
+    match name {
+        Some(name) => Toasts::linked(Outcome::Done, "toast-track-added", name, target, cx),
+        None => Toasts::show(Outcome::Done, "toast-track-added", cx),
     }
 }
 
