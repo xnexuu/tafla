@@ -940,6 +940,14 @@ async fn stage(
     progress: &AtomicU32,
 ) -> Result<Staged> {
     let _staging = STAGING.lock().await;
+    let version = release.version.clone();
+    let undone = tokio::task::spawn_blocking(move || {
+        quiet::home().is_some_and(|home| quiet::undone(&home, &version))
+    })
+    .await?;
+    if undone {
+        anyhow::bail!("it was put back after a bad start");
+    }
     let earlier = tokio::task::spawn_blocking(Staged::read).await?;
     if let Some(earlier) =
         earlier.filter(|earlier| earlier.version == release.version && earlier.channel == channel)

@@ -189,6 +189,11 @@ pub(super) fn checked(
     }
 }
 
+pub(super) fn undone(home: &Path, version: &str) -> bool {
+    Attempt::read(home)
+        .is_some_and(|attempt| attempt.version == version && attempt.undone.is_some())
+}
+
 pub(super) fn begin(
     staged: Staged,
     folder: &Path,
@@ -633,6 +638,24 @@ mod tests {
         assert!(!Attempt::read(&bench.home()).unwrap().settled);
         bench.stage_verified();
         assert!(matches!(bench.checked(), Err(Stopped::Tried)));
+    }
+
+    #[test]
+    fn only_a_version_that_was_put_back_is_refused_by_later_starts() {
+        let bench = Bench::new();
+        assert!(!undone(&bench.home(), VERSION));
+        bench.stage_verified();
+        bench.begin(|_| Ok(())).unwrap();
+        assert!(!undone(&bench.home(), VERSION));
+        let attempt = Attempt {
+            undone: Some("the new version never came up".to_owned()),
+            ..Attempt::read(&bench.home()).unwrap()
+        };
+        attempt.write(&bench.home()).unwrap();
+        assert!(undone(&bench.home(), VERSION));
+        assert!(!undone(&bench.home(), "1.13.1"));
+        arrived(&bench.home(), "1.12.0", moment(30));
+        assert!(undone(&bench.home(), VERSION));
     }
 
     #[test]
