@@ -3,11 +3,13 @@ use i18n::t;
 
 use crate::shared::hero::release_date_label;
 
+const DAY: i64 = 24 * 60 * 60;
+
 /// A day spelled out the way release dates are, from a Unix time. No time gives no text.
 pub(crate) fn stamp(seconds: Option<i64>) -> SharedString {
     seconds
-        .and_then(|seconds| jiff::Timestamp::new(seconds, 0).ok())
-        .and_then(|stamp| release_day(stamp.to_zoned_datetime(jiff::tz::TimeZone::UTC).date()))
+        .and_then(|seconds| day_of(seconds, jiff::tz::TimeZone::system()))
+        .and_then(release_day)
         .map(release_date_label)
         .unwrap_or_default()
 }
@@ -63,6 +65,15 @@ pub(crate) fn count(value: u64) -> SharedString {
     SharedString::from(grouped)
 }
 
+fn day_of(seconds: i64, zone: jiff::tz::TimeZone) -> Option<jiff::civil::Date> {
+    let zone = match seconds % DAY {
+        0 => jiff::tz::TimeZone::UTC,
+        _ => zone,
+    };
+    let stamp = jiff::Timestamp::new(seconds, 0).ok()?;
+    Some(stamp.to_zoned_datetime(zone).date())
+}
+
 /// A calendar day as the release date it spells.
 fn release_day(date: jiff::civil::Date) -> Option<music::ReleaseDate> {
     music::ReleaseDate::from_parts(date.year().into(), date.month().into(), date.day().into())
@@ -70,7 +81,20 @@ fn release_day(date: jiff::civil::Date) -> Option<music::ReleaseDate> {
 
 #[cfg(test)]
 mod tests {
-    use super::count;
+    use jiff::civil::date;
+    use jiff::tz::{TimeZone, offset};
+
+    use super::{DAY, count, day_of};
+
+    #[test]
+    fn a_moment_names_the_local_day_and_a_bare_date_its_own() {
+        let midnight = 20_454 * DAY;
+        let day = |seconds, hours| day_of(seconds, TimeZone::fixed(offset(hours))).unwrap();
+        assert_eq!(day(midnight - 45 * 60, 1), date(2026, 1, 1));
+        assert_eq!(day(midnight + 45 * 60, -5), date(2025, 12, 31));
+        assert_eq!(day(midnight, -5), date(2026, 1, 1));
+        assert_eq!(day(midnight, 1), date(2026, 1, 1));
+    }
 
     #[test]
     fn groups_count() {
