@@ -719,6 +719,7 @@ struct HeldRows {
     /// The shelf's account epoch when the rows were removed. A removal from an account or
     /// folder set that has since gone is dropped unwritten.
     epoch: u64,
+    seatings: u64,
     stage: Stage,
 }
 
@@ -4060,6 +4061,7 @@ impl Library {
                         .playlist(&playlist_id)
                         .map(|playlist| playlist.name.clone()),
                     epoch: self.epochs[Shelf::of(&playlist_id).slot()],
+                    seatings: self.seatings,
                     playlist: playlist_id,
                     rows,
                     stage: Stage::Waiting,
@@ -4141,6 +4143,13 @@ impl Library {
         let held = self.held_rows.remove(at);
         if self.epochs[Shelf::of(&held.playlist).slot()] == held.epoch {
             self.restore_rows(held.playlist, &held.rows, cx);
+            self.recount(held.seatings, cx);
+        }
+    }
+
+    fn recount(&mut self, seatings: u64, cx: &mut Context<Self>) {
+        if self.seatings != seatings {
+            self.refresh(Shelf::Local, cx);
         }
     }
 
@@ -4182,6 +4191,7 @@ impl Library {
         };
         let wanted: HashSet<&TrackId> = tracks.iter().collect();
         let held = &mut self.held_rows[at];
+        let seatings = held.seatings;
         let (back, kept): (Vec<TrackId>, Vec<TrackId>) = std::mem::take(&mut held.rows)
             .into_iter()
             .partition(|row| wanted.contains(row));
@@ -4203,6 +4213,7 @@ impl Library {
             }
         }
         self.restore_rows(playlist_id.clone(), &back, cx);
+        self.recount(seatings, cx);
         back.into_iter().collect()
     }
 
@@ -4282,6 +4293,7 @@ impl Library {
                 }
                 false => self.restore_rows(held.playlist, &held.rows, cx),
             }
+            self.recount(held.seatings, cx);
         }
         self.write_held_rows(cx);
     }
