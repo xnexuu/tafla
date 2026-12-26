@@ -909,8 +909,12 @@ impl Playback {
         let Some(side) = id.side() else {
             return;
         };
-        let unreached =
-            self.session.read(cx).side_unreached(&side.slot) || self.gone_to(&Service::of(&id), cx);
+        let service = Service::of(&id);
+        let session = self.session.read(cx);
+        let slow = session.side_status(&side.slot) == SideStatus::Waking;
+        let unreached = session.side_unreached(&side.slot)
+            || self.gone_to(&service, cx)
+            || slow && !self.other_ahead(Some(&service), cx);
         if unreached {
             self.load = None;
             self.position = self.unsent.take().unwrap_or(self.position);

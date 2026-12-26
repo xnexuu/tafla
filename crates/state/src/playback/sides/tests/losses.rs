@@ -23,16 +23,21 @@ impl Line {
         !self.cut.load(Ordering::SeqCst)
     }
 
-    fn asked(&self) {
+    fn asks(self: &Arc<Self>) -> Asking {
         self.asked.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn answered(&self) {
-        self.answered.fetch_add(1, Ordering::SeqCst);
+        Asking(self.clone())
     }
 
     fn settled(&self) -> bool {
         self.asked.load(Ordering::SeqCst) == self.answered.load(Ordering::SeqCst)
+    }
+}
+
+struct Asking(Arc<Line>);
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.0.answered.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -61,20 +66,13 @@ impl MusicProvider for Host {
     }
 
     fn network_probe(&self) -> Option<BoxFuture<'static, bool>> {
-        self.line.asked();
-        let line = self.line.clone();
-        Some(Box::pin(async move {
-            let up = line.up();
-            line.answered();
-            up
-        }))
+        let asking = self.line.asks();
+        Some(Box::pin(async move { asking.0.up() }))
     }
 
     async fn restore(&self) -> anyhow::Result<Option<ProviderSession>> {
-        self.line.asked();
-        let up = self.line.up();
-        self.line.answered();
-        anyhow::ensure!(up, "error sending request: connection refused");
+        let asking = self.line.asks();
+        anyhow::ensure!(asking.0.up(), "error sending request: connection refused");
         Ok(Some(ProviderSession {
             profile: UserProfile::default(),
             api: Shop::new(Vec::new()),
@@ -300,14 +298,12 @@ impl<'a> World<'a> {
             self.rig.deck.wait(step);
             self.answers();
             if self.asks() != before {
-                for _ in 0..400 {
+                let start = Instant::now();
+                while !self.settled() && start.elapsed() < MINUTE {
                     std::thread::sleep(Duration::from_millis(1));
                     self.rig.deck.cx.run_until_parked();
-                    if self.main.settled() && self.side.settled() {
-                        break;
-                    }
                 }
-                for _ in 0..5 {
+                for _ in 0..10 {
                     std::thread::sleep(Duration::from_millis(1));
                     self.rig.deck.cx.run_until_parked();
                 }
@@ -315,6 +311,14 @@ impl<'a> World<'a> {
             }
             left = left.saturating_sub(step);
         }
+    }
+
+    fn settled(&mut self) -> bool {
+        let (session, _) = self.rig.deck.owners();
+        let waking = self.rig.deck.cx.read_entity(&session, |session, _| {
+            session.side_status(SLOT) == SideStatus::Waking
+        });
+        !waking && self.main.settled() && self.side.settled()
     }
 
     fn asks(&self) -> usize {
@@ -536,10 +540,11 @@ fn a_loss_that_lasts_ends_in_a_pause_where_the_song_was(cx: &mut TestAppContext)
         assert_eq!(world.shown(), (songs[0].to_owned(), PlaybackState::Paused));
         assert_eq!(world.at(), 40);
         assert!(world.loads < 40, "{} loads", world.loads);
-        world.cuts(Loss::Both, false);
-        world.passes(MINUTE);
-        assert_eq!(world.shown().1, PlaybackState::Paused);
         world.rig.deck.act(|playback, cx| playback.resume(cx));
+        world.passes(2 * MINUTE);
+        assert_eq!(world.shown(), (songs[0].to_owned(), PlaybackState::Loading));
+        assert_eq!(world.at(), 40);
+        world.cuts(Loss::Both, false);
         world.passes(MINUTE);
         assert_eq!(world.shown(), (songs[0].to_owned(), PlaybackState::Playing));
     }
