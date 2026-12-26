@@ -18,11 +18,12 @@ use jiff::civil::Date;
 
 use crate::kept::{Away, Entry, KeptSong, Seats};
 use crate::{
-    AlbumDetail, Arrival, Artist, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow,
-    FriendActivity, GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer,
-    OutlineEntry, Pages, Participants, PinOutcome, PinTarget, PinTargetKind, PlaylistDetail,
-    RadioSeed, RadioStation, RuleVocabulary, SideId, SkipSegment, SmartPlaylist,
-    SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
+    Album, AlbumDetail, Arrival, Artist, ArtistCatalogue, Canvas, Comment, Departure, Filed,
+    Follow, FriendActivity, GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi,
+    Offer, OutlineEntry, Pages, Participants, PinOutcome, PinTarget, PinTargetKind, Playlist,
+    PlaylistDetail, RadioSeed, RadioStation, RuleVocabulary, SavedArtist, SideId, SkipSegment,
+    SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId,
+    TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -498,6 +499,19 @@ pub trait PlainSearch: Send + Sync {
     async fn plain_search(&self, query: &str) -> Result<Vec<Track>>;
 }
 
+#[derive(Clone, Debug)]
+pub enum SearchRow {
+    Song(Track),
+    Artist(SavedArtist),
+    Album(Album),
+    Playlist(Playlist),
+}
+
+#[async_trait]
+pub trait MixedSearch: Send + Sync {
+    async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>>;
+}
+
 #[async_trait]
 pub trait PlainPages: Send + Sync {
     async fn plain_artist(&self, artist_id: &str) -> Result<Artist>;
@@ -673,6 +687,7 @@ impl Feature for dyn SongPages {}
 impl Feature for dyn PlainLists {}
 impl Feature for dyn PlainLikes {}
 impl Feature for dyn PlainSearch {}
+impl Feature for dyn MixedSearch {}
 impl Feature for dyn PlainPages {}
 impl Feature for dyn FriendFeed {}
 impl Feature for dyn UserFollows {}

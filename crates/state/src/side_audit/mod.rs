@@ -1916,7 +1916,7 @@ fn searches(slot: &'static str, cx: &mut TestAppContext) {
     let told = stage.told_the_main_account();
     assert_eq!(told.len(), 4, "{told:#?}");
     assert_eq!(shop.shelves.lock().unwrap().calls, ["search night"]);
-    assert_eq!(stage.told_the_other_side(), [r#"plain_search: "night""#]);
+    assert_eq!(stage.told_the_other_side(), [r#"mixed_search: "night""#]);
 
     let found = found.as_ref().clone();
     for (name, _, act) in ACTIONS {

@@ -9,8 +9,8 @@ use gpui::{App, Context, Entity, Task};
 use music::features::Stations;
 use music::link::{self, Linked};
 use music::{
-    Album, ArtistRef, Found, ItemId, Mixed, MusicApi, Playlist, RadioStation, SavedArtist,
-    SearchPart, Station, Track, TrackId,
+    Album, ArtistRef, Found, ItemId, MediaKind, Mixed, MusicApi, Playlist, RadioStation,
+    SavedArtist, SearchPart, SideListing, Station, Track, TrackId,
 };
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
@@ -108,16 +108,22 @@ pub enum Hit {
     Station(Box<Station>),
     #[serde(skip)]
     Set(Arc<SideSet>),
+    #[serde(skip)]
+    Listing(Arc<SideListing>),
 }
 
 impl Hit {
+    pub(crate) fn listing(listing: SideListing) -> Self {
+        Self::Listing(Arc::new(listing))
+    }
+
     /// The page the hit opens that is worth reading ahead while the pointer rests on it.
     pub fn peek(&self) -> Option<Peek> {
         match self {
             Hit::Artist(artist) => artist.id.clone().map(Peek::Artist),
             Hit::Album(album) => Some(Peek::Album(album.id.clone())),
             Hit::Playlist(list) => Some(Peek::Playlist(list.id.clone(), 0)),
-            Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => None,
+            Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) | Hit::Listing(_) => None,
         }
     }
 
@@ -129,6 +135,11 @@ impl Hit {
             Hit::Playlist(_) | Hit::Set(_) => Kind::Playlist,
             Hit::Radio(_) => Kind::Radio,
             Hit::Station(_) => Kind::Station,
+            Hit::Listing(listing) => match listing.kind {
+                MediaKind::Artist => Kind::Artist,
+                MediaKind::Album => Kind::Album,
+                MediaKind::Playlist | MediaKind::Track => Kind::Playlist,
+            },
         }
     }
 
@@ -143,6 +154,7 @@ impl Hit {
             Hit::Playlist(list) => Some(Cow::Borrowed(list.id.as_str())),
             Hit::Station(station) => Some(Cow::Borrowed(station.id.as_str())),
             Hit::Set(set) => Some(Cow::Borrowed(&set.id)),
+            Hit::Listing(listing) => Some(Cow::Owned(listing.at.to_string())),
             Hit::Radio(_) => None,
         }
     }
@@ -150,7 +162,7 @@ impl Hit {
     pub fn is_side(&self) -> bool {
         match self {
             Hit::Song(track) => track.id.as_ref().is_some_and(|id| id.side().is_some()),
-            Hit::Set(_) => true,
+            Hit::Set(_) | Hit::Listing(_) => true,
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) => {
                 false
             }
@@ -164,7 +176,7 @@ impl Hit {
             Hit::Artist(artist) => artist.id.as_ref().is_some_and(ItemId::is_local),
             Hit::Album(album) => album.id.is_local(),
             Hit::Playlist(list) => list.id.is_local(),
-            Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => false,
+            Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) | Hit::Listing(_) => false,
         }
     }
 
@@ -190,7 +202,7 @@ impl Hit {
                 playlists.iter().any(|mine| mine.id == list.id)
             }
             Hit::Radio(_) => true,
-            Hit::Station(_) | Hit::Set(_) => false,
+            Hit::Station(_) | Hit::Set(_) | Hit::Listing(_) => false,
         }
     }
 
@@ -211,6 +223,14 @@ impl Hit {
             Hit::Playlist(list) => ("playlist", &list.name),
             Hit::Station(station) => ("provider-station", &station.name),
             Hit::Set(set) => return format!("side:{}:{}", set.slot, set.id),
+            Hit::Listing(listing) => (
+                match listing.kind {
+                    MediaKind::Artist => "artist",
+                    MediaKind::Album => "album",
+                    MediaKind::Playlist | MediaKind::Track => "playlist",
+                },
+                &listing.name,
+            ),
         };
         format!("{kind}:{}", self.id().unwrap_or(Cow::Borrowed(name)))
     }
@@ -240,7 +260,7 @@ impl Hit {
             Hit::Album(album) => session.slug_for(&album.id),
             Hit::Playlist(list) => session.slug_for(&list.id),
             Hit::Station(station) => session.slug_for(&station.id),
-            Hit::Radio(_) | Hit::Set(_) => None,
+            Hit::Radio(_) | Hit::Set(_) | Hit::Listing(_) => None,
         }
     }
 
@@ -644,7 +664,12 @@ impl Search {
     }
 
     pub fn best(&self) -> Option<&Hit> {
-        self.hits.first()
+        let own = self.hits.iter().find(|hit| !hit.is_side());
+        own.or_else(|| self.hits.first().filter(|_| !self.loading))
+    }
+
+    pub fn best_stands_apart(&self) -> bool {
+        !self.beside.late || !self.best().is_some_and(Hit::is_side)
     }
 
     pub fn is_loading(&self) -> bool {
@@ -1000,7 +1025,8 @@ impl Search {
                 | Hit::Playlist(_)
                 | Hit::Radio(_)
                 | Hit::Station(_)
-                | Hit::Set(_) => None,
+                | Hit::Set(_)
+                | Hit::Listing(_) => None,
             })
             .filter(|id| !self.portraits.urls.contains_key(id.as_str()))
             .collect();
@@ -1174,6 +1200,7 @@ fn hit_name(hit: &Hit) -> &str {
         Hit::Radio(station) => &station.name,
         Hit::Station(station) => &station.name,
         Hit::Set(set) => &set.name,
+        Hit::Listing(listing) => &listing.name,
     }
 }
 
@@ -1188,6 +1215,7 @@ fn same_hit(left: &Hit, right: &Hit) -> bool {
         (Hit::Radio(left), Hit::Radio(right)) => left.address == right.address,
         (Hit::Station(left), Hit::Station(right)) => left.id == right.id,
         (Hit::Set(left), Hit::Set(right)) => left.slot == right.slot && left.id == right.id,
+        (Hit::Listing(left), Hit::Listing(right)) => left.kind == right.kind && left.at == right.at,
         _ => false,
     }
 }

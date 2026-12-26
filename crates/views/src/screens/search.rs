@@ -87,7 +87,7 @@ impl HitMenu {
             Hit::Playlist(list) => Some(Self::Playlist(list.clone())),
             Hit::Artist(artist) if artist.id.is_some() => Some(Self::Artist(artist.clone())),
             Hit::Set(set) => Some(Self::Set(set.clone())),
-            Hit::Artist(_) => None,
+            Hit::Artist(_) | Hit::Listing(_) => None,
         }
     }
 }
@@ -910,16 +910,26 @@ impl SearchView {
         self.close_panel(cx);
     }
 
+    fn stand_in(&self, hit: &Hit, cx: &App) -> Option<Hit> {
+        let copy = self.search.read(cx).stand_in(hit)?;
+        let alone = matches!(self.chosen(cx), Some(HitSource::Side(_)));
+        let plays = matches!(hit, Hit::Song(track) if track.playable);
+        (!alone || !plays).then_some(copy)
+    }
+
     fn started(&self, hit: &Hit, cx: &App) -> Hit {
-        let copy = self.search.read(cx).stand_in(hit);
-        copy.unwrap_or_else(|| hit.clone())
+        self.stand_in(hit, cx).unwrap_or_else(|| hit.clone())
     }
 
     fn also_on(&self, hit: &Hit, cx: &App) -> Option<AlsoOn> {
         let Hit::Song(track) = hit else {
             return None;
         };
-        AlsoOn::of(track, &self.search.read(cx).copies(track), cx)
+        let starts = match self.stand_in(hit, cx) {
+            Some(Hit::Song(copy)) => Some(copy),
+            _ => None,
+        };
+        AlsoOn::of(&self.search.read(cx).copies(track), starts.as_deref(), cx)
     }
 
     /// What choosing a hit does: a song or station pauses and resumes when it is the one
@@ -931,7 +941,7 @@ impl SearchView {
             Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
                 hit.toggle(&self.playback, cx)
             }
-            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) => {
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Listing(_) => {
                 hit.remember(cx);
                 hit.open_page(cx);
             }
@@ -1074,9 +1084,11 @@ impl SearchView {
             Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => {
                 self.current(hit, cx) && self.playback_status.1 == Some(true)
             }
-            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
-                self.playback.read(cx).engaged(&hit.origin()?, cx)
-            }
+            Hit::Artist(_)
+            | Hit::Album(_)
+            | Hit::Playlist(_)
+            | Hit::Station(_)
+            | Hit::Listing(_) => self.playback.read(cx).engaged(&hit.origin()?, cx),
         };
         let me = me.clone();
         let hit = self.started(hit, cx);
@@ -1093,7 +1105,9 @@ impl SearchView {
 
     fn best(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let theme = *cx.theme();
-        let hit = self.best_hit(cx)?;
+        let Some(hit) = self.best_hit(cx) else {
+            return self.best_awaited(cx);
+        };
         let (kind, title, artists) = match hit {
             Hit::Song(track) => (Kind::Song, track.name.clone(), Credits::Song(track)),
             Hit::Artist(artist) => (Kind::Artist, artist.name.clone(), Credits::Named(&[])),
@@ -1106,6 +1120,7 @@ impl SearchView {
             Hit::Radio(station) => (Kind::Radio, station.name.clone(), Credits::Named(&[])),
             Hit::Station(station) => (Kind::Station, station.name.clone(), Credits::Named(&[])),
             Hit::Set(set) => (Kind::Playlist, set.name.clone(), Credits::Named(&[])),
+            Hit::Listing(listing) => (hit.kind(), listing.name.clone(), Credits::Named(&[])),
         };
 
         let me = cx.entity().downgrade();
@@ -1153,25 +1168,27 @@ impl SearchView {
             .when_some(HitMenu::of(hit, cx), |card, target| {
                 card.on_mouse_down(MouseButton::Right, menu(target, &me))
             })
-            .aria_description(kind.noun())
-            .into_any_element();
+            .aria_description(kind.noun());
 
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap_2()
-                .child({
-                    let label = t!("search-best-match");
-                    Label::new(label)
-                        .eyebrow()
-                        .heading("search-best-heading", 2)
-                        .pb_1()
-                })
-                .child(card)
-                .into_any_element(),
-        )
+        Some(under_best_heading(card))
+    }
+
+    fn best_awaited(&self, cx: &App) -> Option<AnyElement> {
+        let theme = *cx.theme();
+        let search = self.search.read(cx);
+        if self.chosen(cx).is_some() || !search.is_loading() || !search.side_landed() {
+            return None;
+        }
+        let card = Card::skeleton("best-awaited")
+            .art(theme.metrics.cover * 0.45)
+            .eyebrow(" ")
+            .size(Text::Title)
+            .bare_meta(div().text_size(theme.text(Text::Small)).child(" "))
+            .flat()
+            .gap_4()
+            .p_3()
+            .bg(theme.secondary);
+        Some(under_best_heading(card))
     }
 
     /// The page search shows in place of its results when it has none to show. The No connection
@@ -1361,16 +1378,9 @@ impl SearchView {
 
     fn result_hits<'a>(&self, combined: bool, cx: &'a App) -> &'a [Hit] {
         let search = self.search.read(cx);
-        if self.chosen(cx).is_some() {
-            return match combined {
-                true => search.hits(),
-                false => search.drawn_hits(),
-            };
-        }
-        if combined {
-            search.hits().get(1..).unwrap_or_default()
-        } else {
-            search.column_hits()
+        match combined {
+            true => search.hits(),
+            false => search.drawn_hits(),
         }
     }
 
@@ -1380,7 +1390,8 @@ impl SearchView {
         let mut taken = [0; Kind::ALL.len()];
         let mixed = only == Kind::ALL;
         let chosen = self.chosen(cx);
-        let best = chosen.and_then(|_| self.best_hit(cx));
+        let apart = chosen.is_some() || self.search.read(cx).best_stands_apart();
+        let best = self.best_hit(cx).filter(|_| apart);
         let mut caps = match chosen {
             Some(_) => None,
             None => self.search.read(cx).caps(mixed),
@@ -1389,8 +1400,9 @@ impl SearchView {
         self.result_hits(mixed, cx)
             .iter()
             .enumerate()
+            .filter(|(_, hit)| !best.is_some_and(|best| best.same(hit)))
             .filter(|(_, hit)| match chosen {
-                Some(source) => hit.source() == *source && !best.is_some_and(|best| best.same(hit)),
+                Some(source) => hit.source() == *source,
                 None => caps.as_mut().is_none_or(|caps| caps.admits(hit)),
             })
             .filter_map(|(at, hit)| {
@@ -1638,6 +1650,22 @@ fn artist_of(hit: &ArtistHit, cx: &App) -> SavedArtist {
         })
 }
 
+fn under_best_heading(card: Card) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_2()
+        .child(
+            Label::new(t!("search-best-match"))
+                .eyebrow()
+                .heading("search-best-heading", 2)
+                .pb_1(),
+        )
+        .child(card)
+        .into_any_element()
+}
+
 fn length_of(hit: &Hit) -> Option<&Track> {
     match hit {
         Hit::Song(track) => Some(track),
@@ -1654,6 +1682,7 @@ fn cover(hit: &Hit) -> Option<String> {
         Hit::Radio(station) => station.artwork().map(str::to_owned),
         Hit::Station(station) => station.cover.clone(),
         Hit::Set(set) => set.cover.clone(),
+        Hit::Listing(listing) => listing.cover.clone(),
     }
 }
 
@@ -1779,12 +1808,10 @@ impl Render for SearchView {
                     .min_h_0()
                     .map(|this| gutter.pad(this))
                     .child(self.column(Kind::Song, window, cx))
-                    .when(!self.only_songs(cx), |this| {
-                        this.child(Separator::vertical())
-                            .child(self.column(Kind::Artist, window, cx))
-                            .child(Separator::vertical())
-                            .child(self.column(Kind::Album, window, cx))
-                    })
+                    .child(Separator::vertical())
+                    .child(self.column(Kind::Artist, window, cx))
+                    .child(Separator::vertical())
+                    .child(self.column(Kind::Album, window, cx))
                     .into_any_element(),
             },
         };

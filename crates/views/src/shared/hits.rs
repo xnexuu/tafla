@@ -100,6 +100,18 @@ impl HitCard for Hit {
                 .cover(set.cover.clone())
                 .fallback("icons/list.svg")
                 .when(current, |card| card.tint(theme.primary)),
+            Hit::Listing(listing) => {
+                let artist = self.kind() == Kind::Artist;
+                Card::new((id_of(self.kind()), place), listing.name.clone())
+                    .cover(listing.cover.clone())
+                    .fallback(match self.kind() {
+                        Kind::Artist => ui::PinKind::Artist.icon(),
+                        Kind::Album => "icons/disc-3.svg",
+                        _ => "icons/list.svg",
+                    })
+                    .when(artist, Card::circle)
+                    .underline()
+            }
             Hit::Radio(station) => Card::new(("station", place), station.name.clone())
                 .cover(station.artwork().map(str::to_owned))
                 .fallback("icons/radio.svg")
@@ -145,6 +157,11 @@ impl HitCard for Hit {
                 name = set.service.as_str(),
                 count = set.tracks.len()
             ),
+            Hit::Listing(listing) => match (listing.owner.is_empty(), compact) {
+                (true, _) => self.kind().noun(),
+                (false, true) => format!("{} {}", self.kind().tag(), listing.owner).into(),
+                (false, false) => SharedString::from(listing.owner.clone()),
+            },
             Hit::Radio(station) => match (station.caption(), compact) {
                 (None, _) => Kind::Radio.noun(),
                 (Some(caption), true) => format!("{} {caption}", Kind::Radio.tag()).into(),
@@ -190,6 +207,7 @@ impl HitActions for Hit {
                 true => playback.toggle_play(cx),
                 false => playback.start_set(set, cx),
             }),
+            Hit::Listing(_) => self.open_page(cx),
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
                 if let Some(origin) = self.origin() {
                     playback.update(cx, |playback, cx| playback.toggle_origin(&origin, cx));
@@ -212,6 +230,7 @@ impl HitActions for Hit {
             Hit::Album(album) => Some(Destination::Album(album.id.text().into())),
             Hit::Playlist(list) => Some(Destination::Playlist(list.id.text().into())),
             Hit::Radio(_) => Some(Destination::Radio),
+            Hit::Listing(listing) => Some(beside::listing_page(listing)),
             Hit::Station(_) | Hit::Set(_) => None,
         };
         if let Some(destination) = destination {
@@ -227,7 +246,11 @@ impl HitActions for Hit {
             Hit::Song(track) => track.id.as_ref() == Some(playing),
             Hit::Radio(station) => station.track().id.as_ref() == Some(playing),
             Hit::Set(set) => playback.started_set(set) && set.holds(playing),
-            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => false,
+            Hit::Artist(_)
+            | Hit::Album(_)
+            | Hit::Playlist(_)
+            | Hit::Station(_)
+            | Hit::Listing(_) => false,
         }
     }
 
@@ -235,15 +258,18 @@ impl HitActions for Hit {
         match self {
             Hit::Song(track) => vec![track.as_ref().clone()],
             Hit::Set(set) => set.tracks.clone(),
-            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) => {
-                Vec::new()
-            }
+            Hit::Artist(_)
+            | Hit::Album(_)
+            | Hit::Playlist(_)
+            | Hit::Radio(_)
+            | Hit::Station(_)
+            | Hit::Listing(_) => Vec::new(),
         }
     }
 
     fn origin(&self) -> Option<Origin> {
         match self {
-            Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) => None,
+            Hit::Song(_) | Hit::Radio(_) | Hit::Set(_) | Hit::Listing(_) => None,
             Hit::Artist(artist) => {
                 Some(Origin::artist(artist.id.clone()?).named(artist.name.clone()))
             }
@@ -271,6 +297,14 @@ impl KindName for Kind {
     fn tag(self) -> SharedString {
         let noun = self.noun();
         t!("search-tag", kind = &noun)
+    }
+}
+
+fn id_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Artist => "side-artist",
+        Kind::Album => "side-album",
+        _ => "side-playlist",
     }
 }
 
@@ -309,7 +343,12 @@ fn subtitle(hit: &Hit, place: usize, compact: bool, cx: &App) -> AnyElement {
             Credits::Named(&[]),
             list.owner.clone().into(),
         ),
-        Hit::Artist(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
+        Hit::Artist(_)
+        | Hit::Playlist(_)
+        | Hit::Radio(_)
+        | Hit::Station(_)
+        | Hit::Set(_)
+        | Hit::Listing(_) => {
             return ui::ClippedText::new("meta", hit.meta(compact, cx)).into_any_element();
         }
     };

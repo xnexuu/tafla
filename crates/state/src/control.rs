@@ -1118,7 +1118,7 @@ fn typed(ids: &[String]) -> Vec<TrackId> {
 /// list a command could queue. The link is empty where the provider has no public one.
 fn wire_hit(hit: Hit, client: &dyn MusicApi) -> Option<wire::Hit> {
     let (kind, media, id, title, by, duration) = match hit {
-        Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => return None,
+        Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) | Hit::Listing(_) => return None,
         Hit::Song(track) => (
             Kind::Song,
             MediaKind::Track,
@@ -1510,7 +1510,7 @@ fn local_source(hit: Hit) -> Option<Source> {
             Linked::Playlist(playlist.id.to_string()),
         )),
         Hit::Radio(station) => Some(Source::Track(Box::new(station.track()))),
-        Hit::Station(_) | Hit::Set(_) => None,
+        Hit::Station(_) | Hit::Set(_) | Hit::Listing(_) => None,
     }
 }
 

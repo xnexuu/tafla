@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::mem::DropGuard;
 use std::sync::Arc;
@@ -6,16 +7,18 @@ use std::time::Duration;
 use anyhow::Result;
 use futures::future::{self, BoxFuture, Either};
 use gpui::{App, AsyncApp, Entity};
-use music::features::{LikesRead, PlainLikes, PlainLists, PlainSearch, SongPages};
+use music::features::{
+    LikesRead, MixedSearch, PlainLikes, PlainLists, PlainSearch, SearchRow, SongPages,
+};
 use music::link::{self, Linked};
 use music::{
-    Features, MusicApi, PlaylistDetail, SideId, SignInFailure, SignInProblem, Throttled, Track,
-    TrackId, challenge, trouble,
+    Features, MusicApi, PlaylistDetail, SideId, SideListing, SignInFailure, SignInProblem,
+    Throttled, Track, TrackId, challenge, trouble,
 };
 use tokio::task::AbortHandle;
 
 use crate::session::sides::SideStatus;
-use crate::{Io, Outcome, Session, Toast, Toasts};
+use crate::{Hit, Io, Kind, Outcome, Session, Toast, Toasts};
 
 pub const SIDE_SONGS: usize = 200;
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -358,6 +361,48 @@ pub(crate) async fn search(
     if let Some(known) = known {
         return Ok(known);
     }
+    let asked = query.to_owned();
+    let work = |reader: Reader| async move { reader.search(&asked).await };
+    let tracks = searched(session, slot, loud, asking, work, cx).await?;
+    let tracks: Arc<[Track]> = placed(tracks, slot, SEARCHED).into();
+    let kept = tracks.clone();
+    session.update(cx, |session, _| {
+        session.paces.answered(slot, query.to_owned(), kept);
+    });
+    Ok(tracks)
+}
+
+pub(crate) async fn search_all(
+    session: &Entity<Session>,
+    slot: &'static str,
+    query: &str,
+    loud: bool,
+    asking: impl FnOnce(&mut AsyncApp),
+    cx: &mut AsyncApp,
+) -> Result<Arc<[Hit]>, SideTrouble> {
+    let asked = query.to_owned();
+    let work = |reader: Reader| async move { reader.search_all(&asked).await };
+    let rows = searched(session, slot, loud, asking, work, cx).await?;
+    let rows: Arc<[Hit]> = rows_of(rows, slot, SEARCHED).into();
+    let kept = rows.clone();
+    session.update(cx, |session, _| {
+        session.paces.answered_all(slot, query.to_owned(), kept);
+    });
+    Ok(rows)
+}
+
+async fn searched<T, F>(
+    session: &Entity<Session>,
+    slot: &str,
+    loud: bool,
+    asking: impl FnOnce(&mut AsyncApp),
+    work: impl FnOnce(Reader) -> F,
+    cx: &mut AsyncApp,
+) -> Result<T, SideTrouble>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T>> + Send + 'static,
+{
     let (manner, patience) = match loud {
         true => (Manner::Checked, CHECK_PATIENCE),
         false => (Manner::Quiet, SEARCHING),
@@ -367,19 +412,11 @@ pub(crate) async fn search(
         reign: None,
         patience,
     };
-    let asked = query.to_owned();
-    let work = |reader: Reader| async move { reader.search(&asked).await };
     let answer = paced(session, slot, terms, asking, work, cx).await;
-    let tracks = answer.map_err(|trouble| match trouble {
+    answer.map_err(|trouble| match trouble {
         SideTrouble::Unplayable => SideTrouble::Unreachable,
         trouble => trouble,
-    })?;
-    let tracks: Arc<[Track]> = placed(tracks, slot, SEARCHED).into();
-    let kept = tracks.clone();
-    session.update(cx, |session, _| {
-        session.paces.answered(slot, query.to_owned(), kept);
-    });
-    Ok(tracks)
+    })
 }
 
 pub(crate) struct Reader {
@@ -513,6 +550,16 @@ impl Reader {
         }
     }
 
+    async fn search_all(&self, query: &str) -> Result<Vec<SearchRow>> {
+        match self.features.get::<dyn MixedSearch>() {
+            Some(mixed) => mixed.mixed_search(query).await,
+            None => {
+                let songs = self.search(query).await?;
+                Ok(songs.into_iter().map(SearchRow::Song).collect())
+            }
+        }
+    }
+
     async fn linked(&self, linked: Linked) -> Result<Listed> {
         match linked {
             Linked::Track(id) => {
@@ -629,6 +676,25 @@ pub(crate) fn placed(tracks: Vec<Track>, slot: &str, most: usize) -> Vec<Track> 
         .take(most)
         .map(|track| track.into_side(slot))
         .collect()
+}
+
+pub(crate) fn rows_of(rows: Vec<SearchRow>, slot: &str, most: usize) -> Vec<Hit> {
+    let slot: Arc<str> = slot.into();
+    let mut taken: HashMap<Kind, usize> = HashMap::new();
+    let hits = rows.into_iter().filter_map(|row| match row {
+        SearchRow::Song(track) => {
+            playable(&track).then(|| Hit::Song(Box::new(track.into_side(&slot))))
+        }
+        SearchRow::Artist(it) => SideListing::artist(&slot, it).map(Hit::listing),
+        SearchRow::Album(it) => SideListing::album(&slot, it).map(Hit::listing),
+        SearchRow::Playlist(it) => SideListing::playlist(&slot, it).map(Hit::listing),
+    });
+    hits.filter(|hit| {
+        let count = taken.entry(hit.kind()).or_default();
+        *count += 1;
+        *count <= most
+    })
+    .collect()
 }
 
 fn beside(tracks: Vec<Track>, slot: &str) -> Result<Vec<Track>, SideTrouble> {

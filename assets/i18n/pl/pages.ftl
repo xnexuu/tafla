@@ -260,12 +260,12 @@ search-service-asking = Trwa wyszukiwanie w { $name ->
 }…
 search-service-waiting = Trwa wyszukiwanie…
 search-service-found = { $name }: { $count ->
-    [0] brak pasujących utworów
-    [one] { $count } utwór
-    [few] { $count } utwory
-    [many] { $count } utworów
-   *[other] { $count } utworu
-}. Wyszukiwane są tu tylko utwory
+    [0] brak wyników
+    [one] { $count } wynik
+    [few] { $count } wyniki
+    [many] { $count } wyników
+   *[other] { $count } wyniku
+}
 search-service-lost = Nie można teraz połączyć się z { $name ->
     [SoundCloud] SoundCloudem
    *[other] { $name }

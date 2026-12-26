@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use music::connect::{self, Connect, Pairing};
-use music::features::{self, Feature, Features, LikesRead, PublicService, ServiceIds};
+use music::features::{self, Feature, Features, LikesRead, PublicService, SearchRow, ServiceIds};
 use music::kept::{Away, Entry, KeptSong, Seats};
 use music::link::Linked;
 use music::{
@@ -135,7 +135,7 @@ impl Main {
             PlaylistLeaving PlaylistFolders FolderEdits SmartPlaylists RadioStations ServerShares
             EditableLibrary TagEditing FileDeletion PlaylistFiles SkipSegments AiMarks IsrcLookup
             Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists PlainLikes
-            PlainSearch PlainPages FriendFeed UserFollows Canvases MixedPlaylists
+            PlainSearch MixedSearch PlainPages FriendFeed UserFollows Canvases MixedPlaylists
         )
     }
 }
@@ -531,6 +531,12 @@ records! {
 records! {
     features::PlainSearch {
         fn plain_search(query: &str) -> Result<Vec<Track>> = done();
+    }
+}
+
+records! {
+    features::MixedSearch {
+        fn mixed_search(query: &str) -> Result<Vec<SearchRow>> = done();
     }
 }
 

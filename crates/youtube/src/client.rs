@@ -8,8 +8,9 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, LikesRead, NewReleases, PlainLikes, PlainLists, PlainPages,
-    PlainSearch, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SkipSegments, SongPages,
+    CollectionRadio, Comments, LikesRead, MixedSearch, NewReleases, PlainLikes, PlainLists,
+    PlainPages, PlainSearch, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SearchRow,
+    SkipSegments, SongPages,
 };
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Feed,
@@ -716,6 +717,20 @@ impl PlainSearch for YouTubeClient {
     async fn plain_search(&self, query: &str) -> Result<Vec<Track>> {
         let songs = search::songs(&self.api, query).await?;
         Ok(songs.into_iter().map(wire::track).collect())
+    }
+}
+
+#[async_trait]
+impl MixedSearch for YouTubeClient {
+    async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>> {
+        let (songs, others) =
+            tokio::join!(self.plain_search(query), search::others(&self.api, query));
+        let songs = songs?.into_iter().map(SearchRow::Song);
+        let others = others.unwrap_or_else(|error| {
+            log::warn!("youtube: cannot search for more than songs: {error:#}");
+            Vec::new()
+        });
+        Ok(songs.chain(others).collect())
     }
 }
 

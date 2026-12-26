@@ -228,10 +228,10 @@ search-service-count = { $name } · { $count }
 search-service-asking = Searching { $name }…
 search-service-waiting = Still searching…
 search-service-found = { $name }: { $count ->
-    [0] no songs found
-    [one] { $count } song
-   *[other] { $count } songs
-}. Only songs are searched here
+    [0] nothing found
+    [one] { $count } result
+   *[other] { $count } results
+}
 search-service-lost = { $name } cannot be reached right now. Press to try again
 search-service-checked = { $name } wants to make sure you are human. Press to do the check
 search-tag = { $kind } ·

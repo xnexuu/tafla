@@ -14,6 +14,7 @@ use crate::{SideSeat, SideTrouble};
 const HOLD: Duration = Duration::from_millis(1500);
 const MAIN_SONGS: usize = 8;
 const SIDE_SONGS: usize = 6;
+const SIDE_OTHERS: usize = 3;
 const OTHERS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +35,7 @@ impl Hit {
                 _ => HitSource::Main,
             },
             Hit::Set(set) => HitSource::Side(set.slot.clone()),
+            Hit::Listing(listing) => HitSource::Side(listing.at.slot.clone()),
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) => {
                 HitSource::Main
             }
@@ -71,12 +73,9 @@ pub struct Asked {
 }
 
 impl Asked {
-    fn take_in(&mut self, tracks: &[Track]) {
-        self.answer = SideAnswer::Found(tracks.len());
-        self.rows = tracks
-            .iter()
-            .map(|track| Hit::Song(Box::new(track.clone())))
-            .collect();
+    fn take_in(&mut self, rows: &[Hit]) {
+        self.answer = SideAnswer::Found(rows.len());
+        self.rows = rows.to_vec();
     }
 }
 
@@ -88,6 +87,7 @@ pub(super) struct Beside {
     hold: Option<Task<()>>,
     pub(super) landed: bool,
     lifted: bool,
+    pub(super) late: bool,
     judged: HashSet<TrackId>,
     twins: Rc<HashMap<TrackId, TrackId>>,
 }
@@ -120,7 +120,8 @@ impl Caps {
             source => source,
         };
         let most = match (&source, kind) {
-            (HitSource::Side(_), _) => SIDE_SONGS,
+            (HitSource::Side(_), Kind::Song) => SIDE_SONGS,
+            (HitSource::Side(_), _) => SIDE_OTHERS,
             (_, Kind::Song) => MAIN_SONGS,
             (_, Kind::Artist | Kind::Album | Kind::Playlist) if self.mixed => OTHERS,
             _ => return true,
@@ -262,7 +263,7 @@ impl Search {
         }
         let kept: Vec<_> = seats
             .iter()
-            .map(|seat| session.paces.known(seat.slot, &self.query))
+            .map(|seat| session.paces.known_all(seat.slot, &self.query))
             .collect();
         for (seat, kept) in seats.into_iter().zip(kept) {
             let mut side = Asked {
@@ -272,7 +273,7 @@ impl Search {
                 _task: None,
             };
             match kept {
-                Some(tracks) => side.take_in(&tracks),
+                Some(rows) => side.take_in(&rows),
                 None => side._task = Some(self.reach(seat.slot, false, cx)),
             }
             self.beside.asked.push(side);
@@ -357,6 +358,9 @@ impl Search {
                 self.hits = self.ranked(&self.catalog, cx);
                 self.moves += 1;
             }
+            if !self.beside.landed {
+                self.beside.late = self.loading;
+            }
             self.hits.append(&mut rows);
             self.beside.landed = true;
             self.pair_up();
@@ -375,7 +379,7 @@ impl Search {
                 this.update(cx, |this, cx| this.told(slot, SideAnswer::Asking, cx))
                     .ok();
             };
-            let found = side_songs::search(&session, slot, &query, loud, asking, cx).await;
+            let found = side_songs::search_all(&session, slot, &query, loud, asking, cx).await;
             this.update(cx, |this, cx| this.answered(slot, found, cx))
                 .ok();
         })
@@ -392,14 +396,14 @@ impl Search {
     fn answered(
         &mut self,
         slot: &str,
-        found: Result<Arc<[Track]>, SideTrouble>,
+        found: Result<Arc<[Hit]>, SideTrouble>,
         cx: &mut Context<Self>,
     ) {
         match found {
-            Ok(tracks) => {
+            Ok(rows) => {
                 let asked = &mut self.beside.asked;
                 if let Some(side) = asked.iter_mut().find(|side| side.seat.slot == slot) {
-                    side.take_in(&tracks);
+                    side.take_in(&rows);
                 }
             }
             Err(trouble) => self.told(slot, SideAnswer::Trouble(trouble), cx),
@@ -424,10 +428,11 @@ pub(crate) mod tests {
 
     use gpui::{AppContext as _, Entity, TestAppContext};
     use logic::transfer::shop::{Fault, Shop, track};
-    use music::features::{Features, PlainSearch};
+    use music::features::{Features, MixedSearch, PlainSearch, SearchRow};
     use music::{
-        Album, ArtistRef, InputSource, ItemId, MusicProvider, PlaybackConfig, PlaybackEvents,
-        PlaybackFactory, Player, PromptSink, ProviderSession, SignIn, UserProfile, challenge,
+        Album, ArtistRef, InputSource, ItemId, MusicApi, MusicProvider, PlaybackConfig,
+        PlaybackEvents, PlaybackFactory, Player, Playlist, PromptSink, ProviderSession,
+        SavedArtist, SignIn, UserProfile, challenge,
     };
     use storage::{Cache, Database};
     use tokio::sync::Semaphore;
@@ -891,6 +896,116 @@ pub(crate) mod tests {
         assert_eq!(asked_for(&bench.one), ["search night"]);
         assert_eq!(*plain.1.lock().unwrap(), ["night"]);
         assert_eq!(bench.two.count(""), 0);
+    }
+
+    struct Everything(Arc<Shop>);
+
+    #[async_trait::async_trait]
+    impl MixedSearch for Everything {
+        async fn mixed_search(&self, query: &str) -> anyhow::Result<Vec<SearchRow>> {
+            let songs = MusicApi::search(&*self.0, query).await?;
+            let artist = |at: usize| SavedArtist {
+                id: ItemId::provider(format!("artist{at}")),
+                name: "m artist".to_owned(),
+                ..SavedArtist::default()
+            };
+            let album = Album {
+                id: ItemId::provider("album"),
+                name: "Night".to_owned(),
+                ..Album::default()
+            };
+            let playlist = Playlist {
+                id: ItemId::provider("list"),
+                name: "Nights".to_owned(),
+                ..Playlist::default()
+            };
+            Ok((0..5)
+                .map(|at| SearchRow::Artist(artist(at)))
+                .chain(songs.into_iter().map(SearchRow::Song))
+                .chain([SearchRow::Album(album), SearchRow::Playlist(playlist)])
+                .collect())
+        }
+    }
+
+    impl Bench<'_> {
+        fn answer_everything(&mut self) {
+            let features =
+                Features::default().with::<dyn MixedSearch>(Arc::new(Everything(self.one.clone())));
+            let (session, _) = self.deck.owners();
+            let one = self.one.clone();
+            session.update(self.deck.cx, |session, _| {
+                session.serve_side_with(ONE, one, features)
+            });
+        }
+
+        fn best(&mut self) -> Option<String> {
+            self.read(|search| search.best().map(Hit::key))
+        }
+    }
+
+    #[gpui::test]
+    fn one_answer_brings_a_services_artists_albums_and_playlists_too(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        bench.answer_everything();
+        bench.ask("night");
+        bench.settle();
+        assert_eq!(asked_for(&bench.one), ["search night"]);
+        assert_eq!(bench.answers()[0], (ONE, SideAnswer::Found(LIMIT + 7)));
+        for mixed in [false, true] {
+            let shown = bench.shown(mixed);
+            let beside: Vec<&String> = shown
+                .iter()
+                .filter(|key| key.contains(":side:one:") && !key.starts_with("song:"))
+                .collect();
+            assert_eq!(
+                beside,
+                [
+                    "artist:side:one:artist0",
+                    "artist:side:one:artist1",
+                    "artist:side:one:artist2",
+                    "album:side:one:album",
+                    "playlist:side:one:list",
+                ]
+            );
+            assert!(shown.contains(&"artist:m-artist".to_owned()), "{shown:?}");
+        }
+        assert!(bench.best().unwrap().ends_with("m0"));
+        bench.read(|search| {
+            assert!(search.catalog.artists.is_empty() && search.catalog.playlists.is_empty());
+            for hit in search.hits() {
+                if let Hit::Listing(listing) = hit {
+                    assert_eq!(hit.source(), HitSource::Side(ONE.into()));
+                    assert_eq!(&*listing.at.slot, ONE);
+                }
+            }
+        });
+        bench.ask("last night");
+        bench.settle();
+        bench.ask("night");
+        bench.settle();
+        assert_eq!(bench.one.count("search"), 2);
+    }
+
+    #[gpui::test]
+    fn another_service_leads_only_when_the_main_one_found_nothing(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        shut(&bench.main);
+        bench.ask("night");
+        bench.deck.wait(HOLD);
+        bench.until(Search::side_landed);
+        assert!(!bench.rows().is_empty());
+        assert_eq!(bench.best(), None);
+        open(&bench.main);
+        bench.settle();
+        assert_eq!(bench.best().as_deref(), Some("song:m0"));
+        assert!(bench.read(Search::best_stands_apart));
+
+        let mut bench = Bench::with([shop("m", 0), shop("o", 3), shop("t", 3)], cx);
+        bench.ask("night");
+        bench.settle();
+        let best = bench.best().unwrap();
+        assert!(best.starts_with("song:side:"), "{best}");
+        assert!(bench.read(Search::best_stands_apart));
     }
 
     #[gpui::test]

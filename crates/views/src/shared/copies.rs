@@ -40,7 +40,7 @@ pub(crate) struct AlsoOn {
 }
 
 impl AlsoOn {
-    pub(crate) fn of(track: &Track, copies: &[&Track], cx: &App) -> Option<Self> {
+    pub(crate) fn of(copies: &[&Track], starts: Option<&Track>, cx: &App) -> Option<Self> {
         let mut services: Vec<Service> = Vec::new();
         let playable = copies.iter().filter(|copy| copy.playable);
         for service in playable.filter_map(|copy| Service::of(copy, cx)) {
@@ -48,8 +48,6 @@ impl AlsoOn {
                 services.push(service);
             }
         }
-        let starts = copies.iter().find(|copy| copy.playable);
-        let starts = starts.filter(|_| !track.playable);
         let label = match starts.and_then(|copy| Service::of(copy, cx)) {
             Some(service) => t!("search-plays-from", name = &service.name),
             None => {

@@ -73,6 +73,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   add your SoundCloud likes to the queue. There is a short silence at each change of service. With
   crossfade or DJ mix on, a Spotify song before a SoundCloud song ends where its fade would begin.
 - Like a SoundCloud or YouTube Music song in a mixed queue, on its own service.
+- Search shows songs, artists, albums and playlists of every service you signed in to.
 - The same song from several services shows once in search, and you pick where it plays from.
 - Look for a song Spotify cannot play on your other services.
 - Open the artist or album of a song from another service, and the playlists found there.
