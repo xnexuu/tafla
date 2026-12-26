@@ -14,6 +14,8 @@ It comes from <https://github.com/sonorahq/ytmusic-rs> at revision
   the rest of the list is not searched for.
 - `src/client.rs` reads the account's data sync id again a minute after a reading that failed,
   rather than never.
+- `src/client.rs` hands the cookies it stores to a `CookieFile` rather than to a path. The app can
+  then refuse those of an account that has signed out, and hand back what another client stored.
 
 ## Moving to a new revision
 

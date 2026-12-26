@@ -10,6 +10,7 @@ mod comments;
 mod credits;
 mod genres;
 mod googlecast;
+mod jar;
 mod links;
 mod lounge;
 mod lyrics;
@@ -40,6 +41,8 @@ use music::{
 };
 use serde::{Deserialize, Serialize};
 use ytmusic::YtMusic;
+
+use jar::Jar;
 
 pub use client::YouTubeClient;
 pub use lyrics::YouTubeLyrics;
@@ -111,7 +114,7 @@ pub struct YouTubeProvider {
     credentials: PathBuf,
     /// The cookie store ytmusic writes back to as Google rotates the session. The pasted
     /// header in the credential file seeds it when it is missing.
-    cookies: PathBuf,
+    jar: Arc<Jar>,
     resolved: PathBuf,
     player: PathBuf,
     /// The id this install binds to a cast screen with, kept so a new launch takes over its old
@@ -131,7 +134,7 @@ impl YouTubeProvider {
         let cache = credentials::root().join("youtube");
         Self {
             credentials: account.join(credentials::FILE),
-            cookies: account.join("cookies.json"),
+            jar: Jar::new(account.join("cookies.json")),
             resolved: cache.join("resolved.json"),
             player: cache.join("player.json"),
             remote: cache.join("remote"),
@@ -153,14 +156,20 @@ impl YouTubeProvider {
         }
     }
 
-    fn cookie_client(&self, cookies: &str, authuser: usize, page_id: Option<&str>) -> Arc<YtMusic> {
+    fn cookie_client(
+        &self,
+        cookies: &str,
+        authuser: usize,
+        page_id: Option<&str>,
+        reign: u64,
+    ) -> Arc<YtMusic> {
         let api = YtMusic::with_cookies(cookies).as_user(authuser);
         let api = match page_id {
             Some(page) => api.as_page(page),
             None => api,
         };
         Arc::new(
-            api.persist_cookies(self.cookies.clone())
+            api.keep_cookies(self.jar.holder(reign))
                 .cache_resolutions(self.resolved.clone())
                 .cache_player(self.player.clone())
                 .mint_po_tokens(Arc::new(Minter)),
@@ -190,7 +199,7 @@ impl YouTubeProvider {
             .with_remote(cast::start(
                 self.remote_id(),
                 Some(lounge::Account {
-                    cookies: self.cookies.clone(),
+                    cookies: self.jar.path().to_owned(),
                     signed_in: cookies.to_owned(),
                     authuser: api.authuser(),
                 }),
@@ -247,10 +256,11 @@ impl YouTubeProvider {
 
         let page_id = account.identity.page_id.clone();
         let profile = wire::profile(account.identity.profile.clone());
-        credentials::remove(&self.cookies);
-        let api = self.cookie_client(&cookies, account.index, page_id.as_deref());
         let channels = found.iter().map(accounts::Account::channel).collect();
-        self.store_cookies(&cookies, account.index, page_id.clone(), channels)?;
+        let reign = self
+            .jar
+            .change(|| self.store_cookies(&cookies, account.index, page_id.clone(), channels))?;
+        let api = self.cookie_client(&cookies, account.index, page_id.as_deref(), reign);
         log::debug!(
             "youtube: cookie sign-in succeeded for authuser {} page {page_id:?}",
             account.index
@@ -284,8 +294,9 @@ impl YouTubeProvider {
         authuser: usize,
         page_id: Option<&str>,
         channels: Vec<accounts::Channel>,
+        reign: u64,
     ) -> Result<Option<ProviderSession>> {
-        let api = self.cookie_client(cookies, authuser, page_id);
+        let api = self.cookie_client(cookies, authuser, page_id, reign);
         let fresh = self
             .rotated_at()
             .is_some_and(|at| at.elapsed().is_ok_and(|elapsed| elapsed < ROTATION));
@@ -364,7 +375,7 @@ impl YouTubeProvider {
     /// When the cookie store was last written, which is when Google last rotated the session.
     /// Nothing when there is no store yet, as after a fresh sign-in or on an older install.
     fn rotated_at(&self) -> Option<SystemTime> {
-        std::fs::metadata(&self.cookies)
+        std::fs::metadata(self.jar.path())
             .and_then(|meta| meta.modified())
             .ok()
     }
@@ -373,7 +384,7 @@ impl YouTubeProvider {
     /// instead of asking again. The rotating cookie store goes with it, since a guest client
     /// never reads one.
     fn store_guest(&self) {
-        credentials::remove(&self.cookies);
+        self.jar.empty();
         if let Err(error) = self.save(&Saved::Guest) {
             log::warn!("youtube: cannot remember the guest session: {error:#}");
         }
@@ -527,19 +538,21 @@ impl MusicProvider for YouTubeProvider {
     }
 
     fn offline_playback(&self) -> Option<Arc<dyn PlaybackFactory>> {
+        let reign = self.jar.reign();
         let api = match self.saved()? {
             Saved::Cookies {
                 cookies,
                 authuser,
                 page_id,
                 ..
-            } => self.cookie_client(&cookies, authuser, page_id.as_deref()),
+            } => self.cookie_client(&cookies, authuser, page_id.as_deref(), reign),
             Saved::Guest => self.guest_client(),
         };
         Some(playback::factory(api))
     }
 
     async fn restore(&self) -> Result<Option<ProviderSession>> {
+        let reign = self.jar.reign();
         match self.saved() {
             Some(Saved::Cookies {
                 cookies,
@@ -547,7 +560,7 @@ impl MusicProvider for YouTubeProvider {
                 page_id,
                 channels,
             }) => {
-                self.restore_cookies(&cookies, authuser, page_id.as_deref(), channels)
+                self.restore_cookies(&cookies, authuser, page_id.as_deref(), channels, reign)
                     .await
             }
             Some(Saved::Guest) => {
@@ -585,7 +598,7 @@ impl MusicProvider for YouTubeProvider {
 
     fn sign_out(&self) {
         credentials::remove(&self.credentials);
-        credentials::remove(&self.cookies);
+        self.jar.empty();
     }
 
     fn web_sign_in(&self) -> Option<WebSignIn> {

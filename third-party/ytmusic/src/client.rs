@@ -148,7 +148,13 @@ struct DataSync {
 struct Authed {
     http: reqwest::Client,
     cookies: Arc<CookieStoreMutex>,
-    file: Option<PathBuf>,
+    file: Option<Arc<dyn CookieFile>>,
+}
+
+pub trait CookieFile: Send + Sync + 'static {
+    fn open(&self, seeded: &[u8]) -> Option<Vec<u8>>;
+
+    fn save(&self, cookies: &[u8]) -> Result<Option<Vec<u8>>>;
 }
 
 impl YtMusic {
@@ -216,16 +222,17 @@ impl YtMusic {
         self
     }
 
-    /// Saves the signed-in cookies to `path`. An existing file replaces the pasted cookies,
-    /// and every cookie Google sets afterwards is written back. Does nothing for a guest.
-    pub fn persist_cookies(mut self, path: PathBuf) -> Self {
+    pub fn keep_cookies(mut self, file: Arc<dyn CookieFile>) -> Self {
         let Some(authed) = self.authed.as_mut() else {
             return self;
         };
-        if let Some(loaded) = load(&path) {
+        let loaded = encode(&authed.store())
+            .and_then(|seeded| file.open(&seeded))
+            .and_then(|kept| decode(&kept));
+        if let Some(loaded) = loaded {
             *authed.store() = loaded;
         }
-        authed.file = Some(path);
+        authed.file = Some(file);
         self
     }
 
@@ -803,17 +810,49 @@ impl Authed {
     /// Serializes and replaces the cookie file under one lock so older snapshots cannot finish last.
     /// Failures are logged and leave the cookies in memory.
     fn save(&self) {
-        let Some(path) = &self.file else {
+        let Some(file) = &self.file else {
             return;
         };
-        let store = self.store();
-        let mut body = Vec::new();
-        if let Err(error) = cookie_store::serde::json::save(&store, &mut body) {
-            log::warn!("ytmusic: cannot encode the cookies: {error}");
+        let mut store = self.store();
+        let Some(body) = encode(&store) else {
             return;
+        };
+        match file.save(&body) {
+            Ok(Some(newer)) => {
+                if let Some(newer) = decode(&newer) {
+                    *store = joined(&newer, &store);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => log::warn!("ytmusic: cannot save the cookies: {error:#}"),
         }
-        if let Err(error) = write_private(path, &body) {
-            log::warn!("ytmusic: cannot save the cookies: {error:#}");
+    }
+}
+
+fn joined(kept: &CookieStore, held: &CookieStore) -> CookieStore {
+    let passing = held.iter_unexpired().filter(|it| !it.is_persistent());
+    let cookies = kept.iter_unexpired().chain(passing).cloned();
+    CookieStore::from_cookies(cookies.map(Ok::<_, std::convert::Infallible>), false)
+        .unwrap_or_else(|never| match never {})
+}
+
+fn encode(store: &CookieStore) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    match cookie_store::serde::json::save(store, &mut body) {
+        Ok(()) => Some(body),
+        Err(error) => {
+            log::warn!("ytmusic: cannot encode the cookies: {error}");
+            None
+        }
+    }
+}
+
+fn decode(body: &[u8]) -> Option<CookieStore> {
+    match cookie_store::serde::json::load(body) {
+        Ok(store) => Some(store),
+        Err(error) => {
+            log::warn!("ytmusic: cannot read the kept cookies: {error}");
+            None
         }
     }
 }
@@ -859,20 +898,9 @@ fn origin() -> reqwest::Url {
     reqwest::Url::parse(COOKIE_ORIGIN).expect("a valid origin")
 }
 
-fn load(path: &Path) -> Option<CookieStore> {
-    let file = std::fs::File::open(path).ok()?;
-    match cookie_store::serde::json::load(std::io::BufReader::new(file)) {
-        Ok(store) => Some(store),
-        Err(error) => {
-            log::warn!("ytmusic: cannot read {}: {error}", path.display());
-            None
-        }
-    }
-}
-
 /// Replaces `path` through a unique temporary file that is synced before the rename.
 /// Temporary files are readable only by their owner on Unix and are removed on failure.
-fn write_private(path: &Path, body: &[u8]) -> Result<()> {
+pub fn write_private(path: &Path, body: &[u8]) -> Result<()> {
     use std::io::Write as _;
 
     let parent = path
@@ -940,6 +968,47 @@ mod tests {
         );
         assert!(auth.starts_with("SAPISIDHASH "));
         assert_eq!(auth.split('_').nth(1).map(str::len), Some(40));
+    }
+
+    #[test]
+    fn kept_cookies_read_back_the_same() {
+        let store = seed("SAPISID=abc; __Host-GPS=1");
+        let kept = |store: &CookieStore| {
+            let body = encode(store).unwrap();
+            let mut cookies: Vec<Value> = serde_json::from_slice(&body).unwrap();
+            cookies.sort_by_key(Value::to_string);
+            cookies
+        };
+        let again = decode(&encode(&store).unwrap()).unwrap();
+        assert_eq!(kept(&store).len(), 2);
+        assert_eq!(kept(&again), kept(&store));
+    }
+
+    struct Newer(Vec<u8>);
+
+    impl CookieFile for Newer {
+        fn open(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+
+        fn save(&self, _: &[u8]) -> Result<Option<Vec<u8>>> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    #[test]
+    fn a_save_takes_what_the_file_knows_better_and_drops_no_passing_cookie() {
+        let newer = encode(&seed("SAPISID=new; SID=two")).unwrap();
+        let api =
+            YtMusic::with_cookies("SAPISID=old; SID=one").keep_cookies(Arc::new(Newer(newer)));
+        let authed = api.authed.as_ref().unwrap();
+        let passing = RawCookie::parse("YSC=tab; Domain=youtube.com; Path=/; Secure").unwrap();
+        authed.store().insert_raw(&passing, &origin()).unwrap();
+        authed.save();
+        let store = authed.store();
+        let mut held: Vec<_> = store.get_request_values(&origin()).collect();
+        held.sort_unstable();
+        assert_eq!(held, [("SAPISID", "new"), ("SID", "two"), ("YSC", "tab")]);
     }
 
     #[tokio::test]
