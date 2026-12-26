@@ -899,7 +899,12 @@ impl Transfer {
             Some(TransferStage::Paused(_)) => {
                 Toast::new(Outcome::Warning, "toast-playlist-copy-paused").lasting()
             }
-            Some(TransferStage::Done(_)) => Toast::new(Outcome::Done, "toast-playlist-copy-done"),
+            Some(TransferStage::Done(summary)) => match (summary.left_behind(), summary.exposed) {
+                (0, false) => Toast::new(Outcome::Done, "toast-playlist-copy-done"),
+                (count, _) => Toast::new(Outcome::Warning, "toast-playlist-copy-partly")
+                    .count(count)
+                    .lasting(),
+            },
             Some(TransferStage::Choosing) | None => return self.quiet(cx),
         };
         let transfer = cx.weak_entity();

@@ -309,6 +309,11 @@ toast-playlist-copy-copying = Copying { $name }
 toast-playlist-copy-review = { $name } is ready to check
 toast-playlist-copy-paused = Copying { $name } stopped
 toast-playlist-copy-done = Copied { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] Copied { $name }, but it may not be private
+    [one] Copied { $name } without one song
+   *[other] Copied { $name } without { $count } songs
+}
 toast-playlist-copy-show = Show
 toast-playlist-copy-search-failed = Couldn't search for another match
 toast-phone-remote-unsaved = Could not save the new code. After Tafla restarts, disconnect all phones once more and scan again.

@@ -35,6 +35,12 @@ pub struct Summary {
     pub exposed: bool,
 }
 
+impl Summary {
+    pub fn left_behind(&self) -> usize {
+        self.refused.len() + self.short
+    }
+}
+
 struct Writer<'a> {
     plan: &'a Plan,
     place: &'a Place,

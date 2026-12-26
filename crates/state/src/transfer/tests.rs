@@ -374,6 +374,30 @@ fn a_copy_cut_short_by_a_restart_is_offered_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_copy_done_out_of_sight_keeps_saying_that_a_song_was_left_out(cx: &mut TestAppContext) {
+    let bench = Bench::new(4, 1, cx);
+    bench.theirs.shelves.lock().unwrap().bad.push("t2".into());
+    bench.start(cx);
+    bench.reviewed(cx);
+    bench.update(cx, |transfer, cx| {
+        transfer.confirm("Road trip", cx);
+        transfer.hide(cx);
+    });
+    bench.finished(cx);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    let toasts = cx.update(Toasts::entity);
+    toasts.read_with(cx, |toasts, _| {
+        assert!(
+            toasts
+                .shown()
+                .iter()
+                .any(|toast| toast.outcome == Outcome::Warning && toast.count == Some(1))
+        );
+    });
+}
+
+#[gpui::test]
 fn a_second_copy_waits_for_the_first(cx: &mut TestAppContext) {
     let bench = Bench::new(3, 1, cx);
     bench.start(cx);
