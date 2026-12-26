@@ -26,8 +26,10 @@ use sni::Icon;
 const CAPTION_LIMIT: usize = 26;
 
 /// The longest side of the cover handed to the menu. macOS draws it 18pt tall whatever it
-/// measures, Windows and the status notifier hosts draw it at its own size.
+/// measures, and the status notifier hosts draw it at its own size. Windows shows a popup that
+/// loads its own cover, so its menu gets none.
 const COVER: u32 = 32;
+const COVERED: bool = cfg!(not(windows));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -290,7 +292,7 @@ impl Tray {
         self.cover = cover.clone();
         self.art = None;
         // only the tray menu draws the cover, so an icon that is out of the tray fetches none
-        self.artwork = match self.placed {
+        self.artwork = match self.placed && COVERED {
             true => cover.map(|cover| self.load(cover.to_string(), cx)),
             false => None,
         };
