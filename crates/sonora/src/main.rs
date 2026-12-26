@@ -20,6 +20,8 @@ mod logging;
 mod memory;
 mod single;
 #[cfg(windows)]
+mod stand_in;
+#[cfg(windows)]
 mod thumbbar;
 mod tray;
 #[cfg(windows)]
@@ -274,9 +276,11 @@ fn main() -> ExitCode {
         match tucked {
             true => {
                 dock::show(false);
-                if !cfg!(windows) {
-                    state::attach_remote(None, cx);
-                }
+                #[cfg(windows)]
+                let handle = stand_in::open(cx);
+                #[cfg(not(windows))]
+                let handle = None;
+                state::attach_remote(handle, cx);
             }
             false => open_window(cx).detach(),
         }
@@ -639,6 +643,8 @@ fn open_mini_player(cx: &mut App) {
             #[cfg(target_os = "macos")]
             keep_over_other_apps(window);
             state::attach_remote(platform_handle(window), cx);
+            #[cfg(windows)]
+            stand_in::close(cx);
             state::remember_mini_player(window, display_under, cx);
             cx.new(|cx| MiniPlayer::new(window, cx))
         },
@@ -728,6 +734,8 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             );
             let handle = platform_handle(window);
             state::attach_remote(handle, cx);
+            #[cfg(windows)]
+            stand_in::close(cx);
             #[cfg(windows)]
             if let Some(handle) = handle {
                 app_icon::install(handle);
