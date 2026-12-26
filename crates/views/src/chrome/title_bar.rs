@@ -339,7 +339,8 @@ impl TitleBar {
         let wide = Chrome::window_room(window).fits(Room::Wide);
         let kept = match item {
             Item::Home => true,
-            Item::Releases | Item::Friends | Item::Phone => wide,
+            Item::Releases | Item::Friends => wide,
+            Item::Phone => Self::phone_fits(window, cx),
             Item::Members => {
                 let panelled = sonora.settings.read(cx).style() == AppStyle::Panels;
                 wide && (panelled || sonora.listening.read(cx).room().is_some())
@@ -364,9 +365,13 @@ impl TitleBar {
         Some(Self::held(button).into_any_element())
     }
 
-    fn phone(window: &Window, cx: &App) -> Option<AnyElement> {
+    fn phone_fits(window: &Window, cx: &App) -> bool {
         let taken = cx.theme().metrics.title_control + window.rem_size() * panels::TITLE_SPACING;
-        (window.viewport_size().width >= Room::Wide.least() + taken)
+        window.viewport_size().width >= Room::Wide.least() + taken
+    }
+
+    fn phone(window: &Window, cx: &App) -> Option<AnyElement> {
+        Self::phone_fits(window, cx)
             .then(|| Self::fixed(Item::Phone, Slot::TitleEnd, window, cx))
             .flatten()
     }
