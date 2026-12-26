@@ -929,7 +929,8 @@ impl SearchView {
             Some(Hit::Song(copy)) => Some(copy),
             _ => None,
         };
-        AlsoOn::of(&self.search.read(cx).copies(track), starts.as_deref(), cx)
+        let copies = self.search.read(cx).copies(track);
+        AlsoOn::of(track, &copies, starts.as_deref(), cx)
     }
 
     /// What choosing a hit does: a song or station pauses and resumes when it is the one
