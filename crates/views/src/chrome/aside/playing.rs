@@ -21,6 +21,7 @@ use super::centre_lyrics;
 use crate::chrome::{Chrome, softened};
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside::album_page;
 use crate::shared::cover_turn::CoverTurn;
 use crate::shared::format;
 use crate::shared::now_playing::title_page;
@@ -236,9 +237,8 @@ impl PlayingPanel {
             .relative()
             .flex_none()
             .size(side)
-            .when_some(album, |this, album| {
-                this.aria_label(name)
-                    .link_ahead(Destination::Album(album.text().into()))
+            .when_some(album_page(track), |this, page| {
+                this.aria_label(name).link_ahead(page)
             })
             .child(
                 Flight::new(
@@ -296,7 +296,7 @@ impl PlayingPanel {
                         this.child(
                             InlineLinks::artists(
                                 "playing-artist",
-                                &track.artist_refs,
+                                track,
                                 track.artists.clone(),
                                 theme.muted_foreground,
                             )

@@ -78,6 +78,23 @@ side-unreachable = Nie można teraz połączyć się z { $name ->
 side-unplayable = { $name } nie ma tu nic, co da się odtworzyć
 side-checked = { $name } chce sprawdzić, czy jesteś człowiekiem
 side-resting = { $name } prosi o przerwę. Spróbuj ponownie za kilka minut
+side-page-signed-out = Ta strona jest z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}. Zaloguj się do tego serwisu, aby ją zobaczyć
+side-page-switched-off = Ta strona jest z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}. Aby ją zobaczyć, włącz w ustawieniach „Wszystkie serwisy w jednym”
+side-page-leads = { $name } to teraz Twój główny serwis
+side-page-leads-open = Otwórz tę stronę tam
+side-page-changed = Konto { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+} zmieniło się, gdy ta strona była otwarta
+side-page-lost = { $name } nie może otworzyć tej strony
+side-page-empty = Nie ma tu jeszcze czego odtworzyć
+side-page-more = Pokaż więcej utworów
 side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, więc nie można ich dodać, gdy odtwarza inne urządzenie
 side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
 side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu

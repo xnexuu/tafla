@@ -273,8 +273,8 @@ fn make_room(connection: &Connection, text: &str, home: Option<&str>) -> Result<
 
 fn facts<'a>(text: &'a str, song: &'a KeptSong) -> Result<impl Params + 'a> {
     let track = &song.facts;
-    let refs =
-        serde_json::to_string(&track.artist_refs).context("cannot write a song's artists")?;
+    let credits = track.native_credits();
+    let refs = serde_json::to_string(&credits).context("cannot write a song's artists")?;
     let seen_at = match track.name.is_empty() {
         true => 0,
         false => stamp(),
@@ -286,13 +286,13 @@ fn facts<'a>(text: &'a str, song: &'a KeptSong) -> Result<impl Params + 'a> {
         &*track.artists,
         refs,
         &*track.album,
-        track.album_id.as_ref().map(ItemId::as_str),
+        track.native_album().map(|album| album.as_str().to_owned()),
         track.cover.as_deref(),
         i64::try_from(track.duration.as_millis()).unwrap_or(i64::MAX),
         track.explicit,
         track.meta.isrc.as_deref(),
         seen_at,
-        track.artist_refs.iter().any(|artist| artist.id.is_some()),
+        credits.iter().any(|artist| artist.id.is_some()),
     ))
 }
 

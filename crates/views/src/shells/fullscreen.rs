@@ -31,6 +31,7 @@ use crate::chrome::{
     Volume, jam, members, softened,
 };
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside::album_page;
 use crate::shared::cover_turn::CoverTurn;
 use crate::shared::menus::{CardMenu, ItemMenu};
 use crate::shared::now_playing::{title_page, track_details};
@@ -731,7 +732,9 @@ impl FullscreenView {
         };
         let pad = px(COVER_LAYER_PAD);
         let inset = (layout_side - raster_side) / 2. - pad;
-        let (album, small, local_id, named) = match self.playback.read(cx).shown_track(cx) {
+        let shown = self.playback.read(cx).shown_track(cx);
+        let page = shown.as_ref().and_then(album_page);
+        let (album, small, local_id, named) = match shown {
             Some(track) => {
                 let local = track.id.as_ref().is_some_and(music::TrackId::is_local);
                 let named = album_name(&track);
@@ -780,11 +783,11 @@ impl FullscreenView {
                 .absolute()
                 .size_full()
             })
-            .when_some(album, |this, album| {
+            .when_some(page, |this, page| {
                 this.role(Role::Link)
                     .aria_label(named)
                     .cursor_pointer()
-                    .on_click(move |_, _, cx| open_album(album.as_str(), cx))
+                    .on_click(move |_, _, cx| navigate(page.clone(), cx))
             })
             .child(
                 div()
@@ -995,7 +998,7 @@ impl FullscreenView {
                     div().flex().w_full().min_w_0().justify_center().child(
                         ui::InlineLinks::artists(
                             "fullscreen-artists",
-                            &track.artist_refs,
+                            track,
                             track.artists.clone(),
                             shared::quiet(&theme),
                         )
@@ -1019,7 +1022,7 @@ impl FullscreenView {
         let theme = *cx.theme();
         let shown = self.playback.read(cx).shown_track(cx);
         let track = shown.as_ref();
-        let album = track.and_then(|track| track.album_id.clone());
+        let page = track.and_then(album_page);
         let named = track.map(album_name).unwrap_or_default();
         let beside =
             (window.viewport_size().width - deck) / 2. - window.rem_size() * PAGE_SIDE * 2.;
@@ -1044,11 +1047,11 @@ impl FullscreenView {
                 div()
                     .id("fullscreen-credit-cover")
                     .flex_none()
-                    .when_some(album, |this, album| {
+                    .when_some(page, |this, page| {
                         this.role(Role::Link)
                             .aria_label(named)
                             .cursor_pointer()
-                            .on_click(move |_, _, cx| open_album(album.as_str(), cx))
+                            .on_click(move |_, _, cx| navigate(page.clone(), cx))
                     })
                     .child(
                         Artwork::new(track.and_then(|track| track.cover.clone()))
@@ -1191,20 +1194,20 @@ impl FullscreenView {
             None => t!("player-nothing-playing"),
         };
         let side = PlayerBar::cover_side(window, cx);
-        let album = track.and_then(|track| track.album_id.clone());
+        let page = track.and_then(album_page);
         // A tucked cover leaves no link or Jam stamp behind for a screen reader to find.
-        let album = album.filter(|_| room > 0.);
+        let page = page.filter(|_| room > 0.);
         let named = track.map(album_name).unwrap_or_default();
         let cover =
             div()
                 .id("strip-artwork")
                 .flex_none()
                 .relative()
-                .when_some(album, |this, album| {
+                .when_some(page, |this, page| {
                     this.role(Role::Link)
                         .aria_label(named)
                         .cursor_pointer()
-                        .on_click(move |_, _, cx| open_album(album.as_str(), cx))
+                        .on_click(move |_, _, cx| navigate(page.clone(), cx))
                 })
                 .child(self.strip_cover(track, side, self.landing || self.panel.is_none()))
                 .children(members::picked_by(cx).filter(|_| room > 0.).map(|added| {
@@ -1782,10 +1785,6 @@ impl FullscreenView {
                 cx.notify();
             }))
     }
-}
-
-fn open_album(album: &str, cx: &mut App) {
-    navigate(Destination::Album(album.into()), cx);
 }
 
 /// What a cover that opens the track's album is called: the album's name, or View album when

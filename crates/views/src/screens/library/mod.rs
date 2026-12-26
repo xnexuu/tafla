@@ -1140,7 +1140,7 @@ impl LibraryView {
         let playing = current == Some(true);
         let artists = ui::InlineLinks::artists(
             SharedString::from(format!("library-track-artist-{display}")),
-            &track.artist_refs,
+            &track,
             track.artists.clone(),
             theme.muted_foreground,
         )

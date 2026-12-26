@@ -239,7 +239,7 @@ impl SongView {
 
         let mut meta = HeroMetaStrip::new().item(InlineLinks::artists(
             "song-artists",
-            &track.artist_refs,
+            track,
             track.artists.clone(),
             theme.muted_foreground,
         ));

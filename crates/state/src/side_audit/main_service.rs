@@ -135,7 +135,7 @@ impl Main {
             PlaylistLeaving PlaylistFolders FolderEdits SmartPlaylists RadioStations ServerShares
             EditableLibrary TagEditing FileDeletion PlaylistFiles SkipSegments AiMarks IsrcLookup
             Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists PlainLikes
-            PlainSearch FriendFeed UserFollows Canvases MixedPlaylists
+            PlainSearch PlainPages FriendFeed UserFollows Canvases MixedPlaylists
         )
     }
 }
@@ -531,6 +531,17 @@ records! {
 records! {
     features::PlainSearch {
         fn plain_search(query: &str) -> Result<Vec<Track>> = done();
+    }
+}
+
+records! {
+    features::PlainPages {
+        fn plain_artist(artist_id: &str) -> Result<Artist> = done();
+        fn plain_releases(artist_id: &str) -> Result<ArtistCatalogue> = done();
+        fn plain_album(album_id: &str) -> Result<AlbumDetail> = done();
+        fn plain_songs(playlist_id: &str) -> Result<PlaylistDetail> = done();
+        fn more_songs(continuation: &str) -> Result<(Vec<Track>, Option<String>)> = done();
+        fn plain_song(track_id: &str) -> Result<Track> = nothing();
     }
 }
 

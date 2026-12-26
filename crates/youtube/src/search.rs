@@ -36,7 +36,7 @@ pub async fn songs(api: &YtMusic, query: &str) -> Result<Vec<Track>> {
         .map_err(turned_away)
 }
 
-fn turned_away(error: anyhow::Error) -> anyhow::Error {
+pub(crate) fn turned_away(error: anyhow::Error) -> anyhow::Error {
     match error.downcast_ref::<Refused>() {
         Some(Refused(StatusCode::FORBIDDEN)) => {
             error.context(SignInFailure(SignInProblem::Blocked))

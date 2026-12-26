@@ -289,6 +289,10 @@ impl Session {
         accounts.filter(|slot| self.side_eligible(slot)).collect()
     }
 
+    pub(crate) fn side_reign(&self, slot: &str) -> u64 {
+        self.paces.reign(slot)
+    }
+
     pub(crate) fn side_probe(&self, slot: &str) -> Option<BoxFuture<'static, bool>> {
         let index = self.position(slot).filter(|_| self.side_eligible(slot))?;
         self.providers[index].network_probe()

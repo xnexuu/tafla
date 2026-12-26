@@ -18,11 +18,11 @@ use jiff::civil::Date;
 
 use crate::kept::{Away, Entry, KeptSong, Seats};
 use crate::{
-    Arrival, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow, FriendActivity,
-    GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages,
-    Participants, PinOutcome, PinTarget, PinTargetKind, PlaylistDetail, RadioSeed, RadioStation,
-    RuleVocabulary, SideId, SkipSegment, SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station,
-    StationDraft, Track, TrackId, TrackTags,
+    AlbumDetail, Arrival, Artist, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow,
+    FriendActivity, GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer,
+    OutlineEntry, Pages, Participants, PinOutcome, PinTarget, PinTargetKind, PlaylistDetail,
+    RadioSeed, RadioStation, RuleVocabulary, SideId, SkipSegment, SmartPlaylist,
+    SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -499,6 +499,21 @@ pub trait PlainSearch: Send + Sync {
 }
 
 #[async_trait]
+pub trait PlainPages: Send + Sync {
+    async fn plain_artist(&self, artist_id: &str) -> Result<Artist>;
+
+    async fn plain_releases(&self, artist_id: &str) -> Result<ArtistCatalogue>;
+
+    async fn plain_album(&self, album_id: &str) -> Result<AlbumDetail>;
+
+    async fn plain_songs(&self, playlist_id: &str) -> Result<PlaylistDetail>;
+
+    async fn more_songs(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)>;
+
+    async fn plain_song(&self, track_id: &str) -> Result<Track>;
+}
+
+#[async_trait]
 pub trait FriendFeed: Send + Sync {
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>>;
 
@@ -658,6 +673,7 @@ impl Feature for dyn SongPages {}
 impl Feature for dyn PlainLists {}
 impl Feature for dyn PlainLikes {}
 impl Feature for dyn PlainSearch {}
+impl Feature for dyn PlainPages {}
 impl Feature for dyn FriendFeed {}
 impl Feature for dyn UserFollows {}
 impl Feature for dyn Canvases {}

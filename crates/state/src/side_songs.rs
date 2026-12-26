@@ -21,9 +21,9 @@ pub const SIDE_SONGS: usize = 200;
 const PATIENCE: Duration = Duration::from_secs(20);
 pub(crate) const SEARCHING: Duration = Duration::from_secs(8);
 const SEARCHED: usize = 20;
+pub(crate) const CHECK_PATIENCE: Duration = Duration::from_secs(330);
 const LOOK: Duration = Duration::from_millis(100);
 const READING: Duration = Duration::from_secs(30);
-pub(crate) const CHECK_PATIENCE: Duration = Duration::from_secs(330);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideTrouble {
@@ -203,7 +203,7 @@ pub(crate) async fn like(
 ) -> Result<(), SideTrouble> {
     let slot = song.slot.clone();
     let work = move |reader: Reader| async move { reader.like(&song, liked).await };
-    paced(session, &slot, reign, manner, work, cx).await
+    paced(session, &slot, Terms::of(manner, reign), |_| {}, work, cx).await
 }
 
 pub(crate) fn unlike_now(
@@ -231,14 +231,41 @@ pub(crate) async fn read_likes(
 ) -> Result<LikesRead, SideTrouble> {
     let slot = song.slot.clone();
     let work = move |reader: Reader| async move { reader.read_likes(&song).await };
-    paced(session, &slot, reign, Manner::Quiet, work, cx).await
+    paced(
+        session,
+        &slot,
+        Terms::of(Manner::Quiet, reign),
+        |_| {},
+        work,
+        cx,
+    )
+    .await
 }
 
-async fn paced<T, F>(
+pub(crate) struct Terms {
+    pub(crate) manner: Manner,
+    pub(crate) reign: Option<u64>,
+    pub(crate) patience: Duration,
+}
+
+impl Terms {
+    pub(crate) fn of(manner: Manner, reign: u64) -> Self {
+        Self {
+            manner,
+            reign: Some(reign),
+            patience: match manner {
+                Manner::Checked => CHECK_PATIENCE,
+                Manner::Quiet | Manner::Pressed => PATIENCE,
+            },
+        }
+    }
+}
+
+pub(crate) async fn paced<T, F>(
     session: &Entity<Session>,
     slot: &str,
-    reign: u64,
-    manner: Manner,
+    terms: Terms,
+    reached: impl FnOnce(&mut AsyncApp),
     work: impl FnOnce(Reader) -> F,
     cx: &mut AsyncApp,
 ) -> Result<T, SideTrouble>
@@ -246,35 +273,46 @@ where
     T: Send + 'static,
     F: Future<Output = Result<T>> + Send + 'static,
 {
+    let Terms {
+        manner,
+        reign,
+        patience,
+    } = terms;
     let checked = manner == Manner::Checked;
-    let patience = match checked {
-        true => CHECK_PATIENCE,
-        false => PATIENCE,
+    let resting = |cx: &mut AsyncApp| {
+        let trouble = session.read_with(cx, |session, cx| {
+            let now = cx.background_executor().now();
+            session.paces.resting(slot, now)
+        });
+        trouble.filter(|_| !checked)
     };
+    if let Some(trouble) = resting(cx) {
+        return Err(trouble);
+    }
     if manner != Manner::Quiet {
         session.update(cx, |session, cx| session.excuse_side(slot, cx));
     }
     let reader = reach(session, slot, !checked, patience, cx).await?;
-    let slot = reader.slot;
-    let turn = session.update(cx, |session, _| session.paces.turn(slot));
+    let named = reader.slot;
+    reached(cx);
+    let turn = session.update(cx, |session, _| session.paces.turn(named));
     let _turn = turn.lock_owned().await;
-    let (resting, wait) = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        let paces = &session.paces;
-        (paces.resting(slot, now), paces.wait(slot, now))
-    });
-    if let Some(trouble) = resting.filter(|_| !checked) {
+    if let Some(trouble) = resting(cx) {
         return Err(trouble);
     }
+    let wait = session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        session.paces.wait(named, now)
+    });
     if !wait.is_zero() {
         cx.background_executor().timer(wait).await;
     }
     let io = session.update(cx, |session, cx| {
-        if session.paces.reign(slot) != reign {
+        if reign.is_some_and(|reign| session.paces.reign(named) != reign) {
             return None;
         }
         let now = cx.background_executor().now();
-        session.paces.send(slot, now);
+        session.paces.send(named, now);
         Some(Io::global(cx))
     });
     let work = work(reader);
@@ -289,19 +327,20 @@ where
     let answer = match future::select(request, limit).await {
         Either::Left((Ok((Ok(answer), _)), _)) => Ok(answer),
         Either::Left((Ok((Err(error), met)), _)) => {
-            log::warn!("side songs: {slot} did not take a like or tell of one: {error:#}");
-            Err(match met {
+            let trouble = match met {
                 true => SideTrouble::Checked,
                 false => SideTrouble::of(&error),
-            })
+            };
+            log::warn!("side songs: {named} did not answer, {trouble:?}: {error:#}");
+            Err(trouble)
         }
         Either::Left((Err(_), _)) | Either::Right(_) => Err(SideTrouble::Unreachable),
     };
     session.update(cx, |session, cx| {
         let now = cx.background_executor().now();
         match &answer {
-            Ok(_) => session.paces.recovered(slot),
-            Err(trouble) => session.paces.refused(slot, *trouble, now),
+            Ok(_) => session.paces.recovered(named),
+            Err(trouble) => session.paces.refused(named, *trouble, now),
         }
     });
     answer
@@ -315,85 +354,38 @@ pub(crate) async fn search(
     asking: impl FnOnce(&mut AsyncApp),
     cx: &mut AsyncApp,
 ) -> Result<Arc<[Track]>, SideTrouble> {
-    let (known, resting) = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        let paces = &session.paces;
-        (paces.known(slot, query), paces.resting(slot, now))
-    });
+    let known = session.read_with(cx, |session, _| session.paces.known(slot, query));
     if let Some(known) = known {
         return Ok(known);
     }
-    if let Some(trouble) = resting.filter(|_| !loud) {
-        return Err(trouble);
-    }
-    let patience = match loud {
-        true => CHECK_PATIENCE,
-        false => SEARCHING,
+    let (manner, patience) = match loud {
+        true => (Manner::Checked, CHECK_PATIENCE),
+        false => (Manner::Quiet, SEARCHING),
     };
-    let reader = reach(session, slot, !loud, patience, cx).await?;
-    asking(cx);
-
-    let turn = session.update(cx, |session, _| session.paces.turn(slot));
-    let _turn = turn.lock_owned().await;
-    let wait = session.read_with(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.wait(slot, now)
-    });
-    if !wait.is_zero() {
-        cx.background_executor().timer(wait).await;
-    }
-    let io = session.update(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        session.paces.send(slot, now);
-        Io::global(cx)
-    });
+    let terms = Terms {
+        manner,
+        reign: None,
+        patience,
+    };
     let asked = query.to_owned();
-    let work = async move { reader.search(&asked).await };
-    let request = io.spawn(async move {
-        match loud {
-            true => (work.await, false),
-            false => challenge::quietly(work).await,
-        }
+    let work = |reader: Reader| async move { reader.search(&asked).await };
+    let answer = paced(session, slot, terms, asking, work, cx).await;
+    let tracks = answer.map_err(|trouble| match trouble {
+        SideTrouble::Unplayable => SideTrouble::Unreachable,
+        trouble => trouble,
+    })?;
+    let tracks: Arc<[Track]> = placed(tracks, slot, SEARCHED).into();
+    let kept = tracks.clone();
+    session.update(cx, |session, _| {
+        session.paces.answered(slot, query.to_owned(), kept);
     });
-    let _abort = DropGuard::new(request.abort_handle(), |handle: AbortHandle| handle.abort());
-    let limit = cx.background_executor().timer(patience);
-    let answer = match future::select(request, limit).await {
-        Either::Left((Ok(answer), _)) => answer,
-        Either::Left((Err(_), _)) | Either::Right(_) => return Err(SideTrouble::Unreachable),
-    };
-    let found = match answer {
-        (Ok(tracks), _) => Ok(placed(tracks, slot, SEARCHED)),
-        (Err(error), checked) => {
-            let trouble = match (checked, SideTrouble::of(&error)) {
-                (true, _) => SideTrouble::Checked,
-                (false, SideTrouble::Unplayable) => SideTrouble::Unreachable,
-                (false, trouble) => trouble,
-            };
-            log::warn!("search: {slot} did not answer, {trouble:?}: {error}");
-            Err(trouble)
-        }
-    };
-    session.update(cx, |session, cx| {
-        let now = cx.background_executor().now();
-        match found {
-            Ok(tracks) => {
-                let tracks: Arc<[Track]> = tracks.into();
-                let kept = tracks.clone();
-                session.paces.answered(slot, query.to_owned(), kept);
-                Ok(tracks)
-            }
-            Err(trouble) => {
-                session.paces.refused(slot, trouble, now);
-                Err(trouble)
-            }
-        }
-    })
+    Ok(tracks)
 }
 
 pub(crate) struct Reader {
     slot: &'static str,
-    api: Arc<dyn MusicApi>,
-    features: Features,
+    pub(crate) api: Arc<dyn MusicApi>,
+    pub(crate) features: Features,
 }
 
 async fn reader(

@@ -164,7 +164,7 @@ impl EqualizerView {
 }
 
 fn past(reach: Option<Reach>, song: Option<&TrackId>, elsewhere: bool) -> bool {
-    reach == Some(Reach::Off) && !elsewhere && song.is_some_and(|song| !song.plays_locally())
+    reach == Some(Reach::Off) && !elsewhere && song.is_some_and(TrackId::of_main)
 }
 
 #[cfg(test)]

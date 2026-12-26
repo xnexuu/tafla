@@ -8,8 +8,8 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, LikesRead, NewReleases, PlainLikes, PlainLists, PlainSearch,
-    PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SkipSegments, SongPages,
+    CollectionRadio, Comments, LikesRead, NewReleases, PlainLikes, PlainLists, PlainPages,
+    PlainSearch, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SkipSegments, SongPages,
 };
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Feed,
@@ -716,6 +716,49 @@ impl PlainSearch for YouTubeClient {
     async fn plain_search(&self, query: &str) -> Result<Vec<Track>> {
         let songs = search::songs(&self.api, query).await?;
         Ok(songs.into_iter().map(wire::track).collect())
+    }
+}
+
+#[async_trait]
+impl PlainPages for YouTubeClient {
+    async fn plain_artist(&self, artist_id: &str) -> Result<Artist> {
+        let read = self.api.artist(artist_id).await;
+        let mut artist = read.map_err(search::turned_away)?;
+        if let Some(songs) = artist.songs.take() {
+            match self.api.playlist_page(&songs).await {
+                Ok(ranked) if !ranked.tracks.is_empty() => artist.top_tracks = ranked.tracks,
+                Ok(_) => {}
+                Err(error) => {
+                    log::warn!("youtube: cannot read the songs of an artist: {error:#}");
+                }
+            }
+        }
+        Ok(wire::artist(artist))
+    }
+
+    async fn plain_releases(&self, _: &str) -> Result<ArtistCatalogue> {
+        Ok(ArtistCatalogue::default())
+    }
+
+    async fn plain_album(&self, album_id: &str) -> Result<AlbumDetail> {
+        let read = self.api.album(album_id).await;
+        Ok(wire::album_detail(read.map_err(search::turned_away)?))
+    }
+
+    async fn plain_songs(&self, playlist_id: &str) -> Result<PlaylistDetail> {
+        let read = self.plain_playlist(playlist_id).await;
+        read.map_err(search::turned_away)
+    }
+
+    async fn more_songs(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)> {
+        let read = self.plain_continuation(continuation).await;
+        read.map_err(search::turned_away)
+    }
+
+    async fn plain_song(&self, track_id: &str) -> Result<Track> {
+        let read = radio::listed(&self.api, track_id).await;
+        read.map_err(search::turned_away)?
+            .context("youtube answered without the song")
     }
 }
 

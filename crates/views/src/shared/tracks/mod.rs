@@ -38,6 +38,7 @@ use ui::{
     ROW_GROUP, RowMoves, Scrollbar, Sort, TableSource, TableState, Text,
 };
 
+use crate::shared::beside::album_page;
 use crate::shared::blend::{Joined, Reach};
 use crate::shared::pins::{carried, hauled, origin_tag};
 
@@ -335,6 +336,7 @@ fn forget(
     });
 }
 
+type Credited = Rc<dyn Fn(&App) -> Option<(BTreeSet<String>, bool)>>;
 type Whence = Rc<dyn Fn(&App) -> Option<Origin>>;
 pub(crate) type PickPerson = Rc<dyn Fn(Arc<Contributor>, &mut App)>;
 
@@ -353,6 +355,7 @@ pub(crate) struct TrackSource {
     playlist: Option<Entity<Detail>>,
     /// The artist whose page lists the tracks, whose name the rows leave out.
     artist: Option<Entity<ArtistDetail>>,
+    credited: Option<Credited>,
     history: Option<Entity<History>>,
     /// Whether the rows are the listener's radio stations, which they put in order by dragging.
     stations: bool,
@@ -450,6 +453,7 @@ impl TrackSource {
             album: None,
             playlist: None,
             artist: None,
+            credited: None,
             history: None,
             stations: false,
             menu: ItemMenu::new(playlist_scrollbar, cx),
@@ -697,13 +701,25 @@ impl TrackSource {
         self
     }
 
+    pub(crate) fn crediting(
+        mut self,
+        credited: impl Fn(&App) -> Option<(BTreeSet<String>, bool)> + 'static,
+    ) -> Self {
+        self.credited = Some(Rc::new(credited));
+        self
+    }
+
+    fn credited(&self, cx: &App) -> Option<(BTreeSet<String>, bool)> {
+        self.credited.as_ref()?(cx)
+    }
+
     pub(crate) fn with_history(mut self, history: Entity<History>) -> Self {
         self.history = Some(history);
         self
     }
 
     fn artist_cell(&self, cell: &Cell<TrackField>, track: &Track, color: Hsla) -> AnyElement {
-        ArtistsCell::new(cell, &track.artist_refs, track.artists.clone(), color).into_any_element()
+        ArtistsCell::new(cell, track, track.artists.clone(), color).into_any_element()
     }
 
     /// The album's name, which opens the album and, right-clicked, the album's own menu. In a row
@@ -734,6 +750,11 @@ impl TrackSource {
         color: Hsla,
         cx: &App,
     ) -> AnyElement {
+        if let Some(page) = album_page(track).filter(|_| track.is_side()) {
+            return LinkCell::new(cell, "album", track.album.clone(), page)
+                .text_color(color)
+                .into_any_element();
+        }
         let Some(id) = track.album_id.clone() else {
             return TextCell::new(cell, track.album.clone())
                 .text_color(color)
@@ -852,7 +873,7 @@ impl TrackSource {
             .when(track.explicit, |this| this.explicit(t!("song-explicit")))
             .when(self.names_artists(cell, track, cx), |this| {
                 this.under(ArtistsUnder::new(
-                    &track.artist_refs,
+                    track,
                     track.artists.clone(),
                     detail,
                     cell.tipped,
@@ -883,7 +904,8 @@ impl TrackSource {
     /// and names them only on a track whose artists differ from the album's. Any other table names
     /// them once it folded its artist column, unless they are the artist whose page it is.
     fn names_artists(&self, cell: &Cell<TrackField>, track: &Track, cx: &App) -> bool {
-        let shown = match self.album.is_some() {
+        let guests = self.credited(cx).is_some_and(|(_, guests)| guests);
+        let shown = match self.album.is_some() || guests {
             true => true,
             false => cell.carries == Some(TrackField::Artists),
         };
@@ -904,7 +926,7 @@ impl TrackSource {
                     Some(artist.name.clone()),
                 )
             }),
-            (None, None) => None,
+            (None, None) => self.credited(cx).map(|(names, _)| (names, None)),
         };
         let Some((names, joined)) = page else {
             return false;

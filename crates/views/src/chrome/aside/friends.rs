@@ -201,7 +201,7 @@ impl FriendsPanel {
                 this.child(div().flex_none().child("·")).child(
                     InlineLinks::artists(
                         id("artists"),
-                        &track.artist_refs,
+                        &*track.artist_refs,
                         track.artists.clone(),
                         theme.muted_foreground,
                     )
