@@ -13,7 +13,7 @@ use std::time::Duration;
 use anyhow::Result;
 use music::features::IsrcLookup;
 use music::{MusicApi, SongRef, Track, bare_title};
-pub use review::{Candidate, Doubt, Marks, Verdict, merge, queries, weigh};
+pub use review::{Candidate, Doubt, Marks, Verdict, merge, queries, same, weigh};
 
 /// How far a found song's length may stray from the shared one before it is taken for another
 /// recording, such as a radio edit or an extended mix.
