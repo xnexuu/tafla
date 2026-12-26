@@ -35,6 +35,9 @@ struct Now {
     broken: bool,
     refusing: bool,
     wall: Option<&'static str>,
+    pages: Vec<String>,
+    busy: usize,
+    busiest: usize,
 }
 
 struct Bench {
@@ -76,10 +79,18 @@ impl Cloud {
                 answer
             }
             _ => {
-                self.now.lock().unwrap().asked += 1;
+                {
+                    let mut now = self.now.lock().unwrap();
+                    now.asked += 1;
+                    now.busy += 1;
+                    now.busiest = now.busiest.max(now.busy);
+                    now.pages.push(path.to_owned());
+                }
                 self.answering.acquire().await.unwrap().forget();
                 self.answering.add_permits(1);
-                self.account(request)
+                let answer = self.account(request);
+                self.now.lock().unwrap().busy -= 1;
+                answer
             }
         }
     }
@@ -117,8 +128,51 @@ impl Cloud {
         }
         now.answers += 1;
         let set = vec![format!("datadome=dome-{}; Path=/", now.answers)];
-        (200, set, json!({ "id": 7, "username": "ada" }).to_string())
+        let me = || json!({ "id": 7, "username": "ada" });
+        (200, set, listed(request).unwrap_or_else(me).to_string())
     }
+}
+
+fn song(id: u64) -> Value {
+    json!({
+        "id": id,
+        "title": format!("Song {id}"),
+        "user": { "id": 5, "username": "grace" },
+    })
+}
+
+fn listed(request: &str) -> Option<Value> {
+    let (path, query) = request.split(' ').nth(1)?.split_once('?')?;
+    let set = |tracks: Vec<Value>| {
+        json!({
+            "id": 9,
+            "title": "Set",
+            "is_album": path.ends_with("playlists/8"),
+            "user": { "id": 5, "username": "grace" },
+            "tracks": tracks,
+        })
+    };
+    let stubs = |from: u64, to: u64| (from..to).map(|id| json!({ "id": id }));
+    let page = path.rsplit("/users/5/").next()?;
+    Some(match page {
+        "toptracks" => json!({ "collection": [song(1), song(2)] }),
+        "albums" => json!({ "collection": [set(Vec::new())] }),
+        "playlists_without_albums" => json!({ "collection": [set(vec![song(1)])] }),
+        _ if path.ends_with("playlists/9") => set([song(1), song(2)]
+            .into_iter()
+            .chain(stubs(3, 121))
+            .collect()),
+        _ if path.ends_with("playlists/8") => set(stubs(1, 121).collect()),
+        _ if path.ends_with("tracks") => {
+            let ids = query
+                .split('&')
+                .find_map(|part| part.strip_prefix("ids="))?;
+            let ids = ids.replace("%2C", ",");
+            let ids = ids.split(',').filter_map(|id| id.parse().ok());
+            json!(ids.map(song).collect::<Vec<_>>())
+        }
+        _ => return None,
+    })
 }
 
 async fn serve(cloud: Arc<Cloud>, mut socket: TcpStream) {
@@ -159,6 +213,9 @@ impl Bench {
                 broken: false,
                 refusing: false,
                 wall: None,
+                pages: Vec::new(),
+                busy: 0,
+                busiest: 0,
             }),
             renewing: Semaphore::new(OPEN),
             answering: Semaphore::new(OPEN),
@@ -553,4 +610,47 @@ async fn a_quiet_call_meets_a_check_and_opens_no_window() {
     assert!(!met && trouble::turned_away(&reason), "{reason}");
     assert!(!trouble::challenged(&reason));
     assert!(challenge::wanted().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_beside_another_service_asks_one_thing_at_a_time() {
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    let plain = session.features.get::<dyn PlainPages>().unwrap();
+    let asked = || {
+        bench.now(|now| {
+            let busiest = std::mem::take(&mut now.busiest);
+            let pages = std::mem::take(&mut now.pages);
+            let last = |page: String| page.rsplit('/').next().unwrap().to_owned();
+            (busiest, pages.into_iter().map(last).collect::<Vec<_>>())
+        })
+    };
+    asked();
+
+    let artist = plain.plain_artist("5").await.unwrap();
+    assert_eq!(artist.top_tracks.len(), 2);
+    assert_eq!(asked(), (1, vec!["5".into(), "toptracks".into()]));
+
+    let releases = plain.plain_releases("5").await.unwrap();
+    assert_eq!((releases.albums.len(), releases.playlists.len()), (1, 1));
+    let lists = ["albums", "playlists_without_albums"].map(str::to_owned);
+    assert_eq!(asked(), (1, lists.to_vec()));
+
+    let album = plain.plain_album("8").await.unwrap();
+    let numbers = |tracks: &[music::Track]| -> Vec<String> {
+        let ids = tracks.iter().filter_map(|track| track.provider_id());
+        ids.map(str::to_owned).collect()
+    };
+    let whole: Vec<String> = (1..121).map(|id| id.to_string()).collect();
+    assert_eq!(numbers(&album.tracks), whole);
+    let read = ["8", "tracks", "tracks", "tracks"].map(str::to_owned);
+    assert_eq!(asked(), (1, read.to_vec()));
+
+    let list = plain.plain_songs("9").await.unwrap();
+    assert_eq!(numbers(&list.tracks), whole[..50]);
+    let (more, next) = plain.more_songs(&list.continuation.unwrap()).await.unwrap();
+    assert_eq!(numbers(&more), whole[50..100]);
+    let (rest, end) = plain.more_songs(&next.unwrap()).await.unwrap();
+    assert_eq!((numbers(&rest), end), (whole[100..].to_vec(), None));
+    assert_eq!(asked().0, 1);
 }

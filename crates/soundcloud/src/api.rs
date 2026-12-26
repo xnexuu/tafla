@@ -16,8 +16,8 @@ use base64::engine::general_purpose::STANDARD;
 use futures::{StreamExt as _, TryStreamExt as _};
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, CommentLikes, CommentWriting, Comments, PlaylistCovers, PlaylistOrder,
-    PlaylistVisibility, Radio, Reposts, ServerShares, Waveforms,
+    CollectionRadio, CommentLikes, CommentWriting, Comments, PlainPages, PlaylistCovers,
+    PlaylistOrder, PlaylistVisibility, Radio, Reposts, ServerShares, Waveforms,
 };
 use music::{
     Album, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Contributor, CoverSize,
@@ -37,6 +37,8 @@ const BATCH: usize = 50;
 
 /// How many requests a fan-out keeps in flight at once.
 const FAN: usize = 4;
+
+const ALONE: usize = 1;
 
 /// How many rows a search asks for of each kind.
 const SEARCH: &str = "50";
@@ -275,29 +277,8 @@ impl MusicApi for SoundCloudClient {
             self.get(&released, &[("limit", RELEASES)]),
         )
         .context("cannot load the artist")?;
-        let mut top_tracks: Vec<Track> = tracks(&top);
-        if top_tracks.is_empty() {
-            // a user nobody has played yet has no top tracks, so their latest stand in
-            let limit = TOP.to_string();
-            let latest = self
-                .get(&format!("users/{id}/tracks"), &[("limit", limit.as_str())])
-                .await
-                .context("cannot load the artist's tracks")?;
-            top_tracks = tracks(&latest);
-        }
-        top_tracks.truncate(TOP);
-        let profile = wire::artist_profile(&user);
-        Ok(Artist {
-            name: profile.name,
-            cover_large: profile.cover_large,
-            banner: wire::banner(&user),
-            biography: profile.biography,
-            monthly_listeners: None,
-            followers: user["followers_count"].as_u64(),
-            top_tracks,
-            albums: music::newest_first(releases(wire::rows(&sets))),
-            upcoming_release: None,
-        })
+        let songs = self.popular(id, &top).await?;
+        Ok(overview(&user, songs, wire::rows(&sets)))
     }
 
     async fn artist_catalogue(&self, artist_id: &str, _known: &[Track]) -> Result<ArtistCatalogue> {
@@ -406,7 +387,7 @@ impl MusicApi for SoundCloudClient {
             .filter_map(|id| numeric(id).ok())
             .map(str::to_owned)
             .collect();
-        self.batch(&wanted).await
+        self.batch(&wanted, FAN).await
     }
 
     async fn report_play(&self, track_id: &str, from: Option<PlayedFrom<'_>>) -> Result<()> {
@@ -562,7 +543,7 @@ impl MusicApi for SoundCloudClient {
     }
 
     async fn set_album_saved(&self, album_id: &str, saved: bool) -> Result<()> {
-        let album_id = self.release(album_id).await?;
+        let album_id = self.release(album_id, FAN).await?;
         // a single uploaded outside any set is the track itself
         if let Some(track) = album_id.strip_prefix(wire::TRACK_RELEASE) {
             return self.set_track_saved(track, saved).await;
@@ -605,45 +586,7 @@ impl MusicApi for SoundCloudClient {
     }
 
     async fn album(&self, album_id: &str) -> Result<AlbumDetail> {
-        let album_id = self.release(album_id).await?;
-        if let Some(track) = album_id.strip_prefix(wire::TRACK_RELEASE) {
-            return self.single(track).await;
-        }
-        let id = numeric(&album_id)?;
-        let release = self.raw_playlist(id).await?;
-        let mut album = wire::album(&release).context("soundcloud answered without the album")?;
-        let mut tracks: Vec<Track> = self
-            .listed(wire::rows(&release["tracks"]))
-            .await?
-            .into_iter()
-            .map(|(_, track)| track)
-            .collect();
-        let first = tracks.iter().find_map(|track| track.cover.as_deref());
-        if wire::artwork(&release, wire::LISTED).is_none()
-            && let Some(cover) = first
-        {
-            // a release without artwork of its own shows its first track's, as the web player does
-            album.cover_large = wire::sized(cover, wire::LARGE).or_else(|| Some(cover.to_owned()));
-            album.cover = Some(cover.to_owned());
-        }
-        let name: Arc<str> = album.name.as_str().into();
-        let artists: Arc<str> = album.artists.as_str().into();
-        let cover = album.cover.as_deref().map(Arc::<str>::from);
-        for (number, track) in (1..).zip(&mut tracks) {
-            track.album = name.clone();
-            track.album_id = Some(album.id.clone());
-            track.album_artist = artists.clone();
-            track.track_number = number;
-            if track.cover.is_none() {
-                track.cover = cover.clone();
-            }
-        }
-        album.date_tracks(&mut tracks);
-        Ok(AlbumDetail {
-            album,
-            tracks,
-            release_at: None,
-        })
+        self.album_by(album_id, FAN).await
     }
 
     async fn album_tracks(&self, album_id: &str) -> Result<Vec<Track>> {
@@ -655,7 +598,7 @@ impl MusicApi for SoundCloudClient {
         let mut playlist = wire::playlist(&set, self.user())
             .context("soundcloud answered without the playlist")?;
         let tracks: Vec<Track> = self
-            .listed(wire::rows(&set["tracks"]))
+            .listed(wire::rows(&set["tracks"]), FAN)
             .await?
             .into_iter()
             .map(|(_, track)| track)
@@ -690,7 +633,7 @@ impl MusicApi for SoundCloudClient {
                 .filter_map(|row| wire::id(&row["id"]))
                 .take(BATCH)
                 .collect();
-            let filled = self.batch(&stubs).await?;
+            let filled = self.batch(&stubs, FAN).await?;
             let more: Vec<Track> = stubs
                 .iter()
                 .filter_map(|id| filled.get(id).cloned())
@@ -834,8 +777,10 @@ impl MusicApi for SoundCloudClient {
         let card =
             wire::system_playlist(&chart).context("soundcloud answered without the chart")?;
         let tag = (!genre_id.ends_with(ALL_GENRES)).then_some(card.name.as_str());
-        let (listed, tagged) =
-            futures::join!(self.listed(wire::rows(&chart["tracks"])), self.tagged(tag));
+        let (listed, tagged) = futures::join!(
+            self.listed(wire::rows(&chart["tracks"]), FAN),
+            self.tagged(tag)
+        );
         let songs: Vec<GenreItem> = listed?
             .into_iter()
             .map(|(_, track)| GenreItem::Track(track))
@@ -881,7 +826,7 @@ impl ServerShares for SoundCloudClient {
             MediaKind::Track => self.get(&format!("tracks/{}", numeric(id)?), &[]).await,
             MediaKind::Artist => self.get(&format!("users/{}", numeric(id)?), &[]).await,
             MediaKind::Album => {
-                let id = self.release(id).await?;
+                let id = self.release(id, FAN).await?;
                 match id.strip_prefix(wire::TRACK_RELEASE) {
                     Some(track) => self.get(&format!("tracks/{}", numeric(track)?), &[]).await,
                     None => self.raw_playlist(&id).await,
@@ -983,6 +928,75 @@ impl Reposts for SoundCloudClient {
             .await
             .context("cannot change the track's repost")?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl PlainPages for SoundCloudClient {
+    async fn plain_artist(&self, artist_id: &str) -> Result<Artist> {
+        let id = numeric(artist_id)?;
+        let read = async {
+            let user = self.get(&format!("users/{id}"), &[]).await?;
+            let top = self.get(&format!("users/{id}/toptracks"), &[]).await?;
+            anyhow::Ok((user, top))
+        };
+        let (user, top) = read.await.context("cannot load the artist")?;
+        let songs = self.popular(id, &top).await?;
+        Ok(overview(&user, songs, &[]))
+    }
+
+    async fn plain_releases(&self, artist_id: &str) -> Result<ArtistCatalogue> {
+        let id = numeric(artist_id)?;
+        let limit = [("limit", RELEASES)];
+        let (sets, lists) = (
+            format!("users/{id}/albums"),
+            format!("users/{id}/playlists_without_albums"),
+        );
+        let read = async {
+            let sets = self.get(&sets, &limit).await?;
+            let lists = self.get(&lists, &limit).await?;
+            anyhow::Ok((sets, lists))
+        };
+        let (sets, lists) = read.await.context("cannot load the artist's releases")?;
+        let playlists = wire::rows(&lists).iter();
+        Ok(ArtistCatalogue {
+            albums: music::newest_first(releases(wire::rows(&sets))),
+            playlists: playlists
+                .filter_map(|set| wire::playlist(set, self.user()))
+                .collect(),
+            ..ArtistCatalogue::default()
+        })
+    }
+
+    async fn plain_album(&self, album_id: &str) -> Result<AlbumDetail> {
+        self.album_by(album_id, ALONE).await
+    }
+
+    async fn plain_songs(&self, playlist_id: &str) -> Result<PlaylistDetail> {
+        let set = self.raw_playlist(playlist_id).await?;
+        let playlist = wire::playlist(&set, self.user())
+            .context("soundcloud answered without the playlist")?;
+        let rows = wire::rows(&set["tracks"]);
+        let (first, rest) = rows.split_at(rows.len().min(BATCH));
+        let listed = self.listed(first, ALONE).await?;
+        let rest: Vec<String> = rest.iter().filter_map(|row| wire::id(&row["id"])).collect();
+        Ok(PlaylistDetail {
+            playlist,
+            tracks: listed.into_iter().map(|(_, track)| track).collect(),
+            continuation: (!rest.is_empty()).then(|| rest.join(",")),
+        })
+    }
+
+    async fn more_songs(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)> {
+        let ids: Vec<String> = continuation.split(',').map(str::to_owned).collect();
+        let (next, rest) = ids.split_at(ids.len().min(BATCH));
+        let mut read = self.batch(next, ALONE).await?;
+        let tracks = next.iter().filter_map(|id| read.remove(id)).collect();
+        Ok((tracks, (!rest.is_empty()).then(|| rest.join(","))))
+    }
+
+    async fn plain_song(&self, track_id: &str) -> Result<Track> {
+        self.track(track_id).await
     }
 }
 
@@ -1107,7 +1121,7 @@ impl PlaylistOrder for SoundCloudClient {
         if held.len() != rows.len() {
             bail!("soundcloud listed a track without an id");
         }
-        let listed = self.listed(rows).await?;
+        let listed = self.listed(rows, FAN).await?;
         let shown: Vec<Option<&str>> = listed
             .iter()
             .map(|(_, track)| track.provider_id())
@@ -1171,7 +1185,7 @@ impl SoundCloudClient {
                 let next = next_href(&page);
                 let rows = wire::rows(&page);
                 if shelf.songs.is_none() && rows.iter().any(|row| shelf.unnamed(row)) {
-                    match client.batch(&shelf.stubs).await {
+                    match client.batch(&shelf.stubs, FAN).await {
                         Ok(read) => shelf.fill(read.values()),
                         Err(error) => {
                             sink.send(Err(error)).await.ok();
@@ -1197,18 +1211,83 @@ impl SoundCloudClient {
         pages
     }
 
+    async fn popular(&self, id: &str, top: &Value) -> Result<Vec<Track>> {
+        let mut songs = tracks(top);
+        if songs.is_empty() {
+            // a user nobody has played yet has no top tracks, so their latest stand in
+            let limit = TOP.to_string();
+            let latest = self
+                .get(&format!("users/{id}/tracks"), &[("limit", limit.as_str())])
+                .await
+                .context("cannot load the artist's tracks")?;
+            songs = tracks(&latest);
+        }
+        songs.truncate(TOP);
+        Ok(songs)
+    }
+
+    async fn album_by(&self, album_id: &str, fan: usize) -> Result<AlbumDetail> {
+        let album_id = self.release(album_id, fan).await?;
+        if let Some(track) = album_id.strip_prefix(wire::TRACK_RELEASE) {
+            return self.single(track).await;
+        }
+        let id = numeric(&album_id)?;
+        let release = self.raw_playlist(id).await?;
+        let mut album = wire::album(&release).context("soundcloud answered without the album")?;
+        let mut tracks: Vec<Track> = self
+            .listed(wire::rows(&release["tracks"]), fan)
+            .await?
+            .into_iter()
+            .map(|(_, track)| track)
+            .collect();
+        let first = tracks.iter().find_map(|track| track.cover.as_deref());
+        if wire::artwork(&release, wire::LISTED).is_none()
+            && let Some(cover) = first
+        {
+            // a release without artwork of its own shows its first track's, as the web player does
+            album.cover_large = wire::sized(cover, wire::LARGE).or_else(|| Some(cover.to_owned()));
+            album.cover = Some(cover.to_owned());
+        }
+        let name: Arc<str> = album.name.as_str().into();
+        let artists: Arc<str> = album.artists.as_str().into();
+        let cover = album.cover.as_deref().map(Arc::<str>::from);
+        for (number, track) in (1..).zip(&mut tracks) {
+            track.album = name.clone();
+            track.album_id = Some(album.id.clone());
+            track.album_artist = artists.clone();
+            track.track_number = number;
+            if track.cover.is_none() {
+                track.cover = cover.clone();
+            }
+        }
+        album.date_tracks(&mut tracks);
+        Ok(AlbumDetail {
+            album,
+            tracks,
+            release_at: None,
+        })
+    }
+
     /// The id of the release `album_id` names. A track's pointer at the release it came out on
     /// becomes the set whose title the track names, else a set of its uploader holding it, else
     /// the track as a single of its own. Any other id is the release's own already.
-    async fn release(&self, album_id: &str) -> Result<String> {
+    async fn release(&self, album_id: &str, fan: usize) -> Result<String> {
         let Some(track) = album_id.strip_prefix(wire::TRACK_ALBUM) else {
             return Ok(album_id.to_owned());
         };
         let track = numeric(track)?;
         let query = [("representation", "mini"), ("limit", TRACK_SETS)];
         let (read, holders) = (format!("tracks/{track}"), format!("tracks/{track}/albums"));
-        let (value, sets) = futures::try_join!(self.get(&read, &[]), self.get(&holders, &query))
-            .context("cannot find the track's release")?;
+        let holding = async {
+            if fan == ALONE {
+                return Ok((
+                    self.get(&read, &[]).await?,
+                    self.get(&holders, &query).await?,
+                ));
+            }
+            futures::try_join!(self.get(&read, &[]), self.get(&holders, &query))
+        };
+        let (value, sets) = holding.await.context("cannot find the track's release")?;
         let named = wire::album_title(&value).map(wire::plain);
         let uploader = wire::id(&value["user"]["id"]);
         let titled =
@@ -1263,7 +1342,7 @@ impl SoundCloudClient {
 
     /// Tracks by id, the ones this session already read from memory and the rest `BATCH` to a
     /// request and `FAN` requests at once. An id SoundCloud no longer serves is left out.
-    async fn batch(&self, ids: &[String]) -> Result<HashMap<String, Track>> {
+    async fn batch(&self, ids: &[String], fan: usize) -> Result<HashMap<String, Track>> {
         let mut seen = HashSet::new();
         let unique: Vec<&String> = ids.iter().filter(|id| seen.insert(*id)).collect();
         let mut found = self.known(&unique);
@@ -1286,7 +1365,7 @@ impl SoundCloudClient {
             .collect();
         let answers: Vec<Value> = futures::stream::iter(joined)
             .map(|ids| async move { self.get("tracks", &[("ids", ids.as_str())]).await })
-            .buffer_unordered(FAN)
+            .buffer_unordered(fan)
             .try_collect()
             .await
             .context("cannot load the tracks")?;
@@ -1304,7 +1383,7 @@ impl SoundCloudClient {
     /// A set's tracks in its order, the stubs past its first few rows filled in from a batch.
     /// Each comes with its row's place in `rows`, so a write can keep the rows left out where
     /// they are. A track SoundCloud no longer serves is left out.
-    async fn listed(&self, rows: &[Value]) -> Result<Vec<(usize, Track)>> {
+    async fn listed(&self, rows: &[Value], fan: usize) -> Result<Vec<(usize, Track)>> {
         let stubs: Vec<String> = rows
             .iter()
             .filter(|row| wire::stub(row))
@@ -1312,7 +1391,7 @@ impl SoundCloudClient {
             .collect();
         let filled = match stubs.is_empty() {
             true => HashMap::new(),
-            false => self.batch(&stubs).await?,
+            false => self.batch(&stubs, fan).await?,
         };
         Ok(rows
             .iter()
@@ -1504,6 +1583,21 @@ impl SoundCloudClient {
 /// Every track of a listing.
 fn tracks(page: &Value) -> Vec<Track> {
     wire::rows(page).iter().filter_map(wire::track).collect()
+}
+
+fn overview(user: &Value, top_tracks: Vec<Track>, sets: &[Value]) -> Artist {
+    let profile = wire::artist_profile(user);
+    Artist {
+        name: profile.name,
+        cover_large: profile.cover_large,
+        banner: wire::banner(user),
+        biography: profile.biography,
+        monthly_listeners: None,
+        followers: user["followers_count"].as_u64(),
+        top_tracks,
+        albums: music::newest_first(releases(sets)),
+        upcoming_release: None,
+    }
 }
 
 /// Keeps a row of a mixed search that read, with the place `at` it held.

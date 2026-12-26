@@ -23,8 +23,9 @@ use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
     AccountPages, ArtistBios, CollectionRadio, CommentLikes, CommentWriting, Comments, FixedCovers,
-    Playcounts, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistLimit, PlaylistOrder,
-    PlaylistVisibility, Qualities, Radio, Reposts, ServerShares, TrackOpensDetails, Waveforms,
+    PlainPages, Playcounts, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistLimit,
+    PlaylistOrder, PlaylistVisibility, Qualities, Radio, Reposts, ServerShares, TrackOpensDetails,
+    Waveforms,
 };
 use music::{
     Arrival, Features, InputSource, MusicProvider, PromptSink, ProviderSession, Shape, SignIn,
@@ -123,6 +124,7 @@ fn session(client: SoundCloudClient, profile: music::UserProfile) -> ProviderSes
             .with::<dyn CommentWriting>(api.clone())
             .with::<dyn Reposts>(api.clone())
             .with::<dyn Waveforms>(api.clone())
+            .with::<dyn PlainPages>(api.clone())
             .fact(Playcounts)
             // a playlist's rows carry no date, and new tracks go to the end
             .fact(PlaylistArrival(Arrival::OldestFirst))
