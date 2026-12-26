@@ -20,8 +20,8 @@ use crate::kept::{Away, Entry, KeptSong, Seats};
 use crate::{
     AlbumDetail, Arrival, Artist, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow,
     FriendActivity, GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer,
-    OutlineEntry, Pages, Participants, PinOutcome, PinTarget, PinTargetKind, PlaylistDetail,
-    RadioSeed, RadioStation, RuleVocabulary, SideId, SkipSegment, SmartPlaylist,
+    OutlineEntry, Pages, Participants, PinOutcome, PinTarget, PinTargetKind, Playlist,
+    PlaylistDetail, RadioSeed, RadioStation, RuleVocabulary, SideId, SkipSegment, SmartPlaylist,
     SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
 };
 
@@ -507,6 +507,10 @@ pub trait PlainPages: Send + Sync {
     async fn more_songs(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)>;
 
     async fn plain_song(&self, track_id: &str) -> Result<Track>;
+
+    async fn plain_lists(&self) -> Result<Vec<Playlist>>;
+
+    async fn plain_likes(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)>;
 }
 
 #[async_trait]

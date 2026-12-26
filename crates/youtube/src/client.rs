@@ -728,6 +728,18 @@ impl PlainPages for YouTubeClient {
         read.map_err(search::turned_away)?
             .context("youtube answered without the song")
     }
+
+    async fn plain_lists(&self) -> Result<Vec<Playlist>> {
+        self.playlists().await.map_err(search::turned_away)
+    }
+
+    async fn plain_likes(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
+        if let Some(from) = from {
+            return self.more_songs(from).await;
+        }
+        let liked = self.plain_songs(LIKED_SONGS).await?;
+        Ok((liked.tracks, liked.continuation))
+    }
 }
 
 #[async_trait]

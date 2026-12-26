@@ -20,6 +20,7 @@ pub struct SideListing {
     pub count: u32,
     pub year: i32,
     pub release: Option<ReleaseType>,
+    pub owned: bool,
 }
 
 impl SideListing {
@@ -37,6 +38,7 @@ impl SideListing {
             count: 0,
             year: 0,
             release: None,
+            owned: false,
         })
     }
 
@@ -56,6 +58,7 @@ impl SideListing {
             owner: playlist.owner,
             cover: playlist.cover,
             count: playlist.track_count,
+            owned: playlist.owned,
             ..Self::new(slot, &playlist.id, MediaKind::Playlist, playlist.name)?
         })
     }

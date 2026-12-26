@@ -162,6 +162,20 @@ fn listed(request: &str) -> Option<Value> {
     let page = path.rsplit("/users/5/").next()?;
     Some(match page {
         "toptracks" => json!({ "collection": [song(1), song(2)] }),
+        _ if path.ends_with("users/7/playlists_without_albums") => {
+            json!({ "collection": [set(vec![song(1)])] })
+        }
+        _ if path.ends_with("me/library/all") => json!({ "collection": [
+            { "type": "playlist-like", "playlist": set(Vec::new()) },
+            { "type": "playlist-like", "playlist": {
+                "id": 11, "title": "Theirs", "user": { "id": 5, "username": "grace" },
+            } },
+        ] }),
+        _ if path.ends_with("users/7/track_likes") => json!({
+            "collection": [{ "track": song(1) }],
+            "next_href": "likes?offset=1",
+        }),
+        _ if path.ends_with("likes") => json!({ "collection": [{ "track": song(2) }] }),
         "albums" => json!({ "collection": [set(Vec::new())] }),
         "playlists_without_albums" => json!({ "collection": [set(vec![song(1)])] }),
         _ if path.ends_with("playlists/9") => set([song(1), song(2)]
@@ -660,6 +674,21 @@ async fn a_page_beside_another_service_asks_one_thing_at_a_time() {
     let (rest, end) = plain.more_songs(&next.unwrap()).await.unwrap();
     assert_eq!((numbers(&rest), end), (whole[100..].to_vec(), None));
     assert_eq!(asked().0, 1);
+
+    let lists = plain.plain_lists().await.unwrap();
+    let lists: Vec<_> = lists.iter().map(|list| list.id.as_str()).collect();
+    assert_eq!(lists, ["9", "11"]);
+    let read = ["playlists_without_albums", "all"].map(str::to_owned);
+    assert_eq!(asked(), (1, read.to_vec()));
+    let (first, next) = plain.plain_likes(None).await.unwrap();
+    let (second, end) = plain.plain_likes(next.as_deref()).await.unwrap();
+    assert_eq!(
+        (numbers(&first), numbers(&second)),
+        (vec!["1".into()], vec!["2".into()])
+    );
+    assert_eq!(end, None);
+    let read = ["track_likes", "likes"].map(str::to_owned);
+    assert_eq!(asked(), (1, read.to_vec()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
