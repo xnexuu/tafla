@@ -350,3 +350,89 @@ impl Drop for Ask {
         drop(left);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use logic::transfer::shop::Shop;
+    use music::{InputSource, PlaybackConfig, PlaybackEvents, Player, PromptSink, SignIn};
+
+    use super::*;
+    use crate::session::Failure;
+
+    struct Silent;
+
+    impl PlaybackFactory for Silent {
+        fn start(&self, _: PlaybackConfig) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+            panic!("nothing plays here")
+        }
+    }
+
+    struct Slow {
+        slug: &'static str,
+        restores: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Slow {
+        fn name(&self) -> &'static str {
+            self.slug
+        }
+
+        fn slug(&self) -> &'static str {
+            self.slug
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            Vec::new()
+        }
+
+        fn stored(&self) -> bool {
+            true
+        }
+
+        async fn restore(&self) -> Result<Option<ProviderSession>> {
+            if self.restores.fetch_add(1, Ordering::SeqCst) == 0 {
+                return std::future::pending().await;
+            }
+            Ok(Some(ProviderSession {
+                profile: UserProfile::default(),
+                api: Shop::new(Vec::new()),
+                playback: Arc::new(Silent),
+                shape: Shape::Saved,
+                authenticated: true,
+                features: Features::default(),
+            }))
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> Result<ProviderSession> {
+            anyhow::bail!("nothing to sign in to")
+        }
+
+        fn sign_out(&self) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restore_that_never_answers_reads_as_no_network_and_blocks_no_other() {
+        for slug in ["soundcloud", "deezer"] {
+            let clients = Clients::default();
+            let slow = Arc::new(Slow {
+                slug,
+                restores: AtomicUsize::new(0),
+            });
+            let start = Instant::now();
+            let hung = clients.open(slow.clone(), Duration::ZERO).await;
+            assert!(Failure::new(&hung.err().unwrap()).offline(), "{slug}");
+            assert_eq!(start.elapsed().as_secs(), RESTORE_PATIENCE.as_secs());
+            let opened = clients.open(slow, Duration::ZERO).await.unwrap();
+            assert!(opened.is_some(), "{slug}");
+            assert_eq!(start.elapsed().as_secs(), RESTORE_PATIENCE.as_secs());
+        }
+    }
+}
