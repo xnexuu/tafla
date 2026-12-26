@@ -14,7 +14,10 @@ use music::{Comment, Contributor, Feature, MusicApi, Pages, TrackId};
 
 use crate::library::Shelf;
 use crate::tally::Tally;
-use crate::{Io, Outcome, Playback, Reposts, Session, SessionEvent, Sonora, Toasts, join};
+use crate::{
+    Io, Network, Outcome, Playback, Reconnected, Reposts, Session, SessionEvent, Sonora, Toasts,
+    join,
+};
 
 /// What the panel has to show for the song playing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +92,7 @@ impl Comments {
         playback: Entity<Playback>,
         session: Entity<Session>,
         reposts: Entity<Reposts>,
+        network: &Entity<Network>,
         io: Io,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -114,9 +118,12 @@ impl Comments {
                 this.follow(cx);
                 cx.notify();
             }
-            SessionEvent::Reconnected | SessionEvent::WentOffline | SessionEvent::LocalChanged => {}
+            SessionEvent::Reconnected => this.retry(cx),
+            SessionEvent::WentOffline | SessionEvent::LocalChanged => {}
         })
         .detach();
+        cx.subscribe(network, |this, _, _: &Reconnected, cx| this.retry(cx))
+            .detach();
         Self {
             playback,
             session,
@@ -399,11 +406,21 @@ impl Comments {
             return;
         }
         self.wanted = wanted;
-        // a song chosen from its page is let go with the panel
-        if !wanted {
-            self.chosen = None;
+        match wanted {
+            true => self.retry(cx),
+            // a song chosen from its page is let go with the panel
+            false => self.chosen = None,
         }
         self.follow(cx);
+    }
+
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.state, CommentsState::Failed(_)) {
+            return;
+        }
+        self.forget();
+        self.follow(cx);
+        cx.notify();
     }
 
     /// Reads the next page of the listing, unless one is on its way or none is left.
@@ -895,5 +912,135 @@ impl Comments {
         self.liking = None;
         self.pinned = None;
         self.pinning = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use anyhow::Result;
+    use gpui::{AppContext as _, TestAppContext};
+    use logic::transfer::shop::Shop;
+    use music::Features;
+
+    use super::*;
+    use crate::PlaybackState;
+    use crate::follows::tests::Listener;
+
+    #[derive(Default)]
+    struct Wall {
+        broken: AtomicBool,
+        reads: AtomicUsize,
+    }
+
+    impl Wall {
+        fn breaks(&self, broken: bool) {
+            self.broken.store(broken, Ordering::Relaxed);
+        }
+
+        fn answers(&self) -> Result<()> {
+            anyhow::ensure!(!self.broken.load(Ordering::Relaxed), "403 Forbidden");
+            Ok(())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl features::Comments for Wall {
+        async fn comments(&self, _: &music::Track) -> Result<Pages<Comment>> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            self.answers()?;
+            let (_, pages) = tokio::sync::mpsc::channel(1);
+            Ok(pages)
+        }
+    }
+
+    struct Panel<'a> {
+        listener: Listener<'a>,
+        comments: Entity<Comments>,
+        network: Entity<Network>,
+        wall: Arc<Wall>,
+    }
+
+    impl<'a> Panel<'a> {
+        fn new(cx: &'a mut TestAppContext) -> Self {
+            let wall = Arc::new(Wall::default());
+            let mut listener = Listener::new(Features::default(), cx);
+            let (session, settings) = listener.deck.owners();
+            let playback = listener.deck.playback.clone();
+            let features = Features::default().with::<dyn features::Comments>(wall.clone());
+            session.update(listener.deck.cx, |session, _| {
+                session.serve("wall", Shop::new(Vec::new()), features)
+            });
+            let (comments, network) = listener.deck.cx.update(|cx| {
+                let io = Io::global(cx);
+                let network = cx.new(|cx| Network::new(session.clone(), settings, io.clone(), cx));
+                let reposts = cx.new(|cx| Reposts::new(session.clone(), io.clone(), cx));
+                let comments =
+                    cx.new(|cx| Comments::new(playback, session, reposts, &network, io, cx));
+                (comments, network)
+            });
+            Self {
+                listener,
+                comments,
+                network,
+                wall,
+            }
+        }
+
+        fn plays(&mut self, id: &str) {
+            let id = TrackId::Provider(id.to_owned());
+            self.listener.deck.shows(id, PlaybackState::Playing);
+        }
+
+        fn asks<T>(&mut self, ask: impl FnOnce(&mut Comments, &mut Context<Comments>) -> T) -> T {
+            self.comments.update(self.listener.deck.cx, ask)
+        }
+
+        fn waits(&mut self, what: &str, done: impl Fn(&Comments) -> bool) {
+            let comments = self.comments.clone();
+            self.listener.waits(what, |cx| {
+                cx.read_entity(&comments, |comments, _| done(comments))
+            });
+        }
+
+        fn reads(&self) -> usize {
+            self.wall.reads.load(Ordering::Relaxed)
+        }
+    }
+
+    fn failed(comments: &Comments) -> bool {
+        matches!(comments.state(), CommentsState::Failed(_))
+    }
+
+    fn ready(comments: &Comments) -> bool {
+        *comments.state() == CommentsState::Ready
+    }
+
+    #[gpui::test]
+    fn comments_that_did_not_load_are_asked_for_again(cx: &mut TestAppContext) {
+        let mut panel = Panel::new(cx);
+        panel.plays("a");
+        panel.wall.breaks(true);
+        panel.asks(|comments, cx| comments.want(true, cx));
+        panel.waits("the failure", failed);
+
+        panel.wall.breaks(false);
+        panel.asks(|comments, cx| {
+            comments.want(false, cx);
+            comments.want(true, cx);
+        });
+        panel.waits("the panel to open again", ready);
+
+        panel.wall.breaks(true);
+        panel.plays("b");
+        panel.waits("the next failure", failed);
+        panel.wall.breaks(false);
+        for reads in [4, 4] {
+            let network = panel.network.clone();
+            network.update(panel.listener.deck.cx, |_, cx| cx.emit(Reconnected));
+            panel.waits("the network to come back", ready);
+            assert_eq!(panel.reads(), reads);
+        }
     }
 }

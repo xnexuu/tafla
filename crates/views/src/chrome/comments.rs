@@ -31,6 +31,7 @@ use crate::shared::cells;
 use crate::shared::confirm::{Confirm, Kind};
 use crate::shared::likers::liked_by;
 use crate::shared::text::short;
+use crate::shared::trouble;
 
 /// How long a comment playback passed stays up.
 const LINGER: Duration = Duration::from_secs(5);
@@ -515,10 +516,9 @@ impl Render for Comments {
         let vacancy = match state {
             CommentsState::Idle => Some(t!("comments-nothing")),
             CommentsState::Unsupported => Some(t!("comments-unsupported")),
-            CommentsState::Failed(_) => Some(t!("comments-failed")),
             CommentsState::Ready if empty && closed => Some(t!("comments-closed")),
             CommentsState::Ready if empty => Some(t!("comments-empty")),
-            CommentsState::Loading | CommentsState::Ready => None,
+            CommentsState::Loading | CommentsState::Ready | CommentsState::Failed(_) => None,
         };
         let content = match (vacancy, &state) {
             (Some(vacancy), _) => Label::new(vacancy)
@@ -526,6 +526,18 @@ impl Render for Comments {
                 .spoken("comments-empty")
                 .flex_1()
                 .into_any_element(),
+            (None, CommentsState::Failed(reason)) => trouble::lost(
+                "comments-retry",
+                t!("comments-failed"),
+                Some(reason.as_str()),
+                |_, _, cx| {
+                    let thread = Sonora::global(cx).comments.clone();
+                    thread.update(cx, |thread, cx| thread.retry(cx));
+                },
+                cx,
+            )
+            .flex_1()
+            .into_any_element(),
             (None, CommentsState::Loading) => div()
                 .flex_1()
                 .min_h_0()
