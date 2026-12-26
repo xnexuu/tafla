@@ -6021,6 +6021,9 @@ where
 }
 
 #[cfg(test)]
+pub(crate) mod shelf_tests;
+
+#[cfg(test)]
 mod tests {
     use std::cell::Cell;
 

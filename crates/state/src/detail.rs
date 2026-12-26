@@ -1320,7 +1320,10 @@ fn kept(kind: Collection, id: &ItemId, cx: &App) -> Option<Loaded> {
 
 #[cfg(test)]
 mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
     use super::*;
+    use crate::library::shelf_tests::{Account, Stand, waits};
 
     fn playlist(owned: bool) -> Playlist {
         Playlist {
@@ -1368,6 +1371,37 @@ mod tests {
         let mut shared = playlist(false);
         shared.collaborative = true;
         assert_eq!(Reorder::of(Some(&shared), true, true), Reorder::On);
+    }
+
+    #[gpui::test]
+    fn a_playlist_that_could_not_be_read_again_is_read_when_it_opens(cx: &mut TestAppContext) {
+        let account = Account::new(&[], &[("mix", &["a", "b"])]);
+        let stand = Stand::new(&account, cx);
+        let mix = ItemId::provider("mix");
+        let detail = {
+            let (session, library) = (stand.session.clone(), stand.library.clone());
+            let io = stand.io.clone();
+            cx.new(|cx| Detail::new(session, library, io, cx))
+        };
+        let whole = |cx: &mut TestAppContext| {
+            detail.read_with(cx, |detail, _| detail.playlist_tracks_complete())
+        };
+        detail.update(cx, |detail, cx| detail.open_playlist(&mix, cx));
+        waits(cx, "the playlist opens", whole);
+
+        account.go_down(true);
+        stand.library.update(cx, |_, cx| {
+            cx.emit(LibraryEvent::PlaylistChanged(mix.clone()))
+        });
+        waits(cx, "the second read fails", |cx| {
+            detail.read_with(cx, |detail, _| detail.cut_short())
+        });
+        assert!(!whole(cx));
+        assert_eq!(detail.read_with(cx, |detail, _| detail.tracks().len()), 2);
+
+        account.go_down(false);
+        detail.update(cx, |detail, cx| detail.open_playlist(&mix, cx));
+        waits(cx, "the playlist is whole again", whole);
     }
 
     #[test]
