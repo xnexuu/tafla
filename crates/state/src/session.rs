@@ -1991,9 +1991,9 @@ impl Session {
                 cx.background_executor().timer(wait).await;
                 let folders = away.clone();
                 let back = io.spawn_blocking(move || {
-                    folders
-                        .iter()
-                        .any(|folder| std::fs::read_dir(folder).is_ok())
+                    folders.iter().any(|folder| {
+                        std::fs::metadata(folder).is_ok() && std::fs::read_dir(folder).is_ok()
+                    })
                 });
                 if back.await.unwrap_or(false) {
                     log::info!("session: a music folder is back, scanning it");
