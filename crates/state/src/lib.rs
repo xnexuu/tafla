@@ -32,6 +32,7 @@ mod logging;
 mod lyrics;
 mod mosaic;
 mod network;
+mod news;
 mod on_air;
 mod outage;
 mod outline;
@@ -131,6 +132,7 @@ pub use lyrics::{Lyrics, LyricsState};
 pub use music::connect::{Elsewhere, Repeat, Shuffle};
 pub(crate) use network::Sounded;
 pub use network::{Network, Reconnected};
+pub use news::News;
 pub use outline::{Filed, Folder, Outline};
 pub use outputs::Outputs;
 pub use overload::OutputLevel;
@@ -385,6 +387,7 @@ pub struct Sonora {
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
     pub network: Entity<Network>,
+    pub news: Entity<News>,
     pub outputs: Entity<Outputs>,
     pub phone: Entity<Phone>,
     pub pins: Entity<Pins>,
@@ -595,6 +598,7 @@ pub fn init(
         let signed_in = move |kind: &str, cx: &App| session.read(cx).has_account(kind);
         Announcements::new(settings.clone(), signed_in, io.clone(), cx)
     });
+    let news = cx.new(|cx| News::new(session.clone(), settings.clone(), cx));
     let requirements = cx.new(|cx| {
         Requirements::new(
             settings.clone(),
@@ -715,6 +719,7 @@ pub fn init(
 
     cx.set_global(Sonora {
         copies,
+        news,
         ahead,
         announcements,
         sponsorblock,

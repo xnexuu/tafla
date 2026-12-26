@@ -1423,6 +1423,7 @@ struct StateValues {
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
     closed_announcements: Vec<String>,
+    told_all_services: bool,
     equalizer_view: Option<SoundView>,
     /// The unnamed equalizer profile presets load into, while there is one.
     equalizer_scratch: Option<Profile>,
@@ -1471,6 +1472,7 @@ impl Default for StateValues {
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
             closed_announcements: Vec::new(),
+            told_all_services: false,
             equalizer_view: None,
             equalizer_scratch: None,
             keep_tag_dates: false,
@@ -1496,6 +1498,18 @@ struct StateStore {
 struct Loaded {
     state: StateValues,
     unread: Option<String>,
+}
+
+impl Loaded {
+    fn unwritten() -> Self {
+        Self {
+            state: StateValues {
+                told_all_services: true,
+                ..StateValues::default()
+            },
+            unread: None,
+        }
+    }
 }
 
 /// The state waiting to be written: the encoded runtime state, and the position the resumed
@@ -1554,7 +1568,7 @@ impl StateStore {
     fn load(&self) -> Loaded {
         let loaded = self.read().unwrap_or_else(|error| Loaded {
             unread: Some(format!("{error:#}")),
-            ..Loaded::default()
+            ..Loaded::unwritten()
         });
         self.unread
             .store(loaded.unread.is_some(), Ordering::Relaxed);
@@ -1576,7 +1590,7 @@ impl StateStore {
             Ok((value(RUNTIME)?, value(RESUME_POSITION)?))
         })?;
         let Some(encoded) = encoded else {
-            return Ok(Loaded::default());
+            return Ok(Loaded::unwritten());
         };
         let (mut state, unread) = match serde_json::from_str::<StateValues>(&encoded) {
             Ok(state) => (state, None),
@@ -2141,6 +2155,10 @@ impl AppSettings {
 
     pub fn announcements(&self) -> bool {
         self.values.updates.announcements
+    }
+
+    pub fn told_all_services(&self) -> bool {
+        self.state.told_all_services
     }
 
     pub fn announcement_closed(&self, id: &str) -> bool {
@@ -3143,6 +3161,18 @@ impl AppSettings {
     pub fn set_announcements(&mut self, announcements: bool, cx: &mut Context<Self>) {
         self.values.updates.announcements = announcements;
         self.schedule_save(cx);
+    }
+
+    pub(crate) fn tell_all_services(&mut self, cx: &mut Context<Self>) {
+        if !self.state.told_all_services {
+            self.state.told_all_services = true;
+            self.schedule_state_save(cx);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn forget_told(&mut self, told: bool) {
+        self.state.told_all_services = told;
     }
 
     pub fn close_announcement(&mut self, id: &str, cx: &mut Context<Self>) {
