@@ -1336,11 +1336,15 @@ impl Devices {
             .and_then(|elsewhere| elsewhere.state.track.as_ref())
             .map(|track| &track.id);
         let moved = wanted != had;
-        let dozes = self.playback.read(cx).sleep() == Some(Sleep::EndOfTrack)
-            && self.available()
-            && self
-                .elsewhere()
-                .is_some_and(|before| played_out(before, roster.elsewhere.as_ref()));
+        let dozes = self
+            .elsewhere()
+            .zip(roster.elsewhere.as_ref())
+            .filter(|(before, now)| {
+                self.playback.read(cx).sleep() == Some(Sleep::EndOfTrack)
+                    && self.available()
+                    && played_out(before, now)
+            })
+            .map(|(_, now)| now.device.id.clone());
         let started =
             roster.elsewhere.as_ref().is_some_and(|now| {
                 now.state.playing
@@ -1409,16 +1413,8 @@ impl Devices {
             });
             self.listed.extend(held);
         }
-        if dozes {
-            let playing = self
-                .roster
-                .elsewhere
-                .as_ref()
-                .filter(|now| now.state.playing)
-                .map(|now| now.device.id.clone());
-            if let Some(device) = playing {
-                self.set_playing(&device, false, cx);
-            }
+        if let Some(device) = dozes {
+            self.set_playing(&device, false, cx);
             self.playback
                 .update(cx, |playback, cx| playback.end_track_sleep(cx));
         }
@@ -2228,14 +2224,13 @@ fn current_id(state: &Snapshot) -> Option<&str> {
     state.track.as_ref().map(|track| track.id.as_str())
 }
 
-fn played_out(before: &Elsewhere, now: Option<&Elsewhere>) -> bool {
+fn played_out(before: &Elsewhere, now: &Elsewhere) -> bool {
     let state = &before.state;
     let left = state.duration.saturating_sub(state.live_position());
     state.playing
         && left <= LAST_STRETCH
-        && now.is_none_or(|now| {
-            now.device.id == before.device.id && current_id(&now.state) != current_id(state)
-        })
+        && now.device.id == before.device.id
+        && current_id(&now.state).is_some_and(|id| current_id(state) != Some(id))
 }
 
 /// `state` playing from `at`, measured now.
@@ -2390,13 +2385,27 @@ mod tests {
     #[gpui::test]
     fn another_device_stops_once_the_song_it_plays_is_over(cx: &mut TestAppContext) {
         let root = tempfile::tempdir().unwrap();
-        for (reached, stops) in [(60, false), (170, true)] {
+        let gone = || Event::Roster(Roster::default());
+        for (reported, stops) in [
+            (vec![elsewhere("a", 60), elsewhere("b", 1)], false),
+            (vec![elsewhere("a", 170), elsewhere("b", 1)], true),
+            (vec![elsewhere("a", 170), gone()], false),
+            (
+                vec![
+                    elsewhere("a", 170),
+                    gone(),
+                    elsewhere("b", 170),
+                    elsewhere("c", 1),
+                ],
+                true,
+            ),
+        ] {
             let mut deck = Deck::new(false, &[], cx);
             let (devices, mut asked) = linked(&mut deck, Mode::Publish, false, &root);
             deck.act(|playback, cx| playback.set_sleep(Some(Sleep::EndOfTrack), cx));
-            for (song, at) in [("a", 0), ("a", reached), ("b", 1)] {
+            for event in reported {
                 devices.update(deck.cx, |devices, cx| {
-                    devices.on_events(std::iter::once(elsewhere(song, at)), cx)
+                    devices.on_events(std::iter::once(event), cx)
                 });
                 deck.wait(Duration::ZERO);
             }
