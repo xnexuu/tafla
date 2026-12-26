@@ -562,6 +562,18 @@ impl Shelf {
         }
     }
 
+    pub fn reject(&self, id: &str, variant: &str) {
+        if self.is_wanted(id) {
+            self.discard(id);
+        }
+        let Some(prk) = self.vault.keys.get() else {
+            return;
+        };
+        if let Some((_, path)) = self.spot(prk, Place::Cache, id, variant) {
+            fs::remove_file(path).ok();
+        }
+    }
+
     /// Whether track `id` is being downloaded, so what arrives for it goes to the downloads.
     pub fn is_wanted(&self, id: &str) -> bool {
         self.vault
@@ -855,6 +867,9 @@ impl Shelf {
             .split_first_chunk::<8>()
             .context("the entry's facts have no length")?;
         let length = u64::from_le_bytes(*length);
+        if length == 0 {
+            bail!("the entry holds no track");
+        }
         let facts = facts.to_vec();
         file.seek(SeekFrom::Start(SALT as u64))?;
         Ok(Kept {
@@ -1143,6 +1158,10 @@ impl Pending {
 
     /// Seals what is held as the last chunk, then the facts, and moves the entry into place.
     fn commit(mut self) -> Result<()> {
+        let start = self.key.as_ref().map_or(0, |_| SALT as u64);
+        if self.written == start {
+            bail!("the provider sent an empty track");
+        }
         let told = self
             .facts
             .take()
@@ -1517,5 +1536,51 @@ mod tests {
         assert_eq!(facts, b"new key");
         assert_eq!(read, b"fresh");
         assert!(!folder.path().join("cache").join("apple").exists());
+    }
+
+    fn unlocked(folder: &Path) -> Arc<Vault> {
+        let vault = Vault::new(folder.join("cache"), folder.join("downloads"), 1 << 20);
+        vault.unlock(&[7; MASTER]);
+        Arc::new(vault)
+    }
+
+    #[tokio::test]
+    async fn a_track_that_came_empty_is_not_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let vault = unlocked(folder.path());
+        for shelf in [vault.shelf("deezer"), vault.shelf("subsonic").plain()] {
+            drain(shelf.keep("1", "high", || Some(Vec::new()), Whole(None))).await;
+            assert!(shelf.find("1", "high").await.is_none());
+
+            shelf.want("1", None);
+            drain(shelf.keep("1", "high", || Some(Vec::new()), Whole(None))).await;
+            shelf.unwant("1");
+            assert!(!shelf.holds("1"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rejected_copy_is_fetched_again_but_a_download_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let vault = unlocked(folder.path());
+        let shelf = vault.shelf("subsonic").plain();
+        let facts = || Some(b"null".to_vec());
+
+        drain(shelf.keep("1", "high", facts, whole(b"{}"))).await;
+        assert!(shelf.find("1", "high").await.is_some());
+        shelf.reject("1", "high");
+        assert!(shelf.find("1", "high").await.is_none());
+
+        drain(shelf.keep("2", "high", facts, whole(b"{}"))).await;
+        shelf.want("2", None);
+        assert!(shelf.find("2", "high").await.is_some());
+        assert!(shelf.holds("2"));
+        shelf.reject("2", "high");
+        assert!(!shelf.holds("2"));
+
+        drain(shelf.keep("2", "high", facts, whole(b"song"))).await;
+        shelf.unwant("2");
+        shelf.reject("2", "high");
+        assert!(shelf.holds("2"));
     }
 }
