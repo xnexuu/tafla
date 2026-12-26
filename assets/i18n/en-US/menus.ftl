@@ -204,6 +204,8 @@ confirm-open-website = This opens { $url } in your browser.
 confirm-continue = Continue
 confirm-leave-playlist-title = Leave this playlist?
 confirm-leave-playlist = You stop taking part in “{ $name }”. You can only come back if someone invites you again.
+confirm-discard-theme-title = Discard the unsaved theme?
+confirm-discard-theme = Your changes to “{ $name }” will be lost.
 
 # copying a playlist to another service
 menu-copy-to-service = Copy to another service

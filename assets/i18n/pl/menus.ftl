@@ -218,6 +218,8 @@ confirm-open-website = { $url } otworzy się w przeglądarce.
 confirm-continue = Kontynuuj
 confirm-leave-playlist-title = Opuścić tę playlistę?
 confirm-leave-playlist = Przestaniesz współtworzyć „{ $name }”. Wrócisz tylko wtedy, gdy ktoś zaprosi cię ponownie.
+confirm-discard-theme-title = Odrzucić niezapisany motyw?
+confirm-discard-theme = Zmiany w motywie „{ $name }” przepadną.
 
 # copying a playlist to another service
 menu-copy-to-service = Kopiuj do innego serwisu

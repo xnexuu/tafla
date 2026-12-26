@@ -688,6 +688,8 @@ impl SettingsView {
             recorder: None,
         };
         this.poll_storage(cx);
+        this.pick_up_draft(cx);
+        cx.on_release(|this, cx| this.leave_draft(cx)).detach();
         this
     }
 
