@@ -18,6 +18,7 @@ use music::takeover::Takeover;
 use music::{Outlet, PlaybackEvent, Quality, Sound, TrackId, Transition, Unplayable};
 
 use super::hush::{self, ASLEEP, Hush, LAG, PROBE_LIMIT, Probe, RESUME_LIMIT, SETTLED, SUSPICIOUS};
+use super::player::gain;
 use super::still::{Tally, Watch, Word, console};
 
 /// How close to its end a song counts as played out rather than left by someone.
@@ -208,6 +209,7 @@ pub(crate) struct Desk {
     /// Set when Soloist stopped as soon as Spotify started a song through Connect, which an
     /// earlier build may not do. The caller takes it.
     pub(crate) stalled: bool,
+    pub(crate) eager: bool,
     watch: Watch,
     tally: Tally,
     declared: bool,
@@ -401,6 +403,7 @@ impl Desk {
             suspect: None,
             stops: Vec::new(),
             stalled: false,
+            eager: false,
             watch: Watch::new(),
             tally: Tally::default(),
             declared: false,
@@ -490,6 +493,13 @@ impl Desk {
     fn wait_afresh(&mut self) {
         self.waiting = None;
         self.waited = false;
+    }
+
+    fn wait_again(&mut self) {
+        if self.status == Status::Buffering && (self.halted || self.waited) {
+            self.halted = false;
+            self.wait_afresh();
+        }
     }
 
     fn frozen(&self) -> bool {
@@ -996,6 +1006,15 @@ impl Desk {
         }
     }
 
+    pub(crate) fn unstartable(&mut self, error: String) {
+        if let Some(want) = self.want.take_if(|want| want.playing) {
+            self.emit(PlaybackEvent::Unstartable {
+                id: Some(want.id),
+                error,
+            });
+        }
+    }
+
     /// Reads one message from Soloist.
     pub(crate) fn message(&mut self, text: &str) {
         log::trace!("soloist: heard {text}");
@@ -1054,12 +1073,15 @@ impl Desk {
             "options_changed" => self.options(&message["options"]),
             "queue_changed" => self.queued(&message["previous"], &message["upcoming"]),
             "volume_changed" => {
-                self.faint = message["volume"].as_u64() == Some(0);
+                let volume = message["volume"].as_u64();
+                self.faint = volume == Some(0);
                 let reset = self
                     .asked_at
                     .is_some_and(|at| self.since(at) < VOLUME_RESET);
-                if reset && message["volume"].as_u64() != Some(u64::from(self.volume)) {
+                if reset && volume != Some(u64::from(self.volume)) {
                     self.show_volume();
+                } else if let Some(volume) = volume {
+                    self.expect_volume(volume.min(100) as u8);
                 }
             }
             "command_result" => {
@@ -1443,6 +1465,7 @@ impl Desk {
                 _ => self.resume(None, now),
             };
         }
+        self.wait_again();
         let heard = self.heard_at();
         let Some(want) = &mut self.want else {
             return;
@@ -1512,6 +1535,7 @@ impl Desk {
 
     fn seek(&mut self, position: Duration) {
         let now = self.now();
+        self.wait_again();
         let Some(want) = &mut self.want else {
             return;
         };
@@ -1610,6 +1634,7 @@ impl Desk {
                 want.hold();
             }
         }
+        self.eager = !self.ready;
         self.emit(PlaybackEvent::Loading { id: Some(id), at });
     }
 
@@ -2024,7 +2049,7 @@ impl Desk {
         if self.probe.is_some() && self.probed(status, clock) {
             return;
         }
-        if status != Status::Buffering && before != Status::Buffering {
+        if before == Status::Paused || status != Status::Buffering && before != Status::Buffering {
             self.halted = false;
         }
         if status == Status::Idle {
@@ -2529,8 +2554,15 @@ impl Desk {
         );
     }
 
+    fn expect_volume(&self, volume: u8) {
+        if let Some(takeover) = &self.takeover {
+            takeover.set_gain(gain(volume));
+        }
+    }
+
     fn show_volume(&mut self) {
         self.faint &= self.volume == 0;
+        self.expect_volume(self.volume);
         self.command(
             Sent::Other,
             json!({"command": "set_volume", "volume": self.volume}),
@@ -3005,6 +3037,40 @@ mod tests {
     }
 
     #[test]
+    fn a_soloist_that_does_not_start_gives_the_song_back() {
+        let (events, mut received) = unbounded_channel();
+        let mut desk = Desk::new(events, Arc::new(ReplayBridge), 50);
+        let ask = |desk: &mut Desk, playing: bool| {
+            desk.order(Order::Load {
+                id: TrackId::Provider("current".to_owned()),
+                at: Duration::ZERO,
+                playing,
+            });
+        };
+        ask(&mut desk, false);
+        desk.unstartable("denied".to_owned());
+        assert!(desk.want.is_some(), "nobody asked it to play");
+        assert!(!desk.eager);
+        ask(&mut desk, true);
+        assert!(desk.eager, "soloist was not asked to start sooner");
+        while received.try_recv().is_ok() {}
+        desk.unstartable("denied".to_owned());
+        assert!(matches!(
+            received.try_recv(),
+            Ok(PlaybackEvent::Unstartable { error, .. }) if error == "denied"
+        ));
+        desk.message(r#"{"type":"auth_state","logged_in":true}"#);
+        assert!(
+            desk.outbox
+                .iter()
+                .all(|command| command["command"] != "play"),
+            "the song started by itself"
+        );
+        ask(&mut desk, true);
+        assert!(!desk.eager);
+    }
+
+    #[test]
     fn a_song_connect_refused_is_not_started_twice() {
         let (events, _received) = unbounded_channel();
         let mut desk = Desk::new(events, Arc::new(ReplayBridge), 50);
@@ -3200,7 +3266,9 @@ mod tests {
                             self.player.mode = Mode::Pausing(self.now + STEP);
                         }
                     }
-                    "play" if self.player.mode != Mode::Playing => self.turn(Mode::Playing),
+                    "play" if !matches!(self.player.mode, Mode::Playing | Mode::Buffering) => {
+                        self.turn(Mode::Playing)
+                    }
                     "seek" => {
                         let at = Duration::from_millis(command["position_ms"].as_u64().unwrap());
                         self.player.clock = at;
@@ -3531,6 +3599,62 @@ mod tests {
             rig.run(6);
             assert_eq!(rig.told().len(), 1, "it did not play again");
         }
+    }
+
+    #[test]
+    fn a_song_touched_while_it_buffers_is_found_again() {
+        type Touch = (fn(&mut Rig), &'static str);
+        let touches: [Touch; 4] = [
+            (
+                |rig| rig.order(Order::Seek(Duration::from_secs(40))),
+                "stalled 40",
+            ),
+            (|rig| rig.order(Order::Play), "stalled 0"),
+            (
+                |rig| {
+                    rig.order(Order::Pause);
+                    rig.run(5);
+                    rig.order(Order::Play);
+                },
+                "stalled 0",
+            ),
+            (
+                |rig| {
+                    rig.order(Order::Pause);
+                    rig.turn(Mode::Paused);
+                    rig.run(5);
+                    rig.order(Order::Play);
+                    rig.desk.outbox.clear();
+                    rig.turn(Mode::Buffering);
+                },
+                "stalled 0",
+            ),
+        ];
+        for (at, (touch, found)) in touches.into_iter().enumerate() {
+            let mut rig = Rig::new(FakePlayer::healthy());
+            rig.turn(Mode::Buffering);
+            rig.run(31);
+            assert_eq!(rig.told(), ["stalled 0"], "case {at}");
+            touch(&mut rig);
+            rig.run(28);
+            let stalled = |event: &String| event.starts_with("stalled");
+            assert!(!rig.told().iter().any(stalled), "case {at} was hurried");
+            rig.run(3);
+            assert_eq!(rig.told(), [found], "case {at}");
+        }
+    }
+
+    #[test]
+    fn a_song_touched_before_it_started_is_found_again() {
+        let mut rig = Rig::new(FakePlayer::healthy());
+        load(&mut rig.desk, "next", &[]);
+        rig.desk.outbox.clear();
+        rig.turn(Mode::Buffering);
+        rig.run(31);
+        assert!(rig.told().contains(&"stalled 0".to_owned()));
+        rig.order(Order::Seek(Duration::from_secs(20)));
+        rig.run(31);
+        assert_eq!(rig.told(), ["stalled 20"]);
     }
 
     #[test]

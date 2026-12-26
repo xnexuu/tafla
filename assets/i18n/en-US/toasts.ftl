@@ -97,6 +97,7 @@ toast-keys-soloist = Spotify gives the built-in player no keys to whole songs. S
 toast-why = Why?
 toast-soloist-refused = Soloist can no longer sign in
 toast-soloist-remove-failed = Soloist could not be removed
+toast-soloist-unstartable = Spotify's player won't start, so Tafla paused. Press play to try again
 toast-sign-in-to-play = { $name } only streams to a signed-in listener
 toast-plan-refused = { $name } only plays music on a paid plan
 toast-plan-upgrade = See plans

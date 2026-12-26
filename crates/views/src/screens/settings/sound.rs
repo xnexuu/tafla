@@ -56,14 +56,19 @@ impl SettingsView {
 
     /// The device picker, whose "System default" follows whatever the system plays on. Soloist
     /// plays on the picked device too, unless it is one played on directly, and only then a red
-    /// mark by the picker says the pick reaches local files only.
+    /// mark by the picker says the pick reaches local files only, or that the device stays shared
+    /// when Soloist has to play on it.
     pub(super) fn output_device_row(&self, cx: &App) -> AnyElement {
         let row = Row::new(
             t!("settings-output-device"),
             self.output_picker.clone().into_any_element(),
         );
-        let shared = self.outputs.read(cx).others_follow();
-        match self.local_only(cx).filter(|_| !shared) {
+        let outputs = self.outputs.read(cx);
+        let note = match outputs.lent() {
+            true => Some(t!("settings-soloist-shares-output")),
+            false => self.local_only(cx).filter(|_| !outputs.others_follow()),
+        };
+        match note {
             Some(note) => row.warning(note),
             None => row,
         }

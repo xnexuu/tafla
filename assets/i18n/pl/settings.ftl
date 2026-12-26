@@ -485,6 +485,7 @@ settings-soloist-setting-up = Konfigurowanie…
 settings-soloist-ready = Wersja { $version }
 settings-soloist-unavailable = Niedostępne z Soloist
 settings-soloist-local-only = Dotyczy tylko lokalnych plików, gdy Soloist odtwarza Spotify
+settings-soloist-shares-output = Dopóki działa Soloist, Tafla dzieli to urządzenie z innymi programami, bo dźwięk wysyłany bezpośrednio uciszyłby Spotify
 settings-soloist-setup = Skonfiguruj
 settings-soloist-remove = Usuń
 soloist-setup-title = Włącz granie ze Spotify

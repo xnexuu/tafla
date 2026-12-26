@@ -1,6 +1,8 @@
 //! Soloist process lifecycle and log handling.
 
 use std::ffi::OsStr;
+#[cfg(windows)]
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -77,6 +79,7 @@ pub(super) async fn launch(key: &str, data: &Path, flags: &[&OsStr]) -> Result<D
     let mut child = command
         .spawn()
         .with_context(|| format!("cannot start {}", path.display()))?;
+    leash(&child);
     if let Some(pid) = child.id()
         && let Err(error) = std::fs::write(data.join(PID), pid.to_string())
     {
@@ -310,6 +313,70 @@ fn tie(command: &mut Command) {
 #[cfg(not(target_os = "linux"))]
 fn tie(_command: &mut Command) {}
 
+#[cfg(windows)]
+fn leash(child: &Child) {
+    static JOB: std::sync::LazyLock<Option<OwnedHandle>> = std::sync::LazyLock::new(|| {
+        job()
+            .inspect_err(|error| log::warn!("soloist: cannot create a job for it: {error}"))
+            .ok()
+    });
+    if let Some(job) = JOB.as_ref()
+        && let Err(error) = enlist(job, child)
+    {
+        log::warn!("soloist: cannot put the program into its job: {error}");
+    }
+}
+
+#[cfg(not(windows))]
+fn leash(_child: &Child) {}
+
+#[cfg(windows)]
+fn job() -> std::io::Result<OwnedHandle> {
+    use windows_sys::Win32::System::JobObjects::{
+        CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_LIMIT_INFORMATION,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+            LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let limited = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        )
+    };
+    match limited {
+        0 => Err(std::io::Error::last_os_error()),
+        _ => Ok(job),
+    }
+}
+
+#[cfg(windows)]
+fn enlist(job: &OwnedHandle, child: &Child) -> std::io::Result<()> {
+    use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+
+    let Some(process) = child.raw_handle() else {
+        return Ok(());
+    };
+    match unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } {
+        0 => Err(std::io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
 /// Waits for the daemon and any outstanding reaping to release the data folder.
 pub async fn stopped() {
     drop(RUNNING.lock().await);
@@ -402,5 +469,26 @@ fn interrupt(child: &Child) {
     // SAFETY: The PID belongs to a child this process still owns.
     unsafe {
         libc::kill(pid, libc::SIGTERM);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_program_ends_with_the_job_it_was_put_into() {
+        let mut child = Command::from(binary::command(Path::new("ping")))
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let held = job().unwrap();
+        enlist(&held, &child).unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        drop(held);
+        let ended = tokio::time::timeout(RELEASE, child.wait()).await;
+        assert!(matches!(ended, Ok(Ok(_))), "it still runs: {ended:?}");
     }
 }

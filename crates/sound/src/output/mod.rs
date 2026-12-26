@@ -25,7 +25,8 @@
 //! it in WASAPI's exclusive mode, through Sonora's own stream in `output_wasapi`, since cpal only
 //! opens shared ones. There the stream is the hold: it reopens at each track's rate, and another
 //! app can take the device in between. A device another app plays on cannot be taken, so the
-//! stream opens shared on it instead and `hold_failure` says why.
+//! stream opens shared on it instead and `hold_failure` says why. It also opens shared on a device
+//! that `lend_default` left to Soloist, which would play nothing otherwise.
 
 #[cfg(target_os = "linux")]
 mod output_alsa;
@@ -113,6 +114,8 @@ static DEVICE_OPEN: Mutex<()> = Mutex::new(());
 /// The device held for direct output, if any. It is its own lock, taken before `DEVICE_SELECTION`
 /// and never inside it, since taking a device from the system can take a moment.
 static HOLD: Mutex<Hold> = Mutex::new(Hold::new());
+
+static LENT: Mutex<Weak<String>> = Mutex::new(Weak::new());
 
 /// Taken while the hold is being changed, which can take a while, so changes take turns.
 static SYNCING: Mutex<()> = Mutex::new(());
@@ -566,8 +569,9 @@ impl Device {
         })
     }
 
-    /// The open stream on `device`, or a new one, which opens exclusively when the device's
-    /// direct copy is chosen, and through AVFoundation on macOS when it is not.
+    /// The open stream on `device`, or a new one, which opens exclusively when
+    /// `exclusive_chosen` says so, and through AVFoundation on macOS when the device's direct copy
+    /// is not chosen.
     fn join(device: cpal::Device) -> Result<Arc<Self>> {
         let id = cpal_ident(&device).context("the output device has no id")?;
         let access = match exclusive_chosen(&id) {
@@ -1211,9 +1215,10 @@ pub fn open(id: Option<&str>) -> Result<Opened> {
     // on Windows a device's exclusive and shared streams shut each other out, and on macOS a
     // direct pick plays without AVFoundation, so a stream of Sonora's own on it in the other
     // mode has to close first, which it does once it is chosen
-    let exclusive = cfg!(windows) && direct.is_some();
+    let ident = cpal_ident(&device);
+    let exclusive = cfg!(windows) && direct.is_some() && !ident.as_deref().is_some_and(is_lent);
     let spatial = cfg!(target_os = "macos") && direct.is_none();
-    if cpal_ident(&device).is_some_and(|id| open_in_other_mode(&id, exclusive, spatial)) {
+    if ident.is_some_and(|id| open_in_other_mode(&id, exclusive, spatial)) {
         return Ok(Opened { _device: None });
     }
     Ok(Opened {
@@ -1277,6 +1282,46 @@ pub fn chosen_route() -> Option<Route> {
     let route = route(&id)?;
     find_device(&host(), &id)?;
     Some(route)
+}
+
+pub struct Lent {
+    _id: Arc<String>,
+}
+
+pub fn lend_default() -> Option<Lent> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let lent = lend(system_default(&host())?);
+    drop(DEVICE_OPEN.lock().unwrap_or_else(PoisonError::into_inner));
+    NUDGE.wake();
+    let deadline = Instant::now() + RELEASE_WAIT;
+    while holds_lent() && Instant::now() < deadline {
+        thread::sleep(RELEASE_POLL);
+    }
+    Some(lent)
+}
+
+fn lend(id: String) -> Lent {
+    let id = Arc::new(id);
+    *LENT.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&id);
+    Lent { _id: id }
+}
+
+pub fn is_lent(id: &str) -> bool {
+    let lent = LENT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade();
+    lent.is_some_and(|lent| lent.as_str() == plain(id))
+}
+
+fn holds_lent() -> bool {
+    let open = ACTIVE_DEVICE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade();
+    open.is_some_and(|open| open.exclusive && is_lent(&open.info.id))
 }
 
 #[cfg(windows)]
@@ -1474,9 +1519,9 @@ fn direct_chosen(id: &str) -> bool {
 }
 
 /// Whether a stream on the device with cpal id `id` opens exclusively: on Windows, when the
-/// device chosen is its direct copy.
+/// device chosen is its direct copy and it is not lent to another program.
 fn exclusive_chosen(id: &str) -> bool {
-    cfg!(windows) && direct_chosen(id)
+    cfg!(windows) && direct_chosen(id) && !is_lent(id)
 }
 
 /// Whether a stream on the device with cpal id `id` plays through AVFoundation, so macOS offers
@@ -1486,8 +1531,8 @@ fn wants_spatial(id: &str) -> bool {
     cfg!(target_os = "macos") && !direct_chosen(id)
 }
 
-/// Whether a stream on the device with cpal id `id` should hold it exclusively now: its direct
-/// copy is chosen, and the last stream that tried has not found the device taken.
+/// Whether a stream on the device with cpal id `id` should hold it exclusively now: it opens
+/// exclusively, and the last stream that tried has not found the device taken.
 fn wants_exclusive(id: &str) -> bool {
     exclusive_chosen(id) && Hold::lock().taken.is_none()
 }
@@ -2177,5 +2222,26 @@ mod tests {
         assert_eq!(route("alsa:hw:CARD=PCH,DEV=0"), None);
         assert_eq!(route("alsa:default"), None);
         assert_eq!(route("not a device"), None);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direct_pick_stays_shared_while_another_program_plays_on_it() {
+        let speakers = "wasapi:speakers";
+        DeviceSelection::lock().choose(Some(format!("{DIRECT}{speakers}")));
+        assert!(exclusive_chosen(speakers));
+        let before = lend("wasapi:headset".to_owned());
+        assert!(exclusive_chosen(speakers));
+        let lent = lend(speakers.to_owned());
+        drop(before);
+        assert!(!exclusive_chosen(speakers));
+        assert!(is_lent(&format!("{DIRECT}{speakers}")));
+        drop(lent);
+        assert!(exclusive_chosen(speakers));
+        DeviceSelection::lock().choose(None);
     }
 }

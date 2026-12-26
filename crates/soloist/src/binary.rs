@@ -48,6 +48,17 @@ pub(crate) const EXPIRED: i32 = 10;
 /// downloads the current one again.
 const REFUSED_RECHECK: Duration = DAY;
 
+#[derive(Debug)]
+struct TooOld;
+
+impl std::fmt::Display for TooOld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the soloist build is too old to run")
+    }
+}
+
+impl std::error::Error for TooOld {}
+
 /// The build of the installed program, read from its `--version`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Build {
@@ -76,6 +87,11 @@ impl Build {
 
     fn expired(&self) -> bool {
         self.age().is_some_and(|age| age >= LIFE)
+    }
+
+    fn usable(self) -> Result<Self> {
+        ensure!(!self.expired(), TooOld);
+        Ok(self)
     }
 
     fn age(&self) -> Option<Duration> {
@@ -160,6 +176,10 @@ pub fn installed() -> Option<Build> {
     probe(&path)
         .inspect_err(|error| log::warn!("soloist: the installed program is unusable: {error:#}"))
         .ok()
+}
+
+pub fn outdated() -> bool {
+    probe(&path()).is_err_and(|error| error.is::<TooOld>())
 }
 
 pub(super) fn running() -> Option<String> {
@@ -505,7 +525,7 @@ pub(super) fn probe(path: &Path) -> Result<Build> {
         .output()
         .with_context(|| format!("cannot run {}", path.display()))?;
     if output.status.code() == Some(EXPIRED) {
-        bail!("the soloist build is too old to run");
+        bail!(TooOld);
     }
     ensure!(
         output.status.success(),
@@ -513,9 +533,7 @@ pub(super) fn probe(path: &Path) -> Result<Build> {
         output.status,
         complaint(&output.stderr)
     );
-    let build = read(&String::from_utf8_lossy(&output.stdout));
-    ensure!(!build.expired(), "the soloist build is too old to run");
-    Ok(build)
+    read(&String::from_utf8_lossy(&output.stdout)).usable()
 }
 
 /// Parses the build line, leaving version and age unknown when it is unreadable.
@@ -552,7 +570,14 @@ fn program() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::read;
+    use super::{TooOld, read};
+
+    #[test]
+    fn an_old_build_is_told_from_a_broken_one() {
+        let old = read("soloist 1.3.10.2 build 1600000000 (20200913) (windows/x86_64)").usable();
+        assert!(old.is_err_and(|error| error.is::<TooOld>()));
+        assert!(read("soloist").usable().is_ok());
+    }
 
     #[test]
     fn audio_device_needs_soloist_1_4() {
