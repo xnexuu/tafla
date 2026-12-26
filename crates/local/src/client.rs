@@ -810,10 +810,10 @@ impl MusicApi for LocalClient {
         let scanned = &self.scanned;
         let mut genres = HashMap::new();
         for track in &scanned.tracks {
-            for tag in &track.meta.tags {
+            for tag in genre_names(track) {
                 let genre = genres.entry(tag.to_lowercase()).or_insert_with(|| Genre {
                     id: ItemId::local(format!("{LOCAL_GENRE_PREFIX}{}", tag.to_lowercase())),
-                    name: tag.clone(),
+                    name: tag.to_owned(),
                     cover: None,
                 });
                 if genre.cover.is_none() {
@@ -834,20 +834,14 @@ impl MusicApi for LocalClient {
         let tracks: Vec<&Track> = scanned
             .tracks
             .iter()
-            .filter(|track| {
-                track
-                    .meta
-                    .tags
-                    .iter()
-                    .any(|name| name.to_lowercase() == tag)
-            })
+            .filter(|track| genre_names(track).any(|name| name.to_lowercase() == tag))
             .collect();
         let name = tracks
             .iter()
-            .flat_map(|track| &track.meta.tags)
+            .flat_map(|track| genre_names(track))
             .find(|name| name.to_lowercase() == tag)
-            .cloned()
-            .unwrap_or_else(|| tag.to_owned());
+            .unwrap_or(tag)
+            .to_owned();
         let albums: HashSet<&str> = tracks
             .iter()
             .filter_map(|track| track.album_id.as_ref().map(ItemId::as_str))
@@ -1177,6 +1171,14 @@ impl PlaylistFiles for LocalClient {
     }
 }
 
+fn genre_names(track: &Track) -> impl Iterator<Item = &str> {
+    track
+        .genres
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+}
+
 /// Every music file under `folder`, those in folders inside it included, in path order. That
 /// order plays a folder of albums the way its files are laid out, and it uses the scan's own
 /// notion of a music file, so a file turned up here that the library does not hold is one the
@@ -1413,6 +1415,41 @@ mod tests {
             .collect();
         client.add_tracks_to_playlist(&id, &ids).await.unwrap();
         check(&id, &["local:existing", "local:a", "local:b"]).await;
+    }
+
+    #[tokio::test]
+    async fn the_genres_in_the_tags_can_be_browsed() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let db = Database::at(dir.join("state.sqlite"));
+        let index = Index::new(storage::Cache::at(dir.join("cache.sqlite")));
+        let mut tracks: Vec<Track> = [
+            ("a.flac", "GENRE=Synth-pop"),
+            ("b.flac", "GENRE=synth-pop"),
+            ("c.flac", "GENRE=Jazz"),
+        ]
+        .into_iter()
+        .map(|(name, genre)| {
+            let path = dir.join(name);
+            tags::tests::flac(&path, &[genre]);
+            wire::track_from_file(&path, None, None, dir).unwrap().track
+        })
+        .collect();
+        tracks[2].genres.push(" ".to_owned());
+        let scanned = Scanned {
+            tracks,
+            ..Scanned::default()
+        };
+        let client = LocalClient::new(scanned, db, index);
+
+        let genres = client.genres().await.unwrap();
+        let names: Vec<&str> = genres.iter().map(|genre| genre.name.as_str()).collect();
+        assert_eq!(names, ["Jazz", "Synth-pop"]);
+
+        let page = client.genre(genres[1].id.as_str()).await.unwrap();
+        assert_eq!(page.name, "Synth-pop");
+        let songs = page.sections.iter().map(|section| section.items.len());
+        assert_eq!(songs.sum::<usize>(), 2);
     }
 
     #[tokio::test]
