@@ -658,7 +658,7 @@ impl OAuth {
         grant.pending = pending.filter(|next| *next != grant.refresh_token);
         if let Some(next) = &grant.pending {
             stored.refresh_token.clone_from(next);
-            match write_patiently(&self.path, &stored) {
+            match patiently(|| write(&self.path, &stored)) {
                 Ok(()) => {
                     grant.refresh_token = stored.refresh_token;
                     grant.pending = None;
@@ -753,15 +753,15 @@ fn saved(path: &Path) -> Result<Option<Stored>> {
     }
 }
 
-fn write_patiently(path: &Path, stored: &Stored) -> Result<()> {
+fn patiently(mut save: impl FnMut() -> Result<()>) -> Result<()> {
     for pause in WRITE_PAUSES {
-        let Err(error) = write(path, stored) else {
+        let Err(error) = save() else {
             return Ok(());
         };
         log::debug!("spotify: cannot save renewed grant yet: {error:#}");
         std::thread::sleep(pause);
     }
-    write(path, stored)
+    save()
 }
 
 fn write(path: &Path, stored: &Stored) -> Result<()> {
@@ -841,37 +841,17 @@ mod tests {
         .await?
     }
 
-    #[cfg(windows)]
     #[test]
-    fn a_grant_file_held_for_a_moment_still_takes_the_rotation() -> Result<()> {
-        use std::os::windows::fs::OpenOptionsExt as _;
-
-        const SHARE_READ: u32 = 1;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("grant.json");
-        let grant = Stored {
-            client_id: "client".into(),
-            username: "listener".into(),
-            refresh_token: "old".into(),
-            renewal: Renewal::Refresh,
-            device_id: String::new(),
-        };
-        write(&path, &grant)?;
-        let auth = OAuth::restore(path.clone(), "client")?.unwrap();
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(SHARE_READ)
-            .open(&path)?;
-        assert!(write(&path, &grant).is_err());
-        let letting_go = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            drop(held);
-        });
-        auth.keep_grant(Some("new"))?;
-        letting_go.join().unwrap();
-        assert_eq!(saved(&path)?.unwrap().refresh_token, "new");
-        assert!(auth.has_current_grant());
-        Ok(())
+    fn a_grant_that_cannot_be_saved_at_once_is_tried_again() {
+        for (refusals, tries, saved) in [(0, 1, true), (2, 3, true), (9, 4, false)] {
+            let mut tried = 0;
+            let outcome = patiently(|| {
+                tried += 1;
+                anyhow::ensure!(tried > refusals, "the file is held");
+                Ok(())
+            });
+            assert_eq!((tried, outcome.is_ok()), (tries, saved));
+        }
     }
 
     #[tokio::test]
