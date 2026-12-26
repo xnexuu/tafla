@@ -726,6 +726,12 @@ struct HeldBack {
     client: Arc<dyn MusicApi>,
 }
 
+struct Refused {
+    toast: usize,
+    saved: bool,
+    count: usize,
+}
+
 /// Rows taken out of a playlist that the provider has not dropped yet. Pages leave them out
 /// already, and an Undo shows them again without asking the provider anything.
 struct HeldRows {
@@ -1019,7 +1025,13 @@ impl Library {
                 None => true,
             };
             let result = match go {
-                true => Some(join(io.spawn(S::ask(client, asked, saved))).await),
+                true => {
+                    let request = io.spawn(async move {
+                        let _turn = SAVES.acquire().await;
+                        S::ask(client, asked, saved).await
+                    });
+                    Some(join(request).await)
+                }
                 false => None,
             };
             this.update(cx, |this, cx| {
@@ -1048,11 +1060,7 @@ impl Library {
                             None => S::hold(this, item, false),
                         }
                         log::warn!("library: cannot update the {}: {error:#}", S::TROUBLE);
-                        let key = match saved {
-                            true => "toast-library-add-failed",
-                            false => "toast-library-remove-failed",
-                        };
-                        Toasts::linked(Outcome::Failed, key, name, target, cx);
+                        this.refuse_change(saved, name, target, cx);
                     }
                 }
                 finish_save(completion, succeeded);
@@ -1061,6 +1069,47 @@ impl Library {
             .ok();
         });
         S::requests(self).insert(id, task);
+    }
+
+    fn refuse_change(
+        &mut self,
+        saved: bool,
+        name: String,
+        target: Option<Target>,
+        cx: &mut Context<Self>,
+    ) {
+        let up = self
+            .refused
+            .take()
+            .filter(|refused| refused.saved == saved && showing(refused.toast, cx));
+        let refused = match up {
+            Some(Refused { toast, count, .. }) => {
+                let count = count + 1;
+                let key = match saved {
+                    true => "toast-library-adds-failed",
+                    false => "toast-library-removes-failed",
+                };
+                Toasts::settle(toast, Toast::new(Outcome::Failed, key).count(count), cx);
+                Refused {
+                    toast,
+                    saved,
+                    count,
+                }
+            }
+            None => {
+                let key = match saved {
+                    true => "toast-library-add-failed",
+                    false => "toast-library-remove-failed",
+                };
+                let toast = Toast::new(Outcome::Failed, key).name(name).target(target);
+                Refused {
+                    toast: Toasts::post(toast, cx),
+                    saved,
+                    count: 1,
+                }
+            }
+        };
+        self.refused = Some(refused);
     }
 
     /// Says the library has changed once a pause in the favorite answers has passed. A burst of
@@ -1846,6 +1895,7 @@ pub struct Library {
     gathering: HashMap<Family, usize>,
     next_sweep: usize,
     raised: HashMap<Family, Raised>,
+    refused: Option<Refused>,
     /// Row removals the provider has not been asked for yet or has not answered, oldest first.
     held_rows: Vec<HeldRows>,
     next_hold: usize,
@@ -2013,6 +2063,7 @@ impl Library {
             gathering: HashMap::new(),
             next_sweep: 0,
             raised: HashMap::new(),
+            refused: None,
             held_rows: Vec::new(),
             next_hold: 0,
             rows_timer: None,

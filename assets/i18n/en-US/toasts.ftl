@@ -123,6 +123,14 @@ toast-network-blocked = { $name } is refusing connections from your network. If 
 toast-subsonic-library-failed = The library choice could not be saved
 toast-library-add-failed = { $name } could not be added to your library
 toast-library-remove-failed = { $name } could not be removed from your library
+toast-library-adds-failed = { $count ->
+        [one] One item
+       *[other] { $count } items
+    } could not be added to your library
+toast-library-removes-failed = { $count ->
+        [one] One item
+       *[other] { $count } items
+    } could not be removed from your library
 toast-library-added = Added to your library
 toast-library-removed-one = Removed { $name } from your library
 toast-library-songs-removed = Removed { $count ->

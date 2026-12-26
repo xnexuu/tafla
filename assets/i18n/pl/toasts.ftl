@@ -133,6 +133,18 @@ toast-network-blocked = { $name } odrzuca połączenia z twojej sieci. Jeśli u�
 toast-subsonic-library-failed = Nie udało się zapisać wyboru biblioteki
 toast-library-add-failed = Nie udało się dodać { $name } do biblioteki
 toast-library-remove-failed = Nie udało się usunąć { $name } z biblioteki
+toast-library-adds-failed = Nie udało się dodać do biblioteki { $count ->
+        [one] jednej pozycji
+        [few] { $count } pozycji
+        [many] { $count } pozycji
+       *[other] { $count } pozycji
+    }
+toast-library-removes-failed = Nie udało się usunąć z biblioteki { $count ->
+        [one] jednej pozycji
+        [few] { $count } pozycji
+        [many] { $count } pozycji
+       *[other] { $count } pozycji
+    }
 toast-library-added = Dodano do biblioteki
 toast-library-removed-one = Usunięto { $name } z biblioteki
 toast-library-songs-removed = Usunięto { $count ->
