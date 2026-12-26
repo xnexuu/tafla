@@ -245,7 +245,7 @@ impl<'a> Desk<'a> {
     fn undo(&mut self) {
         let toasts = self.rig.deck.cx.update(Toasts::entity);
         let run = toasts.read_with(self.rig.deck.cx, |toasts, _| {
-            let mut shown = toasts.shown().iter();
+            let mut shown = toasts.shown().iter().filter(|it| it.key != "side-liked");
             shown.find_map(|toast| Some((toast.id, toast.action.clone()?)))
         });
         let (id, action) = run.expect("a toast with a button");

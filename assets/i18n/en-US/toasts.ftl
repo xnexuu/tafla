@@ -148,9 +148,12 @@ side-link-switches = This link switches Tafla to { $name } and empties the queue
 side-link-switch = Switch
 side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
+side-lists-reading = Reading your playlists on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue
 side-liked = Liked on { $name }
-side-liked-note = Look for the song in your likes on that service. It does not join Favorites in Tafla
+side-liked-note = The song is in Favorites too
+side-liked-open = Open Favorites
+side-liked-note-there = Look for the song in your likes on that service. It does not join Favorites in Tafla
 side-unliked = Removed { $name } from your likes
 side-unliked-songs = Removed { $count ->
     [one] { $count } song

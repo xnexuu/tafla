@@ -1,22 +1,32 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, Entity, Task};
+use gpui::{App, Context, Entity, EventEmitter, Task};
 use music::features::LikesRead;
-use music::{SideId, Track, TrackId};
+use music::{Shape, SideId, Track, TrackId};
 use tokio::sync::oneshot;
 
-use super::{Family, Gone, Library, Removed, Subject, finish_save};
+use super::{Family, Gone, Library, Removed, Shelf, Subject, finish_save};
 use crate::playback::SideLikesRead;
+use crate::side_shelves::HeartStage;
 use crate::side_songs::{self, Manner};
 use crate::snapshot::KeptLikes;
-use crate::{Outcome, Playback, PlaybackState, SideTrouble, Target, Toast, Toasts};
+use crate::{Outcome, Playback, PlaybackState, SideShelves, SideTrouble, Target, Toast, Toasts};
 
 const FRESH: Duration = Duration::from_secs(60 * 60);
 const MISSED: Duration = Duration::from_secs(10 * 60);
 const RECENT: Duration = Duration::from_secs(2 * 60);
 const LISTENED: Duration = Duration::from_secs(3);
 const KEEP_AFTER: Duration = Duration::from_secs(1);
+
+pub(crate) struct SideHeart {
+    pub track: Track,
+    pub liked: bool,
+    pub reign: u64,
+    pub stage: HeartStage,
+}
+
+impl EventEmitter<SideHeart> for Library {}
 
 #[derive(Default)]
 pub(super) struct Beside {
@@ -177,6 +187,13 @@ impl Library {
         .detach();
     }
 
+    pub(crate) fn learn_from(&mut self, shelves: &Entity<SideShelves>, cx: &mut Context<Self>) {
+        cx.subscribe(shelves, |this, _, read: &SideLikesRead, cx| {
+            this.learn_likes(read, cx)
+        })
+        .detach();
+    }
+
     pub fn takes_heart(&self, id: &TrackId, cx: &App) -> bool {
         match id {
             TrackId::Provider(_) | TrackId::Local(_) => true,
@@ -328,6 +345,12 @@ impl Library {
         };
         let reign = account.reign;
         account.press(&press.song.id, press.liked, now);
+        cx.emit(SideHeart {
+            track: press.track.clone(),
+            liked: press.liked,
+            reign,
+            stage: HeartStage::Pressed,
+        });
         let session = self.session.clone();
         let asked = id.clone();
         let task = cx.spawn(async move |this, cx| {
@@ -370,6 +393,15 @@ impl Library {
             return;
         };
         account.requests.remove(id);
+        cx.emit(SideHeart {
+            track: press.track.clone(),
+            liked: press.liked,
+            reign: account.reign,
+            stage: match answer {
+                Some(Ok(())) => HeartStage::Kept,
+                Some(Err(_)) | None => HeartStage::Undone,
+            },
+        });
         let song = &press.song.id;
         match answer {
             Some(Ok(())) => {
@@ -401,7 +433,13 @@ impl Library {
         };
         if self.beside.explained.insert(slot) {
             let toast = Toast::new(Outcome::Done, "side-liked").name(name);
-            Toasts::post(toast.note("side-liked-note"), cx);
+            let toast = match self.shape(Shelf::Streaming) {
+                Shape::Saved => toast
+                    .note("side-liked-note")
+                    .open("side-liked-open", Target::Liked),
+                Shape::Catalog(_) => toast.note("side-liked-note-there"),
+            };
+            Toasts::post(toast, cx);
         }
     }
 

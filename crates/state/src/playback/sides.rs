@@ -20,6 +20,7 @@ use super::{
 use crate::queue::{CLOSED, Queue, QueueKind};
 use crate::recovery::Verdict;
 use crate::session::sides::SideStatus;
+use crate::side_shelves::with_side_likes;
 use crate::side_songs;
 use crate::{
     Absent, Elsewhere, Outcome, QueuePlacement, QueuePosition, SessionState, SideSet, Sounded,
@@ -145,6 +146,7 @@ pub(super) struct Sides {
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
     set: Option<(Arc<str>, String)>,
+    liked: bool,
     told_out: bool,
 }
 
@@ -194,6 +196,7 @@ impl Sides {
 
     pub(super) fn leave_set(&mut self) {
         self.set = None;
+        self.liked = false;
     }
 
     pub(super) fn settled(&mut self) {
@@ -265,6 +268,27 @@ impl Playback {
             true => Some(CLOSED),
             false => self.side_refusal(cx).map(SideRefusal::key),
         }
+    }
+
+    pub(super) fn joined_likes(
+        &self,
+        origin: Option<&Origin>,
+        tracks: Vec<Track>,
+        cx: &App,
+    ) -> Vec<Track> {
+        let liked = origin == Some(&Origin::saved());
+        match liked && self.sides.allowed && self.side_refusal(cx).is_none() {
+            true => with_side_likes(tracks, cx),
+            false => tracks,
+        }
+    }
+
+    pub(super) fn mark_likes(&mut self, tracks_from: Option<&Origin>, cx: &App) {
+        self.sides.liked = tracks_from == Some(&Origin::saved()) && self.origin(cx).is_none();
+    }
+
+    pub(crate) fn liked_origin(&self, cx: &App) -> Option<Origin> {
+        (self.sides.liked && self.origin(cx).is_none()).then(Origin::saved)
     }
 
     pub fn start_set(&mut self, set: &SideSet, cx: &mut Context<Self>) {

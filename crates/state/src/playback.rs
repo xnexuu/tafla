@@ -1832,9 +1832,11 @@ impl Playback {
             return;
         }
         self.fetch = None;
+        let from = origin.clone();
         let origin = logic::queue::collected(&tracks, origin);
         let station = origin.as_ref().and_then(Station::lasting);
         if self.begin(tracks, index, origin, cx) {
+            self.mark_likes(from.as_ref(), cx);
             self.station = station;
             self.note_station(cx);
         }
@@ -2513,6 +2515,7 @@ impl Playback {
                 this.enqueue = None;
                 match loaded {
                     Ok((tracks, next)) => {
+                        let tracks = this.joined_likes(origin.as_ref(), tracks, cx);
                         let count = tracks.len();
                         let starts = this.queue.read(cx).current().is_none();
                         let placed = this.place(tracks, origin.clone(), placement, cx);
@@ -2560,7 +2563,7 @@ impl Playback {
             return (devices.read(cx).origin(cx).as_ref() == Some(origin))
                 .then_some(remote.state.playing);
         }
-        match self.origin(cx) == Some(origin) {
+        match self.origin(cx) == Some(origin) || self.liked_origin(cx).as_ref() == Some(origin) {
             true => self.control(),
             false => None,
         }
@@ -2766,9 +2769,12 @@ impl Playback {
             let absences = self.session.read(cx).absences(&tracks);
             self.tell_absences(absences, cx);
         }
+        let tracks = self.joined_likes(Some(&origin), tracks, cx);
         let index = self.opener(&tracks, cx).unwrap_or_default();
         let station = next.map(|next| Station::of(origin.clone(), next));
+        let from = origin.clone();
         if self.begin(tracks, index, Some(origin), cx) {
+            self.mark_likes(Some(&from), cx);
             self.station = station;
             self.note_station(cx);
         }

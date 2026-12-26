@@ -6,11 +6,11 @@ use std::time::Duration;
 use anyhow::Result;
 use futures::future::{self, Either};
 use gpui::{App, AsyncApp, Entity};
-use music::features::{LikesRead, PlainLikes, PlainLists, PlainSearch, SongPages};
+use music::features::{LikesRead, PlainLikes, PlainLists, PlainPages, PlainSearch, SongPages};
 use music::link::{self, Linked};
 use music::{
-    Features, MusicApi, PlaylistDetail, SideId, SignInFailure, SignInProblem, Throttled, Track,
-    TrackId, challenge, trouble,
+    Features, MusicApi, PlaylistDetail, SideId, SideListing, SignInFailure, SignInProblem,
+    Throttled, Track, TrackId, challenge, trouble,
 };
 use tokio::task::AbortHandle;
 
@@ -221,6 +221,29 @@ pub(crate) async fn read_likes(
         cx,
     )
     .await
+}
+
+pub(crate) async fn lists(
+    session: &Entity<Session>,
+    slot: &'static str,
+    manner: Manner,
+    reign: u64,
+    cx: &mut AsyncApp,
+) -> Result<Vec<SideListing>, SideTrouble> {
+    let work = |reader: Reader| async move { reader.lists().await };
+    paced(session, slot, Terms::of(manner, reign), |_| {}, work, cx).await
+}
+
+pub(crate) async fn likes_from(
+    session: &Entity<Session>,
+    slot: &'static str,
+    from: Option<String>,
+    manner: Manner,
+    reign: u64,
+    cx: &mut AsyncApp,
+) -> Result<(Vec<Track>, Option<String>), SideTrouble> {
+    let work = |reader: Reader| async move { reader.likes_from(from.as_deref()).await };
+    paced(session, slot, Terms::of(manner, reign), |_| {}, work, cx).await
 }
 
 pub(crate) struct Terms {
@@ -448,6 +471,25 @@ impl Reader {
         match self.features.get::<dyn PlainLikes>() {
             Some(plain) => plain.read_likes(id).await,
             None => anyhow::bail!("{} does not tell what is liked", self.slot),
+        }
+    }
+
+    async fn lists(&self) -> Result<Vec<SideListing>> {
+        let slot: Arc<str> = self.slot.into();
+        let lists = match self.features.get::<dyn PlainPages>() {
+            Some(plain) => plain.plain_lists().await?,
+            None => self.api.playlists().await?,
+        };
+        let lists = lists.into_iter();
+        Ok(lists
+            .filter_map(|list| SideListing::playlist(&slot, list))
+            .collect())
+    }
+
+    async fn likes_from(&self, from: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
+        match self.features.get::<dyn PlainPages>() {
+            Some(plain) => plain.plain_likes(from).await,
+            None => Ok((self.liked().await?, None)),
         }
     }
 

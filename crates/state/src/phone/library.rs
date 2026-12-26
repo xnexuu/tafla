@@ -14,8 +14,10 @@ use super::token::{Token, hex};
 use super::wire::{self, Browse, Entry, Kind, Listed, Page};
 use super::{Phone, Work};
 use crate::library::LibraryEvent;
+use crate::side_shelves::with_side_likes;
 use crate::{
-    LibraryPart, LibraryState, Network, Origin, Playback, SessionEvent, Shelf, Sonora, Whence,
+    Library, LibraryPart, LibraryState, Network, Origin, Playback, SessionEvent, Shelf, Sonora,
+    Whence, whole_liked,
 };
 
 const LISTS: usize = 500;
@@ -206,12 +208,7 @@ impl Phone {
     pub(super) fn follow_library(&self, cx: &mut Context<Self>) {
         cx.observe(&self.sources.library, |this, library, cx| {
             let library = library.read(cx);
-            let liked = |local| {
-                library.whole_favorites(match local {
-                    true => Shelf::Local,
-                    false => Shelf::Streaming,
-                })
-            };
+            let liked = |local| favorites(library, local, cx);
             this.books
                 .mark_stale(|open| match (&open.list, &open.songs) {
                     (List::Liked { local }, Some(songs)) => {
@@ -264,7 +261,9 @@ impl Phone {
         if self.books.handles.is_empty() {
             return None;
         }
-        let origin = self.sources.playback.read(cx).shown_origin(cx)?;
+        let playback = self.sources.playback.read(cx);
+        let origin = playback.shown_origin(cx);
+        let origin = origin.or_else(|| playback.liked_origin(cx))?;
         self.books.handles.get(&List::played(&origin)?).cloned()
     }
 
@@ -364,8 +363,7 @@ impl Phone {
         let liked = match streams {
             true => Some((
                 List::Liked { local: false },
-                library
-                    .whole_favorites(Shelf::Streaming)
+                favorites(library, false, cx)
                     .map(|songs| songs.len())
                     .or_else(|| library.expected(Shelf::Streaming, LibraryPart::Tracks)),
             )),
@@ -479,10 +477,7 @@ impl Phone {
         let List::Liked { local } = list else {
             return None;
         };
-        self.sources.library.read(cx).whole_favorites(match local {
-            true => Shelf::Local,
-            false => Shelf::Streaming,
-        })
+        favorites(self.sources.library.read(cx), *local, cx)
     }
 
     fn load_list(&self, phone: u64, reading: u64, list: &List, cx: &mut Context<Self>) -> Task<()> {
@@ -534,6 +529,9 @@ impl Phone {
         };
         match loaded {
             Ok(mut songs) => {
+                if open.list == (List::Liked { local: false }) {
+                    songs = with_side_likes(songs, cx);
+                }
                 if let List::Playlist(id) = &open.list {
                     let withheld = self.sources.library.read(cx).withheld(id);
                     if !withheld.is_empty() {
@@ -646,6 +644,7 @@ impl Phone {
         let playback = self.sources.playback.read(cx);
         let playing = playback
             .shown_origin(cx)
+            .or_else(|| playback.liked_origin(cx))
             .and_then(|origin| List::played(&origin));
         let song = playback.shown_track(cx).and_then(|track| track.id);
         let (Some(playing), Some(song)) = (playing, song) else {
@@ -733,6 +732,13 @@ impl Phone {
                 playback.start(songs.to_vec(), at, Some(origin), cx);
             }
         });
+    }
+}
+
+fn favorites(library: &Library, local: bool, cx: &App) -> Option<Arc<Vec<Track>>> {
+    match local {
+        true => library.whole_favorites(Shelf::Local),
+        false => whole_liked(library, cx),
     }
 }
 
