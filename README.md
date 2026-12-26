@@ -56,6 +56,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - your library, playlists, playlist folders, liked songs and search, straight from your account
 - playlists with search, sorting, play counts, who added each song and a filter for repeated songs
 - a queue you reorder and save as a playlist, radio from a song, artist or playlist, and smart shuffle
+- **all services in one**, off until you turn it on: Spotify and SoundCloud songs in one queue (experimental)
 - internet radio stations, and music folders and M3U playlists from your computer
 - copying a playlist or your liked songs to another service, with every match shown to you first
 - offline mode, and downloads from your own servers

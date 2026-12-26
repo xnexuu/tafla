@@ -56,6 +56,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - biblioteka, playlisty, foldery playlist, polubione utwory i wyszukiwarka z twojego konta
 - playlisty z wyszukiwarką, sortowaniem, liczbą odtworzeń, informacją, kto dodał utwór, i filtrem powtórek
 - kolejka, którą przestawiasz i zapisujesz jako playlistę, radio z utworu, wykonawcy albo playlisty i inteligentne losowanie
+- **wszystkie serwisy w jednym**, wyłączone, dopóki tego nie włączysz: utwory ze Spotify i SoundCloud w jednej kolejce (na próbę)
 - stacje radia internetowego oraz foldery z muzyką i playlisty M3U z komputera
 - kopiowanie playlisty albo polubionych utworów do innego serwisu, a każde dopasowanie najpierw widzisz
 - tryb offline i pobieranie z własnych serwerów
