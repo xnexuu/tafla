@@ -309,9 +309,13 @@ impl Listening {
         else {
             return Toasts::show(Outcome::Info, "toast-session-needs-provider", cx);
         };
+        let Some(server) = self.server(cx) else {
+            return Toasts::show(Outcome::Info, "toast-session-needs-server", cx);
+        };
         let (name, image) = self.me(cx);
         self.code_shown = true;
         self.connect(
+            server,
             Request::Create {
                 version: VERSION,
                 name,
@@ -340,11 +344,14 @@ impl Listening {
         if session.client().is_none() || session.provider_slug().is_none() {
             return Toasts::show(Outcome::Info, "toast-session-join-needs-provider", cx);
         }
+        let Some(server) = self.server(cx) else {
+            return Toasts::show(Outcome::Info, "toast-session-needs-server", cx);
+        };
         if self.room.is_some() {
             self.leave(cx);
         }
         let request = self.join_request(code, cx);
-        self.connect(request, cx);
+        self.connect(server, request, cx);
     }
 
     /// Leaves the session, which ends it for everyone when this app hosts it.
@@ -465,18 +472,14 @@ impl Listening {
     }
 
     /// The server sessions go through: the one `SONORA_SESSION_SERVER` names, else the
-    /// listener's own when they turned the official one off and gave an address that reads,
-    /// else the official one.
-    fn server(&self, cx: &App) -> String {
+    /// official one, or the listener's own when they turned the official one off. `None` when
+    /// they did and gave no address that reads.
+    fn server(&self, cx: &App) -> Option<String> {
         if let Ok(forced) = std::env::var(server::VARIABLE) {
-            return forced;
+            return Some(forced);
         }
         let settings = self.settings.read(cx);
-        if settings.sessions_official() {
-            return server::OFFICIAL.to_owned();
-        }
-        server::socket(settings.sessions_server())
-            .map_or_else(|| server::OFFICIAL.to_owned(), |url| url.to_string())
+        server::chosen(settings.sessions_official(), settings.sessions_server())
     }
 
     fn reject(&mut self, cx: &mut Context<Self>) {
@@ -527,8 +530,7 @@ impl Listening {
         cx.notify();
     }
 
-    fn connect(&mut self, first: Request, cx: &mut Context<Self>) {
-        let url = self.server(cx);
+    fn connect(&mut self, url: String, first: Request, cx: &mut Context<Self>) {
         let (link, heard) = Link::open(&self.io, url, first);
         self.link = Some(link);
         self.asking = true;
@@ -714,8 +716,12 @@ impl Listening {
             this.update(cx, |this, cx| {
                 this.retry = None;
                 if this.room.is_some() {
+                    let Some(server) = this.server(cx) else {
+                        this.reset(cx);
+                        return Toasts::show(Outcome::Info, "toast-session-needs-server", cx);
+                    };
                     let request = this.join_request(code, cx);
-                    this.connect(request, cx);
+                    this.connect(server, request, cx);
                 }
             })
             .ok();

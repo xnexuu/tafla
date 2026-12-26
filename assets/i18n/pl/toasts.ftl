@@ -199,6 +199,7 @@ toast-jam-left = Opuszczono Jam
 toast-jam-leave-failed = Nie udało się zakończyć ani opuścić Jamu.
 toast-session-needs-provider = Zaloguj się do serwisu streamingowego, aby rozpocząć Sesję.
 toast-session-join-needs-provider = Zaloguj się do serwisu streamingowego, aby dołączyć do Sesji.
+toast-session-needs-server = Oficjalny serwer Sesji jest wyłączony. Włącz go albo zapisz w ustawieniach adres swojego serwera.
 toast-session-not-found = Nie ma Sesji o tym kodzie.
 toast-session-provider = Ta Sesja odtwarza z { $name }. Zaloguj się do { $name }, aby dołączyć.
 toast-session-not-here = W tym serwisie nie ma { $name }. Odtwarzanie poczeka, aż Sesja przejdzie dalej.
