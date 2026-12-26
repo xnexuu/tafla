@@ -48,6 +48,7 @@ const WORDED: u32 = 400;
 const DRIFTED: u32 = 50;
 const TRUNCATED: u32 = 500;
 const TRUSTED: u32 = 25;
+const OUTRUN: f64 = 1.3;
 /// The grade of a full synced sheet, and of one timed word by word when those rank apart.
 const SYNCED_GRADE: u8 = 2;
 const WORDED_GRADE: u8 = 3;
@@ -111,13 +112,21 @@ pub fn rank_with_priority(
             .position(|name| name == source)
             .unwrap_or(priority.len())
     };
-    let mut scored: Vec<(u8, usize, i64, LyricsHit)> = hits
+    let hits: Vec<LyricsHit> = hits
         .into_iter()
         .map(bounded)
         .filter(|hit| eligible(query, hit))
-        .map(|hit| {
+        .collect();
+    let cut: Vec<bool> = hits
+        .iter()
+        .map(|hit| cut_short(query, hit, &hits))
+        .collect();
+    let mut scored: Vec<(u8, usize, i64, LyricsHit)> = hits
+        .into_iter()
+        .zip(cut)
+        .map(|(hit, cut)| {
             (
-                grade(query, &hit.lyrics, worded_first),
+                grade(&hit.lyrics, worded_first, cut),
                 position(hit.source),
                 score(query, &hit),
                 hit,
@@ -293,14 +302,14 @@ pub fn best_kind(query: &LyricsQuery, lyrics: &Lyrics, worded_first: bool) -> bo
         true => WORDED_GRADE,
         false => SYNCED_GRADE,
     };
-    grade(query, lyrics, worded_first) == best
+    grade(lyrics, worded_first, truncated(lyrics, query.duration)) == best
 }
 
 /// What kind of lyrics a sheet is, for ranking: plain below synced, and with `worded_first`
-/// synced below timed word by word. A sheet that ends well before the track does counts as the
-/// lowest kind whatever its timing.
-fn grade(query: &LyricsQuery, lyrics: &Lyrics, worded_first: bool) -> u8 {
-    if truncated(lyrics, query.duration) {
+/// synced below timed word by word. A sheet that is `cut` short counts as the lowest kind
+/// whatever its timing.
+fn grade(lyrics: &Lyrics, worded_first: bool, cut: bool) -> u8 {
+    if cut {
         return 0;
     }
     match (lyrics.synced(), worded_first && lyrics.worded()) {
@@ -315,6 +324,28 @@ fn truncated(lyrics: &Lyrics, duration: Duration) -> bool {
         return false;
     };
     !duration.is_zero() && span.as_secs_f64() < duration.as_secs_f64() * 0.6
+}
+
+fn cut_short(query: &LyricsQuery, hit: &LyricsHit, hits: &[LyricsHit]) -> bool {
+    hit.source != LOCAL
+        && truncated(&hit.lyrics, query.duration)
+        && hits.iter().any(|other| outruns(&other.lyrics, &hit.lyrics))
+}
+
+fn outruns(other: &Lyrics, sheet: &Lyrics) -> bool {
+    let (other, sheet) = match (other.span(), sheet.span()) {
+        (Some(other), Some(sheet)) => (other.as_secs_f64(), sheet.as_secs_f64()),
+        _ => (letters(other) as f64, letters(sheet) as f64),
+    };
+    other > sheet * OUTRUN
+}
+
+fn letters(lyrics: &Lyrics) -> usize {
+    lyrics
+        .text()
+        .chars()
+        .filter(|letter| letter.is_alphanumeric())
+        .count()
 }
 
 fn low_quality(lyrics: &Lyrics) -> bool {
@@ -772,6 +803,30 @@ mod tests {
 
         let ranked = rank(&query(), vec![cut, hit("Jaded", "Spiritbox", 263, true)]);
         assert!(ranked[0].lyrics.span() > Some(Duration::from_secs(200)));
+    }
+
+    #[test]
+    fn a_sheet_that_ends_early_loses_only_to_one_that_goes_on() {
+        let sung = "the singing ends long before the song does";
+        let mut early = hit("Jaded", "Spiritbox", 263, true);
+        early.lyrics = Lyrics::Synced {
+            lines: vec![line(0, 140, sung)].into(),
+        };
+        let plain = |text: &str| LyricsHit {
+            lyrics: crate::plain(text),
+            ..hit("Jaded", "Spiritbox", 263, false)
+        };
+        let longer = plain(&format!("{sung}\nand here it goes on for a while"));
+
+        let ranked = rank(&query(), vec![plain(sung), early.clone()]);
+        assert!(ranked[0].lyrics.synced());
+
+        let ranked = rank(&query(), vec![early.clone(), longer.clone()]);
+        assert!(!ranked[0].lyrics.synced());
+
+        early.source = LOCAL;
+        let ranked = rank(&query(), vec![longer, early]);
+        assert_eq!(ranked[0].source, LOCAL);
     }
 
     #[test]
