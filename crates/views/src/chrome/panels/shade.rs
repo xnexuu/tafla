@@ -55,9 +55,6 @@ fn choice(
 }
 
 pub(super) fn dark(cx: &App) -> bool {
-    if !adaptive::staging(cx) {
-        return cx.theme().is_dark();
-    }
     let settings = Sonora::global(cx).settings.read(cx);
     match settings.theme_variant() {
         Some((_, variant)) => !variant.is_light(),
