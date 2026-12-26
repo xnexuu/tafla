@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{Context, Entity, Task};
 
-use crate::{AppSettings, Session, SessionState, Together};
+use crate::{AppSettings, Session, SessionState};
 
 const CALM: Duration = Duration::from_secs(4);
 
@@ -56,9 +56,8 @@ impl News {
     }
 
     pub fn show_once_calm(&mut self, calm: bool, cx: &mut Context<Self>) {
-        let ready = self.session.read(cx).together() == Together::Ready;
         let signed_in = matches!(self.session.read(cx).state(), SessionState::SignedIn(_));
-        if self.is_due() && calm && ready && signed_in {
+        if self.is_due() && calm && signed_in {
             self.stage = Stage::Open;
             cx.notify();
         }
@@ -103,11 +102,10 @@ impl News {
     }
 
     fn decide(&mut self, cx: &mut Context<Self>) {
-        let off = !self.settings.read(cx).all_services();
-        match off && self.session.read(cx).together() == Together::Ready {
-            true => self.stage = Stage::Due,
-            false => self.close(cx),
+        if self.settings.read(cx).all_services() {
+            return self.close(cx);
         }
+        self.stage = Stage::Due;
         cx.notify();
     }
 }
@@ -117,6 +115,7 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
     use super::*;
+    use crate::Together;
     use crate::search::beside::tests::{Bench, ONE, TWO, stocked};
 
     fn bench(told: bool, sides: usize, cx: &mut TestAppContext) -> Bench<'_> {
@@ -199,17 +198,31 @@ mod tests {
     }
 
     #[gpui::test]
-    fn one_service_or_a_new_installation_sees_no_card(cx: &mut TestAppContext) {
+    fn one_service_hears_of_it_too_and_can_add_another(cx: &mut TestAppContext) {
         let mut alone = bench(false, 0, cx);
         let shown = news(&mut alone);
         calm(&mut alone, &shown, true);
-        assert!(!open(&mut alone, &shown));
-        assert!(told(&mut alone), "a second account later brings no card");
+        assert!(open(&mut alone, &shown));
+        let (session, settings) = alone.deck.owners();
+        let together = |session: &Session, _: &gpui::App| session.together();
+        let could = |session: &Session, _: &gpui::App| session.could_play_together().len();
+        assert_ne!(
+            alone.deck.cx.read_entity(&session, together),
+            Together::Ready
+        );
+        assert_eq!(alone.deck.cx.read_entity(&session, could), 3);
+        shown.update(alone.deck.cx, |news, cx| news.turn_on(cx));
+        let on = |settings: &AppSettings, _: &gpui::App| settings.all_services();
+        assert!(alone.deck.cx.read_entity(&settings, on));
+        assert!(told(&mut alone));
+    }
 
-        let mut new = bench(true, 2, alone.deck.cx);
-        let shown = news(&mut new);
-        calm(&mut new, &shown, true);
-        assert!(!open(&mut new, &shown));
+    #[gpui::test]
+    fn whoever_was_told_hears_nothing_again(cx: &mut TestAppContext) {
+        let mut bench = bench(true, 2, cx);
+        let shown = news(&mut bench);
+        calm(&mut bench, &shown, true);
+        assert!(!open(&mut bench, &shown));
     }
 
     #[gpui::test]

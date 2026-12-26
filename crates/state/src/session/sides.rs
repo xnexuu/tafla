@@ -349,6 +349,18 @@ impl Session {
         slots
     }
 
+    pub fn could_play_together(&self) -> Vec<&'static str> {
+        let mut slots = self.playable_together();
+        for provider in &self.providers {
+            let kind = credentials::kind(provider.slug());
+            let known = slots.iter().any(|known| credentials::kind(known) == kind);
+            if provider.plays_beside() && !known {
+                slots.push(provider.slug());
+            }
+        }
+        slots
+    }
+
     pub fn offers_sides(&self) -> bool {
         self.together() == Together::Ready
     }

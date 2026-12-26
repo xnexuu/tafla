@@ -3,12 +3,14 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, Render, Task, Window, div};
 use i18n::t;
-use state::{News, Sonora};
+use router::{Destination, SettingsPage, navigate};
+use state::{News, Sonora, Together};
 use ui::{ActiveTheme as _, Button, Disc, Modal, ModalFocus};
 
 use crate::chrome::question::clear;
 use crate::shared::marks::ProviderMark;
 use crate::shared::overlay::Overlay;
+use crate::shared::together::blocked;
 
 const BEAT: Duration = Duration::from_secs(1);
 const SHOWN: usize = 4;
@@ -62,11 +64,18 @@ impl NewsDialog {
     fn turn_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.release(window, cx);
         self.news.update(cx, |news, cx| news.turn_on(cx));
+        if Sonora::global(cx).session.read(cx).together() != Together::Ready {
+            navigate(Destination::Settings(SettingsPage::Accounts), cx);
+        }
     }
 
     fn marks(&self, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
-        let slots = Sonora::global(cx).session.read(cx).playable_together();
+        let session = Sonora::global(cx).session.read(cx);
+        let slots = match session.together() {
+            Together::Ready => session.playable_together(),
+            _ => session.could_play_together(),
+        };
         div()
             .flex()
             .items_center()
@@ -97,9 +106,15 @@ impl Render for NewsDialog {
             cx.defer(move |cx| news.update(cx, |news, cx| news.seen(cx)));
         }
 
+        let session = Sonora::global(cx).session.read(cx);
+        let detail = match blocked(session.together(), true, &session.side_services()) {
+            Some(first) => format!("{}\n\n{first}", t!("news-all-services")).into(),
+            None => t!("news-all-services"),
+        };
+
         Modal::new("news-all-services", t!("news-all-services-title"))
             .hero(self.marks(cx))
-            .detail(t!("news-all-services"))
+            .detail(detail)
             .focus(self.focus.handle())
             .action(
                 Button::new("news-turn-on")

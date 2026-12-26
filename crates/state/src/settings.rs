@@ -1423,7 +1423,7 @@ struct StateValues {
     /// Missing system requirements the user asked never to hear about again, by slug.
     silenced_requirements: Vec<String>,
     closed_announcements: Vec<String>,
-    told_all_services: bool,
+    offered_all_services: bool,
     equalizer_view: Option<SoundView>,
     /// The unnamed equalizer profile presets load into, while there is one.
     equalizer_scratch: Option<Profile>,
@@ -1472,7 +1472,7 @@ impl Default for StateValues {
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
             closed_announcements: Vec::new(),
-            told_all_services: false,
+            offered_all_services: false,
             equalizer_view: None,
             equalizer_scratch: None,
             keep_tag_dates: false,
@@ -1504,7 +1504,7 @@ impl Loaded {
     fn unwritten() -> Self {
         Self {
             state: StateValues {
-                told_all_services: true,
+                offered_all_services: true,
                 ..StateValues::default()
             },
             unread: None,
@@ -2158,7 +2158,7 @@ impl AppSettings {
     }
 
     pub fn told_all_services(&self) -> bool {
-        self.state.told_all_services
+        self.state.offered_all_services
     }
 
     pub fn announcement_closed(&self, id: &str) -> bool {
@@ -3164,15 +3164,15 @@ impl AppSettings {
     }
 
     pub(crate) fn tell_all_services(&mut self, cx: &mut Context<Self>) {
-        if !self.state.told_all_services {
-            self.state.told_all_services = true;
+        if !self.state.offered_all_services {
+            self.state.offered_all_services = true;
             self.schedule_state_save(cx);
         }
     }
 
     #[cfg(test)]
     pub(crate) fn forget_told(&mut self, told: bool) {
-        self.state.told_all_services = told;
+        self.state.offered_all_services = told;
     }
 
     pub fn close_announcement(&mut self, id: &str, cx: &mut Context<Self>) {

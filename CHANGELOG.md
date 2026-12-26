@@ -138,6 +138,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The news of all services in one comes to everybody once after the update, also with one service.
 - With crossfade or DJ mix on, music stops when the queue ends instead of playing Spotify's picks.
 - Picking a song transition during a Spotify Jam no longer silences the Jam.
 - Your Spotify account's crossfade changes only when you change it in Tafla, which says so first.
