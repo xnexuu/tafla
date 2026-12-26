@@ -175,6 +175,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - SoundCloud no longer signs you out when a renewed sign-in could not be saved in time.
 - Music goes on by itself after a short loss of connection instead of falling silent.
 - Without a connection Tafla keeps your place in the queue instead of skipping songs.
+- Next without a connection no longer cuts off the song that plays.
+- Offline mode with nothing downloaded no longer empties the queue.
+- Offline mode no longer fetches the next song from the network.
 - A song no longer ends early when the connection drops while it downloads.
 - When a service is busy, Tafla waits and tries the same song again instead of skipping it.
 - A service that is briefly down at launch no longer switches you to another account.
