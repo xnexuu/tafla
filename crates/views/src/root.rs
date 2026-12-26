@@ -289,6 +289,9 @@ impl Root {
                 this.screens.playlist = None;
                 this.screens.playlist_detail = None;
             }
+            if matches!(session.read(cx).state(), SessionState::Offline(_)) {
+                this.settle_page(cx);
+            }
             cx.notify();
         })
         .detach();
