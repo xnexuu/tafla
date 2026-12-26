@@ -300,7 +300,9 @@ impl Home {
     /// sight. Out of sight, the lot lands as it is.
     fn land(&mut self, feed: HomeFeed, cx: &mut Context<Self>) {
         self.error = None;
-        Network::reached(cx);
+        if answered(&feed) {
+            Network::reached(cx);
+        }
         if !self.visible {
             self.pending = None;
             self.take(feed, cx);
@@ -777,14 +779,22 @@ fn artist_key(track: &Track) -> &str {
         .unwrap_or(&track.artists)
 }
 
+fn answered(feed: &HomeFeed) -> bool {
+    let picked = feed
+        .quick_picks
+        .as_ref()
+        .is_some_and(|picks| !picks.is_empty());
+    picked || !feed.listen_again.is_empty() || !feed.sections.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
     use std::time::Duration;
 
-    use music::{ArtistRef, ItemId, Track, TrackId};
+    use music::{ArtistRef, HomeFeed, ItemId, Track, TrackId};
 
-    use super::{GROUP_SIZE, LIMIT, mixed_tracks};
+    use super::{GROUP_SIZE, LIMIT, answered, mixed_tracks};
 
     fn track(index: usize, artist: usize, playable: bool) -> Track {
         Track {
@@ -800,6 +810,17 @@ mod tests {
             duration: Duration::from_secs(180),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_feed_with_nothing_in_it_is_no_sign_of_a_network() {
+        let feed = |picks| HomeFeed {
+            quick_picks: Some(picks),
+            ..Default::default()
+        };
+
+        assert!(!answered(&feed(Vec::new())));
+        assert!(answered(&feed(vec![track(0, 0, true)])));
     }
 
     #[test]
