@@ -70,6 +70,7 @@ impl<'a> Value<'a> for &'a SharedString {
 const ISOLATE: char = '\u{2068}';
 /// Closes the stretch [`ISOLATE`] opened, and every override left open inside it.
 const ISOLATE_END: char = '\u{2069}';
+const RIGHT_TO_LEFT: char = '\u{200F}';
 
 /// Text filled into a message. Text that steers its own direction, as a name written with a
 /// right-to-left override is, is closed off from the sentence around it, which it would turn
@@ -154,11 +155,26 @@ fn format(language: Language, key: &str, args: Option<&FluentArgs>) -> Option<Sh
     for error in &errors {
         log::warn!("i18n: cannot format {key}: {error}");
     }
+    if language == Language::Persian && starts_left_to_right(&text) {
+        return Some(SharedString::from(format!("{RIGHT_TO_LEFT}{text}")));
+    }
     // The bundles are never dropped, so a message with nothing to fill in is shared as is.
     Some(match text {
         Cow::Borrowed(text) => SharedString::new_static(text),
         Cow::Owned(text) => SharedString::from(text),
     })
+}
+
+fn starts_left_to_right(text: &str) -> bool {
+    let mut letters = text.chars().filter(|letter| letter.is_alphabetic());
+    letters.next().is_some_and(|first| !right_to_left(first)) && letters.any(right_to_left)
+}
+
+fn right_to_left(letter: char) -> bool {
+    matches!(
+        letter,
+        '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}'
+    )
 }
 
 fn bundle(language: Language) -> Bundle {
@@ -299,6 +315,29 @@ mod tests {
             t!("likers-one", first = "\u{202E}adA").as_ref(),
             "Liked by \u{2068}\u{202E}adA\u{2069}"
         );
+    }
+
+    #[test]
+    fn a_persian_sentence_reads_from_the_right_whatever_it_begins_with() {
+        let mut args = FluentArgs::new();
+        args.set("name", "Skyfall".value());
+        let queued = format(Language::Persian, "toast-queued-track", Some(&args)).unwrap();
+        assert!(queued.starts_with("\u{200F}Skyfall"), "{queued}");
+
+        for key in keys(Language::Persian) {
+            let text = format(Language::Persian, key, None).unwrap();
+            assert!(
+                text.starts_with(RIGHT_TO_LEFT) || !starts_left_to_right(&text),
+                "{key} reads from the left"
+            );
+        }
+
+        let mut args = FluentArgs::new();
+        args.set("name", "سلام".value());
+        let hint = format(Language::English, "toast-queued-track", Some(&args)).unwrap();
+        assert!(!hint.contains(RIGHT_TO_LEFT));
+        let address = format(Language::Persian, "login-server-hint", None).unwrap();
+        assert!(address.starts_with("https://"), "{address}");
     }
 
     #[test]

@@ -17,12 +17,19 @@ use webview2_com::{
     ExecuteScriptCompletedHandler, GetCookiesCompletedHandler,
 };
 use windows::Win32::Foundation::{E_POINTER, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{
+    AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetForegroundWindow,
     GetSystemMetrics, IsWindow, MINMAXINFO, PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-    SW_SHOW, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_GETMINMAXINFO, WM_NCDESTROY, WM_SIZE,
-    WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
+    WINDOW_EX_STYLE, WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCDESTROY, WM_SIZE, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{GUID, Interface as _, PCWSTR, PWSTR, w};
 
@@ -36,6 +43,7 @@ pub(crate) fn supported() -> bool {
 thread_local! {
     /// Controllers are keyed by their host window so the Win32 callback can resize them.
     static CONTROLLERS: RefCell<HashMap<isize, ICoreWebView2Controller>> = RefCell::new(HashMap::new());
+    static FAILURES: RefCell<HashMap<isize, String>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) struct Window {
@@ -83,6 +91,13 @@ impl Window {
     /// True once the user closed and destroyed the host window.
     pub(crate) fn closed(&self) -> bool {
         !unsafe { IsWindow(Some(self.hwnd)) }.as_bool()
+    }
+
+    pub(crate) fn failure(&self) -> Option<String> {
+        FAILURES
+            .try_with(|failures| failures.borrow_mut().remove(&key(self.hwnd)))
+            .ok()
+            .flatten()
     }
 
     pub(crate) fn host(&self) -> Option<String> {
@@ -194,6 +209,7 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         self.close();
+        self.failure();
     }
 }
 
@@ -390,6 +406,13 @@ fn inject(view: &ICoreWebView2, script: &str) -> Result<()> {
 /// Closes an unusable host after an asynchronous setup failure.
 fn fail(hwnd: HWND, error: anyhow::Error) {
     log::error!("webview: cannot prepare the sign-in window: {error:#}");
+    if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        FAILURES.with(|failures| {
+            failures
+                .borrow_mut()
+                .insert(key(hwnd), format!("{error:#}"))
+        });
+    }
     let _ = unsafe { DestroyWindow(hwnd) };
 }
 
@@ -404,18 +427,24 @@ fn create_window(title: &str) -> Result<HWND> {
     };
     unsafe { RegisterClassW(&class) };
 
-    let mut bounds = RECT {
+    let (dpi, work) = screen();
+    let mut frame = RECT {
         left: 0,
         top: 0,
-        right: WIDTH,
-        bottom: HEIGHT,
+        right: scaled(WIDTH, dpi),
+        bottom: scaled(HEIGHT, dpi),
     };
-    unsafe { AdjustWindowRectEx(&mut bounds, WS_OVERLAPPEDWINDOW, false, WINDOW_EX_STYLE(0)) }
-        .context("cannot size the sign-in window")?;
-    let width = bounds.right - bounds.left;
-    let height = bounds.bottom - bounds.top;
-    let x = (unsafe { GetSystemMetrics(SM_CXSCREEN) } - width) / 2;
-    let y = (unsafe { GetSystemMetrics(SM_CYSCREEN) } - height) / 2;
+    unsafe {
+        AdjustWindowRectExForDpi(
+            &mut frame,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            WINDOW_EX_STYLE(0),
+            dpi,
+        )
+    }
+    .context("cannot size the sign-in window")?;
+    let bounds = centered(frame.right - frame.left, frame.bottom - frame.top, work);
     let title = wide(title);
     let hwnd = unsafe {
         CreateWindowExW(
@@ -423,10 +452,10 @@ fn create_window(title: &str) -> Result<HWND> {
             w!("SonoraSignInWebView"),
             PCWSTR(title.as_ptr()),
             WS_OVERLAPPEDWINDOW,
-            x,
-            y,
-            width,
-            height,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
             None,
             None,
             Some(HINSTANCE(instance.0)),
@@ -434,7 +463,49 @@ fn create_window(title: &str) -> Result<HWND> {
         )
     }
     .context("cannot create the sign-in window")?;
+    FAILURES.with(|failures| failures.borrow_mut().remove(&key(hwnd)));
     Ok(hwnd)
+}
+
+fn screen() -> (u32, RECT) {
+    let monitor = unsafe { MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY) };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        info.rcWork = RECT {
+            left: 0,
+            top: 0,
+            right: unsafe { GetSystemMetrics(SM_CXSCREEN) },
+            bottom: unsafe { GetSystemMetrics(SM_CYSCREEN) },
+        };
+    }
+    let (mut across, mut down) = (USER_DEFAULT_SCREEN_DPI, USER_DEFAULT_SCREEN_DPI);
+    if let Err(error) =
+        unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut across, &mut down) }
+    {
+        log::warn!("webview: cannot read the scale of the screen: {error}");
+    }
+    (across.max(USER_DEFAULT_SCREEN_DPI), info.rcWork)
+}
+
+fn scaled(size: i32, dpi: u32) -> i32 {
+    let base = USER_DEFAULT_SCREEN_DPI as i32;
+    (size * dpi as i32 + base / 2) / base
+}
+
+fn centered(width: i32, height: i32, work: RECT) -> RECT {
+    let (across, down) = (work.right - work.left, work.bottom - work.top);
+    let (width, height) = (width.min(across), height.min(down));
+    let left = work.left + (across - width) / 2;
+    let top = work.top + (down - height) / 2;
+    RECT {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
 }
 
 /// Copies the WebView2 cookie list before its completion callback returns.
@@ -510,8 +581,27 @@ extern "system" fn window_proc(
         }
         WM_GETMINMAXINFO => {
             let limits = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
-            limits.ptMinTrackSize.x = MIN_WIDTH;
-            limits.ptMinTrackSize.y = MIN_HEIGHT;
+            let dpi = unsafe { GetDpiForWindow(hwnd) }.max(USER_DEFAULT_SCREEN_DPI);
+            limits.ptMinTrackSize.x = scaled(MIN_WIDTH, dpi);
+            limits.ptMinTrackSize.y = scaled(MIN_HEIGHT, dpi);
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            let bounds = unsafe { *(lparam.0 as *const RECT) };
+            let moved = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    bounds.left,
+                    bounds.top,
+                    bounds.right - bounds.left,
+                    bounds.bottom - bounds.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+            if let Err(error) = moved {
+                log::warn!("webview: cannot follow the scale of the screen: {error}");
+            }
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -525,5 +615,37 @@ extern "system" fn window_proc(
             unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
         }
         _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::RECT;
+
+    use super::{centered, scaled};
+    use crate::native::{HEIGHT, WIDTH};
+
+    #[test]
+    fn the_window_keeps_its_size_on_a_dense_screen() {
+        assert_eq!(scaled(WIDTH, 96), WIDTH);
+        assert_eq!(scaled(WIDTH, 144), 780);
+        assert_eq!(scaled(HEIGHT, 192), 1440);
+    }
+
+    #[test]
+    fn the_window_stays_inside_the_free_area() {
+        let work = RECT {
+            left: -1920,
+            top: 40,
+            right: 0,
+            bottom: 1080,
+        };
+        let fits = centered(520, 720, work);
+        assert_eq!((fits.left, fits.top), (-1220, 200));
+        assert_eq!((fits.right, fits.bottom), (-700, 920));
+
+        let tall = centered(1040, 1500, work);
+        assert_eq!((tall.top, tall.bottom), (40, 1080));
+        assert_eq!(tall.right - tall.left, 1040);
     }
 }

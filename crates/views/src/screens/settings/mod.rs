@@ -372,6 +372,7 @@ pub struct SettingsView {
     /// The fields of a sign-in to a server of the user's own.
     credentials: Credentials,
     credentials_for: Option<&'static str>,
+    credentials_sent: bool,
     /// Whether the credentials dialog edits the stored sign-in of `credentials_for` rather than
     /// making a new one.
     editing_credentials: bool,
@@ -474,6 +475,7 @@ impl SettingsView {
         cx.observe(&session, |this, session, cx| {
             // the library row follows the account in use, which may switch under the page
             this.selected_libraries = session.read(cx).chosen_libraries();
+            this.settle_credentials(cx);
             if this.library_picker && session.read(cx).library_slug() != this.library_account {
                 this.close_library_picker(cx);
             }
@@ -654,6 +656,7 @@ impl SettingsView {
             followed: RefCell::default(),
             credentials: Credentials::new(cx),
             credentials_for: None,
+            credentials_sent: false,
             editing_credentials: false,
             secret: cx.new(|cx| Input::new("login-cookie-hint", cx)),
             manual_secret: None,
@@ -2213,7 +2216,7 @@ impl Render for SettingsView {
         let taken = accounts.is_some()
             || code.is_some()
             || manual_secret.is_some()
-            || self.credentials_for.is_some();
+            || self.asks_credentials();
         let sign_in_for = self.sign_in_for.filter(|_| !taken);
 
         // a dialog takes the key focus, since escape only reaches the page from inside it
@@ -2287,7 +2290,7 @@ impl Render for SettingsView {
             .when_some(manual_secret, |this, (slug, provider)| {
                 this.child(self.secret_prompt(slug, provider, cx).into_any_element())
             })
-            .when(self.credentials_for.is_some(), |this| {
+            .when(self.asks_credentials(), |this| {
                 this.child(self.credentials_prompt(cx).into_any_element())
             })
             .when_some(self.scrobble_prompt, |this, (service, link)| {

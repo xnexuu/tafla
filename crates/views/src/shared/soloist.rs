@@ -505,6 +505,10 @@ impl Render for SoloistSetup {
             .hero(hero)
             .focus(self.focus.handle())
             .close_button()
+            .when(
+                matches!(step, SoloistStep::Key | SoloistStep::Pairing),
+                Modal::stays,
+            )
             .on_dismiss(cx.listener(|this, _, window, cx| this.close(window, cx)))
             .on_submit(cx.listener(|this, _, window, cx| this.proceed(window, cx)))
             .when_some(page.detail, Modal::detail)

@@ -42,8 +42,8 @@ WizardSmallImageFile=setup-mark.png
 ChangesAssociations=yes
 
 [Languages]
-Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 
 [Messages]
 pl.WelcomeLabel1=Witaj w Tafli
@@ -58,6 +58,8 @@ pl.Shortcuts=Skróty:
 en.Shortcuts=Additional shortcuts:
 pl.Launch=Uruchom Taflę
 en.Launch=Launch Tafla
+pl.Running=Tafla jest jeszcze włączona, być może w zasobniku obok zegara. Wybierz tam „Zakończ”, a potem spróbuj ponownie.
+en.Running=Tafla is still running, maybe in the tray next to the clock. Choose Quit there, then try again.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Shortcuts}"
@@ -270,17 +272,17 @@ Root: HKA; Subkey: "Software\Classes\TaflaSpotify"; ValueType: string; ValueName
 Root: HKA; Subkey: "Software\Classes\TaflaSpotify\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
 Root: HKA; Subkey: "Software\Classes\TaflaSpotify\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
 ; deezer
-Root: HKA; Subkey: "Software\Tafla\Capabilities\UrlAssociations"; ValueType: string; ValueName: "deezer"; ValueData: "SonoraDeezer"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\SonoraDeezer"; ValueType: string; ValueName: ""; ValueData: "Deezer Link"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\SonoraDeezer"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKA; Subkey: "Software\Classes\SonoraDeezer\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
-Root: HKA; Subkey: "Software\Classes\SonoraDeezer\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Tafla\Capabilities\UrlAssociations"; ValueType: string; ValueName: "deezer"; ValueData: "TaflaDeezer"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\TaflaDeezer"; ValueType: string; ValueName: ""; ValueData: "Deezer Link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\TaflaDeezer"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\TaflaDeezer\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
+Root: HKA; Subkey: "Software\Classes\TaflaDeezer\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
 ; tidal
-Root: HKA; Subkey: "Software\Tafla\Capabilities\UrlAssociations"; ValueType: string; ValueName: "tidal"; ValueData: "SonoraTidal"; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\SonoraTidal"; ValueType: string; ValueName: ""; ValueData: "TIDAL Link"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\SonoraTidal"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKA; Subkey: "Software\Classes\SonoraTidal\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
-Root: HKA; Subkey: "Software\Classes\SonoraTidal\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Tafla\Capabilities\UrlAssociations"; ValueType: string; ValueName: "tidal"; ValueData: "TaflaTidal"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\TaflaTidal"; ValueType: string; ValueName: ""; ValueData: "TIDAL Link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\TaflaTidal"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\TaflaTidal\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
+Root: HKA; Subkey: "Software\Classes\TaflaTidal\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
 
 ; Setup runs elevated, and a [Run] entry inherits that unless it says otherwise: postinstall
 ; entries default to runasoriginaluser, the relaunch after a silent update does not, and an
@@ -304,13 +306,19 @@ end;
 
 const
   SonoraLinks = 'Software\Classes\sonora';
+  RunAtLogin = 'Software\Microsoft\Windows\CurrentVersion\Run';
 
-function OwnsSonoraLinks: Boolean;
+function StartsTafla(const RootKey: Integer; const Key, Name: String): Boolean;
 var
   Command: String;
 begin
-  Result := RegQueryStringValue(HKA, SonoraLinks + '\shell\open\command', '', Command)
+  Result := RegQueryStringValue(RootKey, Key, Name, Command)
     and (Pos(Lowercase(ExpandConstant('{app}\{#AppExeName}')), Lowercase(Command)) > 0);
+end;
+
+function OwnsSonoraLinks: Boolean;
+begin
+  Result := StartsTafla(HKA, SonoraLinks + '\shell\open\command', '');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -324,8 +332,36 @@ begin
   end;
 end;
 
+function StillRunning: Boolean;
+var
+  Held: TFileStream;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant('{app}\{#AppExeName}')) then
+    Exit;
+  try
+    Held := TFileStream.Create(ExpandConstant('{app}\{#AppExeName}'), fmOpenReadWrite or fmShareDenyNone);
+    Held.Free;
+  except
+    Result := True;
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if UninstallSilent then
+    Exit;
+  while Result and StillRunning do
+    Result := MsgBox(CustomMessage('Running'), mbError, MB_RETRYCANCEL) = IDRETRY;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if (CurUninstallStep = usUninstall) and OwnsSonoraLinks then
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  if OwnsSonoraLinks then
     RegDeleteKeyIncludingSubkeys(HKA, SonoraLinks);
+  if StartsTafla(HKCU, RunAtLogin, '{#AppName}') then
+    RegDeleteValue(HKCU, RunAtLogin, '{#AppName}');
 end;

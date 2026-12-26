@@ -173,6 +173,7 @@ pub struct Session {
     /// one of them again. A sign-in that lands empties it.
     passed: Vec<usize>,
     forgotten: Vec<&'static str>,
+    falling_back: bool,
     error: Option<(usize, Failure)>,
     settings: Entity<AppSettings>,
     client: Option<Arc<dyn MusicApi>>,
@@ -269,6 +270,7 @@ impl Session {
             resume: None,
             passed: Vec::new(),
             forgotten: Vec::new(),
+            falling_back: false,
             error: None,
             settings,
             client: None,
@@ -388,11 +390,25 @@ impl Session {
     /// Starts a local-only run and remembers it without opening a streaming session.
     pub fn use_local(&mut self, cx: &mut Context<Self>) {
         self.release(cx);
-        self.active = None;
-        self.local_only = true;
         self.settings.update(cx, |settings, cx| {
             settings.set_provider(Some(self.local_slug()), cx);
         });
+        self.go_local(cx);
+    }
+
+    pub fn play_files_signed_out(&mut self, cx: &mut Context<Self>) {
+        let signed_out = matches!(
+            self.state,
+            SessionState::SignedOut | SessionState::Failed(_)
+        );
+        if signed_out && !self.providers.iter().any(|provider| provider.stored()) {
+            self.go_local(cx);
+        }
+    }
+
+    fn go_local(&mut self, cx: &mut Context<Self>) {
+        self.active = None;
+        self.local_only = true;
         self.state = SessionState::SignedIn(self.local_profile());
         cx.notify();
         cx.emit(SessionEvent::SignedIn);
@@ -934,6 +950,14 @@ impl Session {
         )
     }
 
+    pub fn first_sign_in(&self) -> bool {
+        matches!(self.state, SessionState::Authorizing(_))
+            && !self.falling_back
+            && !self.local_only
+            && self.resume.is_none()
+            && self.client.is_none()
+    }
+
     /// Tears the live session down and opens the stored sign-in again, after a change to what
     /// the stored account reads — the Subsonic library it is scoped to. The library, search,
     /// genres and home all reload on the sign-in that follows, and nothing the old client
@@ -1173,6 +1197,7 @@ impl Session {
             // A sign-in only starts from a settled state, and nothing renders in between.
             self.state = SessionState::SignedOut;
             self.start_sign_in(slug, SignIn::Anonymous, SecretInput::Browser, cx);
+            self.falling_back = true;
         }
     }
 
@@ -1212,6 +1237,7 @@ impl Session {
             _ => None,
         };
         self.error = None;
+        self.falling_back = false;
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
         cx.notify();
@@ -1252,6 +1278,7 @@ impl Session {
         });
 
         let provider = self.providers[index].clone();
+        let own_server = matches!(method, SignIn::Credentials { .. });
         let request = self
             .io
             .spawn(async move { provider.sign_in(method, prompt, input_rx).await });
@@ -1266,6 +1293,7 @@ impl Session {
                 this.window = None;
                 match authorized {
                     Ok(session) => this.signed_in(session, index, cx),
+                    Err(error) if own_server => this.failed(&unanswered(error), cx),
                     Err(error) => this.failed(&error, cx),
                 }
             })
@@ -1339,7 +1367,7 @@ impl Session {
                 // task on its own; this runs inside that task, so it must not drop it here.
                 self.task = None;
                 self.input = None;
-                return self.failed(&error, cx);
+                return self.failed(&unopened(error), cx);
             }
         }
         self.window_task = Some(cx.spawn(async move |this, cx| {
@@ -1352,8 +1380,16 @@ impl Session {
                     match login.poll() {
                         webview::Poll::Pending => true,
                         webview::Poll::Closed => {
+                            let failure = login.failure();
                             this.window = None;
-                            this.cancel_sign_in(cx);
+                            match failure {
+                                Some(reason) => {
+                                    this.task = None;
+                                    this.input = None;
+                                    this.failed(&unopened(Error::msg(reason)), cx);
+                                }
+                                None => this.cancel_sign_in(cx),
+                            }
                             false
                         }
                         webview::Poll::Cookies(header) => {
@@ -1412,10 +1448,7 @@ impl Session {
             Ok(page) => self.window = Some(page),
             Err(error) => {
                 log::warn!("session: cannot open the sign-in window: {error:#}");
-                cx.open_url(&url);
-                self.state = SessionState::Authorizing(Some(SignInPrompt::Url(url)));
-                cx.notify();
-                return;
+                return self.leave_for_browser(url, cx);
             }
         }
         self.window_task = Some(cx.spawn(async move |this, cx| {
@@ -1428,8 +1461,12 @@ impl Session {
                     match page.poll() {
                         webview::Poll::Pending => true,
                         webview::Poll::Closed => {
+                            let failed = page.failure().is_some();
                             this.window = None;
-                            this.cancel_sign_in(cx);
+                            match failed {
+                                true => this.leave_for_browser(url.clone(), cx),
+                                false => this.cancel_sign_in(cx),
+                            }
                             false
                         }
                         webview::Poll::Cookies(_) => {
@@ -1443,6 +1480,12 @@ impl Session {
                 }
             }
         }));
+    }
+
+    fn leave_for_browser(&mut self, url: String, cx: &mut Context<Self>) {
+        cx.open_url(&url);
+        self.state = SessionState::Authorizing(Some(SignInPrompt::Url(url)));
+        cx.notify();
     }
 
     pub fn submit_input(&mut self, text: String, cx: &mut Context<Self>) {
@@ -2063,6 +2106,20 @@ fn held_up(error: Error) -> Error {
     }
 }
 
+fn unopened(error: Error) -> Error {
+    match cfg!(windows) {
+        true => error.context(SignInFailure(SignInProblem::Window)),
+        false => error,
+    }
+}
+
+fn unanswered(error: Error) -> Error {
+    match Failure::new(&error).offline() {
+        true => error.context(SignInFailure(SignInProblem::Server)),
+        false => error,
+    }
+}
+
 /// The failure a session kept offline on purpose reports, which reads as a lost network.
 fn offline_mode() -> Failure {
     Failure {
@@ -2111,10 +2168,16 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use anyhow::anyhow;
-    use gpui::{AppContext as _, TestAppContext};
-    use music::{SignInFailure, SignInProblem};
+    use gpui::{AppContext as _, Entity, TestAppContext};
+    use music::{
+        InputSource, MusicProvider, PromptSink, ProviderSession, SignIn, SignInFailure,
+        SignInProblem,
+    };
 
-    use super::{FOLDER_CHECKS, Failure, Session, covering, held_up, replace_inside};
+    use super::{
+        FOLDER_CHECKS, Failure, Session, SessionState, covering, held_up, replace_inside,
+        unanswered,
+    };
     use crate::playback::tests::Spotify;
     use crate::{AppSettings, Io};
 
@@ -2172,6 +2235,116 @@ mod tests {
         assert_eq!(check(cx), 1);
     }
 
+    struct Service {
+        slug: &'static str,
+        stored: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Service {
+        fn name(&self) -> &'static str {
+            self.slug
+        }
+
+        fn slug(&self) -> &'static str {
+            self.slug
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            vec![SignIn::Default, SignIn::Anonymous]
+        }
+
+        fn stored(&self) -> bool {
+            self.stored
+        }
+
+        async fn restore(&self) -> anyhow::Result<Option<ProviderSession>> {
+            Ok(None)
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> anyhow::Result<ProviderSession> {
+            std::future::pending().await
+        }
+
+        fn sign_out(&self) {}
+    }
+
+    struct Run {
+        session: Entity<Session>,
+        settings: Entity<AppSettings>,
+        _root: tempfile::TempDir,
+    }
+
+    fn run(stored: bool, cx: &mut TestAppContext) -> Run {
+        rustls::crypto::ring::default_provider()
+            .install_default()
+            .ok();
+        cx.executor().allow_parking();
+        let root = tempfile::tempdir().unwrap();
+        let io = Io::new().unwrap();
+        cx.update(|cx| cx.set_global(io.clone()));
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let service =
+            |slug, stored| -> Arc<dyn MusicProvider> { Arc::new(Service { slug, stored }) };
+        let providers = vec![service("first", stored), service("second", false)];
+        let files = service("files", false);
+        let session = cx.new(|cx| Session::new(providers, files, settings.clone(), io, cx));
+        Run {
+            session,
+            settings,
+            _root: root,
+        }
+    }
+
+    #[gpui::test]
+    fn a_file_opened_with_no_account_brings_the_player_for_this_run_only(cx: &mut TestAppContext) {
+        let fresh = run(false, cx);
+        fresh
+            .session
+            .update(cx, |session, cx| session.play_files_signed_out(cx));
+        fresh.session.read_with(cx, |session, _| {
+            assert!(session.local_only());
+            assert!(matches!(session.state(), SessionState::SignedIn(_)));
+        });
+        fresh
+            .settings
+            .read_with(cx, |settings, _| assert_eq!(settings.provider(), None));
+
+        let kept = run(true, cx);
+        kept.session.update(cx, |session, cx| {
+            session.play_files_signed_out(cx);
+            assert!(!session.local_only());
+        });
+    }
+
+    #[gpui::test]
+    fn only_a_sign_in_with_nothing_behind_it_is_the_first(cx: &mut TestAppContext) {
+        let fresh = run(false, cx);
+        fresh.session.update(cx, |session, cx| {
+            assert!(!session.first_sign_in());
+            session.sign_in("first", SignIn::Default, cx);
+            assert!(session.first_sign_in());
+            session.cancel_sign_in(cx);
+            assert!(!session.first_sign_in());
+
+            session.use_local(cx);
+            session.sign_in("first", SignIn::Default, cx);
+            assert!(!session.first_sign_in());
+        });
+
+        let lost = run(true, cx);
+        lost.session.update(cx, |session, cx| {
+            session.fall_back(0, None, cx);
+            assert!(session.is_pending());
+            assert!(!session.first_sign_in());
+        });
+    }
+
     #[test]
     fn a_service_that_is_down_keeps_the_account_and_is_tried_again() {
         let down = held_up(anyhow!(
@@ -2189,5 +2362,19 @@ mod tests {
 
         let unknown = held_up(anyhow!("the answer names no account"));
         assert_eq!(Failure::new(&unknown).problem, None);
+    }
+
+    #[test]
+    fn a_server_that_never_answers_is_told_from_a_lost_network() {
+        let problem = |error| Failure::new(&unanswered(error)).problem;
+        assert_eq!(
+            problem(anyhow!("could not reach the jellyfin server")),
+            Some(SignInProblem::Server)
+        );
+        assert_eq!(
+            problem(anyhow!("no answer").context(SignInFailure(SignInProblem::Password))),
+            Some(SignInProblem::Password)
+        );
+        assert_eq!(problem(anyhow!("the username is empty")), None);
     }
 }

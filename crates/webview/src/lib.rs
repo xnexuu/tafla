@@ -155,6 +155,10 @@ impl Page {
         }
     }
 
+    pub fn failure(&self) -> Option<String> {
+        self.window.failure()
+    }
+
     /// Runs `script` in the page that is loaded now, in the same world as the target's own script.
     /// Nothing comes back, so a script that has an answer leaves it in a cookie for [`peek`]. A
     /// page that has not finished setting up yet drops the call.

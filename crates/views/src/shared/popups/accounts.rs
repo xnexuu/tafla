@@ -71,6 +71,7 @@ impl RenderOnce for AccountPicker {
 
         Modal::new("account-picker", title)
             .w(px(440.))
+            .stays()
             .detail(detail)
             .child(div().flex().flex_col().gap_2().children({
                 let total = accounts.len();
