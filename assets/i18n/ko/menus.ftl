@@ -219,6 +219,7 @@ transfer-review = “{ $name }”을(를) 복사하기 전에 곡을 확인하�
 transfer-private = 새 플레이리스트는 비공개로 만들어집니다.
 transfer-visibility = Tafla에서는 { $service } 플레이리스트의 공개 설정을 변경할 수 없습니다. 복사한 후 해당 서비스에서 확인하세요.
 transfer-single = 중복된 곡은 한 번만 추가됩니다.
+transfer-limit = { $service }의 플레이리스트에는 최대 { $count }곡까지 담을 수 있으므로 처음 { $count }곡만 추가됩니다.
 transfer-unsure-note = { $count ->
    *[other] Tafla가 확신하지 못하는 { $count }곡은 직접 수락하지 않으면 제외됩니다.
 }

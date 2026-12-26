@@ -97,6 +97,7 @@ toast-keys-soloist = Spotify کلید آهنگ‌های کامل را به پخ�
 toast-why = چرا؟
 toast-soloist-refused = Soloist دیگر نمی‌تواند وارد شود
 toast-soloist-remove-failed = Soloist حذف نشد
+toast-soloist-unstartable = پخش‌کنندهٔ Spotify اجرا نمی‌شود، برای همین Tafla پخش را متوقف کرد. برای تلاش دوباره، دکمهٔ پخش را بزنید
 toast-sign-in-to-play = { $name } فقط برای کاربر واردشده پخش می‌شود
 toast-plan-refused = { $name } فقط با طرح پولی موسیقی پخش می‌کند
 toast-plan-upgrade = مشاهدهٔ طرح‌ها
@@ -173,6 +174,7 @@ toast-jam-left = شما Jam را ترک کردید
 toast-jam-leave-failed = پایان دادن به Jam یا ترک آن ممکن نشد.
 toast-session-needs-provider = برای شروع نشست، وارد یک سرویس پخش شوید.
 toast-session-join-needs-provider = برای پیوستن به نشست، وارد یک سرویس پخش شوید.
+toast-session-needs-server = سرور رسمی نشست‌ها خاموش است. آن را روشن کنید یا نشانی سرور خودتان را در تنظیمات ذخیره کنید.
 toast-session-not-found = هیچ نشستی با این کد وجود ندارد.
 toast-session-provider = این نشست از { $name } پخش می‌شود. برای پیوستن به آن وارد { $name } شوید.
 toast-session-not-here = { $name } در این سرویس نیست. پخش اینجا متوقف می‌شود تا نشست به آهنگ بعدی برود.
@@ -226,6 +228,7 @@ toast-downloads-cancelled =
     }
 toast-settings-broken = برای ذخیرهٔ تغییرات، خط { $name } از settings.toml را اصلاح کنید
 toast-settings-unmoved = { $name } را اصلاح کنید و Tafla را دوباره راه‌اندازی کنید تا تنظیمات شما حفظ شود
+toast-state-unread = Tafla نتوانست همهٔ آنچه را ذخیره کرده بود بخواند، مثلاً موارد سنجاق‌شده یا صف پخش
 toast-tray-unavailable = سینی سیستمی برای قرار دادن آیکون وجود ندارد
 toast-autostart-failed = تغییر باز شدن Tafla هنگام ورود ممکن نشد
 toast-link-copied = پیوند کپی شد
@@ -313,6 +316,11 @@ toast-playlist-copy-copying = در حال کپی { $name }
 toast-playlist-copy-review = { $name } آمادهٔ بررسی است
 toast-playlist-copy-paused = کپی { $name } متوقف شد
 toast-playlist-copy-done = { $name } کپی شد
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } کپی شد، ولی شاید خصوصی نباشد
+    [one] { $name } بدون { $count } آهنگ کپی شد
+   *[other] { $name } بدون { $count } آهنگ کپی شد
+}
 toast-playlist-copy-show = نمایش
 toast-playlist-copy-search-failed = جست‌وجوی معادل دیگر ممکن نشد
 toast-phone-remote-unsaved = کد جدید ذخیره نشد. پس از راه‌اندازی دوبارهٔ Tafla، یک بار دیگر اتصال همهٔ گوشی‌ها را قطع کنید و کد را دوباره اسکن کنید.

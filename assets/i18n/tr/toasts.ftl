@@ -82,6 +82,7 @@ toast-keys-soloist = Spotify, yerleşik oynatıcıya şarkıların tamamı için
 toast-why = Neden?
 toast-soloist-refused = Soloist artık oturum açamıyor
 toast-soloist-remove-failed = Soloist kaldırılamadı
+toast-soloist-unstartable = Spotify oynatıcısı başlamıyor, bu yüzden Tafla çalmayı duraklattı. Yeniden denemek için Çal'a bas
 toast-sign-in-to-play = { $name } yalnızca oturum açmış dinleyicilere yayınlanır
 toast-plan-refused = { $name } yalnızca ücretli planda müzik çalar
 toast-plan-upgrade = Planları gör
@@ -158,6 +159,7 @@ toast-jam-left = Jam'den ayrıldın
 toast-jam-leave-failed = Jam bitirilemedi ya da Jam'den ayrılınamadı.
 toast-session-needs-provider = Oturum başlatmak için bir müzik yayın servisinde oturum aç.
 toast-session-join-needs-provider = Oturuma katılmak için bir müzik yayın servisinde oturum aç.
+toast-session-needs-server = Resmî Oturumlar sunucusu kapalı. Onu aç ya da ayarlara kendi sunucunun adresini kaydet.
 toast-session-not-found = Bu koda ait bir oturum bulunamadı.
 toast-session-provider = Bu oturumda { $name } üzerinden müzik çalınıyor. Katılmak için { $name } ile oturum aç.
 toast-session-not-here = { $name } bu serviste yok. Oturumda sonraki şarkıya geçilene kadar çalma burada duraklatıldı.
@@ -208,6 +210,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Değişiklikleri kaydetmek için settings.toml dosyasındaki { $name }. satırı düzelt
 toast-settings-unmoved = Ayarlarının korunması için { $name } sorununu giderip Tafla'yı yeniden başlat
+toast-state-unread = Tafla, sabitlenenler veya sıra gibi kaydettiği her şeyi okuyamadı
 toast-tray-unavailable = Simgeyi koyacak bir sistem tepsisi yok
 toast-autostart-failed = Tafla'nın oturum açılışında başlaması değiştirilemedi
 toast-link-copied = Bağlantı kopyalandı
@@ -293,6 +296,11 @@ toast-playlist-copy-copying = { $name } kopyalanıyor
 toast-playlist-copy-review = { $name } gözden geçirilmeye hazır
 toast-playlist-copy-paused = { $name } kopyalaması durdu
 toast-playlist-copy-done = { $name } kopyalandı
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } kopyalandı, ancak gizli olmayabilir
+    [one] { $name } bir şarkı eksik kopyalandı
+   *[other] { $name } { $count } şarkı eksik kopyalandı
+}
 toast-playlist-copy-show = Göster
 toast-playlist-copy-search-failed = Başka bir eşleşme aranamadı
 toast-phone-remote-unsaved = Yeni kod kaydedilemedi. Tafla yeniden başladıktan sonra tüm telefonların bağlantısını bir kez daha kes ve kodu yeniden tara.

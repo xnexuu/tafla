@@ -239,6 +239,7 @@ stations-not-loaded = Die Radiosender konnten nicht geladen werden.
 history-clear = Verlauf löschen
 history-clear-title = Wiedergabeverlauf löschen
 history-clear-confirm = Alle Wiedergaben werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.
+history-clear-statistics = Außerdem wird die gesamte Hörstatistik dieses Kontos gelöscht.
 filter-library = Bibliothek filtern
 filter-album = Albumtitel filtern
 filter-reset = Filter zurücksetzen

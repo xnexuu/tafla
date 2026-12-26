@@ -192,6 +192,7 @@ transfer-review = 複製「{ $name }」（{ $service }）前，請先檢查歌�
 transfer-private = 新的播放清單將設為私密。
 transfer-visibility = Tafla 無法設定誰能看到 { $service } 上的播放清單，請在複製後到該服務確認。
 transfer-single = 重複的歌曲在那裡只會新增一次。
+transfer-limit = { $service } 上的播放清單最多可容納 { $count } 首歌曲，因此只會加入前 { $count } 首。
 transfer-unsure-note = { $count ->
    *[other] 有 { $count } 首歌曲 Tafla 不確定是否相符，除非你接受，否則不會加入。
 }

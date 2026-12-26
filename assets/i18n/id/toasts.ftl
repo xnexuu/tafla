@@ -68,6 +68,7 @@ toast-keys-soloist = Spotify tidak memberi pemutar bawaan kunci untuk lagu utuh.
 toast-why = Kenapa?
 toast-soloist-refused = Soloist tidak dapat masuk lagi
 toast-soloist-remove-failed = Soloist tidak dapat dihapus
+toast-soloist-unstartable = Pemutar Spotify tidak mau berjalan, jadi Tafla menjeda pemutaran. Tekan putar untuk mencoba lagi
 toast-sign-in-to-play = { $name } hanya dapat diputar untuk pendengar yang sudah masuk akun
 toast-restore-failed = { $name } gagal masuk kembali, jadi Tafla berjalan tanpanya
 toast-session-invalidated = Sesi { $name } Anda telah dinonaktifkan
@@ -181,6 +182,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Perbaiki baris { $name } di settings.toml untuk menyimpan perubahan
 toast-settings-unmoved = Perbaiki { $name } lalu mulai ulang Tafla agar pengaturan Anda tetap tersimpan
+toast-state-unread = Tafla tidak dapat membaca semua yang telah disimpannya, misalnya sematan atau antrean
 toast-tray-unavailable = Tidak ada baki sistem untuk menampilkan ikon
 toast-link-copied = Tautan disalin
 toast-path-copied = Lokasi file disalin
@@ -254,6 +256,10 @@ toast-playlist-copy-copying = Menyalin { $name }
 toast-playlist-copy-review = { $name } siap diperiksa
 toast-playlist-copy-paused = Penyalinan { $name } terhenti
 toast-playlist-copy-done = { $name } disalin
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } disalin, tetapi mungkin tidak privat
+   *[other] { $name } disalin tanpa { $count } lagu
+}
 toast-playlist-copy-show = Tampilkan
 toast-playlist-copy-search-failed = Tidak dapat mencari padanan lain
 toast-phone-remote-unsaved = Kode baru tidak dapat disimpan. Setelah Tafla dimulai ulang, putuskan semua ponsel sekali lagi dan pindai ulang.
@@ -298,6 +304,7 @@ toast-track-unavailable = { $name } tidak tersedia untuk diputar
 toast-nothing-available = Tidak satu pun dari lagu ini tersedia untuk diputar
 
 toast-session-join-needs-provider = Masuk ke layanan streaming untuk bergabung dengan Sesi.
+toast-session-needs-server = Server Sesi resmi dinonaktifkan. Aktifkan atau simpan alamat server Anda sendiri di pengaturan.
 
 toast-session-not-here = { $name } tidak ada di layanan ini. Pemutaran dijeda di sini hingga Sesi berpindah.
 

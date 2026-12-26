@@ -81,6 +81,7 @@ toast-keys-soloist = Spotify가 내장 플레이어에 전체 곡의 재생 키�
 toast-why = 이유 보기
 toast-soloist-refused = Soloist가 더 이상 로그인할 수 없습니다.
 toast-soloist-remove-failed = Soloist를 제거하지 못했습니다.
+toast-soloist-unstartable = Spotify 플레이어가 시작되지 않아 Tafla가 재생을 일시 정지했습니다. 다시 시도하려면 재생 버튼을 누르세요.
 toast-sign-in-to-play = { $name }은(는) 로그인한 사용자에게만 스트리밍됩니다.
 toast-plan-refused = { $name }은(는) 유료 플랜에서만 음악을 재생합니다.
 toast-plan-upgrade = 플랜 보기
@@ -150,6 +151,7 @@ toast-jam-left = Jam에서 나갔습니다.
 toast-jam-leave-failed = Jam을 종료하거나 나가지 못했습니다.
 toast-session-needs-provider = 세션을 시작하려면 스트리밍 서비스에 로그인하세요.
 toast-session-join-needs-provider = 세션에 참여하려면 스트리밍 서비스에 로그인하세요.
+toast-session-needs-server = 공식 세션 서버가 꺼져 있습니다. 설정에서 켜거나 직접 운영하는 서버 주소를 저장하세요.
 toast-session-not-found = 해당 코드와 일치하는 세션이 없습니다.
 toast-session-provider = 이 세션은 { $name }에서 재생 중입니다. 참여하려면 { $name }에 로그인하세요.
 toast-session-not-here = 현재 서비스에 { $name }이(가) 없습니다. 세션이 다음 곡으로 넘어갈 때까지 여기에서는 재생이 일시정지됩니다.
@@ -199,6 +201,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = 변경 사항을 저장하려면 settings.toml의 { $name }번째 줄을 수정하세요.
 toast-settings-unmoved = 설정을 유지하려면 { $name }을(를) 수정하고 Tafla를 다시 시작하세요.
+toast-state-unread = Tafla가 고정 항목이나 재생 목록 등 저장해 둔 내용을 모두 읽지 못했습니다.
 toast-tray-unavailable = 아이콘을 표시할 시스템 트레이가 없습니다.
 toast-autostart-failed = 로그인 시 Tafla 실행 설정을 변경하지 못했습니다.
 toast-link-copied = 링크가 복사되었습니다.
@@ -281,6 +284,10 @@ toast-playlist-copy-copying = { $name } 복사 중
 toast-playlist-copy-review = { $name } 확인 대기 중
 toast-playlist-copy-paused = { $name } 복사 중단됨
 toast-playlist-copy-done = { $name } 복사됨
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } 복사됨, 비공개가 아닐 수 있습니다.
+   *[other] { $name } 복사됨, { $count }곡 제외
+}
 toast-playlist-copy-show = 보기
 toast-playlist-copy-search-failed = 다른 곡을 검색하지 못했습니다.
 toast-phone-remote-unsaved = 새 코드를 저장하지 못했습니다. Tafla를 다시 시작한 후 모든 휴대폰의 연결을 한 번 더 해제하고 코드를 다시 스캔하세요.

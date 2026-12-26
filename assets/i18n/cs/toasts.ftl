@@ -102,6 +102,7 @@ toast-keys-soloist = Spotify nedává vestavěnému přehrávači klíče k cel�
 toast-why = Proč?
 toast-soloist-refused = Soloist se už nemůže přihlásit
 toast-soloist-remove-failed = Soloist se nepodařilo odebrat
+toast-soloist-unstartable = Přehrávač Spotify se nechce spustit, takže Tafla pozastavila přehrávání. Stiskni přehrát a zkus to znovu
 toast-sign-in-to-play = { $name } lze streamovat jen po přihlášení
 toast-plan-refused = Služba { $name } přehrává hudbu jen s placeným předplatným
 toast-plan-upgrade = Zobrazit tarify
@@ -186,6 +187,7 @@ toast-jam-left = Už nejsi v Jamu
 toast-jam-leave-failed = Jam se nepodařilo ukončit ani opustit.
 toast-session-needs-provider = Pro spuštění Relace se přihlas ke streamovací službě.
 toast-session-join-needs-provider = Pro připojení k Relaci se přihlas ke streamovací službě.
+toast-session-needs-server = Oficiální server Relací je vypnutý. Zapni ho, nebo v nastavení ulož adresu vlastního serveru.
 toast-session-not-found = Žádná Relace s tímto kódem neexistuje.
 toast-session-provider = Tato Relace přehrává z { $name }. Pro připojení se přihlas k { $name }.
 toast-session-not-here = { $name } v této službě není. Přehrávání tu počká, až Relace přejde dál.
@@ -240,6 +242,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Oprav řádek { $name } v settings.toml, aby se změny uložily
 toast-settings-unmoved = Oprav { $name } a restartuj Taflu, aby ti nastavení zůstalo
+toast-state-unread = Tafla nedokázala přečíst všechno, co měla uložené, třeba připnuté položky nebo frontu
 toast-tray-unavailable = Systémová lišta není k dispozici, ikonu nelze zobrazit
 toast-autostart-failed = Nepodařilo se změnit, zda se Tafla otevře po přihlášení
 toast-link-copied = Odkaz zkopírován
@@ -330,6 +333,12 @@ toast-playlist-copy-copying = Kopíruje se { $name }
 toast-playlist-copy-review = { $name } čeká na kontrolu
 toast-playlist-copy-paused = Kopírování { $name } se zastavilo
 toast-playlist-copy-done = Zkopírováno: { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] Zkopírováno: { $name }, ale playlist možná není soukromý
+    [one] Zkopírováno bez jedné skladby: { $name }
+    [few] Zkopírováno bez { $count } skladeb: { $name }
+   *[other] Zkopírováno bez { $count } skladeb: { $name }
+}
 toast-playlist-copy-show = Zobrazit
 toast-playlist-copy-search-failed = Jinou shodu se nepodařilo vyhledat
 toast-phone-remote-unsaved = Nový kód se nepodařilo uložit. Po restartu Tafly znovu odpoj všechny telefony a naskenuj kód ještě jednou.

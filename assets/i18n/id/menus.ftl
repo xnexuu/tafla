@@ -168,6 +168,7 @@ transfer-review = Periksa lagu-lagunya sebelum “{ $name }” disalin ({ $servi
 transfer-private = Playlist baru akan bersifat privat.
 transfer-visibility = Tafla tidak dapat mengatur siapa yang dapat melihat playlist di { $service }, jadi periksalah di sana setelahnya.
 transfer-single = Lagu yang berulang hanya dimasukkan sekali di sana.
+transfer-limit = Playlist di { $service } memuat paling banyak { $count } lagu, jadi hanya { $count } lagu pertama yang masuk.
 transfer-unsure-note = { $count ->
    *[other] { $count } lagu yang meragukan tidak ikut disalin kecuali Anda menerimanya.
 }

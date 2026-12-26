@@ -217,6 +217,7 @@ transfer-review = “{ $name }” kopyalanmadan önce şarkıları gözden geçi
 transfer-private = Yeni çalma listesi gizli olacak.
 transfer-visibility = Tafla, { $service } üzerindeki çalma listelerini kimlerin göreceğini ayarlayamıyor. Kopyaladıktan sonra bunu orada denetle.
 transfer-single = Yinelenen bir şarkı oraya yalnızca bir kez eklenir.
+transfer-limit = { $service } üzerindeki bir çalma listesi en fazla { $count } şarkı alır, bu yüzden yalnızca ilk { $count } şarkı eklenir.
 transfer-unsure-note = { $count ->
     [one] Tafla'nın emin olmadığı bir şarkı, sen kabul etmezsen atlanır.
    *[other] Tafla'nın emin olmadığı { $count } şarkı, sen kabul etmezsen atlanır.

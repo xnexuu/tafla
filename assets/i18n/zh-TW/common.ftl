@@ -231,6 +231,7 @@ history-not-loaded = 聆聽紀錄載入失敗。
 history-clear = 清空歷史紀錄
 history-clear-title = 清空聆聽紀錄
 history-clear-confirm = 此裝置上的所有播放紀錄將被移除。此操作無法復原。
+history-clear-statistics = 此帳號的所有聆聽統計也會一併清除。
 filter-library = 篩選音樂資料庫
 filter-album = 篩選專輯歌曲
 filter-reset = 重設篩選

@@ -97,6 +97,7 @@ toast-keys-soloist = Spotify no dona al reproductor integrat les claus de les ca
 toast-why = Per què?
 toast-soloist-refused = Soloist ja no pot iniciar la sessió
 toast-soloist-remove-failed = No s'ha pogut eliminar Soloist
+toast-soloist-unstartable = El reproductor de Spotify no s'engega i Tafla ha posat la reproducció en pausa. Prem el botó de reproducció per tornar-ho a provar
 toast-sign-in-to-play = { $name } només permet la reproducció en línia amb una sessió iniciada
 toast-plan-refused = { $name } només reprodueix música amb un pla de pagament
 toast-plan-upgrade = Mostra els plans
@@ -173,6 +174,7 @@ toast-jam-left = Has sortit de la Jam
 toast-jam-leave-failed = No s'ha pogut finalitzar la Jam o sortir-ne.
 toast-session-needs-provider = Inicia la sessió en un servei de música en línia per començar una sessió compartida.
 toast-session-join-needs-provider = Inicia la sessió en un servei de música en línia per unir-te a una sessió compartida.
+toast-session-needs-server = El servidor oficial de sessions està desactivat. Activa'l o desa l'adreça del teu servidor a la configuració.
 toast-session-not-found = No hi ha cap sessió amb aquest codi.
 toast-session-provider = Aquesta sessió reprodueix música de { $name }. Inicia la sessió a { $name } per unir-t'hi.
 toast-session-not-here = { $name } no és en aquest servei. La reproducció es posa en pausa aquí fins que la sessió passi a una altra cançó.
@@ -224,6 +226,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Corregeix la línia { $name } de settings.toml per desar els canvis
 toast-settings-unmoved = Corregeix { $name } i reinicia Tafla per conservar la configuració
+toast-state-unread = Tafla no ha pogut llegir tot el que havia desat, com ara els elements fixats o la cua
 toast-tray-unavailable = No hi ha cap safata del sistema on posar la icona
 toast-autostart-failed = No s'ha pogut canviar si Tafla s'obre en iniciar la sessió a l'ordinador
 toast-link-copied = S'ha copiat l'enllaç
@@ -309,6 +312,11 @@ toast-playlist-copy-copying = S'està copiant { $name }
 toast-playlist-copy-review = { $name } ja es pot revisar
 toast-playlist-copy-paused = S'ha aturat la còpia de { $name }
 toast-playlist-copy-done = S'ha copiat { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] S'ha copiat { $name }, però pot ser que no sigui privada
+    [one] S'ha copiat { $name } sense una cançó
+   *[other] S'ha copiat { $name } sense { $count } cançons
+}
 toast-playlist-copy-show = Mostra
 toast-playlist-copy-search-failed = No s'ha pogut cercar una altra coincidència
 toast-phone-remote-unsaved = No s'ha pogut desar el codi nou. Quan Tafla s'hagi reiniciat, torna a desconnectar tots els telèfons i a escanejar el codi.

@@ -168,6 +168,7 @@ history-not-loaded = Riwayat pemutaran tidak dapat dimuat.
 history-clear = Hapus riwayat
 history-clear-title = Hapus riwayat pemutaran
 history-clear-confirm = Seluruh riwayat pemutaran akan dihapus dari perangkat ini. Tindakan ini tidak dapat dibatalkan.
+history-clear-statistics = Semua statistik mendengarkan akun ini juga akan dihapus.
 filter-library = Filter koleksi Anda
 filter-album = Filter trek album
 filter-reset = Atur ulang filter

@@ -239,6 +239,7 @@ stations-not-loaded = Radyo istasyonları yüklenemedi.
 history-clear = Geçmişi temizle
 history-clear-title = Dinleme geçmişini temizle
 history-clear-confirm = Bu cihazdaki her dinleme silinir. Bu işlem geri alınamaz.
+history-clear-statistics = Bu hesabın tüm dinleme istatistikleri de silinir.
 filter-library = Kitaplığını süz
 filter-album = Albüm parçalarını süz
 filter-reset = Süzgeçleri sıfırla

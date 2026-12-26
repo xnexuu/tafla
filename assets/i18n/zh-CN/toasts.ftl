@@ -81,6 +81,7 @@ toast-keys-soloist = Spotify 不向内置播放器提供完整歌曲的密钥。
 toast-why = 为什么？
 toast-soloist-refused = Soloist 已无法登录
 toast-soloist-remove-failed = Soloist 无法移除
+toast-soloist-unstartable = Spotify 的播放器无法启动，因此 Tafla 已暂停播放。按播放键重试
 toast-sign-in-to-play = { $name } 仅向已登录用户播放
 toast-plan-refused = 使用 { $name } 播放音乐需要付费订阅
 toast-plan-upgrade = 查看订阅方案
@@ -149,6 +150,7 @@ toast-jam-left = 你已退出 Jam
 toast-jam-leave-failed = 无法结束或退出 Jam。
 toast-session-needs-provider = 登录一个流媒体服务即可发起一起听。
 toast-session-join-needs-provider = 登录一个流媒体服务即可加入一起听。
+toast-session-needs-server = 官方一起听服务器已关闭。请在设置中开启它，或保存你自己服务器的地址。
 toast-session-not-found = 该代码没有对应的一起听。
 toast-session-provider = 这场一起听通过 { $name } 播放。登录 { $name } 即可加入。
 toast-session-not-here = 此服务中没有 { $name }。播放会在此暂停，直到一起听切到下一首。
@@ -198,6 +200,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = 请修正 settings.toml 的第 { $name } 行以保存更改
 toast-settings-unmoved = 请修正 { $name } 并重启 Tafla，以保留你的设置
+toast-state-unread = Tafla 无法读取之前保存的部分内容，例如固定项或播放队列
 toast-tray-unavailable = 没有可放置图标的系统托盘
 toast-autostart-failed = 无法更改“登录时启动”设置
 toast-link-copied = 链接已复制
@@ -280,6 +283,10 @@ toast-playlist-copy-copying = 正在复制 { $name }
 toast-playlist-copy-review = { $name } 已就绪，请检查
 toast-playlist-copy-paused = 已停止复制 { $name }
 toast-playlist-copy-done = 已复制 { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] 已复制 { $name }，但它可能不是私密的
+   *[other] 已复制 { $name }，缺少 { $count } 首歌曲
+}
 toast-playlist-copy-show = 显示
 toast-playlist-copy-search-failed = 无法搜索其他匹配歌曲
 toast-phone-remote-unsaved = 无法保存新的二维码。请在 Tafla 重启后再次断开所有手机，然后重新扫码。

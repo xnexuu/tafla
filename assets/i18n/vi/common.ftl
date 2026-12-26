@@ -238,6 +238,7 @@ stations-not-loaded = Không tải được đài phát thanh.
 history-clear = Xóa lịch sử
 history-clear-title = Xóa lịch sử nghe
 history-clear-confirm = Mọi lượt phát sẽ bị xóa khỏi thiết bị này. Không thể hoàn tác thao tác này.
+history-clear-statistics = Toàn bộ thống kê nghe của tài khoản này cũng sẽ bị xóa.
 filter-library = Lọc thư viện của bạn
 filter-album = Lọc bài hát trong album
 filter-reset = Đặt lại bộ lọc

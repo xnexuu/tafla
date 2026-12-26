@@ -239,6 +239,7 @@ stations-not-loaded = ایستگاه‌های رادیویی بارگذاری ن
 history-clear = پاک کردن تاریخچه
 history-clear-title = پاک کردن تاریخچهٔ گوش دادن
 history-clear-confirm = همهٔ پخش‌ها از این دستگاه حذف می‌شوند. این کار قابل بازگشت نیست.
+history-clear-statistics = همهٔ آمار گوش دادن این حساب هم پاک می‌شود.
 filter-library = فیلتر کردن کتابخانه
 filter-album = فیلتر کردن آهنگ‌های آلبوم
 filter-reset = بازنشانی فیلترها

@@ -238,6 +238,7 @@ stations-not-loaded = Stacionet e radios nuk mund të ngarkoheshin.
 history-clear = Pastro historikun
 history-clear-title = Pastro historikun e dëgjimit
 history-clear-confirm = Çdo luajtje hiqet nga kjo pajisje. Kjo nuk mund të zhbëhet.
+history-clear-statistics = Fshihen edhe të gjitha statistikat e dëgjimit të kësaj llogarie.
 filter-library = Filtro bibliotekën
 filter-album = Filtro këngët e albumit
 filter-reset = Rivendos filtrat
