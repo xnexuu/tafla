@@ -693,7 +693,7 @@ impl TransferWindow {
 
     fn paused(&self, problem: TransferProblem, cx: &mut Context<Self>) -> Modal {
         let transfer = self.transfer.read(cx);
-        let service = service(transfer.target());
+        let service = service(transfer.troubled(cx).as_ref());
         let copying = transfer.copying();
         let (done, all) = transfer.progress();
         let name = transfer.playlist_name();

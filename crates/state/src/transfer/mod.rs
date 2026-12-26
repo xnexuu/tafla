@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use futures::FutureExt as _;
-use gpui::{Context, Entity, SharedString, Task};
+use gpui::{App, Context, Entity, SharedString, Task};
 use logic::transfer::{
     Draft, Halt, Ledger, Pace, Place, Plan, Problem, Rhythm, Summary, Tally, copy, look, seek,
 };
@@ -217,6 +217,26 @@ impl Transfer {
 
     pub fn target(&self) -> Option<&TransferTarget> {
         self.target.as_ref()
+    }
+
+    pub fn troubled(&self, cx: &App) -> Option<TransferTarget> {
+        if self.loaded || self.plan.is_some() {
+            return self.target.clone();
+        }
+        let slug = self.from?;
+        let session = self.session.read(cx);
+        let local = slug == session.local_slug();
+        let name = match local {
+            true => session.local_provider().name(),
+            false => session.account(slug)?.0,
+        };
+        Some(TransferTarget {
+            slug: slug.into(),
+            name: name.into(),
+            label: None,
+            number: None,
+            local,
+        })
     }
 
     pub fn draft(&self) -> &Draft {
@@ -926,7 +946,7 @@ impl Transfer {
         }
     }
 
-    pub fn target_page(&self, cx: &gpui::App) -> Option<Target> {
+    pub fn target_page(&self, cx: &App) -> Option<Target> {
         let target = self.target.as_ref()?;
         let playlist = self.noted().playlist?;
         let session = self.session.read(cx);

@@ -354,6 +354,28 @@ fn a_lost_connection_pauses_and_a_resume_adds_nothing_twice(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_pause_names_the_service_that_failed(cx: &mut TestAppContext) {
+    let bench = Bench::new(3, 1, cx);
+    let signed_out = TransferStage::Paused(TransferProblem::SignedOut);
+    let named = |transfer: &Transfer, cx: &App| transfer.troubled(cx).unwrap().name;
+    bench.mine.fail("read", [Some(Fault::SignedOut); 4]);
+    bench.start(cx);
+    bench.until(cx, |transfer| transfer.stage() == Some(&signed_out));
+    bench.mine.shelves.lock().unwrap().faults.clear();
+    bench.update(cx, |transfer, cx| {
+        assert_eq!(named(transfer, cx).as_ref(), "from");
+        transfer.resume(cx);
+    });
+    bench.reviewed(cx);
+    bench.theirs.fail("list", [Some(Fault::SignedOut); 4]);
+    bench.update(cx, |transfer, cx| transfer.confirm("Road trip", cx));
+    bench.until(cx, |transfer| transfer.stage() == Some(&signed_out));
+    bench.update(cx, |transfer, cx| {
+        assert_eq!(named(transfer, cx).as_ref(), "to");
+    });
+}
+
+#[gpui::test]
 fn a_copy_cut_short_by_a_restart_is_offered_again(cx: &mut TestAppContext) {
     let mut bench = Bench::new(40, 1, cx);
     bench.start(cx);
