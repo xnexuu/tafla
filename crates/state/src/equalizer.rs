@@ -454,6 +454,12 @@ impl Equalizer {
         self.follow_settings(cx);
     }
 
+    pub fn add_received(&mut self, name: &str, curve: Curve, cx: &mut Context<Self>) -> bool {
+        let (curve, turned_down) = curve.tamed(self.limiter());
+        self.add_profile(name, curve, cx);
+        turned_down
+    }
+
     pub fn play_copy(&mut self, name: &str, curve: Curve, cx: &mut Context<Self>) {
         match self.settings.read(cx).equalizer_copy(name, &curve) {
             Some(index) => self.select_profile(index, cx),
@@ -536,16 +542,17 @@ impl Equalizer {
     }
 
     /// Reads an Equalizer APO or AutoEQ text into a new profile named after `name` and plays
-    /// it. Returns the lines it left out, or why nothing was imported.
+    /// it. Returns the lines it left out and whether it was turned down for being far too loud,
+    /// or why nothing was imported.
     pub fn import(
         &mut self,
         name: &str,
         text: &str,
         cx: &mut Context<Self>,
-    ) -> Result<Vec<apo::Skipped>, apo::Refused> {
+    ) -> Result<(Vec<apo::Skipped>, bool), apo::Refused> {
         let parsed = apo::parse(text)?;
-        self.add_profile(name, parsed.curve, cx);
-        Ok(parsed.skipped)
+        let turned_down = self.add_received(name, parsed.curve, cx);
+        Ok((parsed.skipped, turned_down))
     }
 
     /// The playing curve as an Equalizer APO text.
@@ -945,6 +952,26 @@ mod tests {
         assert_eq!(desk.unsaved(cx), Some(edited));
         assert_eq!(desk.names(cx).len(), 3);
         assert!(undo_toast(cx).is_none());
+    }
+
+    #[gpui::test]
+    fn a_deafening_sound_from_someone_else_is_stored_turned_down(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let mild = Curve::bands(&[3., 2.]);
+        desk.run(cx, |this, cx| {
+            let imported = this.import("Mild", &apo::export(&mild), cx);
+            assert_eq!(imported, Ok((Vec::new(), false)));
+        });
+        assert_eq!(desk.heard(cx).filters(), mild.filters());
+
+        let loud = Curve::bands(&[24.; 10]);
+        desk.run(cx, |this, cx| {
+            this.set_limiter(true, cx);
+            assert!(this.add_received("Loud", loud.clone(), cx));
+            assert!(this.preamp_db() < -20.);
+        });
+        assert_eq!(desk.heard(cx).filters(), loud.filters());
+        assert_eq!(desk.names(cx), ["Mild", "Loud"]);
     }
 
     #[gpui::test]

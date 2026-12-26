@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = Added the sound { $name } and turned on its effe
 equalizer-code-missing = The clipboard holds no sound code
 equalizer-code-newer = This sound code is from a newer Tafla. Update to use it.
 equalizer-code-damaged = This sound code is damaged or incomplete
+equalizer-turned-down = It would have played far too loud, so Tafla turned it down.
 equalizer-paste-empty = The clipboard holds no text
 equalizer-copied = Copied the profile as Equalizer APO text
 equalizer-exported = Exported the profile
