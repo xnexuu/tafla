@@ -1245,7 +1245,7 @@ impl Playback {
     }
 
     /// Whether the Jam that Soloist plays on this computer is playing, `None` while it plays none.
-    pub(crate) fn jamming(&self, cx: &App) -> Option<bool> {
+    pub fn jamming(&self, cx: &App) -> Option<bool> {
         self.steered(cx)
             .filter(|steered| steered.ours)
             .map(|steered| steered.state.playing)
