@@ -345,12 +345,16 @@ mod tests {
         }
 
         fn stage(&self, sha256: Option<String>) -> Staged {
+            self.stage_as(VERSION, sha256)
+        }
+
+        fn stage_as(&self, version: &str, sha256: Option<String>) -> Staged {
             let folder = self.folder();
             std::fs::create_dir_all(&folder).unwrap();
             let prepared = folder.join("Tafla-Setup.exe");
             std::fs::write(&prepared, b"the new version").unwrap();
             let staged = Staged {
-                version: VERSION.to_owned(),
+                version: version.to_owned(),
                 channel: Channel::Stable,
                 prepared: Some(prepared),
                 tried: false,
@@ -361,11 +365,7 @@ mod tests {
         }
 
         fn stage_verified(&self) -> Staged {
-            let sum = Sha256::digest(b"the new version")
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
-            self.stage(Some(sum))
+            self.stage(Some(checksum_of(b"the new version")))
         }
 
         fn checked(&self) -> Result<Staged, Stopped> {
@@ -381,6 +381,11 @@ mod tests {
                 swap,
             )
         }
+    }
+
+    fn checksum_of(bytes: &[u8]) -> String {
+        let sum = Sha256::digest(bytes);
+        sum.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     fn moment(seconds: u64) -> SystemTime {
@@ -543,6 +548,36 @@ mod tests {
             })
             .unwrap();
         assert_eq!(seen.take(), Some((VERSION.to_owned(), false, true)));
+    }
+
+    #[test]
+    fn the_first_major_update_goes_in_over_an_earlier_one_and_lands() {
+        const NEXT: &str = "2.0.0";
+        let bench = Bench::new();
+        let earlier = Attempt {
+            version: "1.16.2".to_owned(),
+            at: seconds(moment(0)),
+            landed: true,
+            settled: true,
+            undone: None,
+        };
+        earlier.write(&bench.home()).unwrap();
+        bench.stage_as(NEXT, Some(checksum_of(b"the new version")));
+        let staged = checked(NEXT, Channel::Stable, &bench.folder(), &bench.home()).unwrap();
+        let installed = Cell::new(false);
+        let swap = |prepared: &Path| {
+            installed.set(std::fs::read(prepared)? == b"the new version");
+            Ok(())
+        };
+        begin(staged, &bench.folder(), &bench.home(), moment(60), swap).unwrap();
+        assert!(installed.get());
+
+        assert!(arrived(&bench.home(), NEXT, moment(90)));
+        settle(&bench.home(), NEXT);
+        let attempt = Attempt::read(&bench.home()).unwrap();
+        assert_eq!(attempt.version, NEXT);
+        assert!(attempt.landed && attempt.settled);
+        assert!(!undone(&bench.home(), NEXT));
     }
 
     #[test]

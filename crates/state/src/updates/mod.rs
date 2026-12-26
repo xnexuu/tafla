@@ -1187,7 +1187,11 @@ fn wanted(channel: Channel, offered: &str) -> bool {
     if channel != Channel::running() {
         return true;
     }
-    match (ordered(offered), ordered(version())) {
+    newer(offered, version())
+}
+
+fn newer(offered: &str, running: &str) -> bool {
+    match (ordered(offered), ordered(running)) {
         (Some(offered), Some(running)) => offered > running,
         _ => false,
     }
@@ -1228,6 +1232,17 @@ mod tests {
             package: Some(asset("Tafla-Setup.exe")),
             sums: Some(String::new()),
         }
+    }
+
+    #[test]
+    fn every_version_out_there_takes_the_next_major_one() {
+        for running in ["1.14.0", "1.14.4", "1.15.0", "1.16.2", "1.99.99"] {
+            assert!(newer("2.0.0", running), "{running}");
+            assert!(!newer(running, "2.0.0"), "{running}");
+            assert!(!newer("2.0", running), "a release names three numbers");
+        }
+        assert!(!newer("2.0.0", "2.0.0"));
+        assert!(newer("2.0.1", "2.0.0") && newer("2.10.0", "2.9.0"));
     }
 
     #[test]
