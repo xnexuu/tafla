@@ -744,7 +744,9 @@ impl PlexClient {
 
     pub fn address(&self, response: &reqwest::Response) -> Address {
         let url = response.url().to_string();
-        Address::new("plex", self.inner.http.clone(), url).headers(self.headers())
+        let mut headers = self.headers();
+        headers.insert(ACCEPT, HeaderValue::from_static(ANY));
+        Address::new("plex", self.inner.http.clone(), url).headers(headers)
     }
 
     /// The lyrics the server holds for a track, as the text of the first lyrics stream, and

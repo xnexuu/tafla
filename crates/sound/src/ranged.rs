@@ -291,7 +291,13 @@ impl Resuming {
         let name = self.address.name;
         let mut backoff = Backoff::new(name);
         loop {
-            match self.request().await {
+            let answer = tokio::time::timeout(MEDIA_CONNECT + MEDIA_STALL, self.request()).await;
+            let answer = answer.unwrap_or_else(|_| {
+                Err(Failure::Passing(anyhow!(
+                    "the {name} file server does not answer"
+                )))
+            });
+            match answer {
                 Ok((response, ranged, until)) => {
                     if self.received == 0 {
                         self.size = match ranged {
