@@ -239,6 +239,7 @@ stations-not-loaded = Impossible de charger les stations de radio.
 history-clear = Effacer l’historique
 history-clear-title = Effacer l’historique d’écoute
 history-clear-confirm = Toutes les écoutes seront supprimées de cet appareil. Cette action est irréversible.
+history-clear-statistics = Toutes les statistiques d’écoute de ce compte seront aussi effacées.
 filter-library = Filtrer la bibliothèque
 filter-album = Filtrer les titres de l'album
 filter-reset = Réinitialiser les filtres

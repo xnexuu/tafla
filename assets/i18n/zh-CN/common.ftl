@@ -238,6 +238,7 @@ stations-not-loaded = 电台加载失败。
 history-clear = 清空历史记录
 history-clear-title = 清空收听历史
 history-clear-confirm = 此设备上的所有播放记录将被移除。此操作无法撤销。
+history-clear-statistics = 此账户的所有收听统计也会一并清除。
 filter-library = 筛选音乐库
 filter-album = 筛选专辑歌曲
 filter-reset = 重置筛选

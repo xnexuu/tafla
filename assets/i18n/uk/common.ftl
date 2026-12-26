@@ -241,6 +241,7 @@ stations-not-loaded = Не вдалося завантажити радіост�
 history-clear = Очистити історію
 history-clear-title = Очистити історію прослуховувань
 history-clear-confirm = Усі прослуховування буде вилучено з цього пристрою. Скасувати це неможливо.
+history-clear-statistics = Також буде стерто всю статистику прослуховувань цього акаунта.
 filter-library = Фільтр медіатеки
 filter-album = Фільтр треків альбому
 filter-reset = Скинути фільтри

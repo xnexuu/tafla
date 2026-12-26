@@ -224,6 +224,7 @@ transfer-review = Revisa las canciones antes de copiar “{ $name }” ({ $servi
 transfer-private = La lista nueva será privada.
 transfer-visibility = Tafla no puede definir quién ve las listas en { $service }, así que compruébalo allí después.
 transfer-single = Una canción repetida se añade allí una sola vez.
+transfer-limit = Una lista en { $service } admite como máximo { $count } canciones, así que solo se añaden las primeras { $count }.
 transfer-unsure-note = { $count ->
     [one] Tafla tiene dudas con una canción, que se omitirá si no la aceptas.
    *[other] Tafla tiene dudas con { $count } canciones, que se omitirán si no las aceptas.

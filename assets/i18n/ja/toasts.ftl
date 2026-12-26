@@ -81,6 +81,7 @@ toast-keys-soloist = Spotify は内蔵プレイヤーに曲全体のキーを提
 toast-why = なぜ？
 toast-soloist-refused = Soloist がサインインできなくなりました
 toast-soloist-remove-failed = Soloist を削除できませんでした
+toast-soloist-unstartable = Spotify のプレイヤーが起動しないため、Tafla は再生を一時停止しました。再生を押してもう一度お試しください
 toast-sign-in-to-play = { $name } のストリーミングにはサインインが必要です
 toast-plan-refused = { $name } で音楽を再生するには有料プランが必要です
 toast-plan-upgrade = プランを見る
@@ -149,6 +150,7 @@ toast-jam-left = Jam から退出しました
 toast-jam-leave-failed = Jam を終了または退出できませんでした。
 toast-session-needs-provider = セッションを開始するにはストリーミングサービスにサインインしてください。
 toast-session-join-needs-provider = セッションに参加するにはストリーミングサービスにサインインしてください。
+toast-session-needs-server = 公式のセッションサーバーはオフになっています。設定でオンにするか、自分のサーバーのアドレスを保存してください。
 toast-session-not-found = そのコードのセッションはありません。
 toast-session-provider = このセッションは { $name } から再生します。参加するには { $name } にサインインしてください。
 toast-session-not-here = { $name } はこのサービスにありません。セッションが次の曲に進むまで、ここでの再生は一時停止します。
@@ -198,6 +200,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = 変更を保存するには settings.toml の { $name } 行目を修正してください
 toast-settings-unmoved = 設定を引き継ぐには、{ $name } を修正して Tafla を再起動してください
+toast-state-unread = ピン留めや再生キューなど、保存されていた内容の一部を Tafla が読み込めませんでした
 toast-tray-unavailable = アイコンを置けるシステムトレイがありません
 toast-autostart-failed = ログイン時に Tafla を開く設定を変更できませんでした
 toast-link-copied = リンクをコピーしました
@@ -280,6 +283,10 @@ toast-playlist-copy-copying = { $name } をコピーしています
 toast-playlist-copy-review = { $name } の内容を確認できます
 toast-playlist-copy-paused = { $name } のコピーが中断しました
 toast-playlist-copy-done = { $name } をコピーしました
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } をコピーしましたが、非公開になっていない可能性があります
+   *[other] { $name } を{ $count }曲を除いてコピーしました
+}
 toast-playlist-copy-show = 表示
 toast-playlist-copy-search-failed = 別の候補を検索できませんでした
 toast-phone-remote-unsaved = 新しいコードを保存できませんでした。Tafla を再起動したら、もう一度すべてのスマートフォンを切断して、コードをスキャンし直してください。

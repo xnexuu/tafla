@@ -97,6 +97,7 @@ toast-keys-soloist = O Spotify não dá ao leitor integrado as chaves das músic
 toast-why = Porquê?
 toast-soloist-refused = O Soloist já não consegue iniciar sessão
 toast-soloist-remove-failed = Não foi possível remover o Soloist
+toast-soloist-unstartable = O leitor do Spotify não arranca, por isso o Tafla pôs a reprodução em pausa. Prima Tocar para tentar novamente
 toast-sign-in-to-play = { $name } só toca com sessão iniciada
 toast-plan-refused = { $name } só toca música com um plano pago
 toast-plan-upgrade = Ver planos
@@ -173,6 +174,7 @@ toast-jam-left = Saiu da Jam
 toast-jam-leave-failed = Não foi possível terminar ou sair da Jam.
 toast-session-needs-provider = Inicie sessão num serviço de streaming para iniciar uma Sessão.
 toast-session-join-needs-provider = Inicie sessão num serviço de streaming para entrar numa Sessão.
+toast-session-needs-server = O servidor oficial de Sessões está desativado. Ative-o ou guarde o endereço do seu próprio servidor nas definições.
 toast-session-not-found = Não há nenhuma Sessão com esse código.
 toast-session-provider = Esta Sessão toca a partir do { $name }. Inicie sessão no { $name } para entrar.
 toast-session-not-here = { $name } não está neste serviço. A reprodução fica em pausa aqui até a Sessão avançar.
@@ -224,6 +226,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Corrija a linha { $name } do settings.toml para guardar as alterações
 toast-settings-unmoved = Corrija { $name } e reinicie o Tafla para manter as suas definições
+toast-state-unread = O Tafla não conseguiu ler tudo o que tinha guardado, como os itens fixados ou a fila
 toast-tray-unavailable = Não há área de notificação para colocar o ícone
 toast-autostart-failed = Não foi possível alterar se o Tafla abre ao iniciar sessão
 toast-link-copied = Ligação copiada
@@ -309,6 +312,11 @@ toast-playlist-copy-copying = A copiar { $name }
 toast-playlist-copy-review = { $name } está pronta para verificar
 toast-playlist-copy-paused = A cópia de { $name } parou
 toast-playlist-copy-done = { $name } copiada
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } copiada, mas pode não estar privada
+    [one] { $name } copiada sem uma música
+   *[other] { $name } copiada sem { $count } músicas
+}
 toast-playlist-copy-show = Mostrar
 toast-playlist-copy-search-failed = Não foi possível procurar outra correspondência
 toast-phone-remote-unsaved = Não foi possível guardar o novo código. Depois de o Tafla reiniciar, desemparelhe mais uma vez todos os telemóveis e digitalize de novo.

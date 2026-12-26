@@ -102,6 +102,7 @@ toast-keys-soloist = Spotify не дає вбудованому плеєру к�
 toast-why = Чому?
 toast-soloist-refused = Soloist більше не може увійти
 toast-soloist-remove-failed = Не вдалося видалити Soloist
+toast-soloist-unstartable = Плеєр Spotify не запускається, тому Tafla призупинила відтворення. Натисніть «Відтворити», щоб спробувати ще раз
 toast-sign-in-to-play = { $name } віддає музику лише тим, хто увійшов в акаунт
 toast-plan-refused = { $name } відтворює музику лише на платному тарифі
 toast-plan-upgrade = Переглянути тарифи
@@ -186,6 +187,7 @@ toast-jam-left = Ви вийшли з Jam
 toast-jam-leave-failed = Не вдалося завершити Jam або вийти з нього.
 toast-session-needs-provider = Увійдіть у стримінговий сервіс, щоб почати сесію.
 toast-session-join-needs-provider = Увійдіть у стримінговий сервіс, щоб приєднатися до сесії.
+toast-session-needs-server = Офіційний сервер сесій вимкнено. Увімкніть його або збережіть у налаштуваннях адресу власного сервера.
 toast-session-not-found = Сесії з таким кодом немає.
 toast-session-provider = Ця сесія грає з { $name }. Увійдіть у { $name }, щоб приєднатися.
 toast-session-not-here = У цьому сервісі немає { $name }. Відтворення тут призупинено, доки сесія не перейде далі.
@@ -240,6 +242,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Виправте рядок { $name } у settings.toml, щоб зберегти зміни
 toast-settings-unmoved = Виправте { $name } і перезапустіть Tafla, щоб зберегти свої налаштування
+toast-state-unread = Tafla не змогла прочитати все збережене, наприклад закріплене чи чергу
 toast-tray-unavailable = Немає області сповіщень, куди можна додати піктограму
 toast-autostart-failed = Не вдалося змінити запуск Tafla після входу в систему
 toast-link-copied = Посилання скопійовано
@@ -331,6 +334,13 @@ toast-playlist-copy-copying = Копіюємо { $name }
 toast-playlist-copy-review = { $name }: можна перевіряти
 toast-playlist-copy-paused = Копіювання { $name } зупинено
 toast-playlist-copy-done = { $name } скопійовано
+toast-playlist-copy-partly = { $count ->
+    [0] { $name } скопійовано, але плейлист може бути не приватним
+    [one] { $name } скопійовано без { $count } треку
+    [few] { $name } скопійовано без { $count } треків
+    [many] { $name } скопійовано без { $count } треків
+   *[other] { $name } скопійовано без { $count } треку
+}
 toast-playlist-copy-show = Показати
 toast-playlist-copy-search-failed = Не вдалося пошукати інший варіант
 toast-phone-remote-unsaved = Не вдалося зберегти новий код. Після перезапуску Tafla ще раз відключіть усі телефони й відскануйте код знову.

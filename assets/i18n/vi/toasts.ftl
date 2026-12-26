@@ -81,6 +81,7 @@ toast-keys-soloist = Spotify không cấp khóa phát trọn bài cho trình ph�
 toast-why = Tại sao?
 toast-soloist-refused = Soloist không thể đăng nhập nữa
 toast-soloist-remove-failed = Không thể gỡ bỏ Soloist
+toast-soloist-unstartable = Trình phát của Spotify không khởi động được nên Tafla đã tạm dừng. Nhấn phát để thử lại
 toast-sign-in-to-play = { $name } chỉ phát cho người nghe đã đăng nhập
 toast-plan-refused = { $name } chỉ phát nhạc với gói trả phí
 toast-plan-upgrade = Xem các gói
@@ -149,6 +150,7 @@ toast-jam-left = Bạn đã rời Jam
 toast-jam-leave-failed = Không thể kết thúc hoặc rời Jam.
 toast-session-needs-provider = Đăng nhập vào một dịch vụ phát nhạc để bắt đầu phiên nghe.
 toast-session-join-needs-provider = Đăng nhập vào một dịch vụ phát nhạc để tham gia phiên nghe.
+toast-session-needs-server = Máy chủ phiên nghe chính thức đang tắt. Hãy bật lên hoặc lưu địa chỉ máy chủ của riêng bạn trong cài đặt.
 toast-session-not-found = Không có phiên nghe nào với mã đó.
 toast-session-provider = Phiên nghe này phát từ { $name }. Đăng nhập vào { $name } để tham gia.
 toast-session-not-here = { $name } không có trên dịch vụ này. Việc phát ở đây tạm dừng cho đến khi phiên nghe chuyển sang bài khác.
@@ -198,6 +200,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Hãy sửa dòng { $name } trong settings.toml để lưu thay đổi
 toast-settings-unmoved = Hãy sửa { $name } và khởi động lại Tafla để giữ cài đặt của bạn
+toast-state-unread = Tafla không thể đọc hết những gì đã lưu, chẳng hạn như mục đã ghim hoặc hàng đợi
 toast-tray-unavailable = Không có khay hệ thống để đặt biểu tượng
 toast-autostart-failed = Không thể thay đổi việc mở Tafla khi đăng nhập
 toast-link-copied = Đã sao chép liên kết
@@ -280,6 +283,10 @@ toast-playlist-copy-copying = Đang sao chép { $name }
 toast-playlist-copy-review = { $name } đã sẵn sàng để kiểm tra
 toast-playlist-copy-paused = Đã dừng sao chép { $name }
 toast-playlist-copy-done = Đã sao chép { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] Đã sao chép { $name }, nhưng có thể không ở chế độ riêng tư
+   *[other] Đã sao chép { $name }, thiếu { $count } bài hát
+}
 toast-playlist-copy-show = Hiện
 toast-playlist-copy-search-failed = Không thể tìm kết quả khác
 toast-phone-remote-unsaved = Không thể lưu mã mới. Sau khi Tafla khởi động lại, hãy ngắt kết nối tất cả điện thoại thêm một lần nữa rồi quét lại.
