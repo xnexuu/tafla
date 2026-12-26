@@ -606,3 +606,51 @@ impl RenderOnce for Modal {
 pub fn corners(radius: Pixels) -> Pixels {
     (radius * ROUNDING).min(Rounding::Rounded.radius() * ROUNDING)
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Modifiers, Render, TestAppContext};
+
+    use super::*;
+
+    struct Page {
+        stays: bool,
+        dismissed: Rc<Cell<usize>>,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let dismissed = self.dismissed.clone();
+            div().size_full().child(
+                Modal::new("question", "Question")
+                    .when(self.stays, Modal::stays)
+                    .on_dismiss(move |_, _, _| dismissed.set(dismissed.get() + 1)),
+            )
+        }
+    }
+
+    fn dismissals(stays: bool, cx: &mut TestAppContext) -> [usize; 2] {
+        cx.update(|cx| cx.set_global(crate::Theme::dark()));
+        let dismissed = Rc::new(Cell::new(0));
+        let seen = dismissed.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Page {
+            stays,
+            dismissed: seen,
+        });
+        cx.run_until_parked();
+        cx.simulate_click(point(px(4.), px(4.)), Modifiers::default());
+        let clicked = dismissed.get();
+        cx.simulate_keystrokes("escape");
+        [clicked, dismissed.get()]
+    }
+
+    #[gpui::test]
+    fn a_click_beside_a_dialog_dismisses_it(cx: &mut TestAppContext) {
+        assert_eq!(dismissals(false, cx), [1, 2]);
+    }
+
+    #[gpui::test]
+    fn a_dialog_that_stays_leaves_only_on_escape(cx: &mut TestAppContext) {
+        assert_eq!(dismissals(true, cx), [0, 1]);
+    }
+}

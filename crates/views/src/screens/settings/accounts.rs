@@ -1278,9 +1278,8 @@ impl SettingsView {
         }
     }
 
-    /// Closes the dialog that is up, topmost first, the way clicking outside it does. A
-    /// prompt a sign-in raised takes the sign-in down with it. Returns false when no dialog
-    /// was up.
+    /// Closes the dialog that is up, topmost first. A prompt a sign-in raised takes the sign-in
+    /// down with it. Returns false when no dialog was up.
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) -> bool {
         if self.library_picker {
             self.close_library_picker(cx);
