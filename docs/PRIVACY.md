@@ -153,7 +153,7 @@ The About section of the settings loads contributors' profile pictures from GitH
 
 ## Offline mode
 
-Offline mode plays only what is on the device. It does not stop update checks, announcements, or the Discord status and its covers. Each of these has its own switch in the settings.
+Offline mode plays only what is on the device. It does not stop update checks, announcements, scrobbling, or the Discord status and its covers. Each of these can be turned off on its own in the settings.
 
 ## Authentication credentials
 
