@@ -227,6 +227,113 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Settings say why a choice is greyed out, and how to keep the cover's colours off the window.
 - Damaged saved data no longer silently clears your pins, queue and layout.
 - A setting changed right before quitting is saved.
+- Pasted sound codes and imported equalizer files no longer play far too loud.
+- Compare and Find my sound are equally loud on loud songs too.
+- Normal also removes the Slowed + reverb hall on radio and Spotify.
+- The DJ record and Find my sound work during a Spotify Jam played here.
+- AutoEq's ten-band files open in Simple and Bands.
+- Converting a sound to ten bands during a headset call keeps the treble.
+- A device rule can no longer use a sound you renamed or deleted.
+- A sound code is found even when the message says TAFLA before it.
+- Switching between services no longer deletes the kept library of the one you switch to.
+- A refresh that fails no longer empties your library, and Tafla tries again by itself.
+- A playlist that was only partly read finishes loading by itself.
+- Deleting one copy of a repeated song from a playlist asks before every copy goes.
+- On Subsonic and Plex servers, a repeated song removed from a playlist no longer comes back.
+- Songs you unlike or take out of a playlist stay gone even if you quit right away.
+- Liking many songs at once shows one message when some of them fail.
+- When only part of the songs reach a playlist, adding them again puts in the missing ones.
+- Pressing a heart while offline or still signing in now says why nothing changes.
+- Undoing an unpin right away keeps the pin in the sidebar and on the service.
+- Changing a song's year no longer rewrites the other songs in its folder.
+- Editing a tag no longer deletes vinyl track numbers such as A1.
+- Deleted songs no longer come back from the Recycle Bin.
+- Folders missed during a network drop are found on the next scan.
+- Music folders on a late drive come back by themselves.
+- Tafla no longer offers to play WavPack and Monkey's Audio files.
+- Untagged "Artist - Title" files show the right title after a rescan.
+- Old Polish playlists and lyrics files now read correctly.
+- Browse in search shows the genres of your local files.
+- Adding a wider music folder now replaces the smaller ones inside it.
+- Songs deleted from a memory stick no longer come back.
+- Cancelling a download no longer deletes the songs already downloaded.
+- A song you remove from a downloaded playlist no longer downloads itself again.
+- Changing the sound output no longer makes running downloads fail.
+- An error page from a Subsonic server is no longer saved and played as a song.
+- A downloaded Deezer Flow keeps its songs instead of being replaced at every sync.
+- Songs over 256 MB from your own server now play to the end and download.
+- Removing downloads frees the disk also with Soloist and with Apple Music offline.
+- A full disk no longer makes Tafla fetch whole songs only to throw them away.
+- Offline, Tafla now says when the file of a downloaded song is missing.
+- Other people's music on your Jellyfin server no longer takes over your player.
+- Music on Jellyfin can move straight from one device to another.
+- Tafla stays in Jellyfin's device list after the server restarts.
+- Tafla says when another device refuses the music.
+- Songs played at another speed show the right place on your other devices.
+- SponsorBlock no longer makes music jump in a Session, and seeking from your phone works.
+- Song transitions pause during a Session, so songs are no longer cut off.
+- A song no longer starts over when a Session loses its host.
+- When one person's playback stops by itself, the others in a Session keep listening.
+- Stop after this song now works in a Session and on another device.
+- Lyrics no longer freeze after you click a line that shares its time with the next one.
+- Lyrics timed by line light up the moment a line starts, no longer up to half a second late.
+- Songs that once had only plain or wrong lyrics get better ones when a source has them later.
+- Live, remix, acoustic and demo versions prefer lyrics timed for that version.
+- Songs with a long instrumental ending keep their synced lyrics.
+- Your own .lrc files saved in Windows-1250, UTF-16 and other older encodings are now read.
+- Sung lines that mix Arabic or Hebrew with English keep their word order.
+- Russian words in lines that also hold English keep their Cyrillic letters.
+- Older Subsonic servers find your own lyrics again for songs with brackets in the title.
+- Media keys and the Windows media panel work after Tafla starts hidden in the tray.
+- Double-clicking the tray icon opens Tafla instead of hiding it again.
+- The window and the mini player come back on the display you left them on.
+- The window no longer opens partly off the screen after you unplug a larger display.
+- Closing Tafla in full screen no longer forgets that the window was maximized.
+- Closing the tray menu no longer quits a Tafla that started hidden.
+- The mini player's colours follow the playing song.
+- The mini player follows the interface scale.
+- Installing or removing Tafla leaves Sonora's Deezer and TIDAL links alone.
+- A SoundCloud comment stays with the song you wrote it for.
+- Comments that failed to load can be tried again.
+- Comments load only while you can see them.
+- Friend activity no longer says "Now" after the connection drops.
+- A profile no longer jumps to the top while its covers load.
+- Your SoundCloud reposts show even if they did not load at first.
+- More playlists on profiles show their own cover.
+- Your own themes with vivid blue, violet, green or amber backgrounds stay readable.
+- Changing the text size in the fullscreen player no longer darkens its text.
+- The dark theme button returns to your theme after a restart too.
+- Installing a theme from a link no longer turns the adaptive theme off.
+- Editing your own theme keeps the accent colour you chose.
+- An unsaved theme survives closing the window, and Tafla asks before replacing it.
+- The transparent player bar switch says it needs the island.
+- Sleep timer and transitions menus in the sidebar no longer open over each other.
+- Buttons moved to the player bar no longer show twice.
+- Enter in quick search no longer plays a result of the previous search.
+- Changing the account in Settings no longer leaves the page underneath blank.
+- Without a connection, search still shows your library, files and radio stations.
+- Command line search works on SoundCloud, Plex, Subsonic and Jellyfin.
+- Links to your other services open from quick search and with Enter.
+- New search results open from the top instead of where you last scrolled.
+- Tafla says when a playlist, album or radio you press cannot load.
+- Tafla starts on a fresh Windows without the Visual C++ runtime.
+- The installer greets in English when it does not speak your language.
+- Uninstalling asks to quit Tafla first and removes its login entry.
+- The sign-in window has its proper size on high-resolution screens.
+- Clicking beside a sign-in dialog no longer cancels the sign-in.
+- A music file opened before signing in shows the player.
+- Reopening the window during the first sign-in shows the sign-in again.
+- Connecting your own server says what went wrong and keeps the form.
+- Persian sentences that begin with a Latin word read in order.
+- A sign-in window that cannot open now says why.
+- On a Mac opened at login, Tafla comes back by itself after an update.
+- On Linux, an update of Tafla no longer replaces the AppImage program that started it.
+- On a Mac, Tafla no longer asks for the keychain password after every update.
+- On Linux, the tray icon appears even when the panel starts after Tafla.
+- The Mac menu bar changes language together with the rest of Tafla.
+- On a Mac, Command with the left or right arrow plays the previous or next song.
+- What to install on Linux opens Tafla's own list of packages.
+- One age-restricted YouTube song no longer silences the songs after it.
 
 ## [0.55.1] - 2026-12-20
 
