@@ -55,6 +55,56 @@ toast-last-artist = El artista suena al final
 toast-queue-failed = No se pudo añadir eso a la cola
 toast-transfer-failed = No se pudo reproducir en ese dispositivo
 toast-queue-local-elsewhere = Los archivos locales no se pueden poner en cola en otro dispositivo
+side-waking = Iniciando sesión en { $name }…
+side-signing-in = Aún se está iniciando sesión en { $name }. Vuelve a intentarlo en un momento
+side-signed-in = Sesión iniciada en { $name }. El servicio principal y la cola siguen como estaban
+side-signed-in-note = Para que sea el servicio principal, cambia a él. Eso vacía la cola
+side-lapsed = { $name } ya no acepta el inicio de sesión guardado. Vuelve a iniciar sesión en los ajustes
+side-unreachable = Ahora mismo no se puede conectar con { $name }
+side-unplayable = { $name } no tiene aquí nada que se pueda reproducir
+side-refused-steered = Las canciones de otro servicio solo suenan en este ordenador, así que no se pueden añadir mientras reproduce otro dispositivo
+side-refused-jam = No se pueden añadir canciones de otro servicio durante una Jam
+side-refused-session = No se pueden añadir canciones de otro servicio durante una Sesión
+side-refused-closed = Para reproducir esta canción, inicia sesión en su servicio y activa “Todos los servicios en uno” en los ajustes
+side-stays-here = Las canciones de otro servicio solo suenan en este ordenador, y la cola no tiene nada más que pasar a otro dispositivo
+side-not-pinned = Las canciones de otro servicio no se pueden fijar ni añadir a listas
+side-left-out = { $count ->
+    [one] Se omitió { $count } canción de otro servicio
+   *[other] Se omitieron { $count } canciones de otro servicio
+}
+side-waits-session = { $count ->
+    [one] { $count } canción de otro servicio espera a que termine la Sesión
+   *[other] { $count } canciones de otro servicio esperan a que termine la Sesión
+}
+side-waits-jam = { $count ->
+    [one] { $count } canción de otro servicio espera a que termine la Jam
+   *[other] { $count } canciones de otro servicio esperan a que termine la Jam
+}
+side-back-session = { $count ->
+    [one] La Sesión terminó. { $count } canción de otro servicio vuelve a estar en la cola
+   *[other] La Sesión terminó. { $count } canciones de otro servicio vuelven a estar en la cola
+}
+side-back-jam = { $count ->
+    [one] La Jam terminó. { $count } canción de otro servicio vuelve a estar en la cola
+   *[other] La Jam terminó. { $count } canciones de otro servicio vuelven a estar en la cola
+}
+side-back = { $count ->
+    [one] { $count } canción de otro servicio vuelve a estar en la cola
+   *[other] { $count } canciones de otro servicio vuelven a estar en la cola
+}
+side-queue-replaced = La reproducción desde otra aplicación u otro dispositivo sustituyó tu cola
+side-link-beside = Este enlace cambia Tafla a { $name } y vacía la cola. Para reproducirlo en esta cola, pégalo en la búsqueda
+side-link-switches = Este enlace cambia Tafla a { $name } y vacía la cola
+side-link-switch = Cambiar
+side-from = De { $name }
+side-likes-reading = Leyendo tus favoritos de { $name }…
+side-likes-queued = Tus favoritos de { $name } ya están en la cola
+side-cut = Esta lista de { $name } tiene más de { $count } canciones, así que solo se tomaron las primeras { $count }
+side-set-cut = { $name } · solo las primeras { $count } canciones
+side-set = { $name } · { $count ->
+    [one] { $count } canción
+   *[other] { $count } canciones
+}
 toast-queued-tracks = { $count ->
     [one] { $count } pista añadida a la cola
    *[other] { $count } pistas añadidas a la cola

@@ -55,6 +55,56 @@ toast-last-artist = Künstler läuft als Letztes
 toast-queue-failed = Das konnte nicht zur Warteschlange hinzugefügt werden
 toast-transfer-failed = Auf diesem Gerät konnte nicht abgespielt werden
 toast-queue-local-elsewhere = Lokale Dateien lassen sich nicht auf einem anderen Gerät einreihen
+side-waking = Anmeldung bei { $name } …
+side-signing-in = Die Anmeldung bei { $name } läuft noch. Versuch es gleich noch einmal
+side-signed-in = Bei { $name } angemeldet. Der Hauptdienst und die Warteschlange bleiben, wie sie waren
+side-signed-in-note = Um ihn zum Hauptdienst zu machen, wechsle zu ihm. Dadurch wird die Warteschlange geleert
+side-lapsed = { $name } akzeptiert die gespeicherte Anmeldung nicht mehr. Melde dich in den Einstellungen erneut an
+side-unreachable = { $name } ist gerade nicht erreichbar
+side-unplayable = { $name } hat hier nichts, was abgespielt werden kann
+side-refused-steered = Titel aus einem anderen Dienst laufen nur auf diesem Computer und können daher nicht hinzugefügt werden, während ein anderes Gerät abspielt
+side-refused-jam = Während einer Jam können keine Titel aus einem anderen Dienst hinzugefügt werden
+side-refused-session = Während einer Session können keine Titel aus einem anderen Dienst hinzugefügt werden
+side-refused-closed = Um diesen Titel abzuspielen, melde dich bei seinem Dienst an und schalte in den Einstellungen „Alle Dienste in einem“ ein
+side-stays-here = Titel aus einem anderen Dienst laufen nur auf diesem Computer, und die Warteschlange enthält sonst nichts, was auf ein anderes Gerät wechseln könnte
+side-not-pinned = Titel aus einem anderen Dienst können weder angeheftet noch zu Playlists hinzugefügt werden
+side-left-out = { $count ->
+    [one] { $count } Titel aus einem anderen Dienst wurde ausgelassen
+   *[other] { $count } Titel aus einem anderen Dienst wurden ausgelassen
+}
+side-waits-session = { $count ->
+    [one] { $count } Titel aus einem anderen Dienst wartet, bis die Session endet
+   *[other] { $count } Titel aus einem anderen Dienst warten, bis die Session endet
+}
+side-waits-jam = { $count ->
+    [one] { $count } Titel aus einem anderen Dienst wartet, bis die Jam endet
+   *[other] { $count } Titel aus einem anderen Dienst warten, bis die Jam endet
+}
+side-back-session = { $count ->
+    [one] Die Session ist vorbei. { $count } Titel aus einem anderen Dienst ist wieder in der Warteschlange
+   *[other] Die Session ist vorbei. { $count } Titel aus einem anderen Dienst sind wieder in der Warteschlange
+}
+side-back-jam = { $count ->
+    [one] Die Jam ist vorbei. { $count } Titel aus einem anderen Dienst ist wieder in der Warteschlange
+   *[other] Die Jam ist vorbei. { $count } Titel aus einem anderen Dienst sind wieder in der Warteschlange
+}
+side-back = { $count ->
+    [one] { $count } Titel aus einem anderen Dienst ist wieder in der Warteschlange
+   *[other] { $count } Titel aus einem anderen Dienst sind wieder in der Warteschlange
+}
+side-queue-replaced = Die Wiedergabe von einer anderen App oder einem anderen Gerät hat deine Warteschlange ersetzt
+side-link-beside = Dieser Link wechselt Tafla zu { $name } und leert die Warteschlange. Um ihn in dieser Warteschlange abzuspielen, füge ihn stattdessen in die Suche ein
+side-link-switches = Dieser Link wechselt Tafla zu { $name } und leert die Warteschlange
+side-link-switch = Wechseln
+side-from = Von { $name }
+side-likes-reading = Favoriten von { $name } werden geladen …
+side-likes-queued = Deine Favoriten von { $name } sind schon in der Warteschlange
+side-cut = Diese Liste von { $name } hat mehr als { $count } Titel, daher wurden nur die ersten { $count } übernommen
+side-set-cut = { $name } · nur die ersten { $count } Titel
+side-set = { $name } · { $count ->
+    [one] { $count } Titel
+   *[other] { $count } Titel
+}
 toast-queued-tracks = { $count ->
     [one] { $count } Titel zur Warteschlange hinzugefügt
    *[other] { $count } Titel zur Warteschlange hinzugefügt

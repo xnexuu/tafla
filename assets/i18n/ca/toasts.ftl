@@ -55,6 +55,56 @@ toast-last-artist = L'artista es reproduirà al final
 toast-queue-failed = No s'ha pogut afegir a la cua
 toast-transfer-failed = No s'ha pogut reproduir en aquest dispositiu
 toast-queue-local-elsewhere = Els fitxers locals no es poden afegir a la cua d'un altre dispositiu
+side-waking = S'està iniciant la sessió a { $name }…
+side-signing-in = Encara s'està iniciant la sessió a { $name }. Torna-ho a provar d'aquí a un moment
+side-signed-in = S'ha iniciat la sessió a { $name }. El servei principal i la cua es queden com estaven
+side-signed-in-note = Perquè sigui el servei principal, canvia-hi. Això buida la cua
+side-lapsed = { $name } ja no accepta l'inici de sessió desat. Torna a iniciar-hi la sessió a Configuració
+side-unreachable = Ara mateix no es pot connectar amb { $name }
+side-unplayable = { $name } no té res aquí que es pugui reproduir
+side-refused-steered = Les cançons d'un altre servei només sonen en aquest ordinador, així que no es poden afegir mentre reprodueix un altre dispositiu
+side-refused-jam = No es poden afegir cançons d'un altre servei durant una Jam
+side-refused-session = No es poden afegir cançons d'un altre servei durant una sessió
+side-refused-closed = Per reproduir aquesta cançó, inicia la sessió al seu servei i activa «Tots els serveis en un» a Configuració
+side-stays-here = Les cançons d'un altre servei només sonen en aquest ordinador, i la cua no té res més per passar a un altre dispositiu
+side-not-pinned = Les cançons d'un altre servei no es poden fixar ni afegir a llistes de reproducció
+side-left-out = { $count ->
+    [one] S'ha deixat fora { $count } cançó d'un altre servei
+   *[other] S'han deixat fora { $count } cançons d'un altre servei
+}
+side-waits-session = { $count ->
+    [one] { $count } cançó d'un altre servei espera que s'acabi la sessió
+   *[other] { $count } cançons d'un altre servei esperen que s'acabi la sessió
+}
+side-waits-jam = { $count ->
+    [one] { $count } cançó d'un altre servei espera que s'acabi la Jam
+   *[other] { $count } cançons d'un altre servei esperen que s'acabi la Jam
+}
+side-back-session = { $count ->
+    [one] S'ha acabat la sessió. { $count } cançó d'un altre servei torna a ser a la cua
+   *[other] S'ha acabat la sessió. { $count } cançons d'un altre servei tornen a ser a la cua
+}
+side-back-jam = { $count ->
+    [one] S'ha acabat la Jam. { $count } cançó d'un altre servei torna a ser a la cua
+   *[other] S'ha acabat la Jam. { $count } cançons d'un altre servei tornen a ser a la cua
+}
+side-back = { $count ->
+    [one] { $count } cançó d'un altre servei torna a ser a la cua
+   *[other] { $count } cançons d'un altre servei tornen a ser a la cua
+}
+side-queue-replaced = La reproducció des d'una altra aplicació o dispositiu ha substituït la teva cua
+side-link-beside = Aquest enllaç canvia Tafla a { $name } i buida la cua. Per reproduir-lo en aquesta cua, enganxa'l a la cerca
+side-link-switches = Aquest enllaç canvia Tafla a { $name } i buida la cua
+side-link-switch = Canvia
+side-from = De { $name }
+side-likes-reading = S'estan llegint els preferits de { $name }…
+side-likes-queued = Els preferits de { $name } ja són a la cua
+side-cut = Aquesta llista de { $name } té més de { $count } cançons, així que només s'han agafat les primeres { $count }
+side-set-cut = { $name } · només les primeres { $count } cançons
+side-set = { $name } · { $count ->
+    [one] { $count } cançó
+   *[other] { $count } cançons
+}
 toast-queued-tracks = { $count ->
     [one] S'ha afegit { $count } pista a la cua
    *[other] S'han afegit { $count } pistes a la cua

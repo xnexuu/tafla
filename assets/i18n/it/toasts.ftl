@@ -55,6 +55,56 @@ toast-last-artist = L'artista verrà riprodotto per ultimo
 toast-queue-failed = Impossibile aggiungere alla coda
 toast-transfer-failed = Impossibile riprodurre su quel dispositivo
 toast-queue-local-elsewhere = I file locali non si possono mettere in coda su un altro dispositivo
+side-waking = Accesso a { $name } in corso…
+side-signing-in = L'accesso a { $name } è ancora in corso. Riprova tra un momento
+side-signed-in = Accesso a { $name } eseguito. Il servizio principale e la coda restano come prima
+side-signed-in-note = Per renderlo il servizio principale, passa a quello. La coda verrà svuotata
+side-lapsed = { $name } non accetta più l'accesso salvato. Accedi di nuovo nelle impostazioni
+side-unreachable = Al momento { $name } non è raggiungibile
+side-unplayable = { $name } non ha nulla qui che si possa riprodurre
+side-refused-steered = I brani di un altro servizio si riproducono solo su questo computer, quindi non si possono aggiungere mentre è un altro dispositivo a riprodurre
+side-refused-jam = Durante una Jam non si possono aggiungere brani di un altro servizio
+side-refused-session = Durante una Sessione non si possono aggiungere brani di un altro servizio
+side-refused-closed = Per riprodurre questo brano, accedi al suo servizio e attiva “Tutti i servizi in uno” nelle impostazioni
+side-stays-here = I brani di un altro servizio si riproducono solo su questo computer, e la coda non ha altro da spostare su un altro dispositivo
+side-not-pinned = I brani di un altro servizio non si possono fissare né aggiungere alle playlist
+side-left-out = { $count ->
+    [one] { $count } brano di un altro servizio è stato escluso
+   *[other] { $count } brani di un altro servizio sono stati esclusi
+}
+side-waits-session = { $count ->
+    [one] { $count } brano di un altro servizio aspetta la fine della Sessione
+   *[other] { $count } brani di un altro servizio aspettano la fine della Sessione
+}
+side-waits-jam = { $count ->
+    [one] { $count } brano di un altro servizio aspetta la fine della Jam
+   *[other] { $count } brani di un altro servizio aspettano la fine della Jam
+}
+side-back-session = { $count ->
+    [one] La Sessione è finita. { $count } brano di un altro servizio è di nuovo in coda
+   *[other] La Sessione è finita. { $count } brani di un altro servizio sono di nuovo in coda
+}
+side-back-jam = { $count ->
+    [one] La Jam è finita. { $count } brano di un altro servizio è di nuovo in coda
+   *[other] La Jam è finita. { $count } brani di un altro servizio sono di nuovo in coda
+}
+side-back = { $count ->
+    [one] { $count } brano di un altro servizio è di nuovo in coda
+   *[other] { $count } brani di un altro servizio sono di nuovo in coda
+}
+side-queue-replaced = La riproduzione da un'altra app o un altro dispositivo ha sostituito la tua coda
+side-link-beside = Questo link fa passare Tafla a { $name } e svuota la coda. Per riprodurlo in questa coda, incollalo nella ricerca
+side-link-switches = Questo link fa passare Tafla a { $name } e svuota la coda
+side-link-switch = Passa
+side-from = Da { $name }
+side-likes-reading = Caricamento dei tuoi preferiti su { $name }…
+side-likes-queued = I tuoi preferiti di { $name } sono già in coda
+side-cut = Questo elenco di { $name } ha più di { $count } brani, quindi sono stati presi solo i primi { $count }
+side-set-cut = { $name } · solo i primi { $count } brani
+side-set = { $name } · { $count ->
+    [one] { $count } brano
+   *[other] { $count } brani
+}
 toast-queued-tracks = { $count ->
     [one] { $count } brano aggiunto alla coda
    *[other] { $count } brani aggiunti alla coda
