@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use lyrics::{LOCAL, lrc};
 use music::{Lyrics, LyricsHit, LyricsProvider, LyricsQuery};
 
-use super::{tags, wire};
+use super::{tags, text, wire};
 
 /// Wins a tie against most services without outranking a better kind of sheet.
 const TRUST: u32 = 100;
@@ -70,11 +70,17 @@ fn read(path: &Path) -> Result<Option<Lyrics>> {
 fn sidecar(path: &Path) -> Option<Lyrics> {
     SIDECARS.iter().find_map(|extension| {
         let sidecar_path = path.with_extension(extension);
-        match fs::read_to_string(&sidecar_path) {
-            Ok(text) if extension.eq_ignore_ascii_case("ttml") => {
+        let read = fs::read(&sidecar_path)
+            .map(|bytes| text::unicode(&bytes).or_else(|| text::system(&bytes)));
+        match read {
+            Ok(Some(text)) if extension.eq_ignore_ascii_case("ttml") => {
                 tags::ttml_lyrics(&sidecar_path, &text)
             }
-            Ok(text) => lrc_lyrics(&text),
+            Ok(Some(text)) => lrc_lyrics(&text),
+            Ok(None) => {
+                log::warn!("lyrics: {} is not UTF-8", sidecar_path.display());
+                None
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(error) => {
                 log::warn!("lyrics: cannot read {}: {error}", sidecar_path.display());
@@ -201,6 +207,17 @@ mod tests {
         fs::write(path.with_extension("lrc"), "From the file\n").unwrap();
 
         assert_plain(read(&path).unwrap(), "From the file");
+    }
+
+    #[test]
+    fn an_lrc_saved_in_utf_16_is_read() {
+        let (_root, path) = track(&["LYRICS=From the tags"]);
+        let mut bytes = b"\xFF\xFE".to_vec();
+        let text = "[00:01.00]So here I am\r\n[00:03.50]Doing it again\r\n";
+        bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        fs::write(path.with_extension("lrc"), bytes).unwrap();
+
+        assert_timed(read(&path).unwrap());
     }
 
     #[test]
