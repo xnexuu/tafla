@@ -206,7 +206,8 @@ pub(in crate::screens::settings) fn preview(
     let local = sample.id.as_ref().is_some_and(music::TrackId::is_local);
     // a local track belongs to the local files, so the button it would have stood for is the
     // one of the service in use, and there is none to offer while no service is
-    let listen_on = match local {
+    let linkless = local || sample.id.as_ref().is_some_and(|id| id.side().is_some());
+    let listen_on = match linkless {
         true => session.provider_name(),
         false => provider.map(|(_, name, _)| name),
     };
@@ -292,7 +293,7 @@ pub(in crate::screens::settings) fn preview(
     // while the card can be changed, as the card is the one place it is turned on and off
     let mut buttons = Vec::new();
     if !hidden
-        && (!local || on)
+        && (!linkless || on)
         && let Some(name) = listen_on
     {
         buttons.push(Link {
