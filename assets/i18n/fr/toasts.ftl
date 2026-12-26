@@ -57,6 +57,56 @@ toast-last-artist = L'artiste sera lu en dernier
 toast-queue-failed = Impossible d'ajouter cela à la file d'attente
 toast-transfer-failed = Impossible de lire sur cet appareil
 toast-queue-local-elsewhere = Les fichiers locaux ne peuvent pas être ajoutés à la file d'un autre appareil
+side-waking = Connexion à { $name }…
+side-signing-in = La connexion à { $name } est toujours en cours. Réessayez dans un instant
+side-signed-in = Connexion à { $name } réussie. Le service principal et la file d'attente restent tels quels
+side-signed-in-note = Pour en faire le service principal, passez dessus. Cela vide la file d'attente
+side-lapsed = { $name } n'accepte plus la connexion enregistrée. Reconnectez-vous dans les paramètres
+side-unreachable = { $name } est injoignable pour le moment
+side-unplayable = { $name } n'a rien ici qui puisse être lu
+side-refused-steered = Les titres d'un autre service ne sont lus que sur cet ordinateur : impossible de les ajouter pendant qu'un autre appareil lit
+side-refused-jam = Impossible d'ajouter des titres d'un autre service pendant une Jam
+side-refused-session = Impossible d'ajouter des titres d'un autre service pendant une Session
+side-refused-closed = Pour lire ce titre, connectez-vous à son service et activez « Tous les services en un » dans les paramètres
+side-stays-here = Les titres d'un autre service ne sont lus que sur cet ordinateur, et la file d'attente n'a rien d'autre à transférer vers un autre appareil
+side-not-pinned = Les titres d'un autre service ne peuvent pas être épinglés ni ajoutés à des playlists
+side-left-out = { $count ->
+    [one] { $count } titre d'un autre service a été laissé de côté
+   *[other] { $count } titres d'un autre service ont été laissés de côté
+}
+side-waits-session = { $count ->
+    [one] { $count } titre d'un autre service attend la fin de la Session
+   *[other] { $count } titres d'un autre service attendent la fin de la Session
+}
+side-waits-jam = { $count ->
+    [one] { $count } titre d'un autre service attend la fin de la Jam
+   *[other] { $count } titres d'un autre service attendent la fin de la Jam
+}
+side-back-session = { $count ->
+    [one] La Session est terminée. { $count } titre d'un autre service est de retour dans la file d'attente
+   *[other] La Session est terminée. { $count } titres d'un autre service sont de retour dans la file d'attente
+}
+side-back-jam = { $count ->
+    [one] La Jam est terminée. { $count } titre d'un autre service est de retour dans la file d'attente
+   *[other] La Jam est terminée. { $count } titres d'un autre service sont de retour dans la file d'attente
+}
+side-back = { $count ->
+    [one] { $count } titre d'un autre service est de retour dans la file d'attente
+   *[other] { $count } titres d'un autre service sont de retour dans la file d'attente
+}
+side-queue-replaced = Une lecture lancée depuis une autre application ou un autre appareil a remplacé votre file d'attente
+side-link-beside = Ce lien fait passer Tafla sur { $name } et vide la file d'attente. Pour le lire dans cette file, collez-le plutôt dans la recherche
+side-link-switches = Ce lien fait passer Tafla sur { $name } et vide la file d'attente
+side-link-switch = Changer
+side-from = De { $name }
+side-likes-reading = Chargement de vos favoris sur { $name }…
+side-likes-queued = Vos favoris de { $name } sont déjà dans la file d'attente
+side-cut = Cette liste de { $name } compte plus de { $count } titres, seuls les { $count } premiers ont donc été repris
+side-set-cut = { $name } · seulement les { $count } premiers titres
+side-set = { $name } · { $count ->
+    [one] { $count } titre
+   *[other] { $count } titres
+}
 toast-queued-tracks = { $count ->
     [one] { $count } titre ajouté à la file d'attente
    *[other] { $count } titres ajoutés à la file d'attente

@@ -57,6 +57,56 @@ toast-last-artist = Artisti do të luhet në fund
 toast-queue-failed = Nuk mund të shtohej në radhë
 toast-transfer-failed = Nuk mund të luhej në atë pajisje
 toast-queue-local-elsewhere = Skedarët lokalë nuk mund të shtohen në radhë në një pajisje tjetër
+side-waking = Po hyhet në { $name }…
+side-signing-in = Hyrja në { $name } është ende në vazhdim. Provo përsëri pas pak
+side-signed-in = Hyrja në { $name } u krye. Shërbimi kryesor dhe radha mbeten siç ishin
+side-signed-in-note = Për ta bërë shërbimin kryesor, kalo tek ai. Kjo e zbraz radhën
+side-lapsed = { $name } nuk e pranon më hyrjen e ruajtur. Hyr përsëri te cilësimet
+side-unreachable = { $name } nuk mund të arrihet tani
+side-unplayable = { $name } nuk ka këtu asgjë që mund të luhet
+side-refused-steered = Këngët nga një shërbim tjetër luhen vetëm në këtë kompjuter, ndaj nuk mund të shtohen ndërsa po luan një pajisje tjetër
+side-refused-jam = Këngë nga një shërbim tjetër nuk mund të shtohen gjatë një Jam-i
+side-refused-session = Këngë nga një shërbim tjetër nuk mund të shtohen gjatë një Seance
+side-refused-closed = Për ta luajtur këtë këngë, hyr në shërbimin e saj dhe aktivizo “Të gjitha shërbimet në një” te cilësimet
+side-stays-here = Këngët nga një shërbim tjetër luhen vetëm në këtë kompjuter dhe radha nuk ka asgjë tjetër për të kaluar në një pajisje tjetër
+side-not-pinned = Këngët nga një shërbim tjetër nuk mund të fiksohen ose të shtohen në playlista
+side-left-out = { $count ->
+    [one] { $count } këngë nga një shërbim tjetër u la jashtë
+   *[other] { $count } këngë nga një shërbim tjetër u lanë jashtë
+}
+side-waits-session = { $count ->
+    [one] { $count } këngë nga një shërbim tjetër pret derisa të përfundojë Seanca
+   *[other] { $count } këngë nga një shërbim tjetër presin derisa të përfundojë Seanca
+}
+side-waits-jam = { $count ->
+    [one] { $count } këngë nga një shërbim tjetër pret derisa të përfundojë Jam-i
+   *[other] { $count } këngë nga një shërbim tjetër presin derisa të përfundojë Jam-i
+}
+side-back-session = { $count ->
+    [one] Seanca mbaroi. { $count } këngë nga një shërbim tjetër u kthye në radhë
+   *[other] Seanca mbaroi. { $count } këngë nga një shërbim tjetër u kthyen në radhë
+}
+side-back-jam = { $count ->
+    [one] Jam-i mbaroi. { $count } këngë nga një shërbim tjetër u kthye në radhë
+   *[other] Jam-i mbaroi. { $count } këngë nga një shërbim tjetër u kthyen në radhë
+}
+side-back = { $count ->
+    [one] { $count } këngë nga një shërbim tjetër u kthye në radhë
+   *[other] { $count } këngë nga një shërbim tjetër u kthyen në radhë
+}
+side-queue-replaced = Luajtja nga një aplikacion ose pajisje tjetër e zëvendësoi radhën tënde
+side-link-beside = Kjo lidhje e kalon Tafla-n te { $name } dhe e zbraz radhën. Për ta luajtur në këtë radhë, ngjite te kërkimi
+side-link-switches = Kjo lidhje e kalon Tafla-n te { $name } dhe e zbraz radhën
+side-link-switch = Kalo
+side-from = Nga { $name }
+side-likes-reading = Po lexohen të preferuarat e tua në { $name }…
+side-likes-queued = Të preferuarat e tua nga { $name } janë tashmë në radhë
+side-cut = Kjo listë nga { $name } ka më shumë se { $count } këngë, ndaj u morën vetëm { $count } të parat
+side-set-cut = { $name } · vetëm { $count } këngët e para
+side-set = { $name } · { $count ->
+    [one] { $count } këngë
+   *[other] { $count } këngë
+}
 toast-queued-tracks = { $count ->
     [one] { $count } këngë u shtua në radhë
    *[other] { $count } këngë u shtuan në radhë

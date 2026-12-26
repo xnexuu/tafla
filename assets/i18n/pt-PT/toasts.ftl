@@ -57,6 +57,56 @@ toast-last-artist = Artista tocará por último
 toast-queue-failed = Não foi possível adicionar à fila
 toast-transfer-failed = Não foi possível tocar nesse dispositivo
 toast-queue-local-elsewhere = Ficheiros locais não podem ser colocados na fila noutro dispositivo
+side-waking = A iniciar sessão no { $name }…
+side-signing-in = Ainda a iniciar sessão no { $name }. Tente novamente daqui a pouco
+side-signed-in = Sessão iniciada no { $name }. O serviço principal e a fila ficam como estavam
+side-signed-in-note = Para o tornar o serviço principal, mude para ele. Isso esvazia a fila
+side-lapsed = O { $name } já não aceita o início de sessão guardado. Inicie sessão novamente nas definições
+side-unreachable = Não é possível aceder ao { $name } neste momento
+side-unplayable = O { $name } não tem aqui nada que possa ser tocado
+side-refused-steered = As músicas de outro serviço só tocam neste computador, por isso não podem ser adicionadas enquanto outro dispositivo está a tocar
+side-refused-jam = Não é possível adicionar músicas de outro serviço durante uma Jam
+side-refused-session = Não é possível adicionar músicas de outro serviço durante uma Sessão
+side-refused-closed = Para tocar esta música, inicie sessão no respetivo serviço e ative “Todos os serviços num só” nas definições
+side-stays-here = As músicas de outro serviço só tocam neste computador, e a fila não tem mais nada para passar para outro dispositivo
+side-not-pinned = As músicas de outro serviço não podem ser fixadas nem adicionadas a playlists
+side-left-out = { $count ->
+    [one] { $count } música de outro serviço ficou de fora
+   *[other] { $count } músicas de outro serviço ficaram de fora
+}
+side-waits-session = { $count ->
+    [one] { $count } música de outro serviço aguarda o fim da Sessão
+   *[other] { $count } músicas de outro serviço aguardam o fim da Sessão
+}
+side-waits-jam = { $count ->
+    [one] { $count } música de outro serviço aguarda o fim da Jam
+   *[other] { $count } músicas de outro serviço aguardam o fim da Jam
+}
+side-back-session = { $count ->
+    [one] A Sessão terminou. { $count } música de outro serviço voltou à fila
+   *[other] A Sessão terminou. { $count } músicas de outro serviço voltaram à fila
+}
+side-back-jam = { $count ->
+    [one] A Jam terminou. { $count } música de outro serviço voltou à fila
+   *[other] A Jam terminou. { $count } músicas de outro serviço voltaram à fila
+}
+side-back = { $count ->
+    [one] { $count } música de outro serviço voltou à fila
+   *[other] { $count } músicas de outro serviço voltaram à fila
+}
+side-queue-replaced = A reprodução a partir de outra aplicação ou dispositivo substituiu a sua fila
+side-link-beside = Esta ligação muda o Tafla para o { $name } e esvazia a fila. Para a tocar nesta fila, cole-a na pesquisa
+side-link-switches = Esta ligação muda o Tafla para o { $name } e esvazia a fila
+side-link-switch = Mudar
+side-from = Do { $name }
+side-likes-reading = A ler as suas favoritas do { $name }…
+side-likes-queued = As suas favoritas do { $name } já estão na fila
+side-cut = Esta lista do { $name } tem mais de { $count } músicas, por isso só foram incluídas as primeiras { $count }
+side-set-cut = { $name } · apenas as primeiras { $count } músicas
+side-set = { $name } · { $count ->
+    [one] { $count } música
+   *[other] { $count } músicas
+}
 toast-queued-tracks = { $count ->
     [one] { $count } faixa adicionada à fila
    *[other] { $count } faixas adicionadas à fila

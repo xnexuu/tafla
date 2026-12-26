@@ -57,6 +57,63 @@ toast-last-artist = Interpret se přehrá jako poslední
 toast-queue-failed = Toto se nepodařilo přidat do fronty
 toast-transfer-failed = Na tomto zařízení se nepodařilo přehrávat
 toast-queue-local-elsewhere = Místní soubory nelze přidat do fronty na jiném zařízení
+side-waking = Přihlašování ke službě { $name }…
+side-signing-in = Přihlašování ke službě { $name } stále probíhá. Zkus to znovu za chvíli
+side-signed-in = Přihlášení ke službě { $name } proběhlo. Hlavní služba i fronta zůstávají beze změny
+side-signed-in-note = Aby byla hlavní službou, přepni na ni. Tím se fronta vyprázdní
+side-lapsed = Služba { $name } už uložené přihlášení nepřijímá. Přihlas se k ní znovu v nastavení
+side-unreachable = Službu { $name } teď nelze kontaktovat
+side-unplayable = Služba { $name } tu nemá nic, co by šlo přehrát
+side-refused-steered = Skladby z jiné služby se přehrávají jen na tomto počítači, takže je nelze přidat, když hraje jiné zařízení
+side-refused-jam = Během Jamu nelze přidávat skladby z jiné služby
+side-refused-session = Během Relace nelze přidávat skladby z jiné služby
+side-refused-closed = Pro přehrání této skladby se přihlas k její službě a zapni v nastavení „Všechny služby v jedné“
+side-stays-here = Skladby z jiné služby se přehrávají jen na tomto počítači a ve frontě není nic jiného, co by šlo přesunout na jiné zařízení
+side-not-pinned = Skladby z jiné služby nelze připnout ani přidat do playlistů
+side-left-out = { $count ->
+    [one] { $count } skladba z jiné služby byla vynechána
+    [few] { $count } skladby z jiné služby byly vynechány
+   *[other] { $count } skladeb z jiné služby bylo vynecháno
+}
+side-waits-session = { $count ->
+    [one] { $count } skladba z jiné služby čeká na konec Relace
+    [few] { $count } skladby z jiné služby čekají na konec Relace
+   *[other] { $count } skladeb z jiné služby čeká na konec Relace
+}
+side-waits-jam = { $count ->
+    [one] { $count } skladba z jiné služby čeká na konec Jamu
+    [few] { $count } skladby z jiné služby čekají na konec Jamu
+   *[other] { $count } skladeb z jiné služby čeká na konec Jamu
+}
+side-back-session = { $count ->
+    [one] Relace skončila. { $count } skladba z jiné služby je zpět ve frontě
+    [few] Relace skončila. { $count } skladby z jiné služby jsou zpět ve frontě
+   *[other] Relace skončila. { $count } skladeb z jiné služby je zpět ve frontě
+}
+side-back-jam = { $count ->
+    [one] Jam skončil. { $count } skladba z jiné služby je zpět ve frontě
+    [few] Jam skončil. { $count } skladby z jiné služby jsou zpět ve frontě
+   *[other] Jam skončil. { $count } skladeb z jiné služby je zpět ve frontě
+}
+side-back = { $count ->
+    [one] { $count } skladba z jiné služby je zpět ve frontě
+    [few] { $count } skladby z jiné služby jsou zpět ve frontě
+   *[other] { $count } skladeb z jiné služby je zpět ve frontě
+}
+side-queue-replaced = Přehrávání z jiné aplikace nebo zařízení nahradilo tvou frontu
+side-link-beside = Tento odkaz přepne Taflu na službu { $name } a vyprázdní frontu. Pokud ho chceš přehrát v této frontě, vlož ho do vyhledávání
+side-link-switches = Tento odkaz přepne Taflu na službu { $name } a vyprázdní frontu
+side-link-switch = Přepnout
+side-from = Ze služby { $name }
+side-likes-reading = Načítání oblíbených ze služby { $name }…
+side-likes-queued = Oblíbené ze služby { $name } už jsou ve frontě
+side-cut = Tento seznam ze služby { $name } má víc než { $count } skladeb, takže se načetlo jen prvních { $count }
+side-set-cut = { $name } · jen prvních { $count } skladeb
+side-set = { $name } · { $count ->
+    [one] { $count } skladba
+    [few] { $count } skladby
+   *[other] { $count } skladeb
+}
 toast-queued-tracks = { $count ->
     [one] { $count } skladba přidána do fronty
     [few] { $count } skladby přidány do fronty
