@@ -228,6 +228,7 @@ impl Network {
 fn pause(tried: usize, relapses: usize, live: bool) -> Duration {
     match relapses.checked_sub(PROBE.len()) {
         Some(step) if tried == 0 && !live => HELD[step.min(HELD.len() - 1)],
+        _ if live => PROBE[tried.max(relapses.min(2)).min(PROBE.len() - 1)],
         _ => PROBE[tried.max(relapses).min(PROBE.len() - 1)],
     }
 }
@@ -240,7 +241,7 @@ mod tests {
     fn an_account_that_keeps_failing_is_tried_less_and_less_often() {
         let waits = |live| (0..9).map(move |relapses| pause(0, relapses, live).as_secs());
         assert!(waits(false).eq([3_u64, 5, 10, 30, 60, 120, 300, 300, 300]));
-        assert!(waits(true).eq([3_u64, 5, 10, 30, 30, 30, 30, 30, 30]));
+        assert!(waits(true).eq([3_u64, 5, 10, 10, 10, 10, 10, 10, 10]));
     }
 
     #[test]
