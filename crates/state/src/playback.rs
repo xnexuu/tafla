@@ -3607,6 +3607,9 @@ impl Playback {
         if self.awaits_network() {
             return self.ask_again(cx);
         }
+        if let Some(track) = self.left_on(cx).cloned() {
+            return self.load_after(&track, Start::Pick, cx);
+        }
         if self.can_restart_queue(cx) {
             if let Some(track) = self.queue.update(cx, |queue, cx| queue.rewind(cx)) {
                 self.follow_after(track, Start::Pick, cx);
@@ -3869,13 +3872,24 @@ impl Playback {
         self.has_active_playback().then(|| self.wants_playing())
     }
 
-    /// Whether a play press with no track loaded starts the finished queue over instead of
-    /// doing nothing.
+    /// Whether a play press with no track loaded starts the finished queue over, or the song it
+    /// was left on, instead of doing nothing.
     pub fn can_restart_queue(&self, cx: &App) -> bool {
-        self.fetch.is_none()
+        let finished = self.fetch.is_none()
             && self.track.is_none()
             && self.queue.read(cx).current().is_none()
-            && self.queue.read(cx).has_previous()
+            && self.queue.read(cx).has_previous();
+        finished || self.left_on(cx).is_some()
+    }
+
+    fn left_on<'a>(&self, cx: &'a App) -> Option<&'a Track> {
+        let idle = self.track.is_none()
+            && self.fetch.is_none()
+            && self.topping.is_none()
+            && self.refused.is_none();
+        let song = self.queue.read(cx).current().filter(|_| idle)?;
+        self.engine_for(song.id.as_ref()?)?;
+        Some(song)
     }
 
     /// Starts `origin` once its tracks are loaded. Local files are left to the library table.
@@ -6835,6 +6849,27 @@ pub(crate) mod tests {
         assert!(deck.calls().is_empty());
         deck.comes_back(&network);
         assert_eq!(deck.calls(), ["load a 9"]);
+    }
+
+    #[gpui::test]
+    fn play_starts_the_song_a_repeating_queue_was_left_on(cx: &mut TestAppContext) {
+        for repeat in [Repeat::One, Repeat::All] {
+            let mut deck = Deck::new(false, &["a"], cx);
+            deck.act(|playback, cx| {
+                playback.set_repeat(repeat, cx);
+                playback.set_sleep(Some(Sleep::EndOfTrack), cx);
+            });
+            deck.plays(0);
+            deck.hear(|id| BackendEvent::Ended { id });
+            deck.calls();
+            deck.act(|playback, cx| {
+                assert!(playback.track().is_none());
+                assert!(playback.can_restart_queue(cx));
+                playback.toggle_play(cx);
+            });
+            deck.wait(Duration::ZERO);
+            assert_eq!(deck.calls(), ["load a 0"]);
+        }
     }
 
     #[gpui::test]
