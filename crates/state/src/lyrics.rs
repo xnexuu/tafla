@@ -914,7 +914,8 @@ impl Lyrics {
             // The cached hits from enabled sources go in first, as if they had just arrived.
             let held = cached.held(&enabled);
             let (sender, mut incoming) = tokio::sync::mpsc::unbounded_channel();
-            if !held.is_empty() {
+            let stands = !held.is_empty();
+            if stands {
                 sender.send((None, held)).ok();
             }
             let mut pending: Vec<&'static str> =
@@ -962,11 +963,11 @@ impl Lyrics {
                     )
                 });
                 let (painted, anchor) = (ranked.clone(), displayed.clone());
+                let held = stands && !pending.contains(&LOCAL);
                 this.update(cx, |this, cx| {
                     if this.following.as_ref() != Some(&id) {
                         return;
                     }
-                    let held = from.is_none();
                     this.paint(painted, anchor.as_ref(), held, waiting, ranking.scripts, cx);
                 })
                 .ok();
@@ -1019,9 +1020,9 @@ impl Lyrics {
         })
     }
 
-    /// Shows the first synced sheet as replies arrive, or whatever was `held` from an earlier
-    /// lookup before any does. A synced sheet settles the lookup when no pending source can beat
-    /// it.
+    /// Shows the first synced sheet as replies arrive, or a plain one at once when sheets were
+    /// `held` from an earlier lookup and no file's own lyrics are still being read. A synced
+    /// sheet settles the lookup when no pending source can beat it.
     fn paint(
         &mut self,
         ranked: Vec<LyricsHit>,
