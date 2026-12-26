@@ -179,6 +179,8 @@ struct Discord {
     /// published.
     portrait: Option<ItemId>,
     lookup: Option<Task<()>>,
+    discord_answers: watch::Receiver<bool>,
+    _answers: Task<()>,
     _worker: Task<()>,
 }
 
@@ -212,10 +214,19 @@ impl Discord {
     ) -> Self {
         let io = Io::global(cx);
         let (sender, receiver) = watch::channel(Shown::Off);
-        let worker = io.spawn(run(receiver));
+        let (answers, discord_answers) = watch::channel(false);
+        let worker = io.spawn(run(receiver, answers));
         let _worker = cx.spawn(async move |_, _| {
             if let Err(error) = worker.await {
                 log::warn!("discord: the presence worker stopped: {error}");
+            }
+        });
+        let mut changes = discord_answers.clone();
+        let _answers = cx.spawn(async move |this, cx| {
+            while changes.changed().await.is_ok() {
+                if this.update(cx, |this, cx| this.publish(cx)).is_err() {
+                    break;
+                }
             }
         });
 
@@ -267,6 +278,8 @@ impl Discord {
             asked: None,
             portrait: None,
             lookup: None,
+            discord_answers,
+            _answers,
             _worker,
         }
     }
@@ -329,7 +342,7 @@ impl Discord {
         let Some(wanted) = self.wanted.take() else {
             return;
         };
-        if self.asked.as_ref() == Some(&wanted) {
+        if !*self.discord_answers.borrow() || self.asked.as_ref() == Some(&wanted) {
             return;
         }
         self.asked = Some(wanted.clone());
@@ -638,7 +651,7 @@ enum Failure {
     Refused(String),
 }
 
-async fn run(mut receiver: watch::Receiver<Shown>) {
+async fn run(mut receiver: watch::Receiver<Shown>, answers: watch::Sender<bool>) {
     let mut client = Client::new(APPLICATION_ID);
     let mut shown = Shown::Off;
     let mut reported: Option<String> = None;
@@ -657,6 +670,8 @@ async fn run(mut receiver: watch::Receiver<Shown>) {
             return;
         };
         client = used;
+        let answered = !matches!(result, Err(Failure::Unreachable(_)));
+        answers.send_if_modified(|before| std::mem::replace(before, answered) != answered);
 
         match result {
             Ok(()) => {
