@@ -10,7 +10,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, SpringConfig, Window, canvas, div, point,
     px,
 };
-use router::{Destination, SettingsPage, navigate};
+use router::{Destination, LibraryTab, SettingsPage, navigate};
 use state::{Outcome, Target, Toasts};
 use ui::{ActiveTheme as _, Springs, Sprung, Toast};
 
@@ -883,6 +883,7 @@ fn destination(target: Target) -> Destination {
         Target::Album(id) => Destination::Album(id),
         Target::Artist(id) => Destination::Artist(id),
         Target::Playlist(id) => Destination::Playlist(id),
+        Target::Liked => Destination::Library(LibraryTab::Songs),
         Target::PlaybackSettings => Destination::Settings(SettingsPage::Playback),
         Target::ProviderSettings => Destination::Settings(SettingsPage::Accounts),
         Target::MusicFolders => Destination::Settings(SettingsPage::MusicFolders),

@@ -1003,6 +1003,11 @@ impl Root {
                 self.screens
                     .library
                     .update(cx, |view, cx| view.reshuffle(cx));
+                let part = self.screens.library.read(cx).part();
+                let shelves = Sonora::global(cx).side_shelves.clone();
+                if let Some(part) = part {
+                    shelves.update(cx, |shelves, cx| shelves.refresh(part, cx));
+                }
             }
             Destination::Album(id) => {
                 if let Some(detail) = self.screens.album_detail.clone() {
@@ -1276,6 +1281,10 @@ impl Root {
             && let Some((_, pages)) = &self.screens.beside
         {
             pages.update(cx, |pages, _| pages.leave());
+        }
+        if !matches!(page, Destination::Library(_)) {
+            let shelves = Sonora::global(cx).side_shelves.clone();
+            shelves.update(cx, |shelves, _| shelves.leave());
         }
 
         let mut toolbar = None;

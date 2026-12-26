@@ -166,6 +166,18 @@ pub(crate) fn absent(track: &Track, cx: &App) -> Option<Absent> {
     Sonora::global(cx).session.read(cx).absent(track)
 }
 
+pub(crate) fn lapsed(track: &Track, cx: &App) -> Option<SharedString> {
+    let slot = &track.id.as_ref()?.side()?.slot;
+    let session = Sonora::global(cx).session.read(cx);
+    if !session.side_refused(slot) {
+        return None;
+    }
+    let name = session.service_at(slot).unwrap_or(slot);
+    let mut args = FluentArgs::new();
+    args.set("name", name.value());
+    Some(i18n::lookup("side-lapsed", Some(&args)))
+}
+
 pub(crate) fn why(absent: Absent) -> SharedString {
     said(absent.song_key(), absent)
 }

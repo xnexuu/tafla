@@ -129,6 +129,8 @@ impl SidebarLeft {
             .detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         cx.observe(&pins, |_, _, cx| cx.notify()).detach();
+        let shelves = Sonora::global(cx).side_shelves.clone();
+        cx.observe(&shelves, |_, _, cx| cx.notify()).detach();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
         let stations = Sonora::global(cx).radio_stations.clone();
         cx.observe(&stations, |_, _, cx| cx.notify()).detach();
@@ -858,8 +860,7 @@ impl SidebarLeft {
             PinKind::Album => library
                 .album(&state::pinned_item(pin))
                 .map(|album| SharedString::from(album.artists.clone())),
-            PinKind::Liked => library
-                .whole_favorites(Shelf::Streaming)
+            PinKind::Liked => state::whole_liked(library, cx)
                 .map(|tracks| t!("count-songs", count = tracks.len())),
             _ => None,
         };
