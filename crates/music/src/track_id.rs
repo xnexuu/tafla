@@ -141,6 +141,12 @@ impl PartialEq<str> for TrackId {
     }
 }
 
+impl From<SideId> for TrackId {
+    fn from(side: SideId) -> Self {
+        Self::Side(Arc::new(side))
+    }
+}
+
 impl From<&str> for TrackId {
     fn from(id: &str) -> Self {
         if let Some(address) = id.strip_prefix(STATION_PREFIX) {
