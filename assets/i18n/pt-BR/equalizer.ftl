@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = Som { $name } adicionado, com os efeitos dele at
 equalizer-code-missing = A área de transferência não tem um código de som
 equalizer-code-newer = Este código de som é de uma versão mais nova do Tafla. Atualize para usá-lo.
 equalizer-code-damaged = Este código de som está danificado ou incompleto
+equalizer-turned-down = Ia tocar alto demais, então o Tafla baixou o volume.
 equalizer-paste-empty = A área de transferência não tem texto
 equalizer-copied = Perfil copiado como texto do Equalizer APO
 equalizer-exported = Perfil exportado

@@ -26,6 +26,8 @@ toast-track-removed = Odebráno z playlistu: { $name }
 toast-track-moved = Přesunuto do { $name }
 toast-track-removed-unnamed = Odebráno z playlistu
 toast-playlist-failed = Tuto změnu se nepodařilo uložit
+toast-playlist-created-partly = Playlist { $name } je vytvořený, ale nepodařilo se přidat všechny skladby
+toast-playlist-add-again = Některé skladby už v něm možná jsou. Přidej je znovu a doplní se jen ty chybějící.
 toast-playlist-busy = Jiná změna ještě probíhá
 toast-playlist-load-before-removing = Před odebráním skladeb načti celý playlist
 toast-playlist-signed-out = Pro změnu playlistů se přihlas
@@ -87,6 +89,7 @@ toast-unfollow-failed = { $name } se nepodařilo přestat sledovat
 toast-follow-unsure = Nepodařilo se ověřit, jestli sleduješ { $name }
 toast-follow-elsewhere = Otevřít ve Spotify
 toast-comment-delete-failed = Komentář se nepodařilo smazat
+toast-comment-kept = Tvůj neodeslaný komentář čeká u skladby, ke které patří
 toast-similar-failed = Ke skladbě { $name } se nepodařilo najít podobné skladby
 toast-open-failed = { $name } se nepodařilo otevřít
 toast-open-unsupported = { $name } není zvukový soubor, který Tafla umí přehrát
@@ -128,6 +131,21 @@ toast-network-blocked = { $name } odmítá připojení z tvé sítě. Pokud pou�
 toast-subsonic-library-failed = Výběr knihovny se nepodařilo uložit
 toast-library-add-failed = { $name } se nepodařilo přidat do tvé knihovny
 toast-library-remove-failed = { $name } se nepodařilo odebrat z tvé knihovny
+toast-library-adds-failed = Do knihovny se nepodařilo přidat { $count ->
+        [one] { $count } položku
+        [few] { $count } položky
+        [many] { $count } položky
+       *[other] { $count } položek
+    }
+toast-library-removes-failed = Z knihovny se nepodařilo odebrat { $count ->
+        [one] { $count } položku
+        [few] { $count } položky
+        [many] { $count } položky
+       *[other] { $count } položek
+    }
+toast-library-offline = Žádné připojení. Knihovnu můžeš upravit, až budeš zase online.
+toast-library-not-ready = Tvoje knihovna se ještě připravuje. Zkus to za chvíli znovu.
+toast-library-signed-out = Pro úpravy knihovny se přihlas
 toast-library-added = Přidáno do tvé knihovny
 toast-library-removed-one = Odebráno z tvé knihovny: { $name }
 toast-library-songs-removed = Z tvé knihovny { $count ->
@@ -223,6 +241,7 @@ trouble-blocked-detail = Služba odmítá připojení z tvé sítě. Pokud použ
 trouble-failed-detail = Na straně služby se něco pokazilo. Zkus to za chvíli znovu.
 toast-offline = Žádné připojení. Dokud se neobnoví, nic se nebude streamovat.
 toast-offline-unsupported = { $name } přehrává stažené skladby jen online.
+toast-offline-missing = Stažený soubor chybí. Odeber stažení a až budeš online, stáhni skladbu znovu.
 toast-offline-mode = Jsi offline. Pro streamování této skladby přejdi online.
 offline-title = Jsi offline.
 offline-go-online = Přejít online
@@ -282,6 +301,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Odebráno: { $name }
 toast-folder-missing = { $name } už na disku není
+toast-folder-covered = Tato složka se překrývá se složkou { $name }, která už je přidaná
 toast-station-not-saved = Rádiovou stanici se nepodařilo uložit
 toast-station-not-removed = Rádiovou stanici se nepodařilo odebrat
 toast-stations-imported = { $count ->

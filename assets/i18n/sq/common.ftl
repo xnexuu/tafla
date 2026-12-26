@@ -104,6 +104,7 @@ panels-bars = Në shirita
 panels-offers = Elementet
 panels-add = Shto { $name }
 panels-goes-to = Shto te: { $slot }
+panels-always-title = Gjithmonë në shiritin e titullit
 panels-placed-unseen = { $slot }, tani nuk duket
 panels-unseen = Tani nuk duket
 panels-empty = Bosh

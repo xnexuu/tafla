@@ -105,6 +105,7 @@ panels-bars = バーにある項目
 panels-offers = 項目
 panels-add = { $name } を追加
 panels-goes-to = 追加先: { $slot }
+panels-always-title = 常にタイトルバーに表示
 panels-placed-unseen = { $slot }（現在は非表示）
 panels-unseen = 現在は非表示
 panels-empty = 項目なし

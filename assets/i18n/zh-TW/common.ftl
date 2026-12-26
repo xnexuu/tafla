@@ -101,6 +101,7 @@ panels-bars = 面板上的項目
 panels-offers = 可加入的項目
 panels-add = 新增 { $name }
 panels-goes-to = 新增到：{ $slot }
+panels-always-title = 一律顯示在標題列
 panels-placed-unseen = { $slot }，目前隱藏
 panels-unseen = 目前隱藏
 panels-empty = 空白

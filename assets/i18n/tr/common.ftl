@@ -105,6 +105,7 @@ panels-bars = Çubuklarda
 panels-offers = Eklenecek öğeler
 panels-add = { $name } öğesini ekle
 panels-goes-to = Şuraya ekle: { $slot }
+panels-always-title = Her zaman başlık çubuğunda
 panels-placed-unseen = { $slot }, şu an gizli
 panels-unseen = Şu an gizli
 panels-empty = Boş

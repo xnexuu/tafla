@@ -26,6 +26,8 @@ toast-track-removed = U hoq nga { $name }
 toast-track-moved = U zhvendos te { $name }
 toast-track-removed-unnamed = U hoq nga lista e luajtjes
 toast-playlist-failed = Ai ndryshim nuk mund të ruhej
+toast-playlist-created-partly = { $name } u krijua, por jo të gjitha këngët mund të shtoheshin
+toast-playlist-add-again = Disa nga këngët mund të jenë tashmë aty. Shtoji përsëri dhe do të hyjnë vetëm ato që mungojnë.
 toast-playlist-busy = Një ndryshim tjetër është ende në vazhdim
 toast-playlist-load-before-removing = Ngarko të gjithë listën e luajtjes para se të heqësh këngë
 toast-playlist-signed-out = Hyr për të ndryshuar listat e luajtjes
@@ -83,6 +85,7 @@ toast-unfollow-failed = Ndjekja e { $name } nuk mund të hiqej
 toast-follow-unsure = Nuk mund të konfirmohej nëse e ndjek { $name }
 toast-follow-elsewhere = Hap në Spotify
 toast-comment-delete-failed = Komenti nuk mund të fshihej
+toast-comment-kept = Komenti yt i padërguar të pret te kënga për të cilën e shkrove
 toast-similar-failed = Nuk u gjetën këngë të ngjashme me { $name }
 toast-open-failed = { $name } nuk mund të hapej
 toast-open-unsupported = { $name } nuk është skedar audio që Tafla mund ta luajë
@@ -123,6 +126,17 @@ toast-network-blocked = { $name } po refuzon lidhjet nga rrjeti yt. Nëse përdo
 toast-subsonic-library-failed = Zgjedhja e bibliotekës nuk mund të ruhej
 toast-library-add-failed = { $name } nuk mund të shtohej te biblioteka
 toast-library-remove-failed = { $name } nuk mund të hiqej nga biblioteka
+toast-library-adds-failed = { $count ->
+        [one] Një element nuk mund të shtohej
+       *[other] { $count } elemente nuk mund të shtoheshin
+    } në bibliotekën tënde
+toast-library-removes-failed = { $count ->
+        [one] Një element nuk mund të hiqej
+       *[other] { $count } elemente nuk mund të hiqeshin
+    } nga biblioteka jote
+toast-library-offline = Nuk ka lidhje. Mund ta ndryshosh bibliotekën kur të jesh sërish në linjë.
+toast-library-not-ready = Biblioteka jote ende po përgatitet. Provo përsëri pas pak.
+toast-library-signed-out = Hyr për të ndryshuar bibliotekën
 toast-library-added = U shtua te biblioteka
 toast-library-removed-one = { $name } u hoq nga biblioteka jote
 toast-library-songs-removed = { $count ->
@@ -210,6 +224,7 @@ trouble-blocked-detail = Shërbimi po refuzon lidhjet nga rrjeti yt. Nëse përd
 trouble-failed-detail = Diçka shkoi keq nga ana e shërbimit. Provo përsëri pas pak.
 toast-offline = Pa lidhje. Asgjë nuk do të transmetohet derisa të kthehet.
 toast-offline-unsupported = { $name } i luan shkarkimet vetëm kur je në linjë.
+toast-offline-missing = Skedari i shkarkuar mungon. Hiqe shkarkimin dhe merre këngën përsëri kur të jesh në linjë.
 toast-offline-mode = Je jashtë linje. Kalo në linjë për ta transmetuar këtë këngë.
 offline-title = Je jashtë linje.
 offline-go-online = Kalo në linjë
@@ -263,6 +278,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = U hoq { $name }
 toast-folder-missing = { $name } nuk është më në disk
+toast-folder-covered = Kjo dosje mbivendoset me { $name }, e cila është shtuar tashmë
 toast-station-not-saved = Stacioni i radios nuk mund të ruhej
 toast-station-not-removed = Stacioni i radios nuk mund të hiqej
 toast-stations-imported = { $count ->

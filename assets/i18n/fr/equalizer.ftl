@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = Son { $name } ajouté, avec ses effets activés
 equalizer-code-missing = Le presse-papiers ne contient pas de code de son
 equalizer-code-newer = Ce code de son vient d'une version plus récente de Tafla. Mettez Tafla à jour pour l'utiliser.
 equalizer-code-damaged = Ce code de son est endommagé ou incomplet
+equalizer-turned-down = Le son aurait été bien trop fort, Tafla l'a donc baissé.
 equalizer-paste-empty = Le presse-papiers ne contient pas de texte
 equalizer-copied = Profil copié au format Equalizer APO
 equalizer-exported = Profil exporté

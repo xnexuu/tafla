@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = Klang { $name } hinzugefügt und seine Effekte e
 equalizer-code-missing = Die Zwischenablage enthält keinen Klangcode
 equalizer-code-newer = Dieser Klangcode stammt aus einer neueren Version von Tafla. Aktualisiere Tafla, um ihn zu nutzen.
 equalizer-code-damaged = Dieser Klangcode ist beschädigt oder unvollständig
+equalizer-turned-down = Es wäre viel zu laut geworden, deshalb hat Tafla es leiser gestellt.
 equalizer-paste-empty = Die Zwischenablage enthält keinen Text
 equalizer-copied = Profil als Equalizer-APO-Text kopiert
 equalizer-exported = Profil exportiert

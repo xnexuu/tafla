@@ -26,6 +26,8 @@ toast-track-removed = S'ha tret de { $name }
 toast-track-moved = S'ha mogut a { $name }
 toast-track-removed-unnamed = S'ha tret de la llista de reproducció
 toast-playlist-failed = No s'ha pogut desar el canvi
+toast-playlist-created-partly = S'ha creat { $name }, però no s'han pogut afegir totes les cançons
+toast-playlist-add-again = Potser algunes cançons ja hi són. Torna-les a afegir i només hi entraran les que falten.
 toast-playlist-busy = Encara s'està aplicant un altre canvi
 toast-playlist-load-before-removing = Carrega tota la llista abans de treure'n pistes
 toast-playlist-signed-out = Inicia la sessió per modificar llistes de reproducció
@@ -83,6 +85,7 @@ toast-unfollow-failed = No s'ha pogut deixar de seguir { $name }
 toast-follow-unsure = No s'ha pogut confirmar si segueixes { $name }
 toast-follow-elsewhere = Obre a Spotify
 toast-comment-delete-failed = No s'ha pogut suprimir el comentari
+toast-comment-kept = El comentari que no has enviat t'espera a la cançó per a la qual el vas escriure
 toast-similar-failed = No s'han pogut trobar pistes similars a { $name }
 toast-open-failed = No s'ha pogut obrir { $name }
 toast-open-unsupported = { $name } no és un fitxer d'àudio que Tafla pugui reproduir
@@ -123,6 +126,17 @@ toast-network-blocked = { $name } rebutja les connexions des de la teva xarxa. S
 toast-subsonic-library-failed = No s'ha pogut desar la selecció de biblioteques
 toast-library-add-failed = No s'ha pogut afegir { $name } a la teva biblioteca
 toast-library-remove-failed = No s'ha pogut treure { $name } de la teva biblioteca
+toast-library-adds-failed = No s'ha pogut afegir { $count ->
+        [one] un element
+       *[other] { $count } elements
+    } a la teva biblioteca
+toast-library-removes-failed = No s'ha pogut treure { $count ->
+        [one] un element
+       *[other] { $count } elements
+    } de la teva biblioteca
+toast-library-offline = Sense connexió. Podràs canviar la biblioteca quan tornis a estar en línia.
+toast-library-not-ready = La teva biblioteca encara s'està preparant. Torna-ho a provar d'aquí a un moment.
+toast-library-signed-out = Inicia la sessió per canviar la teva biblioteca
 toast-library-added = S'ha afegit a la teva biblioteca
 toast-library-removed-one = S'ha tret { $name } de la teva biblioteca
 toast-library-songs-removed = { $count ->
@@ -210,6 +224,7 @@ trouble-blocked-detail = El servei rebutja les connexions des de la teva xarxa. 
 trouble-failed-detail = Hi ha hagut un problema amb el servei. Torna-ho a provar d'aquí a un moment.
 toast-offline = Sense connexió. La reproducció en línia es reprendrà quan es restableixi.
 toast-offline-unsupported = { $name } només reprodueix les baixades amb connexió.
+toast-offline-missing = Falta el fitxer baixat. Elimina la baixada i torna a obtenir la cançó quan estiguis en línia.
 toast-offline-mode = Estàs fora de línia. Connecta't per reproduir aquesta cançó en línia.
 offline-title = Estàs fora de línia.
 offline-go-online = Connecta't
@@ -263,6 +278,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = S'ha tret { $name }
 toast-folder-missing = { $name } ja no és al disc
+toast-folder-covered = Aquesta carpeta se solapa amb { $name }, que ja està afegida
 toast-station-not-saved = No s'ha pogut desar l'emissora de ràdio
 toast-station-not-removed = No s'ha pogut suprimir l'emissora de ràdio
 toast-stations-imported = { $count ->

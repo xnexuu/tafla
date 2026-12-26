@@ -26,6 +26,8 @@ toast-track-removed = Se quitó de { $name }
 toast-track-moved = Se movió a { $name }
 toast-track-removed-unnamed = Se quitó de la lista
 toast-playlist-failed = No se pudo guardar ese cambio
+toast-playlist-created-partly = Se creó { $name }, pero no se pudieron añadir todas las canciones
+toast-playlist-add-again = Puede que algunas canciones ya estén en ella. Vuelve a añadirlas y solo entrarán las que faltan.
 toast-playlist-busy = Todavía hay otro cambio en curso
 toast-playlist-load-before-removing = Carga la lista completa antes de quitar pistas
 toast-playlist-signed-out = Inicia sesión para cambiar las listas
@@ -83,6 +85,7 @@ toast-unfollow-failed = No se pudo dejar de seguir a { $name }
 toast-follow-unsure = No se pudo confirmar si sigues a { $name }
 toast-follow-elsewhere = Abrir en Spotify
 toast-comment-delete-failed = No se pudo eliminar el comentario
+toast-comment-kept = Tu comentario sin enviar te espera en la canción para la que lo escribiste
 toast-similar-failed = No se encontraron pistas similares a { $name }
 toast-open-failed = No se pudo abrir { $name }
 toast-open-unsupported = { $name } no es un archivo de audio que Tafla pueda reproducir
@@ -123,6 +126,17 @@ toast-network-blocked = { $name } rechaza las conexiones desde tu red. Si usas u
 toast-subsonic-library-failed = No se pudo guardar la biblioteca elegida
 toast-library-add-failed = No se pudo añadir { $name } a tu biblioteca
 toast-library-remove-failed = No se pudo quitar { $name } de tu biblioteca
+toast-library-adds-failed = { $count ->
+        [one] No se pudo añadir un elemento
+       *[other] No se pudieron añadir { $count } elementos
+    } a tu biblioteca
+toast-library-removes-failed = { $count ->
+        [one] No se pudo quitar un elemento
+       *[other] No se pudieron quitar { $count } elementos
+    } de tu biblioteca
+toast-library-offline = Sin conexión. Podrás cambiar tu biblioteca cuando vuelvas a estar en línea.
+toast-library-not-ready = Tu biblioteca aún se está preparando. Inténtalo de nuevo en un momento.
+toast-library-signed-out = Inicia sesión para cambiar tu biblioteca
 toast-library-added = Añadido a tu biblioteca
 toast-library-removed-one = Se quitó { $name } de tu biblioteca
 toast-library-songs-removed = { $count ->
@@ -210,6 +224,7 @@ trouble-blocked-detail = El servicio rechaza las conexiones desde tu red. Si usa
 trouble-failed-detail = Algo falló en el servicio. Inténtalo de nuevo en un momento.
 toast-offline = Sin conexión. No se reproducirá nada en streaming hasta que vuelva.
 toast-offline-unsupported = { $name } solo reproduce descargas con conexión.
+toast-offline-missing = Falta el archivo descargado. Elimina la descarga y vuelve a obtener la canción cuando tengas conexión.
 toast-offline-mode = Estás sin conexión. Conéctate para escuchar esta canción en streaming.
 offline-title = Estás sin conexión.
 offline-go-online = Conectarse
@@ -263,6 +278,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Se quitó { $name }
 toast-folder-missing = { $name } ya no está en el disco
+toast-folder-covered = Esta carpeta se solapa con { $name }, que ya está añadida
 toast-station-not-saved = No se pudo guardar la estación de radio
 toast-station-not-removed = No se pudo quitar la estación de radio
 toast-stations-imported = { $count ->

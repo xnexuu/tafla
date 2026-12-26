@@ -145,6 +145,14 @@ confirm-open-website = { $url } akan dibuka di peramban Anda.
 confirm-continue = Lanjutkan
 confirm-leave-playlist-title = Keluar dari playlist ini?
 confirm-leave-playlist = Anda tidak lagi berpartisipasi di “{ $name }”. Anda hanya bisa kembali jika ada yang mengundang Anda lagi.
+confirm-remove-copies-title = Hapus semua salinan?
+confirm-remove-copies = { $count ->
+    [1] { $count } salinan akan dihapus dari playlist, bukan hanya yang Anda pilih.
+   *[other] Semua { $count } salinan lagu yang Anda pilih akan dihapus dari playlist, bukan hanya yang dipilih.
+}
+confirm-remove-copies-all = Hapus semua
+confirm-discard-theme-title = Buang tema yang belum disimpan?
+confirm-discard-theme = Perubahan Anda pada “{ $name }” akan hilang.
 
 # copying a playlist to another service
 menu-copy-to-service = Salin ke layanan lain

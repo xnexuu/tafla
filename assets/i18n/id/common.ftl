@@ -303,6 +303,7 @@ panels-bars = Di bilah
 panels-offers = Item untuk ditambahkan
 panels-add = Tambahkan { $name }
 panels-goes-to = Tambahkan ke: { $slot }
+panels-always-title = Selalu di bilah judul
 panels-placed-unseen = { $slot }, sedang tersembunyi
 panels-unseen = Sedang tersembunyi
 panels-empty = Kosong

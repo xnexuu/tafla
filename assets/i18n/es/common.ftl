@@ -103,6 +103,7 @@ panels-bars = En las barras
 panels-offers = Elementos para añadir
 panels-add = Añadir { $name }
 panels-goes-to = Añadir a: { $slot }
+panels-always-title = Siempre en la barra de título
 panels-placed-unseen = { $slot }, oculto ahora
 panels-unseen = Oculto ahora
 panels-empty = Vacío

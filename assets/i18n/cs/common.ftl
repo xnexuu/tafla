@@ -103,6 +103,7 @@ panels-bars = Na panelech
 panels-offers = Položky
 panels-add = Přidat: { $name }
 panels-goes-to = Přidat do: { $slot }
+panels-always-title = Vždy v titulním pruhu
 panels-placed-unseen = { $slot }, teď skryté
 panels-unseen = Teď skryté
 panels-empty = Prázdné

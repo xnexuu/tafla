@@ -105,6 +105,7 @@ panels-bars = На панелях
 panels-offers = Элементы
 panels-add = Добавить: { $name }
 panels-goes-to = Добавить сюда: { $slot }
+panels-always-title = Всегда в заголовке окна
 panels-placed-unseen = { $slot }, сейчас не видно
 panels-unseen = Сейчас не видно
 panels-empty = Пусто

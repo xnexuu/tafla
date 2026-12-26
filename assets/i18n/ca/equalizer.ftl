@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = S'ha afegit el so { $name } i se n'han activat e
 equalizer-code-missing = El porta-retalls no conté cap codi de so
 equalizer-code-newer = Aquest codi de so és d'una versió més nova de Tafla. Actualitza l'aplicació per fer-lo servir.
 equalizer-code-damaged = Aquest codi de so està malmès o incomplet
+equalizer-turned-down = Hauria sonat massa fort, així que Tafla n'ha abaixat el volum.
 equalizer-paste-empty = El porta-retalls no conté text
 equalizer-copied = S'ha copiat el perfil com a text en format Equalizer APO
 equalizer-exported = S'ha exportat el perfil
