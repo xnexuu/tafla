@@ -445,6 +445,25 @@ impl Detail {
             && !self.stale
     }
 
+    fn cut_short(&self) -> bool {
+        let idle = !self.loading && !self.loading_more && self.request.is_none();
+        self.kind == Some(Collection::Playlist)
+            && self.loaded
+            && idle
+            && (self.stale || self.continuation.is_some())
+    }
+
+    fn mend(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.id.clone().filter(|_| self.cut_short()) else {
+            return;
+        };
+        let offline = Network::lost(cx) && !id.is_local();
+        if offline || self.library.read(cx).reordering(&id) {
+            return;
+        }
+        self.load(Collection::Playlist, id, false, cx);
+    }
+
     /// Appends provider pages in sequence while keeping the first page immediately usable.
     fn load_more(&mut self, cx: &mut Context<Self>) {
         if self.loading_more {
@@ -584,6 +603,7 @@ impl Detail {
         }
         if !self.playlist_tracks_complete() {
             Toasts::show(Outcome::Info, "toast-playlist-load-before-removing", cx);
+            self.mend(cx);
             return;
         }
         let named: HashSet<&TrackId> = track_ids.iter().collect();
@@ -732,6 +752,7 @@ impl Detail {
     ) -> bool {
         if self.shows(kind, id) {
             self.reload_released_album(cx);
+            self.mend(cx);
             return false;
         }
 
