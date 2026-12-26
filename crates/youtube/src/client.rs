@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use async_trait::async_trait;
@@ -8,14 +8,16 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, LikesRead, NewReleases, PlainLikes, PlainLists, PlainPages,
-    PlainSearch, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SkipSegments, SongPages,
+    CollectionRadio, Comments, LikesRead, MixedSearch, NewReleases, PlainLikes, PlainLists,
+    PlainPages, PlainSearch, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SearchRow,
+    SkipSegments, SongPages,
 };
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Feed,
     Genre, GenreDetail, HomeFeed, MediaKind, MusicApi, Pages, Playlist, PlaylistDetail, RadioSeed,
     SUGGESTIONS, SavedArtist, SkipSegment, Track, UserProfile, escape,
 };
+use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use ytmusic::YtMusic;
 use ytmusic::dedup;
@@ -44,6 +46,7 @@ const LISTING_RETRY: Duration = Duration::from_secs(1);
 /// How long a song's page waits on the song's watch panel, which only adds to what the player
 /// says of it, before it opens without.
 const PANEL_TIMEOUT: Duration = Duration::from_secs(2);
+const LIKES_KEPT: Duration = Duration::from_secs(60);
 
 pub struct YouTubeClient {
     api: Arc<YtMusic>,
@@ -52,6 +55,38 @@ pub struct YouTubeClient {
     /// out.
     remote: Option<Arc<Connect>>,
     sponsorblock: SponsorBlock,
+    likes: Mutex<Option<Likes>>,
+}
+
+struct Likes {
+    read_at: Instant,
+    entries: Vec<(ytmusic::Track, ytmusic::Track)>,
+}
+
+impl Likes {
+    fn fresh(&self) -> bool {
+        self.read_at.elapsed() < LIKES_KEPT
+    }
+
+    fn shown_as(&self, track_id: &str) -> Vec<String> {
+        let songs = self.entries.iter().map(|(_, song)| song);
+        let shown = songs
+            .chain(self.entries.iter().map(|(entry, _)| entry))
+            .find(|track| track.video_id.as_deref() == Some(track_id));
+        let mut entries: Vec<String> = match shown {
+            Some(shown) => self
+                .entries
+                .iter()
+                .filter(|(_, song)| dedup::collapse(vec![shown.clone(), song.clone()]).len() == 1)
+                .filter_map(|(entry, _)| entry.video_id.clone())
+                .collect(),
+            None => Vec::new(),
+        };
+        if !entries.iter().any(|id| id == track_id) {
+            entries.push(track_id.to_owned());
+        }
+        entries
+    }
 }
 
 impl YouTubeClient {
@@ -61,6 +96,7 @@ impl YouTubeClient {
             account: String::new(),
             remote: None,
             sponsorblock: SponsorBlock::default(),
+            likes: Mutex::default(),
         }
     }
 
@@ -100,35 +136,30 @@ impl YouTubeClient {
     /// shown id alone would leave the song liked. Falls back to `track_id` when the likes cannot
     /// be read.
     async fn liked_entries(&self, track_id: &str) -> Vec<String> {
+        let mut likes = self.likes.lock().await;
+        if !likes.as_ref().is_some_and(Likes::fresh) {
+            *likes = self.read_likes().await;
+        }
+        match likes.as_ref() {
+            Some(likes) => likes.shown_as(track_id),
+            None => vec![track_id.to_owned()],
+        }
+    }
+
+    async fn read_likes(&self) -> Option<Likes> {
+        let read_at = Instant::now();
         let liked = match self.api.playlist(LIKED_SONGS).await {
             Ok(detail) => detail.tracks,
             Err(error) => {
-                log::warn!("youtube: cannot read the liked songs to unlike {track_id}: {error:#}");
-                return vec![track_id.to_owned()];
+                log::warn!("youtube: cannot read the liked songs to unlike one: {error:#}");
+                return None;
             }
         };
         let resolved = self.api.resolve_videos(liked.clone()).await;
-        if resolved.len() != liked.len() {
-            return vec![track_id.to_owned()];
-        }
-        let shown = resolved
-            .iter()
-            .chain(&liked)
-            .find(|track| track.video_id.as_deref() == Some(track_id))
-            .cloned();
-        let mut entries: Vec<String> = match shown {
-            Some(shown) => liked
-                .into_iter()
-                .zip(resolved)
-                .filter(|(_, song)| dedup::collapse(vec![shown.clone(), song.clone()]).len() == 1)
-                .filter_map(|(entry, _)| entry.video_id)
-                .collect(),
-            None => Vec::new(),
-        };
-        if !entries.iter().any(|id| id == track_id) {
-            entries.push(track_id.to_owned());
-        }
-        entries
+        (resolved.len() == liked.len()).then(|| Likes {
+            read_at,
+            entries: liked.into_iter().zip(resolved).collect(),
+        })
     }
 
     /// Sends `actions` to one of the listener's playlists and fails unless YouTube reports that
@@ -281,7 +312,9 @@ impl MusicApi for YouTubeClient {
 
     async fn set_track_saved(&self, track_id: &str, saved: bool) -> Result<()> {
         if saved {
-            return self.api.rate_track(track_id, true).await;
+            let rated = self.api.rate_track(track_id, true).await;
+            *self.likes.lock().await = None;
+            return rated;
         }
         for video_id in self.liked_entries(track_id).await {
             self.api.rate_track(&video_id, false).await?;
@@ -684,6 +717,20 @@ impl PlainSearch for YouTubeClient {
     async fn plain_search(&self, query: &str) -> Result<Vec<Track>> {
         let songs = search::songs(&self.api, query).await?;
         Ok(songs.into_iter().map(wire::track).collect())
+    }
+}
+
+#[async_trait]
+impl MixedSearch for YouTubeClient {
+    async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>> {
+        let songs = self.plain_search(query).await?;
+        let songs = songs.into_iter().map(SearchRow::Song);
+        let others = search::others(&self.api, query).await;
+        let others = others.unwrap_or_else(|error| {
+            log::warn!("youtube: cannot search for more than songs: {error:#}");
+            Vec::new()
+        });
+        Ok(songs.chain(others).collect())
     }
 }
 
@@ -1175,6 +1222,27 @@ mod tests {
                 .collect();
             assert_eq!(landed, wanted, "{actions:?}");
         }
+    }
+
+    #[test]
+    fn an_unlike_reaches_every_liked_version_of_the_song_shown() {
+        let song = |id: &str, title: &str| ytmusic::Track {
+            video_id: Some(id.to_owned()),
+            title: title.to_owned(),
+            ..ytmusic::Track::default()
+        };
+        let likes = Likes {
+            read_at: Instant::now(),
+            entries: vec![
+                (song("video", "First"), song("first", "First")),
+                (song("second", "Second"), song("second", "Second")),
+                (song("clip", "First"), song("first", "First")),
+            ],
+        };
+        assert!(likes.fresh());
+        assert_eq!(likes.shown_as("first"), ["video", "clip", "first"]);
+        assert_eq!(likes.shown_as("second"), ["second"]);
+        assert_eq!(likes.shown_as("elsewhere"), ["elsewhere"]);
     }
 
     #[test]

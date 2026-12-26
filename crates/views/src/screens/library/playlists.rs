@@ -204,7 +204,7 @@ impl PlaylistSource {
             PlaylistField::Index => {
                 let played = listing.clone();
                 IndexCell::new(&cell)
-                    .playing(self.playback.read(cx).listing_playing(&listing.at))
+                    .playing(self.playback.read(cx).listing_playing(listing))
                     .toggles(&self.playback, move |playback, cx| {
                         playback.play_listing(&played, cx)
                     })
@@ -510,11 +510,7 @@ impl TableSource for PlaylistSource {
 
     fn playing(&self, row: usize, cx: &App) -> bool {
         if let Some(listing) = self.listing(row, cx) {
-            return self
-                .playback
-                .read(cx)
-                .listing_playing(&listing.at)
-                .is_some();
+            return self.playback.read(cx).listing_playing(listing).is_some();
         }
         self.playlist(row, cx).is_some_and(|playlist| {
             let origin = Origin::playlist(playlist.id.clone());

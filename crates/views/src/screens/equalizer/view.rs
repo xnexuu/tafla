@@ -7,8 +7,10 @@ use state::SoundView;
 use ui::{ActiveTheme as _, Button, ClippedText, Label, Room, TabBar, Text};
 
 use super::bands::Bands;
+use super::graph::rate;
 use super::{EqualizerView, Parts, SOUND, SOUND_WIDTH, graph, surface};
 use crate::screens::settings;
+use crate::shared::confirm::{Confirm, Kind};
 use crate::shared::equalizer::{sound_name, sound_picker};
 use crate::shared::part::Part;
 
@@ -36,12 +38,107 @@ fn first(playing: &Curve, named: bool, own: impl IntoIterator<Item = Curve>) -> 
         .unwrap_or(SoundView::Simple)
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Opened(Option<u64>);
+
+impl Opened {
+    fn follow(&mut self, curve: &Curve, picks: u64) {
+        if own_filters(curve) {
+            self.0 = Some(picks);
+        } else if self.0 != Some(picks) {
+            self.0 = None;
+        }
+    }
+
+    fn view(self, curve: &Curve, stored: SoundView) -> SoundView {
+        match self.0.is_some() || own_filters(curve) {
+            true => SoundView::Advanced,
+            false => stored,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Press {
+    Show,
+    Stay,
+    Ask,
+}
+
+fn press(pressed: SoundView, curve: &Curve) -> Press {
+    match (own_filters(curve), pressed) {
+        (false, _) => Press::Show,
+        (true, SoundView::Advanced) => Press::Stay,
+        (true, _) => Press::Ask,
+    }
+}
+
+fn own_filters(curve: &Curve) -> bool {
+    Bands::of(curve).is_none()
+}
+
 impl EqualizerView {
     pub(super) fn view(&self, cx: &gpui::App) -> SoundView {
-        self.settings
+        let stored = self
+            .settings
             .read(cx)
             .equalizer_view()
-            .unwrap_or(SoundView::Simple)
+            .unwrap_or(SoundView::Simple);
+        self.opened.view(self.equalizer.read(cx).curve(), stored)
+    }
+
+    pub(super) fn follow_sound(&mut self, cx: &mut Context<Self>) {
+        let equalizer = self.equalizer.read(cx);
+        self.opened.follow(equalizer.curve(), equalizer.picks());
+    }
+
+    fn pick_view(&mut self, view: SoundView, cx: &mut Context<Self>) {
+        match press(view, self.equalizer.read(cx).curve()) {
+            Press::Show => {
+                self.opened = Opened::default();
+                self.show_view(view, cx);
+                cx.notify();
+            }
+            Press::Stay => {}
+            Press::Ask => self.ask_for_sliders(view, cx),
+        }
+    }
+
+    fn ask_for_sliders(&mut self, view: SoundView, cx: &mut Context<Self>) {
+        let asked = self.equalizer.read(cx).curve().clone();
+        let fitted = Bands::fitting(&asked, rate(&self.outputs, cx)).curve(asked.preamp());
+        let page = cx.entity().downgrade();
+        let (converting, flattening) = (page.clone(), page);
+        let flat_asked = asked.clone();
+        Confirm::choose(
+            Kind::OwnFilters,
+            move |cx| {
+                let Some(fitted) = fitted else {
+                    return;
+                };
+                converting
+                    .update(cx, |this, cx| this.rework(&asked, fitted, view, cx))
+                    .ok();
+            },
+            move |cx| {
+                flattening
+                    .update(cx, |this, cx| {
+                        this.rework(&flat_asked, Preset::Flat.curve(), view, cx)
+                    })
+                    .ok();
+            },
+            cx,
+        );
+    }
+
+    fn rework(&mut self, asked: &Curve, curve: Curve, view: SoundView, cx: &mut Context<Self>) {
+        if self.equalizer.read(cx).curve() != asked {
+            return;
+        }
+        self.opened = Opened::default();
+        self.equalizer
+            .update(cx, |equalizer, cx| equalizer.rework(curve, cx));
+        self.show_view(view, cx);
     }
 
     pub(super) fn settle_view(&self, cx: &mut Context<Self>) {
@@ -138,7 +235,7 @@ impl EqualizerView {
             ],
             view,
             move |view, _, cx| {
-                page.update(cx, |this, cx| this.show_view(*view, cx)).ok();
+                page.update(cx, |this, cx| this.pick_view(*view, cx)).ok();
             },
         )
         .name(t!("equalizer-views"))
@@ -240,13 +337,12 @@ impl EqualizerView {
         let curve = self.equalizer.read(cx).curve();
         let bands = Bands::of(curve);
         let flat = bands.as_ref().is_some_and(Bands::is_flat) && curve.preamp() == Preamp::Auto;
-        let hidden = bands.is_none() && self.view(cx) != SoundView::Advanced;
         Button::new("equalizer-bands-reset")
             .outline()
             .small()
             .icon("icons/undo-2.svg")
             .label(t!("equalizer-bands-reset"))
-            .disabled(flat || hidden)
+            .disabled(flat)
             .on_click(cx.listener(|this, _, _, cx| this.apply(Preset::Flat.curve(), cx)))
     }
 }
@@ -256,11 +352,34 @@ mod tests {
     use music::equalizer::{Curve, Filter, Kind, Preamp, Preset, Width};
     use state::SoundView;
 
-    use super::first;
+    use super::{Opened, Press, first, press};
 
     fn filtered() -> Curve {
         let shelf = Filter::new(Kind::LowShelf, 100., 6., Width::Q(0.7), true).unwrap();
         Curve::new(Preamp::Auto, vec![shelf]).unwrap()
+    }
+
+    #[test]
+    fn a_sound_with_filters_of_its_own_opens_in_advanced_until_another_is_picked() {
+        let flat = Preset::Flat.curve();
+        let mut opened = Opened::default();
+        for stored in [SoundView::Simple, SoundView::Bands, SoundView::Advanced] {
+            opened.follow(&filtered(), 1);
+            assert_eq!(opened.view(&filtered(), stored), SoundView::Advanced);
+            opened.follow(&flat, 1);
+            assert_eq!(opened.view(&flat, stored), SoundView::Advanced);
+            opened.follow(&flat, 2);
+            assert_eq!(opened.view(&flat, stored), stored);
+        }
+    }
+
+    #[test]
+    fn only_simple_and_bands_ask_about_filters_of_their_own() {
+        for view in [SoundView::Simple, SoundView::Bands] {
+            assert_eq!(press(view, &filtered()), Press::Ask);
+            assert_eq!(press(view, &Preset::Rock.curve()), Press::Show);
+        }
+        assert_eq!(press(SoundView::Advanced, &filtered()), Press::Stay);
     }
 
     #[test]

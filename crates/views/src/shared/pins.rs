@@ -71,7 +71,7 @@ impl Pinned for Hit {
             Self::Song(track) => return track.pin(),
             Self::Radio(station) => return state::station_pin(&station.track()),
             Self::Station(station) => return station.pin(),
-            Self::Set(_) => return None,
+            Self::Set(_) | Self::Listing(_) => return None,
             Self::Artist(artist) => (
                 PinKind::Artist,
                 artist.id.clone()?,

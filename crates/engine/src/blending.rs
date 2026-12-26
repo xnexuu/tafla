@@ -1,3 +1,4 @@
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -60,9 +61,22 @@ impl<F: Fetch> Clone for Lined<F> {
     }
 }
 
+pub(super) type Answer = Receiver<Result<Blended, Unfit>>;
+pub(super) type Planner = Box<dyn Fn(Clip, Clip) -> io::Result<Answer> + Send>;
+
+pub(super) fn plan(tail: Clip, head: Clip) -> io::Result<Answer> {
+    let (tell, answer) = channel();
+    std::thread::Builder::new()
+        .name("song-mix".into())
+        .spawn(move || {
+            tell.send(blend::mix(&tail, &head)).ok();
+        })?;
+    Ok(answer)
+}
+
 struct Courting<F: Fetch> {
     next: Playing<F>,
-    answer: Option<Receiver<Result<Blended, Unfit>>>,
+    answer: Option<Answer>,
 }
 
 pub(super) enum Step<F: Fetch> {
@@ -86,6 +100,7 @@ pub(super) struct Scene<'a, F: Fetch> {
     pub(super) events: &'a UnboundedSender<PlaybackEvent>,
     pub(super) normalise: bool,
     pub(super) follows_rate: &'a dyn Fn() -> bool,
+    pub(super) plan: &'a Planner,
 }
 
 impl<F: Fetch> Blender<F> {
@@ -176,15 +191,8 @@ impl<F: Fetch> Blender<F> {
         let Some(answer) = &courting.answer else {
             courting.next.fill(HEAD, HEAD_CHUNKS);
             if courting.next.filled(HEAD) {
-                let (tail, head) = (held.clip(), courting.next.clip());
-                let (tell, answer) = channel();
-                let asked = std::thread::Builder::new()
-                    .name("song-mix".into())
-                    .spawn(move || {
-                        tell.send(blend::mix(&tail, &head)).ok();
-                    });
-                match asked {
-                    Ok(_) => courting.answer = Some(answer),
+                match (scene.plan)(held.clip(), courting.next.clip()) {
+                    Ok(answer) => courting.answer = Some(answer),
                     Err(error) => {
                         log::warn!("playback: cannot start mixing songs: {error}");
                         self.refuse();

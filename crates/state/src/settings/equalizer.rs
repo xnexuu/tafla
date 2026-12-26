@@ -25,7 +25,6 @@ const OTHER_OUTPUTS: &str = "other";
 /// The folder beside the settings file that holds one file per named profile.
 pub(super) const PROFILES_DIRECTORY: &str = "equalizer";
 const PROFILE_EXTENSION: &str = "json";
-const SAME_DECIBELS: f64 = 0.05;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -718,6 +717,21 @@ impl AppSettings {
             })
     }
 
+    pub(crate) fn play_equalizer_unsaved(
+        &mut self,
+        name: &str,
+        curve: &Curve,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let replaced = self
+            .equalizer_unsaved()
+            .map(|held| self.profiles[held].curve());
+        let held = self.hold_unsaved(name, curve);
+        self.values.equalizer.profile = self.profiles[held].name.clone();
+        self.store_profiles(cx);
+        replaced.is_some_and(|replaced| replaced != *curve && !is_built_in(&replaced))
+    }
+
     pub(crate) fn equalizer_place(&self) -> Place {
         match self.profiles.get(self.equalizer_profile()) {
             Some(profile) if profile.unsaved => Place::Unsaved,
@@ -849,12 +863,6 @@ impl AppSettings {
         numbered(name)
             .find(|candidate| !taken(candidate))
             .unwrap_or_else(|| name.to_owned())
-    }
-
-    pub fn equalizer_copy(&self, name: &str, curve: &Curve) -> Option<usize> {
-        numbered(name)
-            .map_while(|name| self.equalizer_profile_named(&name))
-            .find(|index| alike(&self.profiles[*index].curve(), curve))
     }
 
     /// Where the stored profile named `name` sits. An empty name finds nothing, since presets
@@ -1219,27 +1227,6 @@ fn is_built_in(curve: &Curve) -> bool {
     curve.preamp() == Preamp::Auto && Preset::matching(curve).is_some()
 }
 
-fn alike(left: &Curve, right: &Curve) -> bool {
-    let near = |left: f64, right: f64| (left - right).abs() < SAME_DECIBELS;
-    let preamps = match (left.preamp(), right.preamp()) {
-        (Preamp::Manual(left), Preamp::Manual(right)) => near(left, right),
-        (left, right) => left == right,
-    };
-    preamps
-        && left.filters().len() == right.filters().len()
-        && left
-            .filters()
-            .iter()
-            .zip(right.filters())
-            .all(|(left, right)| {
-                near(left.gain(), right.gain())
-                    && left.kind() == right.kind()
-                    && left.frequency() == right.frequency()
-                    && left.width() == right.width()
-                    && left.enabled() == right.enabled()
-            })
-}
-
 fn profile_path(directory: &Path, stem: &str) -> std::path::PathBuf {
     directory.join(format!("{stem}.{PROFILE_EXTENSION}"))
 }
@@ -1423,25 +1410,6 @@ mod tests {
             settings.equalizer_unsaved(),
             settings.equalizer_profile_named("B")
         );
-    }
-
-    #[test]
-    fn a_copy_is_found_until_it_is_edited() {
-        let root = tempfile::tempdir().unwrap();
-        for (name, gain) in [("Mine (ten bands)", 1.), ("Mine (ten bands) 2", 4.)] {
-            let mut profile = Profile::of(&Curve::bands(&[gain]));
-            profile.name = name.to_owned();
-            put(root.path(), name, &profile.file(name));
-        }
-        let settings = opened(root.path());
-        let copy = |gain| {
-            settings
-                .equalizer_copy("Mine (ten bands)", &Curve::bands(&[gain]))
-                .and_then(|index| settings.equalizer_profiles().nth(index))
-        };
-        assert_eq!(copy(1.), Some("Mine (ten bands)"));
-        assert_eq!(copy(4.00001), Some("Mine (ten bands) 2"));
-        assert_eq!(copy(2.), None);
     }
 
     #[test]

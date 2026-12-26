@@ -541,9 +541,13 @@ impl<B: Body> Reach<B> {
         let (address, body) = (self.start)(start);
         let mut file = Resuming::new(address, start);
         file.size = main.total().filter(|_| !main.done());
+        let long = file
+            .size
+            .map(|size| bytes.len() as u64 + size.saturating_sub(start))
+            .filter(|total| *total > body.ceiling() as u64);
         let stream = {
             let _entered = self.runtime.enter();
-            Stream::seeded(&bytes, file, None, body)
+            Stream::seeded(&bytes, file, long, body)
         };
         log::info!(
             "{}: fetching {} from byte {start} to reach a seek",

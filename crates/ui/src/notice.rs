@@ -5,11 +5,13 @@ use gpui::{
     div, px, svg,
 };
 
+use crate::button::Button;
 use crate::metrics::Text;
 use crate::theme::ActiveTheme as _;
 
 const ICON: Pixels = px(18.);
 const REACH: Pixels = px(520.);
+const WORDS: Pixels = px(360.);
 
 #[derive(IntoElement)]
 pub struct Notice {
@@ -21,6 +23,7 @@ pub struct Notice {
     centered: bool,
     /// The id under which the notice reaches screen readers, which it does only once given one.
     spoken: Option<ElementId>,
+    action: Option<Button>,
 }
 
 impl Notice {
@@ -33,6 +36,7 @@ impl Notice {
             failed: false,
             centered: false,
             spoken: None,
+            action: None,
         }
     }
 
@@ -43,6 +47,12 @@ impl Notice {
 
     pub fn centered(mut self) -> Self {
         self.centered = true;
+        self
+    }
+
+    /// Puts `action` inside the card at its end, or under the words where they need the width.
+    pub fn action(mut self, action: Button) -> Self {
+        self.action = Some(action);
         self
     }
 
@@ -81,6 +91,7 @@ impl RenderOnce for Notice {
             failed,
             centered,
             spoken,
+            action,
         } = self;
 
         let theme = *cx.theme();
@@ -121,13 +132,32 @@ impl RenderOnce for Notice {
             .border_color(theme.border)
             .bg(theme.secondary.opacity(0.45))
             .text_size(theme.text(Text::Small))
-            .when(centered, |this| this.items_center().text_center())
-            .child(head)
-            .child(
+            .when(centered, |this| this.items_center().text_center());
+        let words = div()
+            .text_color(theme.muted_foreground)
+            .child(message.clone());
+        notice = match action {
+            None => notice.child(head).child(words),
+            Some(action) => notice.child(
                 div()
-                    .text_color(theme.muted_foreground)
-                    .child(message.clone()),
-            );
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .flex_1()
+                            .min_w(WORDS)
+                            .max_w_full()
+                            .child(head)
+                            .child(words),
+                    )
+                    .child(div().flex_none().ml_auto().child(action)),
+            ),
+        };
 
         notice.style().refine(&overrides);
         match spoken {

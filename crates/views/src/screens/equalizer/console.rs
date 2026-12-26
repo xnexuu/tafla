@@ -45,10 +45,11 @@ impl EqualizerView {
             false => Hearing::Nothing,
         };
         let playback = Sonora::global(cx).playback.read(cx);
-        let cover = playback
-            .track()
-            .and_then(|track| track.cover.clone())
-            .map(Into::into);
+        let cover = match playback.jamming(cx) {
+            Some(_) => playback.shown_track(cx).and_then(|track| track.cover),
+            None => playback.track().and_then(|track| track.cover.clone()),
+        }
+        .map(Into::into);
         self.turntable
             .update(cx, |turntable, cx| turntable.follow(hearing, cover, cx));
     }

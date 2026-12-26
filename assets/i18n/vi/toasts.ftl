@@ -26,6 +26,8 @@ toast-track-removed = Đã xóa khỏi { $name }
 toast-track-moved = Đã chuyển sang { $name }
 toast-track-removed-unnamed = Đã xóa khỏi danh sách phát
 toast-playlist-failed = Không thể lưu thay đổi đó
+toast-playlist-created-partly = Đã tạo { $name }, nhưng không thêm được tất cả bài hát
+toast-playlist-add-again = Có thể một số bài đã có trong đó. Hãy thêm lại, chỉ những bài còn thiếu mới được đưa vào.
 toast-playlist-busy = Một thay đổi khác vẫn đang chạy
 toast-playlist-load-before-removing = Hãy tải toàn bộ danh sách phát trước khi xóa bài hát
 toast-playlist-signed-out = Đăng nhập để thay đổi danh sách phát
@@ -70,6 +72,7 @@ toast-unfollow-failed = Không thể bỏ theo dõi { $name }
 toast-follow-unsure = Không thể xác nhận bạn có đang theo dõi { $name } hay không
 toast-follow-elsewhere = Mở trong Spotify
 toast-comment-delete-failed = Không thể xóa bình luận
+toast-comment-kept = Bình luận chưa gửi của bạn đang chờ ở bài hát mà bạn đã viết cho nó
 toast-similar-failed = Không tìm thấy bài hát tương tự { $name }
 toast-open-failed = Không thể mở { $name }
 toast-open-unsupported = { $name } không phải tệp âm thanh mà Tafla có thể phát
@@ -107,6 +110,15 @@ toast-network-blocked = { $name } đang từ chối kết nối từ mạng củ
 toast-subsonic-library-failed = Không thể lưu lựa chọn thư viện
 toast-library-add-failed = Không thể thêm { $name } vào thư viện của bạn
 toast-library-remove-failed = Không thể xóa { $name } khỏi thư viện của bạn
+toast-library-adds-failed = Không thể thêm { $count ->
+       *[other] { $count } mục
+    } vào thư viện của bạn
+toast-library-removes-failed = Không thể xóa { $count ->
+       *[other] { $count } mục
+    } khỏi thư viện của bạn
+toast-library-offline = Không có kết nối. Bạn có thể thay đổi thư viện khi trực tuyến trở lại.
+toast-library-not-ready = Thư viện của bạn vẫn đang được chuẩn bị. Hãy thử lại sau giây lát.
+toast-library-signed-out = Đăng nhập để thay đổi thư viện của bạn
 toast-library-added = Đã thêm vào thư viện của bạn
 toast-library-removed-one = Đã xóa { $name } khỏi thư viện của bạn
 toast-library-songs-removed = Đã xóa { $count ->
@@ -186,6 +198,7 @@ trouble-blocked-detail = Dịch vụ đang từ chối kết nối từ mạng c
 trouble-failed-detail = Đã xảy ra lỗi từ phía dịch vụ. Hãy thử lại sau giây lát.
 toast-offline = Không có kết nối. Không thể phát trực tuyến cho đến khi có kết nối trở lại.
 toast-offline-unsupported = { $name } chỉ phát nội dung đã tải xuống khi trực tuyến.
+toast-offline-missing = Tệp đã tải xuống bị thiếu. Hãy xóa bản tải xuống và tải lại bài hát khi bạn trực tuyến.
 toast-offline-mode = Bạn đang ngoại tuyến. Hãy chuyển sang trực tuyến để phát bài hát này.
 offline-title = Bạn đang ngoại tuyến.
 offline-go-online = Chuyển sang trực tuyến
@@ -236,6 +249,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Đã xóa { $name }
 toast-folder-missing = { $name } không còn trên đĩa
+toast-folder-covered = Thư mục này trùng lấn với { $name } đã được thêm
 toast-station-not-saved = Không thể lưu đài phát thanh
 toast-station-not-removed = Không thể xóa đài phát thanh
 toast-stations-imported = { $count ->

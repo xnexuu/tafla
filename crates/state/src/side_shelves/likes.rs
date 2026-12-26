@@ -47,6 +47,13 @@ fn native(track: &Track) -> &str {
     side.map_or("", |side| &side.id)
 }
 
+#[derive(Clone)]
+struct Taken {
+    row: Row,
+    at: usize,
+    before: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Pass {
     from: Option<String>,
@@ -64,7 +71,7 @@ pub(super) struct Hearts {
     read_at: Option<Instant>,
     pass: Option<Pass>,
     edits: HashMap<String, (bool, Instant)>,
-    undo: HashMap<String, Option<(usize, Row)>>,
+    undo: HashMap<String, Option<Taken>>,
     pub(super) reading: Option<Task<()>>,
     keeping: Option<Task<()>>,
 }
@@ -137,8 +144,10 @@ impl Hearts {
     }
 
     fn recently(&self, id: &str, liked: bool, now: Instant) -> bool {
+        let waits = self.undo.get(id);
         let edit = self.edits.get(id);
-        edit.is_some_and(|(told, at)| *told == liked && now < *at + RECENT)
+        waits.is_some_and(|taken| taken.is_none() == liked)
+            || edit.is_some_and(|(told, at)| *told == liked && now < *at + RECENT)
     }
 
     fn take_in(&mut self, page: Vec<Track>, next: Option<String>, clock: Clock) {
@@ -238,7 +247,8 @@ impl Hearts {
             (false, Some(at)) => {
                 let row = self.rows.remove(at);
                 self.shift(at, -1);
-                self.undo.insert(id, Some((at, row)));
+                let before = self.rows.get(at).map(|row| row.id().to_owned());
+                self.undo.insert(id, Some(Taken { row, at, before }));
             }
             _ => {}
         }
@@ -247,9 +257,8 @@ impl Hearts {
     fn undo(&mut self, id: &str) {
         self.edits.remove(id);
         match self.undo.remove(id) {
-            Some(Some((at, row))) => {
-                let at = at.min(self.rows.len());
-                self.rows.insert(at, row);
+            Some(Some(taken)) => {
+                let at = Self::put_in(&mut self.rows, taken);
                 self.shift(at, 1);
             }
             Some(None) => {
@@ -303,9 +312,21 @@ impl Hearts {
         self.known = true;
     }
 
-    fn kept(&self, owner: String) -> KeptHearts {
-        let rows = self.rows.iter().map(|row| KeptHeart {
-            track: row.track.clone(),
+    fn put_in(rows: &mut Vec<Row>, taken: Taken) -> usize {
+        let next = |id: String| rows.iter().position(|row| row.id() == id);
+        let next = taken.before.and_then(next);
+        let at = next.unwrap_or_else(|| taken.at.min(rows.len()));
+        rows.insert(at, taken.row);
+        at
+    }
+
+    fn kept(&self, owner: String, parting: bool) -> KeptHearts {
+        let mut rows = self.rows.clone();
+        for taken in self.undo.values().flatten().filter(|_| !parting) {
+            Self::put_in(&mut rows, taken.clone());
+        }
+        let rows = rows.into_iter().map(|row| KeptHeart {
+            track: row.track,
             seen: row.seen,
         });
         KeptHearts {
@@ -442,6 +463,39 @@ impl SideShelves {
             this.hear(heart, cx)
         })
         .detach();
+        cx.on_app_quit(|this, _| {
+            this.write_pressed();
+            std::future::ready(())
+        })
+        .detach();
+    }
+
+    fn write_pressed(&mut self) {
+        for shelf in &self.shelves {
+            let hearts = &shelf.hearts;
+            if hearts.known
+                && (hearts.keeping.is_some() || !hearts.undo.is_empty())
+                && let Some(owner) = shelf.owner.clone()
+            {
+                let kept = hearts.kept(owner, true);
+                self.snapshots.keep_hearts(shelf.seat.slot, &kept);
+            }
+        }
+    }
+
+    fn settle_soon(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.settling, true) {
+            return;
+        }
+        let shelves = cx.weak_entity();
+        cx.defer(move |cx| {
+            shelves
+                .update(cx, |this, cx| {
+                    this.settling = false;
+                    this.settle(cx);
+                })
+                .ok();
+        });
     }
 
     fn hear(&mut self, heart: &SideHeart, cx: &mut Context<Self>) {
@@ -458,7 +512,10 @@ impl SideShelves {
         let (slot, hearts) = (shelf.seat.slot, &mut shelf.hearts);
         match heart.stage {
             HeartStage::Pressed => hearts.press(heart.track.clone(), heart.liked, clock),
-            HeartStage::Undone => hearts.undo(&song.id),
+            HeartStage::Undone => {
+                hearts.undo(&song.id);
+                self.keep_hearts(slot, cx);
+            }
             HeartStage::Kept => {
                 hearts.keep(&song.id, heart.liked, clock.now);
                 return self.keep_hearts(slot, cx);
@@ -470,7 +527,7 @@ impl SideShelves {
                 self.keep_hearts(slot, cx);
             }
         }
-        self.settle(cx);
+        self.settle_soon(cx);
     }
 
     pub(super) fn read_likes(
@@ -572,13 +629,16 @@ impl SideShelves {
         shelf.hearts.keeping = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(KEEP_AFTER).await;
             this.update(cx, |this, _| {
-                let Some(shelf) = this.shelf(slot).filter(|shelf| shelf.hearts.known) else {
+                let mut shelves = this.shelves.iter_mut();
+                let shelf = shelves.find(|shelf| shelf.seat.slot == slot);
+                let Some(shelf) = shelf.filter(|shelf| shelf.hearts.known) else {
                     return;
                 };
+                shelf.hearts.keeping = None;
                 let Some(owner) = shelf.owner.clone() else {
                     return;
                 };
-                let kept = shelf.hearts.kept(owner);
+                let kept = shelf.hearts.kept(owner, false);
                 let snapshots = this.snapshots.clone();
                 drop(
                     this.io

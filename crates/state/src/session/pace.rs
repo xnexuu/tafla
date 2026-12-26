@@ -6,7 +6,7 @@ use music::Track;
 use tokio::sync::Mutex;
 
 use super::BACKOFF;
-use crate::SideTrouble;
+use crate::{Hit, SideTrouble};
 
 const KEPT: usize = 16;
 const APART: Duration = Duration::from_secs(1);
@@ -15,7 +15,10 @@ const APART: Duration = Duration::from_secs(1);
 pub(crate) struct Paces {
     slots: HashMap<&'static str, Pace>,
     reigns: HashMap<&'static str, u64>,
-    answers: VecDeque<Answer>,
+    answers: Answers<Track>,
+    rows: Answers<Hit>,
+    #[cfg(test)]
+    pub(crate) sends: Vec<(&'static str, Instant)>,
 }
 
 #[derive(Default)]
@@ -26,10 +29,38 @@ struct Pace {
     rest: Option<(SideTrouble, Instant)>,
 }
 
-struct Answer {
+struct Answer<T> {
     slot: &'static str,
     query: String,
-    tracks: Arc<[Track]>,
+    found: Arc<[T]>,
+}
+
+struct Answers<T>(VecDeque<Answer<T>>);
+
+impl<T> Default for Answers<T> {
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<T> Answers<T> {
+    fn keep(&mut self, slot: &'static str, query: String, found: Arc<[T]>) {
+        self.0
+            .retain(|kept| kept.slot != slot || kept.query != query);
+        self.0.push_front(Answer { slot, query, found });
+        self.0.truncate(KEPT);
+    }
+
+    fn known(&self, slot: &str, query: &str) -> Option<Arc<[T]>> {
+        self.0
+            .iter()
+            .find(|kept| kept.slot == slot && kept.query == query)
+            .map(|kept| kept.found.clone())
+    }
+
+    fn forget(&mut self, slot: &str) {
+        self.0.retain(|kept| kept.slot != slot);
+    }
 }
 
 impl Paces {
@@ -45,6 +76,8 @@ impl Paces {
     }
 
     pub fn send(&mut self, slot: &'static str, now: Instant) {
+        #[cfg(test)]
+        self.sends.push((slot, now));
         self.slots.entry(slot).or_default().sent = Some(now);
     }
 
@@ -74,31 +107,32 @@ impl Paces {
 
     pub fn answered(&mut self, slot: &'static str, query: String, tracks: Arc<[Track]>) {
         self.recovered(slot);
-        self.answers
-            .retain(|kept| kept.slot != slot || kept.query != query);
-        self.answers.push_front(Answer {
-            slot,
-            query,
-            tracks,
-        });
-        self.answers.truncate(KEPT);
+        self.answers.keep(slot, query, tracks);
+    }
+
+    pub fn answered_all(&mut self, slot: &'static str, query: String, rows: Arc<[Hit]>) {
+        self.recovered(slot);
+        self.rows.keep(slot, query, rows);
     }
 
     pub fn known(&self, slot: &str, query: &str) -> Option<Arc<[Track]>> {
-        self.answers
-            .iter()
-            .find(|kept| kept.slot == slot && kept.query == query)
-            .map(|kept| kept.tracks.clone())
+        self.answers.known(slot, query)
+    }
+
+    pub fn known_all(&self, slot: &str, query: &str) -> Option<Arc<[Hit]>> {
+        self.rows.known(slot, query)
     }
 
     pub fn forget(&mut self, slot: &'static str) {
         *self.reigns.entry(slot).or_default() += 1;
         self.slots.remove(slot);
-        self.answers.retain(|kept| kept.slot != slot);
+        self.answers.forget(slot);
+        self.rows.forget(slot);
     }
 
     pub fn drop_answers(&mut self) {
-        self.answers.clear();
+        self.answers = Answers::default();
+        self.rows = Answers::default();
     }
 }
 

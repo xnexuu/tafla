@@ -193,6 +193,14 @@ confirm-open-website = { $url } をブラウザで開きます。
 confirm-continue = 続ける
 confirm-leave-playlist-title = このプレイリストから退出しますか？
 confirm-leave-playlist = 「{ $name }」の参加者ではなくなります。もう一度招待されない限り、戻ることはできません。
+confirm-remove-copies-title = すべてのコピーを削除しますか？
+confirm-remove-copies = { $count ->
+    [1] 選んだ行だけでなく、{ $count }件のコピーがプレイリストから削除されます。
+   *[other] 選んだ行だけでなく、選んだ曲のコピー{ $count }件すべてがプレイリストから削除されます。
+}
+confirm-remove-copies-all = すべて削除
+confirm-discard-theme-title = 保存していないテーマを破棄しますか？
+confirm-discard-theme = 「{ $name }」への変更は失われます。
 
 # copying a playlist to another service
 menu-copy-to-service = 別のサービスにコピー

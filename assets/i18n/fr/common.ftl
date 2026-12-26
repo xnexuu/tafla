@@ -105,6 +105,7 @@ panels-bars = Sur les barres
 panels-offers = Éléments
 panels-add = Ajouter { $name }
 panels-goes-to = Ajouter à : { $slot }
+panels-always-title = Toujours sur la barre de titre
 panels-placed-unseen = { $slot }, masqué pour l'instant
 panels-unseen = Masqué pour l'instant
 panels-empty = Vide

@@ -63,18 +63,29 @@ impl EqualizerView {
             true => t!("equalizer-profile-pasted").to_string(),
             false => sound.name,
         };
-        self.equalizer.update(cx, |equalizer, cx| {
-            equalizer.add_profile(&name, sound.curve, cx);
+        let turned_down = self.equalizer.update(cx, |equalizer, cx| {
+            let turned_down = equalizer.add_received(&name, sound.curve, cx);
             if !equalizer.enabled() {
                 equalizer.set_enabled(true, cx);
             }
+            turned_down
         });
         self.effects.update(cx, |effects, cx| {
             effects.take(&sound.effects, sound.turn, sound.tempo, cx)
         });
         let shown = self.settings.read(cx).equalizer_profile_name().to_owned();
+        let outcome = match turned_down {
+            true => Outcome::Warning,
+            false => Outcome::Done,
+        };
         let toast = match sound.effects.is_empty() && sound.tempo.is_none() {
-            true => Toast::new(Outcome::Done, "equalizer-code-pasted").name(shown),
+            true => {
+                let toast = Toast::new(outcome, "equalizer-code-pasted").name(shown);
+                match turned_down {
+                    true => toast.note("equalizer-turned-down"),
+                    false => toast,
+                }
+            }
             false => {
                 let effects: Vec<String> = sound
                     .effects
@@ -83,9 +94,13 @@ impl EqualizerView {
                     .chain(sound.tempo.map(|_| t!("equalizer-tempo")))
                     .map(|name| name.to_string())
                     .collect();
-                Toast::new(Outcome::Done, "equalizer-code-pasted-effects")
+                let effects = effects.join(", ");
+                Toast::new(outcome, "equalizer-code-pasted-effects")
                     .name(shown)
-                    .detail(effects.join(", "))
+                    .detail(match turned_down {
+                        true => format!("{effects}\n{}", t!("equalizer-turned-down")),
+                        false => effects,
+                    })
             }
         };
         Toasts::post(toast, cx);

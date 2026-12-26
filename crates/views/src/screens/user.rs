@@ -21,6 +21,7 @@ pub(crate) struct UserView {
     profile: Entity<Profile>,
     playback: Entity<Playback>,
     scrollbar: Entity<Scrollbar>,
+    shown: Option<String>,
     width: Steady,
 }
 
@@ -32,11 +33,15 @@ impl UserView {
     ) -> Self {
         let id = cx.entity_id();
 
-        cx.observe(&profile, |this, _, cx| {
-            this.scrollbar
-                .read(cx)
-                .scroll()
-                .set_offset(gpui::Point::default());
+        cx.observe(&profile, |this, profile, cx| {
+            let shown = profile.read(cx).id().map(str::to_owned);
+            if this.shown != shown {
+                this.shown = shown;
+                this.scrollbar
+                    .read(cx)
+                    .scroll()
+                    .set_offset(gpui::Point::default());
+            }
             cx.notify();
         })
         .detach();
@@ -51,6 +56,7 @@ impl UserView {
             profile,
             playback,
             scrollbar: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(id)),
+            shown: None,
             width: Steady::default(),
         }
     }

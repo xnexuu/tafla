@@ -35,10 +35,6 @@ impl SearchView {
         }
     }
 
-    pub(super) fn only_songs(&self, cx: &App) -> bool {
-        matches!(self.chosen(cx), Some(HitSource::Side(_)))
-    }
-
     pub(super) fn vacancy(&self, only: &[Kind], cx: &App) -> SharedString {
         let search = self.search.read(cx);
         let waiting = match self.chosen(cx) {
@@ -46,11 +42,12 @@ impl SearchView {
                 let mut asked = search.asked().iter();
                 return asked
                     .find(|side| *side.seat.slot == **slot)
+                    .filter(|side| !matches!(side.answer, SideAnswer::Found(1..)))
                     .map_or_else(|| t!("search-no-matches"), state_of);
             }
             Some(HitSource::Main) => search.is_loading(),
             Some(HitSource::Local) => false,
-            None => search.side_pending() && only.contains(&Kind::Song),
+            None => search.side_pending() && !only.is_empty(),
         };
         match waiting {
             true => t!("search-service-waiting"),

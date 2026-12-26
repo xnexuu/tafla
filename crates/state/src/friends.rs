@@ -19,6 +19,7 @@ const GATHERING: Duration = Duration::from_millis(400);
 const BREATHER: Duration = Duration::from_secs(2);
 const SLOWEST: Duration = Duration::from_secs(15 * 60);
 const DOUBLINGS: u32 = 5;
+const LAPSED: u32 = 2;
 
 pub struct Friends {
     session: Entity<Session>,
@@ -198,6 +199,10 @@ impl Friends {
 
     pub fn failed(&self) -> bool {
         self.failures > 0
+    }
+
+    pub fn lapsed(&self, cx: &App) -> bool {
+        self.failures >= LAPSED || Network::lost(cx)
     }
 
     #[must_use = "reading stops when the watch is dropped"]
@@ -589,6 +594,31 @@ mod tests {
 
         deck.plays(0);
         assert_eq!(id(&shown(&mut deck, &friends).unwrap()), "a");
+    }
+
+    #[gpui::test]
+    fn a_feed_that_keeps_failing_no_longer_tells_who_plays_now(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["a"], cx);
+        sign_in(&mut deck, Some("me"), true);
+        let friends = watching(&mut deck);
+        let answers = [
+            (true, false),
+            (false, false),
+            (false, true),
+            (false, true),
+            (true, false),
+        ];
+        for (read, lapsed) in answers {
+            let found = match read {
+                true => Ok(vec![song("ada", "t1", 10, true)]),
+                false => Err(anyhow::anyhow!("403 Forbidden")),
+            };
+            friends.update(deck.cx, |friends, cx| {
+                friends.take(found, cx);
+                assert_eq!(friends.lapsed(cx), lapsed);
+                assert_eq!(friends.list().len(), 1);
+            });
+        }
     }
 
     #[test]

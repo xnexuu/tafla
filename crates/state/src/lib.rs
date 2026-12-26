@@ -9,6 +9,7 @@ mod catalog;
 mod challenge;
 mod comments;
 mod control;
+mod copies;
 mod cover;
 mod detail;
 mod devices;
@@ -31,6 +32,7 @@ mod logging;
 mod lyrics;
 mod mosaic;
 mod network;
+mod news;
 mod on_air;
 mod outage;
 mod outline;
@@ -88,10 +90,13 @@ pub use ai_filter::AiFilter;
 pub use announcements::{Announcement, AnnouncementKind, Announcements};
 pub use artist::{ArtistDetail, ArtistDetailEvent};
 pub use audition::Audition;
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub use autostart::appimage;
 pub use autostart::{AT_LOGIN, Autostart, mark_quiet_relaunch, quiet_relaunch};
 pub use canvas::TrackCanvas;
 pub use comments::{Comments, CommentsState};
 pub use control::Control;
+pub use copies::{Copies, described};
 pub use cover::Cover;
 pub use detail::{Collection, Detail, DetailEvent, Header, Reorder};
 pub use devices::Devices;
@@ -128,6 +133,7 @@ pub use lyrics::{Lyrics, LyricsState};
 pub use music::connect::{Elsewhere, Repeat, Shuffle};
 pub(crate) use network::Sounded;
 pub use network::{Network, Reconnected};
+pub use news::News;
 pub use outline::{Filed, Folder, Outline};
 pub use outputs::Outputs;
 pub use overload::OutputLevel;
@@ -368,6 +374,7 @@ pub struct Sonora {
     pub control: Entity<Control>,
     /// The comments on the song playing, for the right sidebar's Comments panel.
     pub comments: Entity<Comments>,
+    pub copies: Entity<Copies>,
     pub cover: Entity<Cover>,
     pub devices: Entity<Devices>,
     pub downloads: Entity<Downloads>,
@@ -384,6 +391,7 @@ pub struct Sonora {
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
     pub network: Entity<Network>,
+    pub news: Entity<News>,
     pub outputs: Entity<Outputs>,
     pub phone: Entity<Phone>,
     pub pins: Entity<Pins>,
@@ -472,6 +480,7 @@ pub fn init(
     let side_shelves =
         cx.new(|cx| SideShelves::new(session.clone(), cache.clone(), io.clone(), cx));
     let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache, cx));
+    library.update(cx, |library, cx| library.follow_network(&network, cx));
     let queue = cx.new(|cx| Queue::new(session.clone(), settings.clone(), cx));
     // Playback starts no engine until a provider is up, so the saved device is handed over
     // before any stream opens.
@@ -490,6 +499,8 @@ pub fn init(
         )
     });
     playback.update(cx, |playback, cx| playback.follow_network(&network, cx));
+    let copies = cx.new(|cx| Copies::new(session.clone(), &playback, cx));
+    playback.update(cx, |playback, _| playback.offer_copies(copies.clone()));
     library.update(cx, |library, cx| {
         library.follow(&playback, cx);
         library.learn_from(&side_shelves, cx);
@@ -581,6 +592,7 @@ pub fn init(
             playback.clone(),
             session.clone(),
             reposts.clone(),
+            &network,
             io.clone(),
             cx,
         )
@@ -597,6 +609,7 @@ pub fn init(
         let signed_in = move |kind: &str, cx: &App| session.read(cx).has_account(kind);
         Announcements::new(settings.clone(), signed_in, io.clone(), cx)
     });
+    let news = cx.new(|cx| News::new(session.clone(), settings.clone(), cx));
     let requirements = cx.new(|cx| {
         Requirements::new(
             settings.clone(),
@@ -716,6 +729,8 @@ pub fn init(
     );
 
     cx.set_global(Sonora {
+        copies,
+        news,
         ahead,
         announcements,
         sponsorblock,

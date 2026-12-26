@@ -9,7 +9,7 @@ use input::{
 use music::ItemId;
 use router::{Destination, EqualizerPage};
 use state::{AppSettings, Equalizer, Shelf, Sonora};
-use ui::{ActiveTheme as _, Copy, Cut, Look, Paste, SelectAll, Theme};
+use ui::{Copy, Cut, Paste, SelectAll, Theme};
 
 /// How far one font size shortcut moves the size, the same step as the buttons in Settings.
 const FONT_STEP: f32 = 1.;
@@ -20,6 +20,14 @@ const FONT_STEP: f32 = 1.;
 struct HidingToTray;
 
 impl Global for HidingToTray {}
+
+struct PlayerWindow;
+
+impl Global for PlayerWindow {}
+
+pub fn window_opened(cx: &mut App) {
+    cx.set_global(PlayerWindow);
+}
 
 /// Closes the window into the tray. Sonora keeps running whatever the close to tray setting says,
 /// since the tray it was hidden from brings it back.
@@ -46,15 +54,22 @@ pub fn register(lingers: bool, cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx: &mut App| cx.unhide_other_apps());
 
     cx.on_window_closed(move |cx, _| {
-        if !cx.windows().is_empty() {
+        if crate::has_player_window(cx) {
             return;
         }
+        if !cx.has_global::<PlayerWindow>() {
+            if cx.windows().is_empty() {
+                ui::clear_artwork_cache(cx);
+            }
+            return;
+        }
+        cx.remove_global::<PlayerWindow>();
         let hiding = cx.has_global::<HidingToTray>();
         if hiding {
             cx.remove_global::<HidingToTray>();
         }
         let close_to_tray = hiding || Sonora::global(cx).settings.read(cx).close_to_tray();
-        match lingers && close_to_tray {
+        match close_to_tray && (lingers || crate::tray::hosted(cx)) {
             // Nothing draws a cover in the tray, so their pixels go until a window opens again.
             true => {
                 ui::clear_artwork_cache(cx);
@@ -171,15 +186,20 @@ pub fn register(lingers: bool, cx: &mut App) {
 fn bind_keys(cx: &mut App) {
     let settings = Sonora::global(cx).settings.clone();
     let mut bound = settings.read(cx).keybinds().clone();
+    let mut spoken = i18n::language();
     cx.bind_keys(input::bindings(&bound, cx));
     cx.observe(&settings, move |settings, cx| {
         let chosen = settings.read(cx).keybinds();
-        if *chosen == bound {
+        let language = i18n::language();
+        if *chosen == bound && language == spoken {
             return;
         }
-        bound = chosen.clone();
-        cx.clear_key_bindings();
-        cx.bind_keys(input::bindings(&bound, cx));
+        spoken = language;
+        if *chosen != bound {
+            bound = chosen.clone();
+            cx.clear_key_bindings();
+            cx.bind_keys(input::bindings(&bound, cx));
+        }
         // the macOS menu bar reads its key equivalents when the menus are set
         cx.set_menus(menus());
     })
@@ -260,25 +280,17 @@ fn edit_equalizer(cx: &mut App, edit: fn(&mut Equalizer, &mut Context<Equalizer>
     }
 }
 
-/// Applies `change` to the saved font size and redraws with it, keeping the cover tint the
-/// theme already wears so a shortcut does not undo the adaptive palette.
+/// Applies `change` to the saved font size and redraws with it, keeping the colours already worn
+/// so a shortcut does not undo the adaptive palette or fullscreen's dark theme.
 fn change_font_size(
     cx: &mut App,
     change: impl FnOnce(&mut AppSettings, &mut Context<AppSettings>),
 ) {
     let settings = Sonora::global(cx).settings.clone();
     settings.update(cx, change);
-    let (tint, tint_secondary) = (cx.theme().tint, cx.theme().tint_secondary);
     let (look, overrides) = {
         let settings = settings.read(cx);
-        (
-            Look {
-                tint,
-                tint_secondary,
-                ..settings.look()
-            },
-            settings.theme_overrides(),
-        )
+        (settings.look(), settings.theme_overrides())
     };
-    Theme::set(look, &overrides, cx);
+    Theme::resize(look, &overrides, cx);
 }

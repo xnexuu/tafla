@@ -34,10 +34,12 @@ challenge-window-title = Pokaż { $provider }, że nie jesteś robotem
 login-problem-region = Spotify nie otworzy sesji z kraju, w którym jesteś. Zaloguj się z kraju macierzystego albo zmień kraj na koncie Spotify.
 login-problem-credentials = Zapisana sesja tego serwisu straciła ważność. Zaloguj się ponownie, aby kontynuować.
 login-problem-password = Serwer nie przyjął tej nazwy użytkownika i hasła. Sprawdź je i spróbuj ponownie.
+login-problem-server = Tafla nie mogła połączyć się z tym serwerem. Sprawdź adres i port oraz to, czy serwer działa, a przy adresie https także, czy jego certyfikat jest zaufany.
 login-problem-network = Tafla nie mogła połączyć się z serwisem muzycznym. Sprawdź połączenie internetowe i spróbuj ponownie.
 login-problem-blocked = Serwis muzyczny odrzuca połączenia z twojej sieci. Jeśli używasz VPN, wybierz inny serwer albo go wyłącz.
 login-problem-cancelled = Logowanie nie zostało zatwierdzone w przeglądarce albo upłynął czas. Zacznij od nowa, aby je dokończyć.
 login-problem-refused = Spotify odrzucił logowanie. Odczekaj chwilę i spróbuj ponownie.
+login-problem-window = Okno logowania nie mogło się otworzyć. Potrzebuje składnika Microsoft Edge WebView2. Zainstaluj go lub zaktualizuj ze strony Microsoftu albo wybierz ręczne wklejenie plików cookie.
 login-problem-premium = Tafla odtwarza muzykę przez Spotify Premium, a to konto go nie ma. Zaloguj się na konto z Premium, aby kontynuować.
 login-problem-subscription = Ten Apple ID nie ma aktywnej subskrypcji.
 login-subscription-check = Sprawdź Apple Music
@@ -245,6 +247,12 @@ search-artists = Wykonawcy
 search-albums-playlists = Albumy i playlisty
 search-songs-stations = Utwory i stacje radiowe
 search-services = Serwisy w tych wynikach
+search-also-on = Jest też w: { $name }
+search-plays-from = Zagra { $name ->
+    [Spotify] ze Spotify
+    [SoundCloud] z SoundClouda
+   *[other] z { $name }
+}
 search-services-all = Wszystkie
 search-service-count = { $name } · { $count }
 search-service-asking = Trwa wyszukiwanie w { $name ->
@@ -253,12 +261,12 @@ search-service-asking = Trwa wyszukiwanie w { $name ->
 }…
 search-service-waiting = Trwa wyszukiwanie…
 search-service-found = { $name }: { $count ->
-    [0] brak pasujących utworów
-    [one] { $count } utwór
-    [few] { $count } utwory
-    [many] { $count } utworów
-   *[other] { $count } utworu
-}. Wyszukiwane są tu tylko utwory
+    [0] brak wyników
+    [one] { $count } wynik
+    [few] { $count } wyniki
+    [many] { $count } wyników
+   *[other] { $count } wyniku
+}
 search-service-lost = Nie można teraz połączyć się z { $name ->
     [SoundCloud] SoundCloudem
    *[other] { $name }

@@ -2,6 +2,7 @@
 //! playlists, and playback straight from disk. `README.md` beside this file says how a file's
 //! metadata is read.
 
+mod charset;
 mod client;
 mod index;
 mod lyrics;
@@ -11,6 +12,7 @@ mod remote;
 mod scan;
 mod store;
 mod tags;
+mod text;
 mod wire;
 
 use std::path::{Path, PathBuf};

@@ -15,6 +15,8 @@ use crate::shared::cells::{
     AdderCell, ArtistsCell, ArtistsUnder, ArtworkCell, IndexCell, LinkCell, LocalBadge, TextCell,
     TitleCell,
 };
+use crate::shared::confirm::{Confirm, Kind};
+use crate::shared::copies;
 use crate::shared::format;
 use crate::shared::kept::{self, PlaceMark};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
@@ -25,11 +27,11 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity, div,
 };
-use music::{Album, Arrival, ArtistRef, Contributor, SideId, Track, TrackId};
+use music::{Album, Arrival, ArtistRef, Contributor, Track, TrackId};
 use router::Destination;
 use state::{
     Age, ArtistDetail, Detail, History, Library, LibraryPart, Network, Origin, Playback, Progress,
-    Reorder, Shelf, Sonora,
+    Reorder, Shelf, SidePlace, Sonora,
 };
 use ui::{
     ArrowRing, Button, Cell, ColumnSpec, DragOrigin, Menu, Metrics, Pending, Pin, Playing,
@@ -61,7 +63,7 @@ pub(crate) struct PlaybackStatus(
     pub Option<bool>,
     pub Option<Origin>,
     pub Option<Origin>,
-    pub Option<SideId>,
+    pub Option<SidePlace>,
 );
 
 impl PlaybackStatus {
@@ -159,7 +161,8 @@ pub(crate) trait TrackTable {
         self.drop_picked_if(|_| true, cx);
     }
     /// Drops the picked rows that `keep` holds to, and leaves the rest of the pick alone. It
-    /// runs without asking, since every removal it makes is reported in a toast with an Undo.
+    /// runs without asking, since every removal it makes is reported in a toast with an Undo,
+    /// unless a playlist would lose more copies of the picked songs than were picked.
     fn drop_picked_if(&self, keep: impl Fn(&Track) -> bool, cx: &mut App);
 }
 
@@ -268,7 +271,7 @@ impl TrackTable for Entity<TableState<TrackSource>> {
 
 fn turned_away(table: &Entity<TableState<TrackSource>>, row: usize, cx: &mut App) -> bool {
     let track = table.read(cx).delegate().source().at(row, cx);
-    track.is_some_and(|track| kept::turned_away(&track, cx))
+    track.is_some_and(|track| kept::turned_away(&track, cx) || copies::turned_away(&track, cx))
 }
 
 /// The songs the filters keep in display order, and where among them the song on source row
@@ -304,8 +307,24 @@ fn forget(
 ) {
     if let Some(detail) = playlist {
         let ids: Vec<TrackId> = tracks.iter().filter_map(|track| track.id.clone()).collect();
-        if !ids.is_empty() {
-            detail.update(cx, |detail, cx| detail.remove_tracks_from_playlist(ids, cx));
+        if ids.is_empty() {
+            return;
+        }
+        let detail = detail.clone();
+        let (shown, copies) = {
+            let detail = detail.read(cx);
+            (detail.id().cloned(), detail.copies_beyond(&ids))
+        };
+        let remove = move |cx: &mut App| {
+            detail.update(cx, |detail, cx| {
+                if detail.id() == shown.as_ref() {
+                    detail.remove_tracks_from_playlist(ids, cx);
+                }
+            });
+        };
+        match copies {
+            Some(copies) => Confirm::ask(Kind::PlaylistCopies(copies), remove, cx),
+            None => remove(cx),
         }
         return;
     }
@@ -824,7 +843,7 @@ impl TrackSource {
                 let Some(track) = source.tracks(cx).get(at).cloned() else {
                     return;
                 };
-                playback.update(cx, |playback, _| playback.preload(&track));
+                playback.update(cx, |playback, cx| playback.preload(&track, cx));
             }))
             .toggles(&self.playback, move |playback, cx| {
                 let from = whence.as_ref().and_then(|whence| whence(cx));

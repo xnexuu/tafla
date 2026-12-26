@@ -16,8 +16,9 @@ use base64::engine::general_purpose::STANDARD;
 use futures::{StreamExt as _, TryStreamExt as _};
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, CommentLikes, CommentWriting, Comments, LikesRead, PlainLikes, PlainPages,
-    PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, Reposts, ServerShares, Waveforms,
+    CollectionRadio, CommentLikes, CommentWriting, Comments, LikesRead, MixedSearch, PlainLikes,
+    PlainPages, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, Reposts, SearchRow,
+    ServerShares, Waveforms,
 };
 use music::{
     Album, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Contributor, CoverSize,
@@ -682,24 +683,14 @@ impl MusicApi for SoundCloudClient {
         let (mut tracks, mut albums, mut playlists, mut artists) = Default::default();
         let mut mixed = Mixed::default();
         for (at, row) in wire::rows(&found).iter().enumerate() {
-            match row["kind"].as_str() {
-                Some("track") => placed(&mut tracks, &mut mixed.tracks, at, wire::track(row)),
-                Some("playlist") if wire::is_album(row) => {
-                    placed(&mut albums, &mut mixed.albums, at, wire::album(row));
+            match self.mixed_row(row) {
+                Some(SearchRow::Song(row)) => placed(&mut tracks, &mut mixed.tracks, at, row),
+                Some(SearchRow::Album(row)) => placed(&mut albums, &mut mixed.albums, at, row),
+                Some(SearchRow::Playlist(row)) => {
+                    placed(&mut playlists, &mut mixed.playlists, at, row);
                 }
-                Some("playlist") => placed(
-                    &mut playlists,
-                    &mut mixed.playlists,
-                    at,
-                    wire::playlist(row, self.user()),
-                ),
-                Some("user") => placed(
-                    &mut artists,
-                    &mut mixed.artists,
-                    at,
-                    wire::saved_artist(row),
-                ),
-                _ => {}
+                Some(SearchRow::Artist(row)) => placed(&mut artists, &mut mixed.artists, at, row),
+                None => {}
             }
         }
         Found {
@@ -998,6 +989,30 @@ impl PlainPages for SoundCloudClient {
         };
         let page = page.context("cannot load the likes")?;
         Ok((wire::liked_tracks(&page), next_href(&page)))
+    }
+}
+
+impl SoundCloudClient {
+    fn mixed_row(&self, row: &Value) -> Option<SearchRow> {
+        match row["kind"].as_str()? {
+            "track" => wire::track(row).map(SearchRow::Song),
+            "playlist" if wire::is_album(row) => wire::album(row).map(SearchRow::Album),
+            "playlist" => wire::playlist(row, self.user()).map(SearchRow::Playlist),
+            "user" => wire::saved_artist(row).map(SearchRow::Artist),
+            _ => None,
+        }
+    }
+}
+
+#[async_trait]
+impl MixedSearch for SoundCloudClient {
+    async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>> {
+        let found = self
+            .get("search", &[("q", query), ("limit", SEARCH)])
+            .await
+            .context("cannot search")?;
+        let rows = wire::rows(&found).iter();
+        Ok(rows.filter_map(|row| self.mixed_row(row)).collect())
     }
 }
 
@@ -1654,11 +1669,9 @@ fn overview(user: &Value, top_tracks: Vec<Track>, sets: &[Value]) -> Artist {
 }
 
 /// Keeps a row of a mixed search that read, with the place `at` it held.
-fn placed<T>(rows: &mut Vec<T>, places: &mut Vec<usize>, at: usize, row: Option<T>) {
-    if let Some(row) = row {
-        rows.push(row);
-        places.push(at);
-    }
+fn placed<T>(rows: &mut Vec<T>, places: &mut Vec<usize>, at: usize, row: T) {
+    rows.push(row);
+    places.push(at);
 }
 
 /// Every release of a listing.

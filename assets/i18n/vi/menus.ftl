@@ -196,6 +196,14 @@ confirm-open-website = { $url } sẽ được mở trong trình duyệt.
 confirm-continue = Tiếp tục
 confirm-leave-playlist-title = Rời danh sách phát này?
 confirm-leave-playlist = Bạn sẽ không còn tham gia “{ $name }”. Bạn chỉ có thể quay lại nếu được mời lần nữa.
+confirm-remove-copies-title = Xóa mọi bản sao?
+confirm-remove-copies = { $count ->
+    [1] { $count } bản sao sẽ bị xóa khỏi danh sách phát, không chỉ những mục bạn đã chọn.
+   *[other] Cả { $count } bản sao của các bài hát bạn chọn sẽ bị xóa khỏi danh sách phát, không chỉ những mục đã chọn.
+}
+confirm-remove-copies-all = Xóa tất cả
+confirm-discard-theme-title = Bỏ giao diện chưa lưu?
+confirm-discard-theme = Các thay đổi của bạn đối với “{ $name }” sẽ bị mất.
 
 # copying a playlist to another service
 menu-copy-to-service = Sao chép sang dịch vụ khác

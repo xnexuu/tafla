@@ -240,6 +240,11 @@ impl Toast {
         self
     }
 
+    pub fn lingering(mut self, time: Duration) -> Self {
+        self.linger = Some(time);
+        self
+    }
+
     /// Keeps the toast up until the user or the code dismisses it.
     pub fn lasting(mut self) -> Self {
         self.linger = None;

@@ -11,6 +11,7 @@ mod shade;
 mod tools;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -260,10 +261,16 @@ impl Global for Installed {}
 #[derive(Default)]
 struct Menus {
     popovers: Popovers,
-    submenu: SubmenuState,
+    submenus: RefCell<HashMap<Item, SubmenuState>>,
 }
 
 impl Global for Menus {}
+
+impl Menus {
+    fn submenu(&self, item: Item) -> SubmenuState {
+        self.submenus.borrow_mut().entry(item).or_default().clone()
+    }
+}
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Signs {
@@ -1374,8 +1381,18 @@ pub(crate) fn menu_item(item: Item, cx: &App) -> MenuItem {
         .selected(tool.on(cx) == Some(true))
         .when(!tool.enabled(cx), MenuItem::disabled);
     match (tool.menu(cx), cx.try_global::<Menus>()) {
-        (Some(menu), Some(menus)) => row.submenu(menu, menus.submenu.clone()),
+        (Some(menu), Some(menus)) => row.submenu(menu, menus.submenu(item)),
         _ => row.on_click(move |_, window, cx| tool.press(window, cx)),
+    }
+}
+
+pub(crate) fn close_submenus(cx: &App) {
+    if let Some(menus) = cx.try_global::<Menus>() {
+        menus
+            .submenus
+            .borrow()
+            .values()
+            .for_each(SubmenuState::reset);
     }
 }
 

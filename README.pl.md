@@ -56,7 +56,8 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - biblioteka, playlisty, foldery playlist, polubione utwory i wyszukiwarka z twojego konta
 - playlisty z wyszukiwarką, sortowaniem, liczbą odtworzeń, informacją, kto dodał utwór, i filtrem powtórek
 - kolejka, którą przestawiasz i zapisujesz jako playlistę, radio z utworu, wykonawcy albo playlisty i inteligentne losowanie
-- **wszystkie serwisy w jednym**, wyłączone, dopóki tego nie włączysz: utwory ze Spotify i SoundCloud w jednej kolejce (na próbę)
+- **wszystkie serwisy w jednym**, wyłączone, dopóki tego nie włączysz (na próbę): Spotify, SoundCloud i YouTube Music w jednej kolejce i jednej wyszukiwarce, do tego playlisty trzymane w Tafli z utworami z każdego z nich
+- utwór, którego Spotify nie może odtworzyć, Tafla poszuka na twoją prośbę w innych serwisach, a liczy się tylko to samo nagranie
 - stacje radia internetowego oraz foldery z muzyką i playlisty M3U z komputera
 - kopiowanie playlisty albo polubionych utworów do innego serwisu, a każde dopasowanie najpierw widzisz
 - tryb offline i pobieranie z własnych serwerów
@@ -132,6 +133,14 @@ chmod +x Tafla-x86_64.AppImage
 
 Potrzebujesz systemu z glibc 2.35 lub nowszym, na przykład Ubuntu 22.04 albo Debiana 12, i sterownika Vulkan.
 
+Jeśli Tafla powie, że czegoś brakuje, zainstaluj pakiet dla swojego systemu i uruchom ją ponownie:
+
+| Do czego służy | Ubuntu, Debian | Fedora | Arch |
+|---|---|---|---|
+| Logowanie w oknie przeglądarki | `libwebkit2gtk-4.1-0` | `webkit2gtk4.1` | `webkit2gtk-4.1` |
+| Dźwięk przez PipeWire | `pipewire-alsa` | `pipewire-alsa` | `pipewire-alsa` |
+| Dźwięk przez PulseAudio | `libasound2-plugins` | `alsa-plugins-pulseaudio` | `pulseaudio-alsa` |
+
 ## Gdy Spotify nie chce grać
 
 Na części kont Spotify wymaga swojego odtwarzacza, Soloist. Tafla sama o nim powie, a ustawiasz go raz:
@@ -174,6 +183,6 @@ cargo run --locked --release --package sonora
 
 ## Pochodzenie i licencja
 
-Tafla jest przeróbką projektu [Sonora](https://github.com/sonorahq/sonora) i korzysta z pracy jego autorów. [Oryginalny opis Sonory](docs/SONORA-README.md) został zachowany. Kod jest udostępniony na licencji [GPL-3.0](COPYING), tak jak oryginał.
+Tafla jest oparta na projekcie [Sonora](https://github.com/sonorahq/sonora) i korzysta z pracy jego autorów. [Oryginalny opis Sonory](docs/SONORA-README.md) został zachowany. Kod jest udostępniony na licencji [GPL-3.0](COPYING), tak jak oryginał.
 
 Tafla nie jest powiązana ze Spotify, innymi serwisami muzycznymi ani z autorami Sonory i nie jest przez nich wspierana. Nie służy do kopiowania muzyki ani omijania zabezpieczeń.

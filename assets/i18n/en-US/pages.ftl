@@ -33,10 +33,12 @@ challenge-window-title = Show { $provider } you are not a robot
 login-problem-region = Spotify will not open a session from the country you are in. Sign in from your home country, or change the country on your Spotify account.
 login-problem-credentials = Your saved session for this service is no longer valid. Sign in again to continue.
 login-problem-password = The server did not accept that username and password. Check them and try again.
+login-problem-server = Tafla could not connect to that server. Check the address and the port, that the server is running, and, for an https address, that its certificate is trusted.
 login-problem-network = Tafla could not reach the music service. Check your internet connection and try again.
 login-problem-blocked = The music service is refusing connections from your network. If you use a VPN, try another server or turn it off.
 login-problem-cancelled = The sign-in was not approved in the browser, or ran out of time. Start again to finish.
 login-problem-refused = Spotify turned down the sign-in. Wait a moment and try again.
+login-problem-window = The sign-in window could not open. It needs Microsoft Edge WebView2. Install or update WebView2 from Microsoft's website, or choose to paste cookies manually.
 login-problem-premium = Tafla streams through Spotify Premium, and this account does not have it. Sign in with a Premium account to continue.
 login-problem-subscription = No active subscription on this Apple ID.
 login-subscription-check = Check Apple Music
@@ -219,15 +221,17 @@ search-artists = Artists
 search-albums-playlists = Albums & playlists
 search-songs-stations = Songs & radio stations
 search-services = Services in these results
+search-also-on = Also on { $name }
+search-plays-from = Plays from { $name }
 search-services-all = All
 search-service-count = { $name } · { $count }
 search-service-asking = Searching { $name }…
 search-service-waiting = Still searching…
 search-service-found = { $name }: { $count ->
-    [0] no songs found
-    [one] { $count } song
-   *[other] { $count } songs
-}. Only songs are searched here
+    [0] nothing found
+    [one] { $count } result
+   *[other] { $count } results
+}
 search-service-lost = { $name } cannot be reached right now. Press to try again
 search-service-checked = { $name } wants to make sure you are human. Press to do the check
 search-tag = { $kind } ·

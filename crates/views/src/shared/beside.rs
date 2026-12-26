@@ -106,6 +106,7 @@ impl RenderOnce for ServiceMark {
 pub(crate) fn marked(card: Card, hit: &Hit, cx: &App) -> Card {
     let mark = match hit {
         Hit::Song(track) => ServiceMark::of(track, cx),
+        Hit::Listing(listing) => Some(ServiceMark::slot(&listing.at.slot, cx)),
         _ => None,
     };
     match mark {

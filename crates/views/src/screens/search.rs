@@ -10,7 +10,7 @@ use gpui::{
 };
 use i18n::t;
 use input::{OpenSearch, SEARCH_CONTEXT, SearchQueue};
-use music::{Album, Playlist, SavedArtist, Station, Track};
+use music::{Album, Playlist, SavedArtist, SideListing, Station, Track};
 use router::Destination;
 use state::{
     AlbumHit, AppSettings, AppStyle, ArtistHit, Genres, Hit, HitSource, Kind, Listed, Network,
@@ -21,7 +21,7 @@ use ui::Input;
 use ui::{
     Activate, Button, Card, Cascade, Deck, Deselect, Dismiss, Dropdown, FocusFallback, InlineLinks,
     Label, Pinnable, Popup, Room, Scrollbar, Scroller, SelectLeft, SelectNext, SelectPrevious,
-    SelectRight, Separator, Submit, Text, Unfold, VAST, scrolled, snapped,
+    SelectRight, Separator, Spinner, Submit, Text, Unfold, VAST, scrolled, snapped,
 };
 
 use crate::chrome::panels::{self, Look};
@@ -30,6 +30,7 @@ use crate::shared::ahead::CardAhead as _;
 use crate::shared::artist_links::{ArtistLinks as _, Credits};
 use crate::shared::beside;
 use crate::shared::cards;
+use crate::shared::copies::{self, AlsoOn};
 use crate::shared::hits::{HitActions as _, HitCard as _, KindName as _};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
 use crate::shared::page::Page;
@@ -67,6 +68,7 @@ enum HitMenu {
     Radio(Listed),
     Station(Box<Station>),
     Set(Arc<SideSet>),
+    Listing(Arc<SideListing>),
 }
 
 impl HitMenu {
@@ -86,6 +88,7 @@ impl HitMenu {
             Hit::Playlist(list) => Some(Self::Playlist(list.clone())),
             Hit::Artist(artist) if artist.id.is_some() => Some(Self::Artist(artist.clone())),
             Hit::Set(set) => Some(Self::Set(set.clone())),
+            Hit::Listing(listing) => Some(Self::Listing(listing.clone())),
             Hit::Artist(_) => None,
         }
     }
@@ -436,6 +439,9 @@ impl SearchView {
     fn search_text(&mut self, query: &str, cx: &mut Context<Self>) {
         if self.search.read(cx).query() != query.trim() {
             self.source = None;
+            for bar in [&self.songs, &self.artists, &self.albums, &self.mixed] {
+                bar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+            }
         }
         let suggestions = self.suggestions.clone();
         self.search
@@ -443,8 +449,19 @@ impl SearchView {
         self.close_panel(cx);
     }
 
+    fn unsearchable_link(&self, cx: &App) -> Option<Offer> {
+        let suggestions = self.suggestions.read(cx);
+        let link = !suggestions.is_loading()
+            && suggestions.linked_query().is_none()
+            && Sonora::global(cx)
+                .links
+                .read(cx)
+                .recognizes(&self.typed, cx);
+        link.then(|| Offer::Link(self.typed.trim().to_owned()))
+    }
+
     /// Enter in the field: the panel row the arrow keys are on, or else a full search for what
-    /// is typed.
+    /// is typed, or the link itself when it is one that cannot be searched for by name.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         let picked = self
             .pick
@@ -456,6 +473,9 @@ impl SearchView {
                 let query = self.typed.clone();
                 if query.trim().is_empty() {
                     return;
+                }
+                if let Some(link) = self.unsearchable_link(cx) {
+                    return self.take(link, cx);
                 }
                 self.run(&query, cx);
                 // Opening the page through the shortcut's action keeps the keyboard in the field.
@@ -699,6 +719,9 @@ impl SearchView {
             .h(cx.theme().metrics.field)
             .disabled(self.typed.trim().is_empty())
             .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(link) = this.unsearchable_link(cx) {
+                    return this.take(link, cx);
+                }
                 let query = this.typed.clone();
                 this.run(&query, cx);
             }));
@@ -875,7 +898,7 @@ impl SearchView {
             Some(Offer::Link(_) | Offer::Beside(_)) => None,
             None => self.selected_hit(window, cx),
         };
-        let Some(hit) = hit else {
+        let Some(hit) = hit.map(|hit| self.started(&hit, cx)) else {
             return;
         };
         let tracks = hit.queues();
@@ -889,15 +912,39 @@ impl SearchView {
         self.close_panel(cx);
     }
 
+    fn stand_in(&self, hit: &Hit, cx: &App) -> Option<Hit> {
+        let copy = self.search.read(cx).stand_in(hit)?;
+        let alone = matches!(self.chosen(cx), Some(HitSource::Side(_)));
+        let plays = matches!(hit, Hit::Song(track) if track.playable);
+        (!alone || !plays).then_some(copy)
+    }
+
+    fn started(&self, hit: &Hit, cx: &App) -> Hit {
+        self.stand_in(hit, cx).unwrap_or_else(|| hit.clone())
+    }
+
+    fn also_on(&self, hit: &Hit, cx: &App) -> Option<AlsoOn> {
+        let Hit::Song(track) = hit else {
+            return None;
+        };
+        let starts = match self.stand_in(hit, cx) {
+            Some(Hit::Song(copy)) => Some(copy),
+            _ => None,
+        };
+        let copies = self.search.read(cx).copies(track);
+        AlsoOn::of(track, &copies, starts.as_deref(), cx)
+    }
+
     /// What choosing a hit does: a song or station pauses and resumes when it is the one
     /// loaded and starts otherwise, and anything else opens its page. Either way the hit moves
     /// to the top of the search history.
     fn open_hit(&mut self, hit: Hit, cx: &mut Context<Self>) {
+        let hit = self.started(&hit, cx);
         match hit {
             Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
                 hit.toggle(&self.playback, cx)
             }
-            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) => {
+            Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Listing(_) => {
                 hit.remember(cx);
                 hit.open_page(cx);
             }
@@ -1006,6 +1053,10 @@ impl SearchView {
         let current = self.current(hit, cx);
 
         hit.card(place, compact, current, cx)
+            .when_some(
+                self.also_on(hit, cx).zip(length_of(hit)),
+                |card, (also, track)| card.trailing(copies::length(track, Some(also), cx)),
+            )
             .when(hit.opens(), |card| card.press(pressed(hit, me)))
             .when_some(self.transport(hit, me, cx), |card, (playing, play)| {
                 card.play(playing, play)
@@ -1025,7 +1076,8 @@ impl SearchView {
 
     /// Whether `hit` is the song or station loaded in the player now, playing or paused.
     fn current(&self, hit: &Hit, cx: &App) -> bool {
-        hit.holds(self.playback.read(cx), self.playback_status.0.as_ref())
+        self.started(hit, cx)
+            .holds(self.playback.read(cx), self.playback_status.0.as_ref())
     }
 
     /// The play button of a hit. Playing from it files the hit in the search history, as opening
@@ -1038,9 +1090,10 @@ impl SearchView {
             Hit::Artist(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => {
                 self.playback.read(cx).engaged(&hit.origin()?, cx)
             }
+            Hit::Listing(listing) => self.playback.read(cx).listing_engaged(listing),
         };
         let me = me.clone();
-        let hit = hit.clone();
+        let hit = self.started(hit, cx);
         let play: Play = Box::new(move |_, window, cx| {
             me.update(cx, |this, cx| {
                 hit.toggle(&this.playback, cx);
@@ -1054,7 +1107,9 @@ impl SearchView {
 
     fn best(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let theme = *cx.theme();
-        let hit = self.best_hit(cx)?;
+        let Some(hit) = self.best_hit(cx) else {
+            return self.best_awaited(cx);
+        };
         let (kind, title, artists) = match hit {
             Hit::Song(track) => (Kind::Song, track.name.clone(), Credits::Song(track)),
             Hit::Artist(artist) => (Kind::Artist, artist.name.clone(), Credits::Named(&[])),
@@ -1067,6 +1122,7 @@ impl SearchView {
             Hit::Radio(station) => (Kind::Radio, station.name.clone(), Credits::Named(&[])),
             Hit::Station(station) => (Kind::Station, station.name.clone(), Credits::Named(&[])),
             Hit::Set(set) => (Kind::Playlist, set.name.clone(), Credits::Named(&[])),
+            Hit::Listing(listing) => (hit.kind(), listing.name.clone(), Credits::Named(&[])),
         };
 
         let me = cx.entity().downgrade();
@@ -1082,6 +1138,7 @@ impl SearchView {
                 card.fallback(ui::PinKind::Station.icon())
             })
             .eyebrow(kind.noun())
+            .when_some(self.also_on(hit, cx), Card::trailing)
             .size(Text::Title)
             .weight(FontWeight::BOLD)
             .bare_meta(
@@ -1113,33 +1170,39 @@ impl SearchView {
             .when_some(HitMenu::of(hit, cx), |card, target| {
                 card.on_mouse_down(MouseButton::Right, menu(target, &me))
             })
-            .aria_description(kind.noun())
-            .into_any_element();
+            .aria_description(kind.noun());
 
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap_2()
-                .child({
-                    let label = t!("search-best-match");
-                    Label::new(label)
-                        .eyebrow()
-                        .heading("search-best-heading", 2)
-                        .pb_1()
-                })
-                .child(card)
-                .into_any_element(),
-        )
+        Some(under_best_heading(card))
     }
 
-    /// The page search shows in place of its results. Nothing here works without the network,
-    /// so the No connection state covers the whole screen the moment it is gone, and a failed
-    /// search or a failed browse shows its own reason otherwise. Asking again is the retry,
-    /// since neither loader counts a failure as served.
+    fn best_awaited(&self, cx: &App) -> Option<AnyElement> {
+        let theme = *cx.theme();
+        let search = self.search.read(cx);
+        if self.chosen(cx).is_some() || !search.is_loading() || !search.side_landed() {
+            return None;
+        }
+        let card = Card::skeleton("best-awaited")
+            .art(theme.metrics.cover * 0.45)
+            .eyebrow(" ")
+            .size(Text::Title)
+            .bare_meta(div().text_size(theme.text(Text::Small)).child(" "))
+            .flat()
+            .gap_4()
+            .p_3()
+            .bg(theme.secondary);
+        Some(under_best_heading(card))
+    }
+
+    /// The page search shows in place of its results when it has none to show. The No connection
+    /// state covers it while the network is gone, and a failed search or a failed browse shows
+    /// its own reason otherwise. Matches from the library and the local files need no network,
+    /// so they stay up under [`Self::shortfall`]. Asking again is the retry, since neither loader
+    /// counts a failure as served.
     fn failure(&self, asked: bool, gutter: Sides, cx: &Context<Self>) -> Option<AnyElement> {
         if Sonora::global(cx).session.read(cx).local_only() {
+            return None;
+        }
+        if asked && !self.search.read(cx).hits().is_empty() {
             return None;
         }
         let offline = Network::lost(cx);
@@ -1154,9 +1217,8 @@ impl SearchView {
                     false => Some(self.search.read(cx).error()?.to_owned()),
                 };
                 let search = self.search.clone();
-                let query = search.read(cx).query().to_owned();
                 let retry: Box<dyn Fn(&mut App)> = Box::new(move |cx| {
-                    search.update(cx, |search, cx| search.ask(&query, cx));
+                    search.update(cx, |search, cx| search.retry(cx));
                 });
                 ("search-lost", reason, retry)
             }
@@ -1183,6 +1245,31 @@ impl SearchView {
             )
             .flex_1()
             .min_h_0()
+            .map(|this| gutter.pad(this))
+            .into_any_element(),
+        )
+    }
+
+    fn shortfall(&self, asked: bool, gutter: Sides, cx: &Context<Self>) -> Option<AnyElement> {
+        let search = self.search.read(cx);
+        let local = Sonora::global(cx).session.read(cx).local_only();
+        if !asked || local || search.hits().is_empty() {
+            return None;
+        }
+        let reason = match Network::lost(cx) {
+            true => None,
+            false => Some(search.error()?.to_owned()),
+        };
+        let search = self.search.clone();
+
+        Some(
+            trouble::partial(
+                "search-partial",
+                t!("trouble-not-loaded"),
+                reason.as_deref(),
+                move |_, _, cx| search.update(cx, |search, cx| search.retry(cx)),
+                cx,
+            )
             .map(|this| gutter.pad(this))
             .into_any_element(),
         )
@@ -1293,16 +1380,9 @@ impl SearchView {
 
     fn result_hits<'a>(&self, combined: bool, cx: &'a App) -> &'a [Hit] {
         let search = self.search.read(cx);
-        if self.chosen(cx).is_some() {
-            return match combined {
-                true => search.hits(),
-                false => search.drawn_hits(),
-            };
-        }
-        if combined {
-            search.hits().get(1..).unwrap_or_default()
-        } else {
-            search.column_hits()
+        match combined {
+            true => search.hits(),
+            false => search.drawn_hits(),
         }
     }
 
@@ -1312,7 +1392,8 @@ impl SearchView {
         let mut taken = [0; Kind::ALL.len()];
         let mixed = only == Kind::ALL;
         let chosen = self.chosen(cx);
-        let best = chosen.and_then(|_| self.best_hit(cx));
+        let apart = chosen.is_some() || self.search.read(cx).best_stands_apart();
+        let best = self.best_hit(cx).filter(|_| apart);
         let mut caps = match chosen {
             Some(_) => None,
             None => self.search.read(cx).caps(mixed),
@@ -1321,8 +1402,9 @@ impl SearchView {
         self.result_hits(mixed, cx)
             .iter()
             .enumerate()
+            .filter(|(_, hit)| !best.is_some_and(|best| best.same(hit)))
             .filter(|(_, hit)| match chosen {
-                Some(source) => hit.source() == *source && !best.is_some_and(|best| best.same(hit)),
+                Some(source) => hit.source() == *source,
                 None => caps.as_mut().is_none_or(|caps| caps.admits(hit)),
             })
             .filter_map(|(at, hit)| {
@@ -1352,10 +1434,22 @@ impl SearchView {
         let seats = self.seats(only, cx);
         let combined = only == Kind::ALL;
         if seats.is_empty() {
-            let empty = Label::new(self.vacancy(only, cx))
-                .vacant()
-                .flex_none()
-                .status(SharedString::from(format!("{id}-empty")));
+            let search = self.search.read(cx);
+            let main = matches!(self.chosen(cx), None | Some(HitSource::Main));
+            let empty = match main && search.is_loading() {
+                true => div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .p(cx.theme().metrics.pad * 2.)
+                    .child(Spinner::new(SharedString::from(format!("{id}-loading"))))
+                    .into_any_element(),
+                false => Label::new(self.vacancy(only, cx))
+                    .vacant()
+                    .flex_none()
+                    .status(SharedString::from(format!("{id}-empty")))
+                    .into_any_element(),
+            };
             return match lead {
                 Some(lead) => div()
                     .flex()
@@ -1365,7 +1459,7 @@ impl SearchView {
                     .child(lead)
                     .child(empty)
                     .into_any_element(),
-                None => empty.into_any_element(),
+                None => empty,
             };
         }
 
@@ -1482,7 +1576,7 @@ fn pressed(
 
     move |_, window, cx| {
         me.update(cx, |this, cx| {
-            hit.enter(&this.playback, cx);
+            this.started(&hit, cx).enter(&this.playback, cx);
             if matches!(
                 hit,
                 Hit::Song(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_)
@@ -1558,6 +1652,29 @@ fn artist_of(hit: &ArtistHit, cx: &App) -> SavedArtist {
         })
 }
 
+fn under_best_heading(card: Card) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_2()
+        .child(
+            Label::new(t!("search-best-match"))
+                .eyebrow()
+                .heading("search-best-heading", 2)
+                .pb_1(),
+        )
+        .child(card)
+        .into_any_element()
+}
+
+fn length_of(hit: &Hit) -> Option<&Track> {
+    match hit {
+        Hit::Song(track) => Some(track),
+        _ => None,
+    }
+}
+
 fn cover(hit: &Hit) -> Option<String> {
     match hit {
         Hit::Song(track) => track.cover.as_deref().map(str::to_owned),
@@ -1567,6 +1684,7 @@ fn cover(hit: &Hit) -> Option<String> {
         Hit::Radio(station) => station.artwork().map(str::to_owned),
         Hit::Station(station) => station.cover.clone(),
         Hit::Set(set) => set.cover.clone(),
+        Hit::Listing(listing) => listing.cover.clone(),
     }
 }
 
@@ -1581,7 +1699,11 @@ impl SearchView {
     fn hit_menu(&self, cx: &Context<Self>) -> Option<Popup> {
         self.context_menu.as_ref().map(|(target, position)| {
             let menu = match target {
-                HitMenu::Song(track) => self.track_menu.for_track(track, cx),
+                HitMenu::Song(track) => {
+                    let copies = self.search.read(cx).copies(track);
+                    let copies = copies.into_iter().cloned().collect();
+                    self.track_menu.for_song(track, copies, cx)
+                }
                 HitMenu::Album(hit) => Item::Album(album_of(hit, cx)).menu(
                     &self.track_menu,
                     self.playback.clone(),
@@ -1604,6 +1726,12 @@ impl SearchView {
                     self.track_menu
                         .for_table_tracks(&set.tracks, TrackColumns::default(), cx)
                 }
+                HitMenu::Listing(listing) => Item::Beside(listing.as_ref().clone()).menu(
+                    &self.track_menu,
+                    self.playback.clone(),
+                    false,
+                    cx,
+                ),
                 HitMenu::Radio(listed) => station_menu(listed, cx),
                 HitMenu::Station(station) => Item::Station(station.as_ref().clone()).menu(
                     &self.track_menu,
@@ -1668,6 +1796,7 @@ impl Render for SearchView {
         };
         let settings = Sonora::global(cx).settings.read(cx);
         let in_title_bar = search_in_bar(settings);
+        let shortfall = self.shortfall(asked, gutter, cx);
         let beside = self.search.read(cx).side_note().map(|note| {
             div()
                 .flex_1()
@@ -1687,12 +1816,10 @@ impl Render for SearchView {
                     .min_h_0()
                     .map(|this| gutter.pad(this))
                     .child(self.column(Kind::Song, window, cx))
-                    .when(!self.only_songs(cx), |this| {
-                        this.child(Separator::vertical())
-                            .child(self.column(Kind::Artist, window, cx))
-                            .child(Separator::vertical())
-                            .child(self.column(Kind::Album, window, cx))
-                    })
+                    .child(Separator::vertical())
+                    .child(self.column(Kind::Artist, window, cx))
+                    .child(Separator::vertical())
+                    .child(self.column(Kind::Album, window, cx))
                     .into_any_element(),
             },
         };
@@ -1712,6 +1839,7 @@ impl Render for SearchView {
                 self.services(cx)
                     .map(|services| div().map(|this| gutter.pad(this)).child(services)),
             )
+            .children(shortfall)
             .when(!stacked, |this| {
                 this.children(
                     self.best(cx)

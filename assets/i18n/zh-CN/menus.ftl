@@ -197,6 +197,14 @@ confirm-open-website = 将在浏览器中打开 { $url }。
 confirm-continue = 继续
 confirm-leave-playlist-title = 退出此播放列表？
 confirm-leave-playlist = 你将不再参与“{ $name }”。只有再次收到邀请才能重新加入。
+confirm-remove-copies-title = 移除所有副本？
+confirm-remove-copies = { $count ->
+    [1] 将从播放列表中移除 { $count } 个副本，而不仅是你选中的项目。
+   *[other] 你所选歌曲的全部 { $count } 个副本都将从播放列表中移除，而不仅是选中的项目。
+}
+confirm-remove-copies-all = 全部移除
+confirm-discard-theme-title = 放弃未保存的主题？
+confirm-discard-theme = 你对“{ $name }”所做的更改将丢失。
 
 # copying a playlist to another service
 menu-copy-to-service = 复制到其他服务

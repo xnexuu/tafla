@@ -26,6 +26,8 @@ toast-track-removed = Вилучено з { $name }
 toast-track-moved = Переміщено до { $name }
 toast-track-removed-unnamed = Вилучено з плейлиста
 toast-playlist-failed = Не вдалося зберегти зміну
+toast-playlist-created-partly = Плейлист { $name } створено, але не всі треки вдалося додати
+toast-playlist-add-again = Частина треків, можливо, вже там. Додайте їх ще раз, і додадуться лише ті, яких бракує.
 toast-playlist-busy = Інша зміна ще виконується
 toast-playlist-load-before-removing = Завантажте плейлист повністю, перш ніж вилучати треки
 toast-playlist-signed-out = Увійдіть, щоб змінювати плейлисти
@@ -87,6 +89,7 @@ toast-unfollow-failed = Не вдалося відписатися від { $nam
 toast-follow-unsure = Не вдалося підтвердити, чи ви підписані на { $name }
 toast-follow-elsewhere = Відкрити у Spotify
 toast-comment-delete-failed = Не вдалося видалити коментар
+toast-comment-kept = Ненадісланий коментар чекає біля треку, для якого ви його написали
 toast-similar-failed = Не вдалося знайти треки, схожі на { $name }
 toast-open-failed = Не вдалося відкрити { $name }
 toast-open-unsupported = { $name } не є аудіофайлом, який може відтворити Tafla
@@ -128,6 +131,21 @@ toast-network-blocked = { $name } відхиляє з'єднання з вашо
 toast-subsonic-library-failed = Не вдалося зберегти вибір бібліотеки
 toast-library-add-failed = Не вдалося додати { $name } до медіатеки
 toast-library-remove-failed = Не вдалося вилучити { $name } з медіатеки
+toast-library-adds-failed = Не вдалося додати до медіатеки { $count ->
+        [one] { $count } об'єкт
+        [few] { $count } об'єкти
+        [many] { $count } об'єктів
+       *[other] { $count } об'єкта
+    }
+toast-library-removes-failed = Не вдалося вилучити з медіатеки { $count ->
+        [one] { $count } об'єкт
+        [few] { $count } об'єкти
+        [many] { $count } об'єктів
+       *[other] { $count } об'єкта
+    }
+toast-library-offline = Немає з'єднання. Змінити медіатеку можна буде, коли ви знову будете онлайн.
+toast-library-not-ready = Медіатека ще готується. Спробуйте ще раз трохи згодом.
+toast-library-signed-out = Увійдіть, щоб змінювати медіатеку
 toast-library-added = Додано до медіатеки
 toast-library-removed-one = { $name } вилучено з медіатеки
 toast-library-songs-removed = Вилучено { $count ->
@@ -223,6 +241,7 @@ trouble-blocked-detail = Сервіс відхиляє з'єднання з ва
 trouble-failed-detail = Щось пішло не так на боці сервісу. Спробуйте ще раз трохи згодом.
 toast-offline = Немає з'єднання. Нічого не відтворюватиметься, доки воно не повернеться.
 toast-offline-unsupported = { $name } відтворює завантажене лише онлайн.
+toast-offline-missing = Завантажений файл зник. Видаліть завантаження та завантажте трек знову, коли будете онлайн.
 toast-offline-mode = Ви офлайн. Перейдіть в онлайн, щоб слухати цей трек.
 offline-title = Ви офлайн.
 offline-go-online = Перейти в онлайн
@@ -282,6 +301,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = { $name } вилучено
 toast-folder-missing = { $name } більше немає на диску
+toast-folder-covered = Ця папка перетинається з уже доданою папкою { $name }
 toast-station-not-saved = Не вдалося зберегти радіостанцію
 toast-station-not-removed = Не вдалося видалити радіостанцію
 toast-stations-imported = { $count ->

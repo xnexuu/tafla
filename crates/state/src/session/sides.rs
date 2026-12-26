@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow};
 use futures::future::BoxFuture;
 use gpui::{App, Context, Task};
-use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId, challenge};
+use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId, challenge, credentials};
 
 use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
@@ -332,6 +332,21 @@ impl Session {
     pub fn together(&self) -> Together {
         let main = self.provider_slug().filter(|_| !self.local_only);
         Together::read(main, &self.side_accounts, self.other_accounts)
+    }
+
+    pub fn playable_together(&self) -> Vec<&'static str> {
+        let mut slots: Vec<&'static str> = Vec::new();
+        for slot in self
+            .provider_slug()
+            .into_iter()
+            .chain(self.side_accounts.iter().copied())
+        {
+            let kind = credentials::kind(slot);
+            if !slots.iter().any(|known| credentials::kind(known) == kind) {
+                slots.push(slot);
+            }
+        }
+        slots
     }
 
     pub fn offers_sides(&self) -> bool {

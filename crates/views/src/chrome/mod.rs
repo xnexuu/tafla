@@ -6,6 +6,7 @@ pub(crate) mod comments;
 mod downloads;
 pub(crate) mod jam;
 pub(crate) mod members;
+mod news;
 mod next_peek;
 mod notice;
 mod output_picker;
@@ -33,6 +34,7 @@ pub(crate) use aside::{Aside, PerchMoved, VerseLook, verse, verse_gap, verse_siz
 pub(crate) use comments::Comments;
 pub(crate) use jam::{JamCode, JamInvite, JamJoin};
 pub(crate) use members::Members;
+pub(crate) use news::NewsDialog;
 pub(crate) use next_peek::NextPeek;
 pub(crate) use notice::AppNotice;
 pub(crate) use output_picker::OutputPicker;
@@ -47,7 +49,7 @@ pub(crate) use sidebar_right::SidebarRight;
 pub(crate) use swipe_cue::SwipeCue;
 pub(crate) use theme_invite::ThemeInvite;
 pub(crate) use timeline::{Released, Timeline};
-pub(crate) use title_bar::{Busy, TitleBar, TitleBarEvent, TitleBarOptions};
+pub(crate) use title_bar::{Busy, TitleBar, TitleBarEvent, TitleBarOptions, startup_page};
 #[cfg(target_os = "macos")]
 pub use title_bar::{traffic_lights, traffic_lights_bar};
 pub(crate) use toasts::Footing;

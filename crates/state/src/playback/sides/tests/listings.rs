@@ -68,9 +68,9 @@ impl<'a> Counter<'a> {
         }
     }
 
-    fn engaged(&mut self, at: &SideId) -> bool {
+    fn engaged(&mut self, list: &SideListing) -> bool {
         let playback = self.rig.deck.playback.clone();
-        let read = |playback: &Playback, _: &App| playback.listing_engaged(at);
+        let read = |playback: &Playback, _: &App| playback.listing_engaged(list);
         self.rig.deck.cx.read_entity(&playback, read)
     }
 
@@ -89,7 +89,7 @@ fn a_list_starts_with_its_first_part_and_the_rest_follows(cx: &mut TestAppContex
         playback.play_listing(&list, cx);
         playback.toggle_listing(&list, cx);
     });
-    assert!(desk.engaged(&list.at));
+    assert!(desk.engaged(&list));
     desk.until(|desk| desk.rig.queue().len() == 50);
     assert_eq!(desk.rig.now(), Some("side:soundcloud:0".into()));
     assert_eq!(desk.cloud.made(), ["songs 7"]);
@@ -99,7 +99,7 @@ fn a_list_starts_with_its_first_part_and_the_rest_follows(cx: &mut TestAppContex
     let whole: Vec<String> = (0..200).map(|at| format!("side:soundcloud:{at}")).collect();
     assert_eq!(desk.rig.queue(), whole);
     assert!(desk.rig.toasts().contains(&"side-cut".to_owned()));
-    assert!(desk.engaged(&list.at));
+    assert!(desk.engaged(&list));
     assert!(desk.tube.made().is_empty());
     desk.quiet_main();
 }
@@ -119,7 +119,7 @@ fn another_start_and_a_cleared_queue_end_the_filling(cx: &mut TestAppContext) {
     desk.act(|playback, cx| playback.start(vec![song("a"), song("b")], 0, None, cx));
     desk.rig.wait(SECOND * 5);
     assert_eq!(desk.rig.queue(), ["a", "b"]);
-    assert!(!desk.engaged(&list.at));
+    assert!(!desk.engaged(&list));
 
     desk.act(|playback, cx| {
         playback.play_listing(&list, cx);
@@ -168,7 +168,7 @@ fn a_list_that_cannot_be_read_leaves_the_queue_and_says_why(cx: &mut TestAppCont
     desk.cloud.fails([Some(Fault::Offline)]);
     desk.act(|playback, cx| playback.play_listing(&list, cx));
     desk.until(|desk| desk.rig.toasts().contains(&"side-unreachable".to_owned()));
-    assert!(!desk.engaged(&list.at));
+    assert!(!desk.engaged(&list));
     assert_eq!(desk.rig.queue(), before);
 
     let (_, settings) = desk.rig.deck.owners();

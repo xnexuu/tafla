@@ -14,7 +14,7 @@ use router::{Destination, LibraryTab, NavigationEvent, SettingsPage, back, forwa
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
     Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
-    Search, Session, SessionState, Shelf, SidePages, SideTab, SongDetail, Sonora,
+    Search, Session, SessionEvent, SessionState, Shelf, SidePages, SideTab, SongDetail, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
@@ -24,9 +24,9 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Busy, Chrome, JamCode, JamInvite, JamJoin, PhoneRemote, PlayerBar, SessionCode,
-    SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar,
-    Tooled, Wallpaper, foot_radius,
+    AppNotice, Busy, Chrome, Footing, JamCode, JamInvite, JamJoin, NewsDialog, PhoneRemote,
+    PlayerBar, SessionCode, SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions,
+    ToastStack, Toolbar, Tooled, Wallpaper, foot_radius, startup_page,
 };
 use crate::screens::beside::BesideView;
 use crate::screens::customize::{self, CustomizeView};
@@ -34,6 +34,7 @@ use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsWindow;
 use crate::screens::statistics::StatisticsView;
+use crate::shared::adaptive;
 use crate::shared::ambient::{self, Ambient};
 use crate::shared::beside;
 use crate::shared::confirm::Confirm;
@@ -119,6 +120,7 @@ struct Dialogs {
     session_join: Entity<SessionJoin>,
     session_code: Entity<SessionCode>,
     phone_remote: Entity<PhoneRemote>,
+    news: Entity<NewsDialog>,
 }
 
 impl Dialogs {
@@ -138,6 +140,7 @@ impl Dialogs {
             session_join: cx.new(SessionJoin::new),
             session_code: cx.new(SessionCode::new),
             phone_remote: cx.new(PhoneRemote::new),
+            news: cx.new(NewsDialog::new),
         }
     }
 
@@ -158,6 +161,7 @@ impl Dialogs {
             overlays.mount(&self.session_join, window, cx),
             overlays.mount(&self.session_code, window, cx),
             overlays.mount(&self.phone_remote, window, cx),
+            overlays.mount(&self.news, window, cx),
         ]
         .into_iter()
         .flatten()
@@ -223,6 +227,7 @@ pub struct Root {
     shells: Shells,
     view: RootView,
     page: Option<Destination>,
+    source: Option<&'static str>,
     signing_in: bool,
     toolbar: Option<Entity<Toolbar>>,
     pending: Option<Focus>,
@@ -292,7 +297,17 @@ impl Root {
                 this.screens.playlist = None;
                 this.screens.playlist_detail = None;
             }
+            if matches!(session.read(cx).state(), SessionState::Offline(_)) {
+                this.settle_page(cx);
+            }
             cx.notify();
+        })
+        .detach();
+
+        cx.subscribe(&session, |this, _, event, cx| match event {
+            SessionEvent::SignedOut => this.page = None,
+            SessionEvent::SignedIn => this.settle_page(cx),
+            SessionEvent::Reconnected | SessionEvent::WentOffline | SessionEvent::LocalChanged => {}
         })
         .detach();
 
@@ -445,7 +460,10 @@ impl Root {
                     ThemeKind::assume(reported);
                     settings.update(cx, |settings, cx| settings.set_system_theme(reported, cx));
                 }
-                if ThemeKind::from_id(settings.read(cx).theme()) != ThemeKind::System || !changed {
+                if ThemeKind::from_id(settings.read(cx).theme()) != ThemeKind::System
+                    || !changed
+                    || adaptive::staging(cx)
+                {
                     return;
                 }
                 let settings = settings.read(cx);
@@ -462,6 +480,7 @@ impl Root {
         let adaptive = cx.new(|cx| Adaptive::new(playback.clone(), cx));
 
         let mut root = Self {
+            source: source_of(session.read(cx)),
             session,
             playback,
             io,
@@ -1225,6 +1244,18 @@ impl Root {
         self.pending = pending;
     }
 
+    fn settle_page(&mut self, cx: &mut Context<Self>) {
+        let source = source_of(self.session.read(cx));
+        let before = std::mem::replace(&mut self.source, source);
+        let switched = before.is_some() && before != source;
+        if switched && belongs_to_service(&router::trail(cx).read(cx).page()) {
+            router::replace_page(startup_page(cx), cx);
+        }
+        if self.page.is_none() {
+            self.reload(cx);
+        }
+    }
+
     fn keeps_page(&self, destination: &Destination, cx: &App) -> bool {
         let over = destination.in_settings() || self.screens.settings.read(cx).is_open();
         over && *destination != Destination::Fullscreen
@@ -1401,6 +1432,37 @@ impl Root {
     }
 }
 
+fn source_of(session: &Session) -> Option<&'static str> {
+    match session.local_only() {
+        true => Some(session.local_slug()),
+        false => session.provider_slug(),
+    }
+}
+
+fn belongs_to_service(page: &Destination) -> bool {
+    match page {
+        Destination::Album(id)
+        | Destination::Playlist(id)
+        | Destination::Folder(id)
+        | Destination::Artist(id)
+        | Destination::Genre(id) => !Shelf::of(&routed(id)).local(),
+        Destination::Song(id) => !TrackId::from(id.as_ref()).is_local(),
+        Destination::User(_) | Destination::Picks | Destination::Shelf(_) => true,
+        Destination::Home
+        | Destination::History
+        | Destination::Statistics
+        | Destination::Releases
+        | Destination::Library(_)
+        | Destination::Radio
+        | Destination::Search
+        | Destination::Settings(_)
+        | Destination::Equalizer(_)
+        | Destination::Fullscreen
+        | Destination::Beside(..)
+        | Destination::Customize => false,
+    }
+}
+
 const UI_FONT: &str = "Inter";
 /// The embedded Hangul-only font that draws Korean. It has no Latin, so it is never offered as
 /// the interface font.
@@ -1530,7 +1592,9 @@ impl Render for Root {
         let show_sign_in = match self.session.read(cx).state() {
             SessionState::SignedOut | SessionState::Failed(_) => true,
             SessionState::Restoring | SessionState::SignedIn(_) | SessionState::Offline(_) => false,
-            SessionState::Authorizing(_) => self.signing_in,
+            SessionState::Authorizing(_) => {
+                self.signing_in || self.session.read(cx).first_sign_in()
+            }
         };
         self.signing_in = show_sign_in;
         self.follow_focus_fallback(cx);
@@ -1555,6 +1619,9 @@ impl Render for Root {
             None => {}
         }
         self.follow_os_fullscreen(window, cx);
+        self.dialogs
+            .news
+            .update(cx, |news, cx| news.watch(window, cx));
 
         let options = match show_sign_in {
             // The sign-in screen runs under the bar, so the bar keeps only the window controls
@@ -1748,6 +1815,7 @@ impl Render for Root {
             RootView::Fullscreen => self.shells.fullscreen.clone().into_any_element(),
         };
         let footing = match self.view {
+            _ if show_sign_in => Footing::open(Pixels::ZERO),
             RootView::Workspace => self.shells.workspace.read(cx).footing(window, cx),
             RootView::Fullscreen => self.shells.fullscreen.read(cx).footing(window, cx),
         };
@@ -2066,6 +2134,14 @@ impl Render for Root {
                             .left_0()
                             .child(self.login_notice.clone()),
                     )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .child(deferred(self.toasts.clone()).with_priority(TOAST_LAYER)),
+                    )
             })
             .children(strip_bar)
             .when(!show_sign_in, |this| this.child(shell))
@@ -2077,5 +2153,26 @@ impl Render for Root {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let root = root.child(WindowFrame::new());
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use music::{LOCAL_ALBUM_PREFIX, LOCAL_TRACK_PREFIX};
+
+    use super::*;
+
+    #[test]
+    fn only_a_page_of_the_service_goes_with_its_account() {
+        assert!(belongs_to_service(&Destination::Album("7".into())));
+        assert!(belongs_to_service(&Destination::Song("7".into())));
+        assert!(belongs_to_service(&Destination::User("7".into())));
+        let album = format!("{LOCAL_ALBUM_PREFIX}7");
+        let song = format!("{LOCAL_TRACK_PREFIX}7");
+        assert!(!belongs_to_service(&Destination::Album(album.into())));
+        assert!(!belongs_to_service(&Destination::Song(song.into())));
+        assert!(!belongs_to_service(&Destination::Library(
+            LibraryTab::Songs
+        )));
     }
 }

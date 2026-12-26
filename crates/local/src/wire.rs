@@ -80,8 +80,15 @@ const CREDITED: &[(ItemKey, &str)] = &[
 
 const PLAYABLE_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "m4a", "mp4", "aac", "ogg", "oga", "wav", "aiff", "aif", "aifc", "opus", "webm",
-    "mka", "wv", "ape",
+    "mka",
 ];
+
+const DASHES: [&str; 4] = [" - ", " \u{2013} ", " \u{2014} ", " \u{ff0d} "];
+
+pub struct ArtistHint {
+    pub name: String,
+    pub root: bool,
+}
 
 /// Chooses the track or album artist keys when reading a tag's list of names.
 enum Field {
@@ -258,6 +265,23 @@ fn infer_from_stem(stem: &str) -> (Option<String>, Option<String>) {
         .unwrap_or((None, None))
 }
 
+fn infer_pair(stem: &str, hint: Option<&ArtistHint>) -> Option<(String, String)> {
+    let stem = numbered(stem).map_or_else(|| stem.to_owned(), |(_, rest)| rest);
+    let first = DASHES.iter().find_map(|dash| stem.split_once(*dash))?;
+    let last = DASHES.iter().find_map(|dash| stem.rsplit_once(*dash))?;
+    let credited = |side: &str| hint.is_some_and(|hint| normalize(&hint.name) == normalize(side));
+    let (artist, title) = match hint {
+        _ if credited(first.0) => first,
+        _ if credited(last.1) => (last.1, last.0),
+        Some(hint) if !hint.root => return None,
+        _ => first,
+    };
+    let digits = |side: &str| side.chars().all(|c| c.is_ascii_digit());
+    let (artist, title) = (artist.trim(), title.trim());
+    let named = !digits(artist) && (!digits(title) || title.len() > 3);
+    named.then(|| (title.to_owned(), artist.to_owned()))
+}
+
 /// Splits a leading track number of up to three digits off a file name, as in `11 - Title` or
 /// `03. Title`, and answers the number and the title after it.
 fn numbered(stem: &str) -> Option<(u32, String)> {
@@ -307,6 +331,9 @@ pub struct Tagged {
 impl Tagged {
     /// Restores album artist and genre data from older index rows.
     pub(super) fn restored(mut self) -> Self {
+        if let Some(path) = self.track.id.as_ref().and_then(TrackId::local) {
+            self.track.playable &= is_playable(path);
+        }
         if self.track.album_artist.is_empty()
             && let Some(artist) = &self.album_artist
         {
@@ -529,7 +556,7 @@ pub fn modified_at(path: &Path) -> Option<i64> {
 /// album's first track again costs a round trip each on a share.
 pub fn track_from_file(
     path: &Path,
-    artist_hint: Option<&str>,
+    artist_hint: Option<&ArtistHint>,
     album_hint: Option<&str>,
     cache_dir: &Path,
 ) -> Option<Tagged> {
@@ -557,20 +584,28 @@ pub fn track_from_file(
 
     let readable = tagged.is_some() || fallback.is_some();
 
-    let (inferred_title, inferred_artist) = infer_from_stem(&file_stem(path));
-
-    let name = clean(tag.and_then(Accessor::title))
-        .or_else(|| fallback.as_ref().and_then(|fb| fb.title.clone()))
-        .or(inferred_title)
-        .unwrap_or_else(|| file_stem(path));
-
+    let title = clean(tag.and_then(Accessor::title))
+        .or_else(|| fallback.as_ref().and_then(|fb| fb.title.clone()));
     let artist_names = one_or_many(tag, Field::TrackArtist);
     let artist = (!artist_names.is_empty())
         .then(|| artist_names.join(", "))
-        .or_else(|| fallback.as_ref().and_then(|fb| fb.artist.clone()))
-        .or_else(|| artist_hint.map(str::to_owned))
-        .or(inferred_artist)
-        .unwrap_or_else(|| "Unknown Artist".to_owned());
+        .or_else(|| fallback.as_ref().and_then(|fb| fb.artist.clone()));
+
+    let stem = file_stem(path);
+    let pair = match (&title, &artist) {
+        (None, None) => infer_pair(&stem, artist_hint),
+        _ => None,
+    };
+    let (name, artist) = pair.unwrap_or_else(|| {
+        let (inferred_title, inferred_artist) = infer_from_stem(&stem);
+        (
+            title.or(inferred_title).unwrap_or(stem),
+            artist
+                .or_else(|| artist_hint.map(|hint| hint.name.clone()))
+                .or(inferred_artist)
+                .unwrap_or_else(|| "Unknown Artist".to_owned()),
+        )
+    });
     let track_artist_refs = artist_refs(&artist, artist_names);
 
     let album_artist_names = one_or_many(tag, Field::AlbumArtist);
@@ -1140,10 +1175,92 @@ mod tests {
     }
 
     #[test]
+    fn an_old_index_row_of_a_format_without_a_decoder_is_no_longer_playable() {
+        let playable = |name: &str| {
+            let tagged = Tagged {
+                track: Track {
+                    id: Some(track_id(Path::new(name))),
+                    playable: true,
+                    ..Track::default()
+                },
+                fingerprint: None,
+                readable: true,
+                album_artist: None,
+                album_artists: Vec::new(),
+                year: 0,
+                release: None,
+                label: String::new(),
+            };
+            tagged.restored().track.playable
+        };
+        assert!(playable("song.flac"));
+        assert!(!playable("song.wv"));
+        assert!(!playable("song.APE"));
+    }
+
+    #[test]
     fn infer_stem_with_title_and_artist() {
         let (title, artist) = infer_from_stem("Chann Vi Gawah - Madhav Mahajan");
         assert_eq!(title.as_deref(), Some("Chann Vi Gawah"));
         assert_eq!(artist.as_deref(), Some("Madhav Mahajan"));
+    }
+
+    #[test]
+    fn an_untagged_pair_reads_the_artist_first_unless_the_folder_says_otherwise() {
+        let folder = |name: &str| ArtistHint {
+            name: name.to_owned(),
+            root: false,
+        };
+        let root = ArtistHint {
+            name: "Muzyka".to_owned(),
+            root: true,
+        };
+        let queen = Some(("Bohemian Rhapsody".to_owned(), "Queen".to_owned()));
+
+        for stem in [
+            "Queen - Bohemian Rhapsody",
+            "01 - Queen - Bohemian Rhapsody",
+            "01. Queen \u{2013} Bohemian Rhapsody",
+        ] {
+            assert_eq!(infer_pair(stem, None), queen, "{stem}");
+            assert_eq!(infer_pair(stem, Some(&root)), queen, "{stem}");
+            assert_eq!(infer_pair(stem, Some(&folder("queen"))), queen, "{stem}");
+        }
+        assert_eq!(
+            infer_pair("Bohemian Rhapsody - Queen", Some(&folder("Queen"))),
+            queen
+        );
+        assert_eq!(
+            infer_pair("Queen - Innuendo - Live", None),
+            Some(("Innuendo - Live".to_owned(), "Queen".to_owned()))
+        );
+        assert_eq!(infer_pair("Innuendo - Live", Some(&folder("Queen"))), None);
+        assert_eq!(infer_pair("01 - Innuendo", None), None);
+        assert_eq!(infer_pair("Innuendo - 01", None), None);
+        assert_eq!(
+            infer_pair("Prince - 1999", None),
+            Some(("1999".to_owned(), "Prince".to_owned()))
+        );
+    }
+
+    #[test]
+    fn tags_win_over_the_artist_and_title_in_the_name() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Queen - Innuendo.flac");
+        let read = |comments: &[&str]| {
+            crate::tags::tests::flac(&path, comments);
+            let track = track_from_file(&path, None, None, root.path())
+                .unwrap()
+                .track;
+            (track.name, track.artists.to_string())
+        };
+        let named = |name: &str, artist: &str| (name.to_owned(), artist.to_owned());
+
+        assert_eq!(read(&[]), named("Innuendo", "Queen"));
+        assert_eq!(
+            read(&["TITLE=Under Pressure", "ARTIST=David Bowie"]),
+            named("Under Pressure", "David Bowie")
+        );
     }
 
     #[test]
@@ -1273,8 +1390,6 @@ mod tests {
             .expect("track parsed")
             .track;
         assert!(track.playable);
-        assert_eq!(track.name, "Chann Vi Gawah");
-        assert_eq!(&*track.artists, "Madhav Mahajan");
         assert_eq!(track.duration.as_secs(), 252);
     }
 

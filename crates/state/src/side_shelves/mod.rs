@@ -92,6 +92,7 @@ pub struct SideShelves {
     shown: Option<SidePart>,
     held: bool,
     waiting: bool,
+    settling: bool,
 }
 
 impl EventEmitter<SideLikesRead> for SideShelves {}
@@ -119,6 +120,7 @@ impl SideShelves {
             shown: None,
             held: false,
             waiting: false,
+            settling: false,
         };
         shelves.follow(cx);
         shelves
@@ -657,7 +659,7 @@ pub(crate) mod tests {
 
     #[gpui::test]
     fn a_service_in_trouble_keeps_its_rows_and_is_not_asked_over_and_over(cx: &mut TestAppContext) {
-        challenge::serve();
+        let _window = crate::challenge::window();
         let mut hall = Hall::new(cx);
         hall.look();
         hall.bench.one.fails([Some(Fault::Challenged), None]);

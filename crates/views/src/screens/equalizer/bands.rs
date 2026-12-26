@@ -4,9 +4,11 @@ use music::equalizer::{Curve, Filter, Preamp, TONE_RANGE};
 
 const STEP: f64 = 0.5;
 const REST: f64 = 0.75;
-const SLACK: f64 = 0.005;
+const PLACE_SLACK: f64 = 0.01;
+const WIDTH_SLACK: f64 = 0.005;
 const ROUNDS: usize = 24;
 const HALVINGS: usize = 40;
+const LEAST_RATE: u32 = 44_100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Region {
@@ -54,6 +56,7 @@ impl Bands {
     }
 
     pub(super) fn fitting(curve: &Curve, rate: u32) -> Self {
+        let rate = rate.max(LEAST_RATE);
         let frequencies = frequencies();
         let response = curve.response(rate);
         let wanted: Vec<f64> = frequencies
@@ -150,12 +153,12 @@ impl Reach {
 }
 
 fn spells(filter: &Filter, band: &Filter) -> bool {
-    let near = |value: f64, of: f64| (value - of).abs() <= of * SLACK;
+    let near = |value: f64, of: f64, slack: f64| (value - of).abs() <= of * slack;
     filter.enabled()
         && filter.kind() == band.kind()
-        && near(filter.frequency(), band.frequency())
+        && near(filter.frequency(), band.frequency(), PLACE_SLACK)
         && std::mem::discriminant(&filter.width()) == std::mem::discriminant(&band.width())
-        && near(filter.width().value(), band.width().value())
+        && near(filter.width().value(), band.width().value(), WIDTH_SLACK)
 }
 
 pub(super) fn detented(fraction: f32, range: &RangeInclusive<f64>) -> f64 {
@@ -194,6 +197,22 @@ mod tests {
         let mut filters = Preset::Rock.curve().filters().to_vec();
         filters[3] = Filter::new(Kind::Peak, 300., 2., Width::Q(1.), true).unwrap();
         assert!(Bands::of(&Curve::new(Preamp::Auto, filters).unwrap()).is_none());
+    }
+
+    #[test]
+    fn ten_bands_written_in_whole_hertz_are_bands() {
+        let written = |low: f64, second: f64, q: f64| {
+            let filters = [
+                low, second, 125., 250., 500., 1_000., 2_000., 4_000., 8_000., 16_000.,
+            ]
+            .map(|hz| Filter::new(Kind::Peak, hz, 2., Width::Q(q), true).unwrap())
+            .to_vec();
+            Bands::of(&Curve::new(Preamp::Manual(-3.), filters).unwrap())
+        };
+        let bands = written(31., 62., 1.41).expect("AutoEq writes ten bands this way");
+        assert_eq!(bands.gains(), [2.; 10]);
+        assert!(written(30., 62., 1.41).is_none());
+        assert!(written(31., 62., 1.4).is_none());
     }
 
     #[test]
@@ -245,6 +264,16 @@ mod tests {
         for frequency in super::frequencies() {
             let off = (wanted.db(frequency) - heard.db(frequency)).abs();
             assert!(off < 0.1, "{frequency} Hz is off by {off} dB");
+        }
+    }
+
+    #[test]
+    fn a_conversion_during_a_call_leaves_the_treble_alone() {
+        let shelf = Filter::new(Kind::LowShelf, 100., 6., Width::Q(0.7), true).unwrap();
+        let curve = Curve::new(Preamp::Auto, vec![shelf]).unwrap();
+        for rate in [8_000, 16_000] {
+            let bands = Bands::fitting(&curve, rate);
+            assert!(bands.gains()[5..].iter().all(|gain| gain.abs() < 0.5));
         }
     }
 

@@ -26,6 +26,8 @@ toast-track-removed = { $name } から削除しました
 toast-track-moved = { $name } に移動しました
 toast-track-removed-unnamed = プレイリストから削除しました
 toast-playlist-failed = 変更を保存できませんでした
+toast-playlist-created-partly = { $name } を作成しましたが、一部の曲は追加できませんでした
+toast-playlist-add-again = 一部の曲はすでに入っているかもしれません。もう一度追加すると、足りない曲だけが入ります。
 toast-playlist-busy = 別の変更を処理中です
 toast-playlist-load-before-removing = 曲を削除する前にプレイリスト全体を読み込んでください
 toast-playlist-signed-out = プレイリストを変更するにはサインインしてください
@@ -70,6 +72,7 @@ toast-unfollow-failed = { $name } のフォローを解除できませんでし�
 toast-follow-unsure = { $name } をフォローしているか確認できませんでした
 toast-follow-elsewhere = Spotify で開く
 toast-comment-delete-failed = コメントを削除できませんでした
+toast-comment-kept = 未送信のコメントは、書いた曲に残してあります
 toast-similar-failed = { $name } に似た曲が見つかりませんでした
 toast-open-failed = { $name } を開けませんでした
 toast-open-unsupported = { $name } は Tafla で再生できる音声ファイルではありません
@@ -107,6 +110,15 @@ toast-network-blocked = { $name } がお使いのネットワークからの接�
 toast-subsonic-library-failed = ライブラリの選択を保存できませんでした
 toast-library-add-failed = { $name } をライブラリに追加できませんでした
 toast-library-remove-failed = { $name } をライブラリから削除できませんでした
+toast-library-adds-failed = { $count ->
+       *[other] { $count }件
+    }をライブラリに追加できませんでした
+toast-library-removes-failed = { $count ->
+       *[other] { $count }件
+    }をライブラリから削除できませんでした
+toast-library-offline = 接続がありません。オンラインに戻ればライブラリを変更できます。
+toast-library-not-ready = ライブラリはまだ準備中です。少し待ってからもう一度お試しください。
+toast-library-signed-out = ライブラリを変更するにはサインインしてください
 toast-library-added = ライブラリに追加しました
 toast-library-removed-one = { $name } をライブラリから削除しました
 toast-library-songs-removed = ライブラリから{ $count ->
@@ -186,6 +198,7 @@ trouble-blocked-detail = サービスがお使いのネットワークからの�
 trouble-failed-detail = サービス側で問題が発生しました。しばらくしてからもう一度お試しください。
 toast-offline = 接続されていません。接続が戻るまでストリーミングできません。
 toast-offline-unsupported = { $name } のダウンロード済みの曲はオンライン時のみ再生できます。
+toast-offline-missing = ダウンロードしたファイルが見つかりません。ダウンロードを削除して、オンラインになってからもう一度ダウンロードしてください。
 toast-offline-mode = オフラインです。この曲をストリーミングするにはオンラインにしてください。
 offline-title = オフラインです。
 offline-go-online = オンラインにする
@@ -236,6 +249,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = { $name } を削除しました
 toast-folder-missing = { $name } はディスク上にありません
+toast-folder-covered = このフォルダは、追加済みの { $name } と重なっています
 toast-station-not-saved = ラジオ局を保存できませんでした
 toast-station-not-removed = ラジオ局を削除できませんでした
 toast-stations-imported = { $count ->

@@ -148,8 +148,8 @@ pub(super) struct Sides {
     company: Option<SideRefusal>,
     set: Option<(Arc<str>, String)>,
     liked: bool,
-    seeking: Option<SideId>,
-    listing: Option<(SideId, HashSet<TrackId>)>,
+    seeking: Option<SidePlace>,
+    listing: Option<(SidePlace, HashSet<TrackId>)>,
     filling: Option<Task<()>>,
     queueing: Option<Task<()>>,
     told_out: bool,
@@ -307,33 +307,35 @@ impl Playback {
         (self.sides.liked && self.origin(cx).is_none()).then(Origin::saved)
     }
 
-    pub fn seeks_listing(&self) -> Option<&SideId> {
+    pub fn seeks_listing(&self) -> Option<&SidePlace> {
         let waits = self.fetch.is_some() && self.sought.is_none();
         self.sides.seeking.as_ref().filter(|_| waits)
     }
 
-    fn plays_listing(&self, at: &SideId) -> Option<bool> {
+    fn plays_listing(&self, at: &SidePlace) -> Option<bool> {
         let (_, songs) = self.sides.listing.as_ref().filter(|(it, _)| it == at)?;
         let id = self.track.as_ref()?.id.as_ref()?;
         songs.contains(id).then(|| self.control()).flatten()
     }
 
-    pub fn listing_engaged(&self, at: &SideId) -> bool {
+    pub fn listing_engaged(&self, listing: &SideListing) -> bool {
+        let at = SidePlace::from(listing);
         match self.seeks_listing() {
-            Some(sought) => sought == at,
-            None => self.sought_origin().is_none() && self.plays_listing(at) == Some(true),
+            Some(sought) => *sought == at,
+            None => self.sought_origin().is_none() && self.plays_listing(&at) == Some(true),
         }
     }
 
-    pub fn listing_playing(&self, at: &SideId) -> Option<bool> {
-        self.plays_listing(at)
+    pub fn listing_playing(&self, listing: &SideListing) -> Option<bool> {
+        self.plays_listing(&SidePlace::from(listing))
     }
 
     pub fn toggle_listing(&mut self, listing: &SideListing, cx: &mut Context<Self>) {
-        if self.seeks_listing() == Some(&listing.at) {
+        let at = SidePlace::from(listing);
+        if self.seeks_listing() == Some(&at) {
             return;
         }
-        match self.plays_listing(&listing.at) {
+        match self.plays_listing(&at) {
             Some(_) => self.toggle_play(cx),
             None => self.play_listing(listing, cx),
         }
@@ -355,9 +357,9 @@ impl Playback {
         if !self.opens_listing(listing, cx) {
             return;
         }
-        let at = listing.at.clone();
+        let at = SidePlace::from(listing);
         let session = self.session.clone();
-        let reign = session.read(cx).side_reign(&at.slot);
+        let reign = session.read(cx).side_reign(&at.at.slot);
         let whole = self.queue.read(cx).shuffle();
         let mut reading = SideReading::new(SidePlace::from(listing));
         self.sought = None;
@@ -411,20 +413,25 @@ impl Playback {
         cx.notify();
     }
 
-    fn listing_lost(&mut self, at: &SideId, trouble: SideTrouble, cx: &mut Context<Self>) {
-        let name = self.session.read(cx).service_name(&at.slot);
+    fn listing_lost(&mut self, at: &SidePlace, trouble: SideTrouble, cx: &mut Context<Self>) {
+        let name = self.session.read(cx).service_name(&at.at.slot);
         let name = name.unwrap_or_default();
         self.sides.seeking = None;
         Toasts::about(Outcome::Failed, trouble.key(), name, cx);
         cx.notify();
     }
 
-    fn tell_listing_cut(&self, at: &SideId, cx: &mut Context<Self>) {
-        let name = self.session.read(cx).service_name(&at.slot);
+    fn tell_listing_cut(&self, at: &SidePlace, cx: &mut Context<Self>) {
+        let name = self.session.read(cx).service_name(&at.at.slot);
         side_songs::tell_cut(name.unwrap_or_default(), cx);
     }
 
-    fn listing_found(&mut self, at: &SideId, tracks: Vec<Track>, cx: &mut Context<Self>) -> bool {
+    fn listing_found(
+        &mut self,
+        at: &SidePlace,
+        tracks: Vec<Track>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let task = self.fetch.take();
         if !tracks.iter().any(|track| track.playable) {
             self.listing_lost(at, SideTrouble::Unplayable, cx);
@@ -442,7 +449,7 @@ impl Playback {
         true
     }
 
-    fn fill_listing(&mut self, at: &SideId, tracks: Vec<Track>, cx: &mut Context<Self>) -> bool {
+    fn fill_listing(&mut self, at: &SidePlace, tracks: Vec<Track>, cx: &mut Context<Self>) -> bool {
         if !self.sides.allowed || self.side_refusal(cx).is_some() {
             return false;
         }
@@ -467,9 +474,9 @@ impl Playback {
         if self.sides.queueing.is_some() || !self.opens_listing(listing, cx) {
             return;
         }
-        let at = listing.at.clone();
+        let at = SidePlace::from(listing);
         let session = self.session.clone();
-        let reign = session.read(cx).side_reign(&at.slot);
+        let reign = session.read(cx).side_reign(&at.at.slot);
         let mut reading = SideReading::new(SidePlace::from(listing));
         self.sides.queueing = Some(cx.spawn(async move |this, cx| {
             let mut tracks = Vec::new();

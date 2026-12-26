@@ -40,6 +40,8 @@ struct Beat {
 struct Beats {
     windows: HashMap<WindowId, Rc<RefCell<Beat>>>,
     covered: Option<Covered>,
+    #[cfg(test)]
+    clock: Option<Instant>,
 }
 
 impl Global for Beats {}
@@ -79,7 +81,7 @@ fn await_refresh(beat: Rc<RefCell<Beat>>, window: &Window) {
 }
 
 fn refreshed(beat: Rc<RefCell<Beat>>, window: &mut Window, cx: &mut App) {
-    let now = Instant::now();
+    let now = now(cx);
     let due = {
         let mut beat = beat.borrow_mut();
         beat.refreshes += 1;
@@ -111,6 +113,16 @@ fn refreshed(beat: Rc<RefCell<Beat>>, window: &mut Window, cx: &mut App) {
     for step in steps {
         step(window, cx);
     }
+}
+
+fn now(cx: &App) -> Instant {
+    #[cfg(test)]
+    if let Some(clock) = cx.try_global::<Beats>().and_then(|beats| beats.clock) {
+        return clock;
+    }
+    #[cfg(not(test))]
+    let _ = cx;
+    Instant::now()
 }
 
 fn due(elapsed: Duration, refreshes: u32) -> bool {
@@ -209,12 +221,18 @@ mod tests {
         (view, cx)
     }
 
+    fn pass(time: Duration, cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            let clock = &mut cx.default_global::<Beats>().clock;
+            *clock.get_or_insert_with(Instant::now) += time;
+        });
+    }
+
     fn run(refresh: Duration, span: Duration, cx: &mut VisualTestContext) {
-        let started = Instant::now();
         let mut at = Duration::ZERO;
         while at < span {
             at += refresh;
-            std::thread::sleep(at.saturating_sub(started.elapsed()));
+            pass(refresh, cx);
             cx.update(|window, cx| window.simulate_next_frame(cx));
         }
     }
@@ -260,7 +278,7 @@ mod tests {
             cx,
         );
         let drawn = view.read_with(cx, |view, _| view.renders) - before;
-        assert!((40..=66).contains(&drawn), "{drawn} frames in a second");
+        assert!((58..=61).contains(&drawn), "{drawn} frames in a second");
     }
 
     #[gpui::test]
@@ -274,7 +292,7 @@ mod tests {
             }
         });
         for _ in 0..12 {
-            std::thread::sleep(Duration::from_millis(4));
+            pass(Duration::from_millis(4), cx);
             cx.update(|window, cx| window.simulate_next_frame(cx));
             let struck = struck.borrow().len();
             assert!(struck == 0 || struck == 3, "{struck} moved alone");

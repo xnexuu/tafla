@@ -130,10 +130,10 @@ impl ThemeVariant {
         Theme::for_kind(ThemeKind::Dark).with_overrides(&self.overrides)
     }
 
-    /// Whether the variant has a light background, which is how a family picks the variant that
-    /// matches the system appearance.
+    /// Whether the variant is a light one, which is how a family picks the variant that matches
+    /// the system appearance.
     pub fn is_light(&self) -> bool {
-        self.palette().background.l >= 0.5
+        !self.palette().is_dark()
     }
 }
 
@@ -926,6 +926,14 @@ mod tests {
     }
 
     #[test]
+    fn every_bundled_theme_is_light_or_dark_by_its_page() {
+        for theme in BUNDLED_THEMES.iter() {
+            let pale = theme.palette().background.l >= 0.5;
+            assert_eq!(theme.is_light(), pale, "{}", theme.id);
+        }
+    }
+
+    #[test]
     fn the_new_themes_are_there_and_unlike_any_other() {
         let palettes: Vec<_> = BUNDLED_THEMES
             .iter()
@@ -970,6 +978,7 @@ mod tests {
         let folder = root.path().join("themes");
         let mut seeds = Theme::dark().seeds();
         seeds.set(ui::Seed::Background, ui::read_hex("#fff7ec").unwrap());
+        seeds.set(ui::Seed::Panel, ui::read_hex("#fbeedb").unwrap());
         seeds.set(ui::Seed::Accent, ui::read_hex("#0a7d6c").unwrap());
         let made = Theme::dark().reseeded(seeds.readable());
         let mut draft = ThemeDraft {

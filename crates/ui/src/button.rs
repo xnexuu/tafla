@@ -5,20 +5,23 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, HoverListenerMode, Hsla,
-    Interactivity, MouseButton, Pixels, SharedString, Stateful, StyleRefinement, Svg,
-    TextStyleRefinement, Transformation, Window, canvas, div, point, px, radians, relative, size,
-    svg,
+    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, FocusHandle, FontWeight,
+    HoverListenerMode, Hsla, Interactivity, MouseButton, Pixels, Point, SharedString, Stateful,
+    StyleRefinement, Svg, TextStyleRefinement, Transformation, Window, canvas, div, point, px,
+    radians, relative, size, svg,
 };
 
 use crate::glass::{GLASS_BLUR, Glass as _, blurring};
 use crate::metrics::{Text, text_width};
 use crate::motion::{Glow, PRESS_SCALE, Pressing as _, Springs, Sprung, glow_fill, solid_fill};
 use crate::panel::Side;
+use crate::swatch::CONTROL_CONTEXT;
 use crate::theme::ActiveTheme as _;
 use crate::tooltip::{ClippedText, Perch, Tipped as _};
 
 const FADED: f32 = 0.55;
+const RING: f32 = 0.5;
+const RING_WIDTH: Pixels = px(3.);
 /// How much of a white tint a frosted ghost or outline button shows when hovered
 /// and when pressed, so the fill lightens the content under the glass blur rather than
 /// laying a themed slab over it.
@@ -155,6 +158,7 @@ pub struct Button {
     on_click: Option<Click>,
     /// The caller's hover listener, which the button calls from its own.
     on_hover: Option<Hover>,
+    stop: Option<FocusHandle>,
 }
 
 impl Button {
@@ -202,6 +206,7 @@ impl Button {
             explained: None,
             on_click: None,
             on_hover: None,
+            stop: None,
         }
     }
 
@@ -341,6 +346,15 @@ impl Button {
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
+    }
+
+    pub(crate) fn stop(mut self, handle: &FocusHandle) -> Self {
+        self.stop = Some(handle.clone());
+        self
+    }
+
+    pub(crate) fn pressable(&self) -> bool {
+        !self.disabled
     }
 
     pub fn tint(mut self, tint: Hsla) -> Self {
@@ -577,6 +591,7 @@ impl RenderOnce for Button {
             explained,
             on_click,
             on_hover,
+            stop,
         } = self;
         // a button with a tooltip of its own keeps a cut-short label from raising a second one
         let tipped = tooltip.is_some() || reason.is_some() || explained.is_some();
@@ -924,6 +939,21 @@ impl RenderOnce for Button {
                 this.border_1().border_color(border)
             })
             .when(interactive, |this| this.cursor_pointer())
+            .when_some(stop.filter(|_| interactive), |this, handle| {
+                let ring = theme.primary.opacity(RING);
+                this.track_focus(&handle)
+                    .key_context(CONTROL_CONTEXT)
+                    .focus_visible(move |style| {
+                        style.shadow(vec![BoxShadow {
+                            color: ring,
+                            offset: Point::default(),
+                            blur_radius: Pixels::ZERO,
+                            spread_radius: RING_WIDTH,
+                            inset: false,
+                        }])
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            })
             .when_some(
                 tooltip.filter(|_| interactive && expanded != Some(true)),
                 |this, (key, perch)| match &tooltip_name {

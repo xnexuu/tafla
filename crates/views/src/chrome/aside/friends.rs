@@ -110,7 +110,9 @@ impl FriendsPanel {
             ..
         } = friend;
         let own = *own;
-        let playing = Friends::playing(friend, now);
+        let friends = self.friends.read(cx);
+        let here = own && friends.sounding_here(track);
+        let playing = Friends::playing(friend, now) && (here || !friends.lapsed(cx));
         let when = match playing {
             true => t!("friends-now"),
             false => age(Some(*at)),
@@ -181,7 +183,7 @@ impl FriendsPanel {
                     .child(when),
             );
         let playable = track.playable;
-        let clickable = playable && !(own && self.friends.read(cx).sounding_here(track));
+        let clickable = playable && !here;
         let title = div()
             .flex()
             .min_w_0()

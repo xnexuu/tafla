@@ -432,6 +432,7 @@ fn a_press_belongs_to_the_account_it_was_made_on(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_check_opens_only_when_the_listener_asks_for_it(cx: &mut TestAppContext) {
+    let _window = crate::challenge::window();
     let mut desk = Desk::new(cx);
     desk.cloud.fail(Fault::Challenged);
     desk.press(SIDE);
@@ -444,7 +445,6 @@ fn a_check_opens_only_when_the_listener_asks_for_it(cx: &mut TestAppContext) {
     );
     assert!(desk.notes().contains(&told), "{:?}", desk.notes());
 
-    challenge::serve();
     desk.cloud.fail(Fault::Challenged);
     desk.undo();
     let mut asked = None;

@@ -1,7 +1,7 @@
 use crate::chrome::softened;
 use crate::shared::device_code::device_code;
 use crate::shared::marks::ProviderMark;
-use crate::shared::popups::{AccountPicker, CookiePrompt, Credentials, CredentialsPrompt};
+use crate::shared::popups::{AccountPicker, CookiePrompt, Credentials, CredentialsPrompt, refusal};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
@@ -58,6 +58,7 @@ pub struct LoginView {
     secret: Entity<Input>,
     credentials: Credentials,
     credentials_for: Option<&'static str>,
+    credentials_sent: bool,
     manual_secret: Option<(&'static str, &'static str)>,
     /// The provider whose sign-in methods are up in a dialog, with its name.
     choosing: Option<(&'static str, &'static str)>,
@@ -78,12 +79,17 @@ impl RenderOnce for LoginCard {
 
 impl LoginView {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session, |this, _, cx| {
+            this.settle_credentials(cx);
+            cx.notify();
+        })
+        .detach();
         Self {
             session,
             secret: cx.new(|cx| Input::new("login-cookie-hint", cx)),
             credentials: Credentials::new(cx),
             credentials_for: None,
+            credentials_sent: false,
             manual_secret: None,
             choosing: None,
             choice_running: false,
@@ -101,12 +107,31 @@ impl LoginView {
 
     fn open_credentials(&mut self, slug: &'static str, cx: &mut Context<Self>) {
         self.credentials_for = Some(slug);
+        self.credentials_sent = false;
         cx.notify();
     }
 
     fn clear_credentials(&mut self, cx: &mut Context<Self>) {
         self.credentials_for = None;
+        self.credentials_sent = false;
         self.credentials.clear(cx);
+    }
+
+    fn settle_credentials(&mut self, cx: &mut Context<Self>) {
+        if !self.credentials_sent || self.session.read(cx).is_pending() {
+            return;
+        }
+        self.credentials_sent = false;
+        let refused = self
+            .credentials_for
+            .is_some_and(|slug| refusal(slug, cx).is_some());
+        if !refused {
+            self.clear_credentials(cx);
+        }
+    }
+
+    fn asks_credentials(&self) -> bool {
+        self.credentials_for.is_some() && !self.credentials_sent
     }
 
     fn clear_secret(&mut self, cx: &mut Context<Self>) {
@@ -126,7 +151,7 @@ impl LoginView {
         let Some(method) = self.credentials.filled(slug, false, cx) else {
             return;
         };
-        self.clear_credentials(cx);
+        self.credentials_sent = true;
         self.start(slug, method, cx);
     }
 
@@ -487,6 +512,7 @@ impl LoginView {
         Modal::new("login-code-prompt", t!("login-device-code", url = &url))
             .w(DIALOG)
             .close_button()
+            .stays()
             .detail(t!("login-authorizing"))
             .child(device_code(code, cx))
             .action(
@@ -642,7 +668,7 @@ impl Render for LoginView {
         let taken = accounts.is_some()
             || code.is_some()
             || manual_secret.is_some()
-            || self.credentials_for.is_some();
+            || self.asks_credentials();
         let choosing = self.choosing.filter(|_| !taken);
         let theme = *cx.theme();
 
@@ -681,7 +707,7 @@ impl Render for LoginView {
             .when_some(manual_secret, |this, (slug, provider)| {
                 this.child(self.secret_prompt(slug, provider, cx).into_any_element())
             })
-            .when(self.credentials_for.is_some(), |this| {
+            .when(self.asks_credentials(), |this| {
                 this.child(self.credentials_prompt(cx).into_any_element())
             })
             .when_some(accounts, |this, accounts| {

@@ -137,3 +137,13 @@ impl Challenges {
 pub fn attach(cx: &mut App) -> gpui::Entity<Challenges> {
     cx.new(Challenges::new)
 }
+
+#[cfg(test)]
+pub(crate) fn window() -> std::sync::MutexGuard<'static, ()> {
+    static WINDOW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let window = WINDOW.lock();
+    let window = window.unwrap_or_else(std::sync::PoisonError::into_inner);
+    music::challenge::serve();
+    drop(music::challenge::wanted());
+    window
+}

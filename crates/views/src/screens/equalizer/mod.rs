@@ -39,6 +39,7 @@ use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
 use tempo::TempoSliders;
 use turntable::Turntable;
+use view::Opened;
 
 mod actions;
 mod bands;
@@ -101,6 +102,7 @@ pub(crate) struct EqualizerView {
     preamp: Entity<Input>,
     rows: Vec<Fields>,
     sliders: Sliders,
+    opened: Opened,
     soloist: Entity<Soloist>,
     name: Entity<Input>,
     /// What the name dialog is open for, while it is.
@@ -168,6 +170,7 @@ struct Drawn {
     output: Option<OutputId>,
     port: Option<Port>,
     reach: Option<Reach>,
+    past_spotify: bool,
     /// What the device rules' menu offers.
     devices: Vec<DeviceOption>,
 }
@@ -225,6 +228,7 @@ impl EqualizerView {
         let spectrum = cx.new(|cx| EqualizerSpectrum::new(signal.clone(), cx));
 
         cx.observe(&equalizer, |this, _, cx| {
+            this.follow_sound(cx);
             this.show_curve(cx);
             this.redraw(cx);
         })
@@ -245,7 +249,12 @@ impl EqualizerView {
         .detach();
         let playback = Sonora::global(cx).playback.clone();
         cx.observe(&playback, |this, _, cx| {
-            if this.matching || this.scratching() || this.page == EqualizerPage::Effects {
+            let past = this.past_spotify(cx);
+            let turned = this
+                .drawn
+                .as_ref()
+                .is_some_and(|drawn| drawn.past_spotify != past);
+            if this.matching || this.scratching() || this.page == EqualizerPage::Effects || turned {
                 this.redraw(cx);
             }
         })
@@ -283,6 +292,7 @@ impl EqualizerView {
             preamp,
             rows,
             sliders: Sliders::default(),
+            opened: Opened::default(),
             soloist,
             name: cx.new(|cx| Input::new("equalizer-profile-name-hint", cx)),
             naming: None,
@@ -329,6 +339,7 @@ impl EqualizerView {
         })
         .detach();
         view.watch_hold(window, cx);
+        view.follow_sound(cx);
         view.show_curve(cx);
         view.drawn = Some(view.drawing(cx));
         view
@@ -384,6 +395,7 @@ impl EqualizerView {
                 .playing_sink()
                 .and_then(|sink| sink.shown_port().cloned()),
             reach: self.reach(cx),
+            past_spotify: self.past_spotify(cx),
             devices: outputs.devices().to_vec(),
         }
     }
@@ -825,11 +837,16 @@ impl Render for EqualizerView {
             EqualizerPage::Sound => body
                 .gap(gap)
                 .children(self.trouble(cx))
+                .children(self.past_notice("equalizer-soloist-title", cx))
                 .child(self.card(&parts, room, cx))
                 .child(Part::shown(&parts.sounds, cx))
                 .child(Part::shown(&parts.links, cx)),
             EqualizerPage::Headphones => body.child(Part::shown(&parts.headphones, cx)),
             EqualizerPage::Effects => body
+                .children(
+                    self.past_notice("equalizer-effects-past-title", cx)
+                        .map(|notice| div().mb(gap).child(notice)),
+                )
                 .child(self.console(&parts.filter, room, cx))
                 .child(Part::shown(&parts.effects, cx))
                 .child(div().mt_3().child(self.strip(cx))),

@@ -132,7 +132,7 @@ pub(crate) fn listing_card(
     };
     let caption = spoken_caption(caption);
     let page = listing_page(listing);
-    let plays = matches!(listing.kind, MediaKind::Album | MediaKind::Playlist);
+    let plays = listing.kind != MediaKind::Track;
 
     Card::new(id, SharedString::from(listing.name.clone()))
         .aria_description(caption.clone())
@@ -145,7 +145,7 @@ pub(crate) fn listing_card(
         .meta(ui::ClippedText::new("meta", caption))
         .press(move |_, _, cx| navigate(page.clone(), cx))
         .when(plays, |card| {
-            let playing = playback.read(cx).listing_engaged(&listing.at);
+            let playing = playback.read(cx).listing_engaged(listing);
             let (toggled, played) = (playback.clone(), listing.clone());
             card.play(playing, move |_, _, cx| {
                 toggled.update(cx, |playback, cx| playback.toggle_listing(&played, cx));

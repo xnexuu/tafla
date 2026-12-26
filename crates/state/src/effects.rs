@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use gpui::{Context, Entity, Subscription, Task, WeakEntity};
+use gpui::{App, Context, Entity, Subscription, Task, WeakEntity};
 use music::TrackId;
+use music::connect::Snapshot;
 use music::effects::{Dose, Doses, Effect, EffectsWriter, SILENT};
 use music::speed::{FASTER, SLOWER, SpeedWriter, Tempo};
 
@@ -43,11 +44,26 @@ fn slowed_reverb() -> Dose {
 }
 
 impl Record {
-    fn of(playback: &Playback) -> Self {
+    fn of(playback: &Playback, cx: &App) -> Self {
+        let seeks = playback.seeks();
+        if let Some(jam) = playback.steered(cx).filter(|steered| steered.ours) {
+            return Self::of_jam(&jam.state, seeks);
+        }
         Self {
             track: playback.track().and_then(|track| track.id.clone()),
-            seeks: playback.seeks(),
+            seeks,
             turning: *playback.state() == PlaybackState::Playing,
+        }
+    }
+
+    fn of_jam(jam: &Snapshot, seeks: u64) -> Self {
+        Self {
+            track: jam
+                .track
+                .as_ref()
+                .map(|track| TrackId::Provider(track.id.clone())),
+            seeks,
+            turning: jam.playing,
         }
     }
 
@@ -209,7 +225,7 @@ impl Effects {
     }
 
     pub(crate) fn follow(&mut self, playback: &Entity<Playback>, cx: &mut Context<Self>) {
-        self.record = Record::of(playback.read(cx));
+        self.record = Record::of(playback.read(cx), cx);
         self.playback = Some(playback.downgrade());
         self.retime(self.tempo(), cx);
         cx.observe(playback, |this, playback, cx| {
@@ -218,7 +234,7 @@ impl Effects {
                 this.speed.hold(together);
                 cx.notify();
             }
-            let record = Record::of(playback.read(cx));
+            let record = Record::of(playback.read(cx), cx);
             this.put_on(record, cx);
         })
         .detach();
@@ -411,6 +427,7 @@ mod tests {
     use super::*;
     use crate::playback::tests::Deck;
     use gpui::{AppContext as _, TestAppContext};
+    use music::connect::QueuedTrack;
 
     #[gpui::test]
     fn the_reverb_of_a_slowed_song_goes_back_to_how_it_was(cx: &mut TestAppContext) {
@@ -557,6 +574,27 @@ mod tests {
         assert_eq!(heard(deck.cx), (1., false));
         together(false, deck.cx);
         assert_eq!(heard(deck.cx), (0.8, true));
+    }
+
+    #[test]
+    fn a_jam_played_here_leaves_the_hand_on_the_record_until_it_pauses_or_moves_on() {
+        let jam = |song: &str, playing| {
+            let state = Snapshot {
+                track: Some(QueuedTrack::new(song.to_owned(), false)),
+                playing,
+                ..Snapshot::default()
+            };
+            Record::of_jam(&state, 0)
+        };
+        let mut deck = EffectsWriter::new(SILENT);
+        let mut held_after = |record: Record| {
+            deck.grab_deck();
+            record.follow_on(&jam("a", true), &mut deck);
+            deck.holds_deck()
+        };
+        assert!(held_after(jam("a", true)));
+        assert!(!held_after(jam("a", false)));
+        assert!(!held_after(jam("b", true)));
     }
 
     #[test]

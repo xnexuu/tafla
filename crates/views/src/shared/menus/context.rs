@@ -3,10 +3,11 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod copies;
 mod keeping;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Entity, Pixels, SharedString, Window, div, px};
+use gpui::{App, ClickEvent, ElementId, Entity, Pixels, SharedString, Window, div, px};
 use i18n::t;
 use music::features::{
     FolderEdits, PlaylistVisibility, PublicService, Radio, ServerShares, SmartPlaylists, Stations,
@@ -176,6 +177,8 @@ pub(crate) struct ItemMenu {
     folder_search: MenuSearch,
     recent: Rc<RefCell<Vec<String>>>,
     picked: Rc<RefCell<Option<keeping::Picked>>>,
+    copies_submenu: SubmenuState,
+    copies: Rc<[Track]>,
 }
 
 fn recent_playlists(cx: &App) -> Vec<String> {
@@ -190,6 +193,7 @@ fn remember_filled(playlist: &ItemId, cx: &mut App) {
 
 impl ItemMenu {
     pub fn new(playlist_scrollbar: Entity<Scrollbar>, cx: &mut App) -> Self {
+        copies::install(cx);
         Self {
             playlist_submenu: SubmenuState::default(),
             folder_submenu: SubmenuState::default(),
@@ -200,10 +204,18 @@ impl ItemMenu {
             folder_search: MenuSearch::new("menu-search-folders", cx),
             recent: Rc::new(RefCell::new(recent_playlists(cx))),
             picked: Rc::default(),
+            copies_submenu: SubmenuState::default(),
+            copies: Rc::default(),
         }
     }
 
     pub fn reset(&self, cx: &App) {
+        self.reset_own(cx);
+        copies::reset(cx);
+    }
+
+    fn reset_own(&self, cx: &App) {
+        self.copies_submenu.reset();
         self.playlist_submenu.reset();
         self.folder_submenu.reset();
         self.playlist_search.reset();
@@ -451,6 +463,7 @@ impl ItemMenu {
             .filter(|track| track.playable)
             .cloned()
             .collect();
+        let elsewhere = (!many).then(|| self.elsewhere(track, cx)).flatten();
         let next = queue_item(
             "play-next",
             t!("menu-play-next", count = count.max(1)),
@@ -638,7 +651,7 @@ impl ItemMenu {
                     .chain(library_action)
                     .chain(repost)
                     .collect(),
-                vec![next, queue, last],
+                elsewhere.into_iter().chain([next, queue, last]).collect(),
                 album.into_iter().chain(artist).chain(radio).collect(),
                 details
                     .into_iter()
@@ -702,7 +715,7 @@ fn playlist_item(
 /// A queue item for the playable tracks of a selection, on one placement path for one song and
 /// several. It is disabled when there are none, or when they would queue behind a station.
 fn queue_item(
-    id: &'static str,
+    id: impl Into<ElementId>,
     label: SharedString,
     icon: &'static str,
     queued: &[Track],
@@ -1064,8 +1077,8 @@ fn track_heart(tracks: &[Track], cx: &App) -> Option<Tile> {
 
 /// The download tile, drawn the way a detail page's download button is. It shows the plain
 /// arrow until the download is asked for, then a ring that fills as it arrives, and a red ring
-/// once it failed. Picking it starts the download, or retries a failed one, and once the
-/// download is under way or in, picking it stops it and removes what arrived.
+/// once it failed. Picking it starts the download, or retries a failed one. While the download
+/// is under way picking it only stops what is still to come, and once it is in, removes it.
 fn download_tile(
     progress: Option<Progress>,
     done: Option<f32>,
@@ -1157,7 +1170,10 @@ fn track_download_tile(
         },
         move |cx| {
             tell_left_out(left_out, cx);
-            removing.update(cx, |downloads, cx| downloads.remove_tracks(&ids, cx));
+            removing.update(cx, |downloads, cx| match progress {
+                Some(Progress::Waiting | Progress::Running) => downloads.stop_tracks(&ids, cx),
+                _ => downloads.remove_tracks(&ids, cx),
+            })
         },
     ))
 }
@@ -1188,7 +1204,12 @@ fn set_download_tile(saved: Saved, cx: &App) -> Option<Tile> {
                 Saved::Playlist(playlist) => downloads.download_playlist_by_id(playlist, cx),
             })
         },
-        move |cx| removing.update(cx, |downloads, cx| downloads.remove_set(kind, &id, cx)),
+        move |cx| {
+            removing.update(cx, |downloads, cx| match progress {
+                Some(Progress::Waiting | Progress::Running) => downloads.stop_set(kind, &id, cx),
+                _ => downloads.remove_set(kind, &id, cx),
+            })
+        },
     ))
 }
 
@@ -1954,6 +1975,7 @@ fn collection_queue_items(origin: Origin, playback: Entity<Playback>, cx: &App) 
 fn listing_menu(listing: &SideListing, playback: Entity<Playback>, cx: &App) -> Menu {
     let (play, go) = match listing.kind {
         MediaKind::Album => ("menu-play-album", "menu-go-to-album"),
+        MediaKind::Artist => ("menu-play-artist", "menu-go-to-artist"),
         _ => ("menu-play-playlist", "menu-go-to-playlist"),
     };
     let mut one = i18n::FluentArgs::new();

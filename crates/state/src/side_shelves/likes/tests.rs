@@ -164,6 +164,33 @@ fn a_press_while_the_likes_are_read_loses_no_song() {
 }
 
 #[test]
+fn a_removal_that_still_waits_holds_however_long_and_goes_back_to_its_place() {
+    for order in [["5", "4"], ["4", "5"]] {
+        let mut shelf = Shelfful::new();
+        let service = plain((0..8).rev());
+        shelf.read(&service, 3);
+        for id in [5, 4] {
+            shelf.hearts.press(song(id, None), false, shelf.clock);
+        }
+        shelf.later(RECENT * 3);
+        shelf.hearts.age_out();
+        shelf.read(&service, 3);
+        assert_eq!(shelf.ids(), [7, 6, 3, 2, 1, 0]);
+        let ids = |kept: KeptHearts| -> Vec<String> {
+            kept.rows.iter().map(|row| row.track.name.clone()).collect()
+        };
+        let whole = ["7", "6", "5", "4", "3", "2", "1", "0"];
+        assert_eq!(ids(shelf.hearts.kept("ada".into(), false)), whole);
+        let parted = ["7", "6", "3", "2", "1", "0"];
+        assert_eq!(ids(shelf.hearts.kept("ada".into(), true)), parted);
+        for id in order {
+            shelf.hearts.undo(id);
+        }
+        assert_eq!(shelf.ids(), [7, 6, 5, 4, 3, 2, 1, 0], "{order:?}");
+    }
+}
+
+#[test]
 fn songs_without_a_date_keep_their_order_after_the_dated_ones() {
     let main = [Some(90), Some(50), Some(10)].map(|at| at.map(|day| day * DAY));
     let main: Vec<Track> = main
@@ -310,7 +337,7 @@ fn a_reading_stops_when_the_page_is_left_and_goes_on_later(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_service_in_trouble_keeps_the_likes_it_has(cx: &mut TestAppContext) {
-    challenge::serve();
+    let _window = crate::challenge::window();
     let mut hall = Hall::new(cx);
     love(&hall, &[5, 4, 3, 2], &[8, 7]);
     hall.bench.one.fails([None, Some(Fault::Challenged)]);
@@ -431,4 +458,31 @@ fn the_whole_list_is_one_and_the_main_songs_stay_as_they_are(cx: &mut TestAppCon
     assert_eq!(ids, ["1", "2", "side:one:5", "side:two:8", "side:two:7"]);
     assert_eq!(main.len(), 2);
     hall.quiet_main();
+}
+
+#[gpui::test]
+fn quitting_under_an_undo_keeps_the_song_taken_out(cx: &mut TestAppContext) {
+    let mut hall = Hall::new(cx);
+    love(&hall, &[5, 4, 3], &[8]);
+    look(&mut hall);
+    hall.wait(30);
+    let press = |stage| SideHeart {
+        track: song(4, None),
+        liked: false,
+        reign: 0,
+        stage,
+    };
+    hall.act(|shelves, cx| shelves.hear(&press(HeartStage::Pressed), cx));
+    let rest = ["side:one:5", "side:one:3", "side:two:8"];
+    assert_eq!(liked(&mut hall), rest);
+    hall.act(|shelves, _| shelves.leave());
+    hall.restart();
+    assert_eq!(liked(&mut hall).len(), 4);
+
+    hall.act(|shelves, cx| {
+        shelves.hear(&press(HeartStage::Pressed), cx);
+        shelves.write_pressed();
+    });
+    hall.restart();
+    assert_eq!(liked(&mut hall), rest);
 }

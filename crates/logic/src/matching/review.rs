@@ -5,7 +5,7 @@ use music::{Isrc, SongRef, Track};
 use serde::{Deserialize, Serialize};
 
 use super::title::{Reading, album_versions, foreign, joined, scripted, split_people, words};
-use super::{alike, drift, fold};
+use super::{Proof, alike, drift, fold};
 
 const SAME_CUT: Duration = Duration::from_secs(3);
 const NEAR_CUT: Duration = Duration::from_secs(10);
@@ -128,6 +128,24 @@ pub fn weigh(song: &SongRef, found: Vec<Track>, looked_up: bool, marks: Marks) -
         .collect();
     weighed.sort_by_key(order);
     weighed
+}
+
+pub fn same(left: &Track, right: &Track) -> Option<Proof> {
+    let (mine, theirs) = (SongRef::of(left)?, SongRef::of(right)?);
+    let coded = mine.isrc.is_some() && mine.isrc == theirs.isrc;
+    let apart = drift(mine.duration, theirs.duration);
+    if !coded && apart.is_none_or(|apart| apart > SAME_CUT) {
+        return None;
+    }
+    let sure = |song: &SongRef, track: &Track| {
+        let (title, names) = (Reading::of(&song.title), Names::of(&song.artists));
+        let marks = Marks::default();
+        judge(song, &title, &names, track.clone(), 0, false, marks).verdict == Verdict::Sure
+    };
+    (sure(&mine, right) && sure(&theirs, left)).then_some(match coded {
+        true => Proof::Isrc,
+        false => Proof::Name,
+    })
 }
 
 pub fn merge(mut known: Vec<Candidate>, more: Vec<Candidate>) -> Vec<Candidate> {
@@ -498,6 +516,66 @@ mod tests {
     fn on(mut track: Track, album: &str) -> Track {
         track.album = album.into();
         track
+    }
+
+    #[test]
+    fn two_rows_are_one_only_when_they_are_surely_the_same_recording() {
+        const CODE: &str = "GBAAP8300011";
+        let studio = || track("Blue Monday", "New Order", 447);
+        let duo = |title: &str| track(title, "Daft Punk / Pharrell Williams", 369);
+        let joined = [
+            (
+                studio(),
+                track("Blue Monday", "New Order", 450),
+                Proof::Name,
+            ),
+            (
+                studio(),
+                track("Blue Monday - 2015 Remaster", "New Order", 446),
+                Proof::Name,
+            ),
+            (
+                duo("Get Lucky (feat. Pharrell Williams)"),
+                duo("Get Lucky"),
+                Proof::Name,
+            ),
+            (
+                coded(studio(), CODE),
+                coded(track("Blue Monday '88", "New Order", 449), CODE),
+                Proof::Isrc,
+            ),
+        ];
+        for (left, right, proof) in &joined {
+            assert_eq!(same(left, right), Some(*proof), "{}", right.name);
+            assert_eq!(same(right, left), Some(*proof), "{}", right.name);
+        }
+        let greyed = Track {
+            playable: false,
+            ..studio()
+        };
+        assert_eq!(same(&greyed, &studio()), Some(Proof::Name));
+
+        let apart = [
+            track("Blue Monday (Live)", "New Order", 447),
+            track("Blue Monday - Hardfloor Remix", "New Order", 447),
+            track("Blue Monday (Sped Up)", "New Order", 447),
+            track("Blue Monday - Radio Edit", "New Order", 447),
+            track("Blue Monday (Cover)", "New Order", 447),
+            track("Blue Monday", "Orgy", 447),
+            track("Blue Monday", "Orgy / New Order", 447),
+            track("Blue Mondays", "New Order", 447),
+            track("Blue Monday", "New Order", 451),
+            track("Blue Monday", "New Order", 0),
+            track("New Order - Blue Monday [FREE DL]", "mixtapes4u", 447),
+            on(studio(), "Live at Glastonbury"),
+            coded(track("Blue Monday (Live)", "New Order", 700), CODE),
+        ];
+        for other in &apart {
+            let other_names = (&other.name, &other.artist_refs, &other.album);
+            let studio = coded(studio(), CODE);
+            assert_eq!(same(&studio, other), None, "{other_names:?}");
+            assert_eq!(same(other, &studio), None, "{other_names:?}");
+        }
     }
 
     fn judged(song: &SongRef, track: Track) -> (Verdict, Vec<Doubt>) {

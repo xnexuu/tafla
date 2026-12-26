@@ -142,7 +142,13 @@ impl ItemMenu {
             if !rows.is_empty() {
                 rows.push(MenuItem::separator(("playlist-group-rule", place)));
             }
-            rows.push(heading(place, &group, cx));
+            rows.push(heading(
+                ("playlist-group", place),
+                group.title.clone(),
+                group.detail.clone(),
+                group.icon,
+                cx,
+            ));
             rows.extend(found);
         }
         if rows.is_empty() {
@@ -188,22 +194,28 @@ impl ItemMenu {
     }
 }
 
-fn heading(place: usize, group: &Group, cx: &App) -> MenuItem {
+pub(super) fn heading(
+    (id, place): (&'static str, usize),
+    title: SharedString,
+    detail: SharedString,
+    icon: &'static str,
+    cx: &App,
+) -> MenuItem {
     let theme = *cx.theme();
-    MenuItem::new(("playlist-group", place), "").content(
+    MenuItem::new((id, place), "").content(
         div()
             .flex()
             .flex_col()
             .min_w_0()
             .child(
-                Label::new(group.title.clone())
-                    .icon(group.icon)
-                    .heading(("playlist-group-title", place), 3)
+                Label::new(title)
+                    .icon(icon)
+                    .heading((SharedString::from(format!("{id}-title")), place), 3)
                     .text_color(theme.popover_foreground),
             )
             .child(
-                Label::new(group.detail.clone())
-                    .spoken(("playlist-group-detail", place))
+                Label::new(detail)
+                    .spoken((SharedString::from(format!("{id}-detail")), place))
                     .text_size(theme.text(Text::Small))
                     .text_color(theme.muted_foreground),
             ),

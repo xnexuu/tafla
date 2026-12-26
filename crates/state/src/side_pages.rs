@@ -646,6 +646,7 @@ pub(crate) mod tests {
 
     use gpui::{AppContext as _, TestAppContext};
     use logic::transfer::shop::{Fault, Shop, track};
+    use music::features::{LikesRead, MixedSearch, PlainLikes, PlainSearch, SearchRow};
     use music::{
         Album, ArtistRef, Features, InputSource, ItemId, MusicProvider, PlaybackConfig,
         PlaybackEvents, PlaybackFactory, Player, Playlist, PromptSink, ProviderSession, SignIn,
@@ -907,6 +908,41 @@ pub(crate) mod tests {
             .with::<dyn PlainPages>(stand.clone())
     }
 
+    #[async_trait::async_trait]
+    impl PlainLikes for Stand {
+        async fn read_likes(&self, id: &str) -> Result<LikesRead> {
+            self.ask("liked", id).await?;
+            Ok(LikesRead::Song(true))
+        }
+
+        async fn set_liked(&self, id: &str, liked: bool) -> Result<()> {
+            self.ask("heart", &format!("{id} {liked}")).await
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl PlainSearch for Stand {
+        async fn plain_search(&self, query: &str) -> Result<Vec<Track>> {
+            self.ask("find", query).await?;
+            Ok(self.songs(0, 3))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MixedSearch for Stand {
+        async fn mixed_search(&self, query: &str) -> Result<Vec<SearchRow>> {
+            self.ask("search", query).await?;
+            Ok(vec![SearchRow::Playlist(self.list())])
+        }
+    }
+
+    pub(crate) fn offers_all(stand: &Arc<Stand>) -> Features {
+        offers(stand)
+            .with::<dyn PlainLikes>(stand.clone())
+            .with::<dyn PlainSearch>(stand.clone())
+            .with::<dyn MixedSearch>(stand.clone())
+    }
+
     fn place(kind: MediaKind, text: &str) -> SidePlace {
         SidePlace {
             kind,
@@ -961,16 +997,16 @@ pub(crate) mod tests {
             self.deck.cx.run_until_parked();
         }
 
-        fn act(&mut self, act: impl FnOnce(&mut SidePages, &mut Context<SidePages>)) {
+        pub(crate) fn act(&mut self, act: impl FnOnce(&mut SidePages, &mut Context<SidePages>)) {
             self.pages.update(self.deck.cx, act);
         }
 
-        fn open(&mut self, kind: MediaKind, text: &str) {
+        pub(crate) fn open(&mut self, kind: MediaKind, text: &str) {
             let place = place(kind, text);
             self.act(|pages, cx| pages.open(place, cx));
         }
 
-        fn read<T>(&mut self, read: impl FnOnce(&SidePages, &App) -> T) -> T {
+        pub(crate) fn read<T>(&mut self, read: impl FnOnce(&SidePages, &App) -> T) -> T {
             self.deck.cx.read_entity(&self.pages, read)
         }
 
@@ -1165,7 +1201,7 @@ pub(crate) mod tests {
 
     #[gpui::test]
     fn a_service_in_trouble_says_so_on_the_page_and_opens_no_window(cx: &mut TestAppContext) {
-        challenge::serve();
+        let _window = crate::challenge::window();
         let mut bench = Bench::new(cx);
         bench.one.fails([Some(Fault::Challenged)]);
         bench.open(MediaKind::Artist, "side:one:1");
@@ -1221,7 +1257,7 @@ pub(crate) mod tests {
 
     #[gpui::test]
     fn a_press_opens_a_check_for_one_request_only(cx: &mut TestAppContext) {
-        challenge::serve();
+        let _window = crate::challenge::window();
         let mut bench = Bench::new(cx);
         let check = Some(Fault::Challenged);
         bench.one.fails([check, None, check]);

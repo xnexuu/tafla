@@ -6,6 +6,11 @@ if [ "$#" -ne 3 ]; then
   exit 1
 fi
 
+if grep -aiqE '(vcruntime|msvcp)[0-9_]+\.dll' "$2"; then
+  echo "$2 needs the Visual C++ runtime, build it with the flags of .cargo/config.toml" >&2
+  exit 1
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$3"
 WORK="$(mktemp -d)"

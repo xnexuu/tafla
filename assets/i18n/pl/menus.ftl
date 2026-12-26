@@ -66,6 +66,8 @@ menu-make-playlist-private = Ustaw jako prywatną
 menu-play-artist = Odtwórz wykonawcę
 menu-play-album = Odtwórz album
 menu-play-playlist = Odtwórz playlistę
+menu-play-from = Odtwórz z
+menu-find-copy = Znajdź w innym serwisie
 menu-play-station = Odtwórz stację
 
 # playlist editor
@@ -227,6 +229,16 @@ confirm-open-website = { $url } otworzy się w przeglądarce.
 confirm-continue = Kontynuuj
 confirm-leave-playlist-title = Opuścić tę playlistę?
 confirm-leave-playlist = Przestaniesz współtworzyć „{ $name }”. Wrócisz tylko wtedy, gdy ktoś zaprosi cię ponownie.
+confirm-remove-copies-title = Usunąć wszystkie kopie?
+confirm-remove-copies = { $count ->
+    [one] Z playlisty zniknie { $count } kopia, nie tylko zaznaczone wiersze.
+    [few] Z playlisty znikną { $count } kopie wybranych utworów, nie tylko zaznaczone wiersze.
+    [many] Z playlisty zniknie { $count } kopii wybranych utworów, nie tylko zaznaczone wiersze.
+   *[other] Z playlisty zniknie { $count } kopii wybranych utworów, nie tylko zaznaczone wiersze.
+}
+confirm-remove-copies-all = Usuń wszystkie
+confirm-discard-theme-title = Odrzucić niezapisany motyw?
+confirm-discard-theme = Zmiany w motywie „{ $name }” przepadną.
 
 # copying a playlist to another service
 menu-copy-to-service = Kopiuj do innego serwisu

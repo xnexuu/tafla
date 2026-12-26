@@ -204,6 +204,14 @@ confirm-open-website = { $url } در مرورگر شما باز می‌شود.
 confirm-continue = ادامه
 confirm-leave-playlist-title = این لیست پخش را ترک می‌کنید؟
 confirm-leave-playlist = دیگر در «{ $name }» مشارکت نخواهید داشت. فقط اگر کسی دوباره دعوتتان کند می‌توانید برگردید.
+confirm-remove-copies-title = همهٔ نسخه‌ها حذف شوند؟
+confirm-remove-copies = { $count ->
+    [one] { $count } نسخه از لیست پخش حذف می‌شود، نه فقط موارد انتخاب‌شده.
+   *[other] هر { $count } نسخهٔ آهنگ‌هایی که انتخاب کرده‌اید از لیست پخش حذف می‌شوند، نه فقط موارد انتخاب‌شده.
+}
+confirm-remove-copies-all = حذف همه
+confirm-discard-theme-title = پوستهٔ ذخیره‌نشده دور انداخته شود؟
+confirm-discard-theme = تغییرات شما در «{ $name }» از بین می‌رود.
 
 # copying a playlist to another service
 menu-copy-to-service = کپی به سرویس دیگر

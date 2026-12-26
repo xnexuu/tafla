@@ -48,6 +48,8 @@ const WORDED: u32 = 400;
 const DRIFTED: u32 = 50;
 const TRUNCATED: u32 = 500;
 const TRUSTED: u32 = 25;
+const OUTRUN: f64 = 1.3;
+const VERSIONS: [&str; 4] = ["live", "remix", "acoustic", "demo"];
 /// The grade of a full synced sheet, and of one timed word by word when those rank apart.
 const SYNCED_GRADE: u8 = 2;
 const WORDED_GRADE: u8 = 3;
@@ -95,10 +97,11 @@ pub fn rank(query: &LyricsQuery, hits: Vec<LyricsHit>) -> Vec<LyricsHit> {
 }
 
 /// Ranks hits best first and removes duplicates. Synced lyrics beat plain ones, which beat
-/// cut-short ones, and with `worded_first` lyrics timed word by word beat every other kind.
-/// Within one of those kinds the source earlier in `priority` wins, and the match score, which
-/// favours word-by-word timing, settles the rest. Sources missing from `priority` come after
-/// the rest.
+/// cut-short ones, and with `worded_first` lyrics timed word by word beat every other kind,
+/// unless they are for another version of the song, which only counts as synced. Within one of
+/// those kinds a sheet for the very version asked about beats one for another version, then the
+/// source earlier in `priority` wins, and the match score, which favours word-by-word timing,
+/// settles the rest. Sources missing from `priority` come after the rest.
 pub fn rank_with_priority(
     query: &LyricsQuery,
     hits: Vec<LyricsHit>,
@@ -111,13 +114,23 @@ pub fn rank_with_priority(
             .position(|name| name == source)
             .unwrap_or(priority.len())
     };
-    let mut scored: Vec<(u8, usize, i64, LyricsHit)> = hits
+    let preferred = |hit: &LyricsHit| worded_first && hit.lyrics.worded();
+    let hits: Vec<LyricsHit> = hits
         .into_iter()
         .map(bounded)
         .filter(|hit| eligible(query, hit))
-        .map(|hit| {
+        .collect();
+    let cut: Vec<bool> = hits
+        .iter()
+        .map(|hit| cut_short(query, hit, &hits))
+        .collect();
+    let mut scored: Vec<(u8, bool, usize, i64, LyricsHit)> = hits
+        .into_iter()
+        .zip(cut)
+        .map(|(hit, cut)| {
             (
-                grade(query, &hit.lyrics, worded_first),
+                grade(&hit.lyrics, worded_first && same_version(query, &hit), cut),
+                fits(query, &hit),
                 position(hit.source),
                 score(query, &hit),
                 hit,
@@ -125,10 +138,12 @@ pub fn rank_with_priority(
         })
         .collect();
     scored.sort_by(
-        |(left_grade, left_place, left_score, left),
-         (right_grade, right_place, right_score, right)| {
+        |(left_grade, left_fits, left_place, left_score, left),
+         (right_grade, right_fits, right_place, right_score, right)| {
             right_grade
                 .cmp(left_grade)
+                .then_with(|| right_fits.cmp(left_fits))
+                .then_with(|| preferred(right).cmp(&preferred(left)))
                 .then_with(|| left_place.cmp(right_place))
                 .then_with(|| right_score.cmp(left_score))
                 .then_with(|| left.source.cmp(right.source))
@@ -139,7 +154,7 @@ pub fn rank_with_priority(
     let mut seen = HashSet::new();
     scored
         .into_iter()
-        .map(|(_, _, _, hit)| hit)
+        .map(|(_, _, _, _, hit)| hit)
         .filter(|hit| seen.insert(fingerprint(&hit.lyrics)))
         .collect()
 }
@@ -285,22 +300,48 @@ pub fn score(query: &LyricsQuery, hit: &LyricsHit) -> i64 {
     score
 }
 
-/// Whether a sheet is the best kind a source can offer: synced and running the length of the
-/// track, and with `worded_first` timed word by word too. Once the preferred source has one, no
-/// later answer outranks it.
-pub fn best_kind(query: &LyricsQuery, lyrics: &Lyrics, worded_first: bool) -> bool {
+/// Whether a hit is the best kind a source can offer: synced, for the very version asked about
+/// and running the length of the track, and with `worded_first` timed word by word too. Once the
+/// preferred source has one, no later answer outranks it.
+pub fn best_kind(query: &LyricsQuery, hit: &LyricsHit, worded_first: bool) -> bool {
     let best = match worded_first {
         true => WORDED_GRADE,
         false => SYNCED_GRADE,
     };
-    grade(query, lyrics, worded_first) == best
+    let cut = truncated(&hit.lyrics, query.duration);
+    fits(query, hit) && grade(&hit.lyrics, worded_first, cut) == best
+}
+
+fn same_version(query: &LyricsQuery, hit: &LyricsHit) -> bool {
+    versions(&hit.title) == versions(&query.title)
+}
+
+fn fits(query: &LyricsQuery, hit: &LyricsHit) -> bool {
+    same_version(query, hit)
+        && hit.duration.is_none_or(|duration| {
+            query.duration.is_zero()
+                || duration.as_secs().abs_diff(query.duration.as_secs()) <= CLOSE_ENOUGH
+        })
+}
+
+pub fn versioned(title: &str) -> bool {
+    versions(title).contains(&true)
+}
+
+fn versions(title: &str) -> [bool; VERSIONS.len()] {
+    let decoration = &title[music::bare_title(title).len()..];
+    VERSIONS.map(|version| {
+        decoration
+            .split(|letter: char| !letter.is_alphanumeric())
+            .any(|word| word.eq_ignore_ascii_case(version))
+    })
 }
 
 /// What kind of lyrics a sheet is, for ranking: plain below synced, and with `worded_first`
-/// synced below timed word by word. A sheet that ends well before the track does counts as the
-/// lowest kind whatever its timing.
-fn grade(query: &LyricsQuery, lyrics: &Lyrics, worded_first: bool) -> u8 {
-    if truncated(lyrics, query.duration) {
+/// synced below timed word by word. A sheet that is `cut` short counts as the lowest kind
+/// whatever its timing.
+fn grade(lyrics: &Lyrics, worded_first: bool, cut: bool) -> u8 {
+    if cut {
         return 0;
     }
     match (lyrics.synced(), worded_first && lyrics.worded()) {
@@ -315,6 +356,28 @@ fn truncated(lyrics: &Lyrics, duration: Duration) -> bool {
         return false;
     };
     !duration.is_zero() && span.as_secs_f64() < duration.as_secs_f64() * 0.6
+}
+
+fn cut_short(query: &LyricsQuery, hit: &LyricsHit, hits: &[LyricsHit]) -> bool {
+    hit.source != LOCAL
+        && truncated(&hit.lyrics, query.duration)
+        && hits.iter().any(|other| outruns(&other.lyrics, &hit.lyrics))
+}
+
+fn outruns(other: &Lyrics, sheet: &Lyrics) -> bool {
+    let (other, sheet) = match (other.span(), sheet.span()) {
+        (Some(other), Some(sheet)) => (other.as_secs_f64(), sheet.as_secs_f64()),
+        _ => (letters(other) as f64, letters(sheet) as f64),
+    };
+    other > sheet * OUTRUN
+}
+
+fn letters(lyrics: &Lyrics) -> usize {
+    lyrics
+        .text()
+        .chars()
+        .filter(|letter| letter.is_alphanumeric())
+        .count()
 }
 
 fn low_quality(lyrics: &Lyrics) -> bool {
@@ -772,6 +835,112 @@ mod tests {
 
         let ranked = rank(&query(), vec![cut, hit("Jaded", "Spiritbox", 263, true)]);
         assert!(ranked[0].lyrics.span() > Some(Duration::from_secs(200)));
+    }
+
+    #[test]
+    fn a_sheet_that_ends_early_loses_only_to_one_that_goes_on() {
+        let sung = "the singing ends long before the song does";
+        let mut early = hit("Jaded", "Spiritbox", 263, true);
+        early.lyrics = Lyrics::Synced {
+            lines: vec![line(0, 140, sung)].into(),
+        };
+        let plain = |text: &str| LyricsHit {
+            lyrics: crate::plain(text),
+            ..hit("Jaded", "Spiritbox", 263, false)
+        };
+        let longer = plain(&format!("{sung}\nand here it goes on for a while"));
+
+        let ranked = rank(&query(), vec![plain(sung), early.clone()]);
+        assert!(ranked[0].lyrics.synced());
+
+        let ranked = rank(&query(), vec![early.clone(), longer.clone()]);
+        assert!(!ranked[0].lyrics.synced());
+
+        early.source = LOCAL;
+        let ranked = rank(&query(), vec![longer, early]);
+        assert_eq!(ranked[0].source, LOCAL);
+    }
+
+    #[test]
+    fn a_version_is_named_only_outside_the_title_itself() {
+        for (title, named) in [
+            ("Jaded (Live)", true),
+            ("Jaded - Live at Wembley", true),
+            ("Jaded (feat. X) [Acoustic]", true),
+            ("Jaded - 2011 Remaster", false),
+            ("Live Forever", false),
+            ("Live Forever (feat. Demolition)", false),
+        ] {
+            assert_eq!(versioned(title), named, "{title}");
+        }
+    }
+
+    #[test]
+    fn the_sheet_of_the_version_asked_about_comes_first() {
+        let query = LyricsQuery {
+            title: "Jaded (Live)".to_owned(),
+            ..query()
+        };
+        let mut studio = hit("Jaded", "Spiritbox", 263, true);
+        studio.source = "Preferred";
+        let mut long = hit("Jaded - Live", "Spiritbox", 270, true);
+        long.source = "Preferred";
+        let live = hit("Jaded - Live", "Spiritbox", 262, true);
+        let priority = ["Preferred".to_owned(), "test".to_owned()];
+
+        for other in [studio.clone(), long] {
+            assert!(!best_kind(&query, &other, false));
+            let ranked = rank_with_priority(&query, vec![other, live.clone()], &priority, false);
+            assert_eq!(ranked[0], live);
+        }
+        assert!(best_kind(&query, &live, false));
+
+        let ranked = rank_with_priority(&query, vec![studio.clone()], &priority, false);
+        assert_eq!(ranked, [studio]);
+    }
+
+    #[test]
+    fn karaoke_of_another_version_does_not_beat_the_right_sheet() {
+        let query = LyricsQuery {
+            title: "Jaded (Live)".to_owned(),
+            ..query()
+        };
+        let mut lines = vec![line(0, 261, "another take")];
+        lines[0].words = Some(vec![LyricsWord {
+            start: Duration::ZERO,
+            end: Duration::from_secs(1),
+            text: "another take".to_owned(),
+        }]);
+        let studio = LyricsHit {
+            lyrics: Lyrics::Synced {
+                lines: lines.into(),
+            },
+            ..hit("Jaded", "Spiritbox", 263, true)
+        };
+        let live = hit("Jaded - Live", "Spiritbox", 262, true);
+        let mut plainer = hit("Jaded", "Spiritbox", 263, true);
+        plainer.source = "Preferred";
+        let priority = ["Preferred".to_owned(), "test".to_owned()];
+
+        let hits = vec![plainer, studio.clone(), live.clone()];
+        let ranked = rank_with_priority(&query, hits, &priority, true);
+        assert_eq!(ranked[0], live);
+        assert_eq!(ranked[1], studio);
+    }
+
+    #[test]
+    fn a_sheet_of_no_known_length_keeps_its_place() {
+        let mut unmeasured = hit("Jaded", "Spiritbox", 263, true);
+        unmeasured.source = "Preferred";
+        unmeasured.duration = None;
+        let priority = ["Preferred".to_owned(), "test".to_owned()];
+        let mut other = hit("Jaded", "Spiritbox", 263, true);
+        other.lyrics = Lyrics::Synced {
+            lines: vec![line(0, 261, "a different upload")].into(),
+        };
+
+        let ranked = rank_with_priority(&query(), vec![other, unmeasured], &priority, false);
+        assert_eq!(ranked[0].source, "Preferred");
     }
 
     #[test]

@@ -31,6 +31,8 @@ impl Controls {
         commands: mpsc::UnboundedSender<Command>,
         _cx: &mut App,
     ) -> Result<Self> {
+        #[cfg(target_os = "windows")]
+        anyhow::ensure!(hwnd.is_some(), "the transport controls need a window");
         let config = PlatformConfig {
             dbus_name: BUS_NAME,
             display_name: DISPLAY_NAME,
@@ -133,6 +135,13 @@ impl Controls {
         }
         #[cfg(not(target_os = "windows"))]
         let _ = repeat;
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn leave(&mut self) {
+        if let Err(error) = self.controls.detach() {
+            log::warn!("remote: cannot leave the system media controls: {error:?}");
+        }
     }
 }
 

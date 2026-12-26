@@ -78,7 +78,7 @@ pub(crate) fn start(remote: String, account: Option<Account>) -> Arc<Connect> {
         }
         .run(requests),
     );
-    Arc::new(connect.without_jams())
+    Arc::new(connect.without_jams().with_transfer_answers())
 }
 
 /// What the worker and its tasks share.

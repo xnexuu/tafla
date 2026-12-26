@@ -41,7 +41,7 @@ use sound::spectrum::Spectrum;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
-use blending::{Ahead, Arrival, Blender, Lined, Scene, Step};
+use blending::{Ahead, Arrival, Blender, Lined, Planner, Scene, Step, plan};
 
 /// How often a download reports how far it has got.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -235,6 +235,14 @@ pub fn start<F: Fetch>(
     fetch: F,
     config: PlaybackConfig,
 ) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
+    start_on(Stage::device(), fetch, config)
+}
+
+fn start_on<F: Fetch>(
+    stage: Stage,
+    fetch: F,
+    config: PlaybackConfig,
+) -> (Box<dyn Player>, Box<dyn PlaybackEvents>) {
     let (commands, command_rx) = unbounded_channel();
     let (events, event_rx) = unbounded_channel();
     let spectrum = Spectrum::new();
@@ -251,7 +259,7 @@ pub fn start<F: Fetch>(
                 command_rx,
                 events,
                 engine_spectrum,
-                Box::new(Paced::open),
+                stage,
             )
         });
     if let Err(error) = spawned {
@@ -443,7 +451,7 @@ impl Player for Handle {
         };
         Box::pin(async move {
             sent?;
-            answer.await.context("the playback engine stopped")?
+            answer.await.context(music::Interrupted)?
         })
     }
 
@@ -567,13 +575,27 @@ fn settle(current: &mut Option<TrackId>, join: Joined) {
 
 type Opener = Box<dyn FnOnce(Cue, Chain, UnboundedSender<()>) -> Result<Paced> + Send>;
 
+struct Stage {
+    open: Opener,
+    plan: Planner,
+}
+
+impl Stage {
+    fn device() -> Self {
+        Self {
+            open: Box::new(Paced::open),
+            plan: Box::new(plan),
+        }
+    }
+}
+
 fn run<F: Fetch>(
     fetch: Arc<F>,
     config: PlaybackConfig,
     commands: UnboundedReceiver<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
-    opener: Opener,
+    stage: Stage,
 ) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -586,7 +608,7 @@ fn run<F: Fetch>(
         }
     };
     runtime.block_on(engine_loop(
-        fetch, config, commands, events, spectrum, opener,
+        fetch, config, commands, events, spectrum, stage,
     ));
 }
 
@@ -596,7 +618,7 @@ async fn engine_loop<F: Fetch>(
     mut commands: UnboundedReceiver<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
-    opener: Opener,
+    stage: Stage,
 ) {
     let (cue, mut written) = Cue::new();
     let (changed, mut gone) = unbounded_channel();
@@ -637,7 +659,7 @@ async fn engine_loop<F: Fetch>(
                 normalisation,
                 transition,
                 heard_audio,
-                opener,
+                stage,
             )
         });
     if let Err(error) = spawned {
@@ -1421,9 +1443,9 @@ fn audio_loop<F: Fetch>(
     mut normalise: bool,
     transition: Transition,
     heard: Heard,
-    opener: Opener,
+    stage: Stage,
 ) {
-    let mut paced = match opener(cue.clone(), chain, changed.clone()) {
+    let mut paced = match (stage.open)(cue.clone(), chain, changed.clone()) {
         Ok(paced) => paced,
         Err(error) => {
             // Nothing can be decoded without an output, so the thread only holds its channels
@@ -1806,6 +1828,7 @@ fn audio_loop<F: Fetch>(
                     events: &events,
                     normalise,
                     follows_rate: &follows_rate,
+                    plan: &stage.plan,
                 };
                 blender.step(&scene, held, queued.as_ref())
             }
@@ -1976,6 +1999,10 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
     if shelf.holds(&kept) {
         return Ok(());
     }
+    ensure!(
+        shelf.can_keep(),
+        "the vault is locked, so the download of {id} cannot be kept"
+    );
     let label = match shelf.keeps_plain() {
         true => fetch.label(id).await,
         false => None,
@@ -1990,6 +2017,8 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
             tokio::select! {
                 () = &mut arrived => break,
                 _ = ticks.tick() => {
+                    let refused = shelf.refused(&kept) && !shelf.holds(&kept);
+                    ensure!(!refused, "the download of {id} cannot be kept");
                     if let Some(fraction) = fetch.progress(&loaded) {
                         progress.set(fraction);
                     }
@@ -2195,7 +2224,11 @@ mod tests {
     #[tokio::test]
     async fn a_spoiled_preload_is_fetched_again_on_load() {
         let fetch = Clips::default();
-        let (player, _events) = start(fetch.clone(), config());
+        let stage = Stage {
+            open: Box::new(|cue, _, _| Ok(Paced::bench(cue, 44_100).0)),
+            ..Stage::device()
+        };
+        let (player, _events) = start_on(stage, fetch.clone(), config());
         let (one, two) = (TrackId::from("one"), TrackId::from("two"));
         player.load_paused_at(&one, Duration::ZERO).unwrap();
         player.preload(&two, false).unwrap();
@@ -2206,6 +2239,31 @@ mod tests {
             fetch.loads_of(&two) == 2
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_download_lost_with_its_engine_is_told_from_one_that_never_reached_it() {
+        let vault = Arc::new(music::vault::Vault::new(
+            Default::default(),
+            Default::default(),
+            0,
+        ));
+        let (commands, mut taken) = unbounded_channel();
+        let handle = Handle {
+            commands,
+            spectrum: Spectrum::new(),
+            shelf: Some(vault.shelf("clips")),
+            offline: false,
+        };
+        let id = TrackId::from("one");
+
+        let download = handle.download(&id, Fraction::default());
+        drop(taken.recv().await);
+        assert!(download.await.unwrap_err().is::<music::Interrupted>());
+
+        drop(taken);
+        let refused = handle.download(&id, Fraction::default()).await;
+        assert!(!refused.unwrap_err().is::<music::Interrupted>());
     }
 
     /// A track lined up for a gapless join that broke before the join is not joined. The track
