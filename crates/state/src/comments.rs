@@ -19,6 +19,8 @@ use crate::{
     join,
 };
 
+const RETURNS: usize = 3;
+
 /// What the panel has to show for the song playing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommentsState {
@@ -58,6 +60,7 @@ pub struct Comments {
     /// The song the comments belong to.
     track: Option<TrackId>,
     state: CommentsState,
+    returns: usize,
     /// Every comment read so far that answers none, in the order the provider ranks them.
     comments: Vec<Comment>,
     /// The replies, by the comment they answer.
@@ -127,8 +130,10 @@ impl Comments {
             SessionEvent::WentOffline | SessionEvent::LocalChanged => {}
         })
         .detach();
-        cx.subscribe(network, |this, _, _: &Reconnected, cx| this.retry(cx))
-            .detach();
+        cx.subscribe(network, |this, _, _: &Reconnected, cx| {
+            this.network_back(cx)
+        })
+        .detach();
         Self {
             playback,
             session,
@@ -138,6 +143,7 @@ impl Comments {
             chosen: None,
             track: None,
             state: CommentsState::Idle,
+            returns: 0,
             comments: Vec::new(),
             threads: HashMap::new(),
             timed: Vec::new(),
@@ -435,6 +441,16 @@ impl Comments {
         self.forget();
         self.follow(cx);
         cx.notify();
+    }
+
+    fn network_back(&mut self, cx: &mut Context<Self>) {
+        let failed = matches!(self.state, CommentsState::Failed(_));
+        if !failed || self.returns == RETURNS {
+            return;
+        }
+        let returns = self.returns + 1;
+        self.retry(cx);
+        self.returns = returns;
     }
 
     /// Reads the next page of the listing, unless one is on its way or none is left.
@@ -915,6 +931,7 @@ impl Comments {
 
     fn forget(&mut self) {
         self.state = CommentsState::Idle;
+        self.returns = 0;
         self.comments.clear();
         self.threads.clear();
         self.timed.clear();
@@ -1051,6 +1068,11 @@ mod tests {
             });
         }
 
+        fn network_returns(&mut self) {
+            let cx = &mut *self.listener.deck.cx;
+            self.network.update(cx, |_, cx| cx.emit(Reconnected));
+        }
+
         fn reads(&self) -> usize {
             self.wall.reads.load(Ordering::Relaxed)
         }
@@ -1102,11 +1124,30 @@ mod tests {
         panel.waits("the next failure", failed);
         panel.wall.breaks(false);
         for reads in [4, 4] {
-            let network = panel.network.clone();
-            network.update(panel.listener.deck.cx, |_, cx| cx.emit(Reconnected));
+            panel.network_returns();
             panel.waits("the network to come back", ready);
             assert_eq!(panel.reads(), reads);
         }
+    }
+
+    #[gpui::test]
+    fn comments_that_never_load_stop_being_asked_for(cx: &mut TestAppContext) {
+        let mut panel = Panel::new(cx);
+        panel.plays("a");
+        panel.wall.breaks(true);
+        panel.asks(|comments, cx| comments.want(true, cx));
+        for reads in [1, 2, 3, 4, 4] {
+            panel.waits("the failure", failed);
+            assert_eq!(panel.reads(), reads);
+            panel.network_returns();
+        }
+
+        panel.asks(|comments, cx| comments.retry(cx));
+        panel.waits("the last failure", failed);
+        panel.wall.breaks(false);
+        panel.network_returns();
+        panel.waits("the network to come back", ready);
+        assert_eq!(panel.reads(), 6);
     }
 
     #[gpui::test]
