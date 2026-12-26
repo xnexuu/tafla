@@ -4,6 +4,8 @@
   const VERSION = 1;
   const STORE = 'tafla-token';
   const BACKOFF = [1000, 2000, 4000, 8000, 15000, 30000];
+  const TAP_PATIENCE = 10000;
+  const STARTS = ['play', 'pause', 'previous', 'next', 'jump', 'play_list'];
   const $ = (id) => document.getElementById(id);
   const now = () => performance.now();
 
@@ -479,6 +481,8 @@
     return { row, button, item, mark: null };
   }
 
+  const sameSong = (a, b) => a.title === b.title && a.artists === b.artists && a.duration === b.duration && a.playable === b.playable;
+
   function renderSongs(enabled) {
     const count = list ? list.items.length : 0;
     ui.songs.style.height = count * ROW + 'px';
@@ -487,10 +491,11 @@
     const last = clamp(Math.ceil((innerHeight - top) / ROW) + 8, 0, count);
     const focused = ui.songs.contains(document.activeElement) ? Number(document.activeElement.dataset.index) : -1;
     for (const [index, entry] of rows) {
-      if ((index < first || index >= last) && index !== focused || !list || entry.item !== list.items[index]) {
+      const item = list && list.items[index];
+      if ((index < first || index >= last) && index !== focused || !item || !sameSong(entry.item, item)) {
         entry.row.remove();
         rows.delete(index);
-      }
+      } else entry.item = item;
     }
     const current = !!list && playingList === list.id && track !== null;
     let before = null;
@@ -504,8 +509,9 @@
       before = entry.row;
     }
     const total = list && list.total !== null ? list.total : -1;
-    for (const [, entry] of rows) {
+    for (const [index, entry] of rows) {
       const { item, button, row } = entry;
+      if (list.tap && list.tap.index === index) button.classList.add('going');
       row.setAttribute('aria-setsize', String(total));
       row.setAttribute('aria-posinset', String(Number(button.dataset.index) + 1));
       button.disabled = !(enabled && item.playable);
@@ -543,7 +549,7 @@
     if (view === 'list' && list && !list.asked && !list.waits) ask(0);
   }
 
-  const newList = (id) => ({ id, items: [], total: null, more: false, pending: null, asked: false, waits: false, done: false, failed: false, buffer: null, want: 0 });
+  const newList = (id) => ({ id, items: [], total: null, more: false, pending: null, asked: false, waits: false, done: false, failed: false, buffer: null, want: 0, tap: null });
 
   function readAgain(waits) {
     clearTimeout(openTimerList);
@@ -606,6 +612,21 @@
       list.buffer = null;
     }
     list.done = true;
+  }
+
+  function followTap() {
+    const tap = list && list.tap;
+    if (!tap || !ready) return;
+    const item = (list.buffer || list.items)[tap.index];
+    if (!item && list.buffer) return;
+    list.tap = null;
+    if (!item || !sameSong(item, tap.item) || !send({ type: 'play_from', id: list.id, item: item.id }, true)) clearGoing();
+  }
+
+  function dropTap() {
+    if (!list || !list.tap) return;
+    list.tap = null;
+    clearGoing();
   }
 
   function toast(message) {
@@ -803,8 +824,10 @@
     else if (message.type === 'queue') takeQueue(message);
     else if (message.type === 'theme') applyTheme(message.theme);
     else if (message.type === 'library') takeLibrary(message);
-    else if (message.type === 'list') takeList(message);
-    else return;
+    else if (message.type === 'list') {
+      takeList(message);
+      followTap();
+    } else return;
     render();
     ensureData();
   }
@@ -819,6 +842,7 @@
     volumeTimer = undefined;
     dropWantPlay();
     dropWantVolume();
+    dropTap();
     volume = reportedVolume;
     releaseSliders();
     if (!socket) return;
@@ -906,6 +930,7 @@
 
   function send(message, expectReply) {
     if (!ready || !socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (STARTS.includes(message.type)) dropTap();
     socket.send(JSON.stringify(message));
     if (expectReply && ackTimer === undefined) ackTimer = setTimeout(ping, 2000);
     return true;
@@ -1099,10 +1124,15 @@
   ui.songs.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button || !list) return;
-    const item = list.items[Number(button.dataset.index)];
-    if (!item || !item.playable || !send({ type: 'play_from', id: list.id, item: item.id }, true)) return;
+    const index = Number(button.dataset.index);
+    const item = list.items[index];
+    if (!item || !item.playable) return;
+    const tap = { index, item };
+    list.tap = tap;
     clearGoing();
     button.classList.add('going');
+    followTap();
+    setTimeout(() => { if (list && list.tap === tap) dropTap(); }, TAP_PATIENCE);
   });
   for (const [id, shuffle] of [['play-all', false], ['shuffle', true]]) {
     ui[id].addEventListener('click', () => {
