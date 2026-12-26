@@ -244,7 +244,7 @@ impl Tray {
     }
 
     /// Puts the icon in the tray, or takes it out, following `tray_icon` alone. An icon that cannot
-    /// be placed turns `tray_icon` off and says so.
+    /// be placed turns `tray_icon` off and says so. A Linux tray missing at start is waited for.
     fn place(&mut self, starting: bool, cx: &mut Context<Self>) {
         let placed = Sonora::global(cx).settings.read(cx).tray_icon();
         if placed == self.placed {
