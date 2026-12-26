@@ -51,6 +51,7 @@ pub struct Comments {
     io: Io,
     /// Whether the panel is open. Comments load only while it is.
     wanted: bool,
+    paused: bool,
     /// A song the listener asked for the comments of from its page while another plays. Its
     /// comments show in place of the playing song's until the panel closes or it comes to play.
     chosen: Option<music::Track>,
@@ -133,6 +134,7 @@ impl Comments {
             session,
             io,
             wanted: false,
+            paused: false,
             chosen: None,
             track: None,
             state: CommentsState::Idle,
@@ -418,6 +420,14 @@ impl Comments {
         self.follow(cx);
     }
 
+    pub fn set_paused(&mut self, paused: bool, cx: &mut Context<Self>) {
+        if self.paused == paused {
+            return;
+        }
+        self.paused = paused;
+        self.follow(cx);
+    }
+
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.state, CommentsState::Failed(_)) {
             return;
@@ -612,7 +622,7 @@ impl Comments {
             self.track = song;
             cx.notify();
         }
-        if !self.wanted || self.state != CommentsState::Idle {
+        if !self.wanted || self.paused || self.state != CommentsState::Idle {
             return;
         }
         let Some(track) = self.track.clone() else {
@@ -1097,6 +1107,22 @@ mod tests {
             panel.waits("the network to come back", ready);
             assert_eq!(panel.reads(), reads);
         }
+    }
+
+    #[gpui::test]
+    fn comments_nobody_sees_are_not_read(cx: &mut TestAppContext) {
+        let mut panel = Panel::new(cx);
+        panel.asks(|comments, cx| {
+            comments.set_paused(true, cx);
+            comments.want(true, cx);
+        });
+        for id in ["a", "b"] {
+            panel.plays(id);
+            assert!(panel.asks(|comments, _| *comments.state() == CommentsState::Idle));
+        }
+        panel.asks(|comments, cx| comments.set_paused(false, cx));
+        panel.waits("the panel to be seen", ready);
+        assert_eq!(panel.reads(), 1);
     }
 
     #[gpui::test]
