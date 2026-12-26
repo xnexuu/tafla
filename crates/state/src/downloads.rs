@@ -31,6 +31,7 @@ const PACE_WINDOW: usize = 12;
 /// How long after its last download the pace still counts, since a rest in between would
 /// otherwise promise a speed that is gone.
 const PACE_FRESH: Duration = Duration::from_secs(5 * 60);
+const RESTART_REST: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(250);
 /// How often every downloaded playlist is listed again, so tracks added elsewhere download too.
 const SYNC_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -45,7 +46,8 @@ pub enum Progress {
     Waiting,
     Running,
     Done,
-    /// The last try did not work. The next sign-in tries again.
+    /// The last try did not work. The next sign-in tries again, and so does the network coming
+    /// back.
     Failed,
 }
 
@@ -1391,6 +1393,13 @@ impl Downloads {
         }
         let playback = self.playback.read(cx);
         for id in ids {
+            Err(error) if error.is::<music::Interrupted>() => {
+                log::info!("downloads: starting {id} over: {error:#}");
+                self.resting = self.resting.max(Some(Instant::now() + RESTART_REST));
+                if self.tracks.contains_key(&id) {
+                    self.queue.push_front(id);
+                }
+            }
             self.tracks.remove(id);
             self.songs.remove(id);
             if let Some(run) = self.running.remove(id) {
@@ -1418,8 +1427,8 @@ impl Downloads {
             .collect()
     }
 
-    /// Puts the downloads the lost connection stopped back at the front of the line, and starts
-    /// it again.
+    /// Puts the downloads the lost connection stopped back at the front of the line and the ones
+    /// that failed at its end, and starts it again.
     fn resume(&mut self, cx: &mut Context<Self>) {
         for id in self.stalled.drain() {
             self.queue.push_front(id);
@@ -1526,6 +1535,11 @@ impl Downloads {
 
     /// Starts the pass that rewrites the finished downloads still sealed as plain files, when
     /// one is owed and an engine is up to run it.
+        for id in self.failed.drain() {
+            if !self.queue.contains(&id) {
+                self.queue.push_back(id);
+            }
+        }
     fn unseal(&mut self, cx: &mut Context<Self>) {
         if !self.unsealed || self.unsealing.is_some() {
             return;
