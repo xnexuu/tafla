@@ -330,10 +330,7 @@ impl ItemMenu {
             let known = recent.iter().position(|known| known.as_str() == &*id);
             known.unwrap_or(usize::MAX)
         });
-        let ids = match &addition {
-            Addition::Tracks(ids) => ids.clone(),
-            Addition::Album(_) => Vec::new(),
-        };
+        let ids = addition.ids(Sonora::global(cx).session.read(cx));
         let album = matches!(addition, Addition::Album(_));
         let created = addition.clone();
         let new_playlist = MenuItem::new("new-playlist", t!("menu-new-playlist"))

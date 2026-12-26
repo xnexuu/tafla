@@ -180,6 +180,7 @@ impl Session {
             .iter()
             .filter(|provider| !admitted(provider.kind()))
             .any(|provider| provider.stored() && !provider.stored_guest());
+        self.accounts = self.stored_accounts();
     }
 
     pub fn side_stored(&self, slot: &str) -> bool {

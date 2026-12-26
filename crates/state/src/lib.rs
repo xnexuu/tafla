@@ -157,7 +157,7 @@ pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search, SideNote};
 pub use session::{
     Failure, Live, Owner, ProviderInfo, Session, SessionEvent, SessionState, SideStatus, Source,
-    Together, quit_within,
+    Together, Unkept, quit_within,
 };
 pub use settings::{
     AppSettings, AppStyle, ConnectName, DiscordBadge, DiscordName, FilterValue,
