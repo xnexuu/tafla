@@ -236,6 +236,16 @@ impl Playback {
         }
     }
 
+    pub fn first_to_start(&self, tracks: &[Track], cx: &App) -> usize {
+        let starts = |track: &Track| {
+            track.playable
+                && self
+                    .sides_refused(std::slice::from_ref(track), cx)
+                    .is_none()
+        };
+        tracks.iter().position(starts).unwrap_or_default()
+    }
+
     pub(super) fn turn_sides_away(
         &self,
         tracks: &mut Vec<Track>,
@@ -2759,6 +2769,25 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(rig.queue(), ["a", S2, S1, S1]);
+    }
+
+    #[gpui::test]
+    fn a_list_led_by_a_side_song_starts_during_a_session(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a"], SideStatus::Live, cx);
+        let top = || {
+            let mut songs = [S1, "gone", "b", "c"].map(song).to_vec();
+            songs[1].playable = false;
+            songs
+        };
+        for (company, first, queue) in [(false, 0, S1), (true, 2, "b")] {
+            rig.deck
+                .act(|playback, cx| playback.keep_together(company, cx));
+            rig.deck.act(|playback, cx| {
+                assert_eq!(playback.first_to_start(&top(), cx), first);
+                playback.start(top(), first, None, cx);
+            });
+            assert_eq!(rig.now(), Some(queue.into()));
+        }
     }
 
     #[gpui::test]
