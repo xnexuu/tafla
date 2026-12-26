@@ -13,7 +13,7 @@ use lofty::mpeg::MpegFile;
 use lofty::prelude::{Accessor, ItemKey};
 use lofty::probe::Probe;
 use lofty::tag::items::Timestamp;
-use lofty::tag::{ItemValue, Tag, TagItem};
+use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use lyrics::{lrc, ttml};
 use music::{Encoding, Lyrics, LyricsLine, LyricsWord, TrackTags, Voice};
 
@@ -288,7 +288,8 @@ pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
         set(tag, ItemKey::Lyrics, &tags.lyrics);
 
         for (key, shown, wanted) in numbers {
-            if shown != wanted || tag.get_string(key).is_none() {
+            let joined = |held: &str| held.contains('/') && !wanted.is_empty();
+            if shown != wanted || tag.get_string(key).is_none_or(joined) {
                 counted(tag, key, wanted);
             }
         }
@@ -349,8 +350,12 @@ fn update(path: &Path, change: impl Fn(&mut Tag)) -> Result<()> {
 /// player that reads a secondary tag such as ID3v1 sees the edit too. A leading ID3v2.3 tag is
 /// saved as ID3v2.3 again, since players that cannot read ID3v2.4 fall back to the stale ID3v1.
 fn edit_in_place(path: &Path, change: impl Fn(&mut Tag)) -> Result<()> {
-    let mut tagged = Probe::open(path)
-        .with_context(|| format!("cannot open {}", path.display()))?
+    let probe = Probe::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    let respelled = probe
+        .file_type()
+        .is_none_or(|kind| kind.primary_tag_type() != TagType::VorbisComments);
+    let mut tagged = probe
+        .options(ParseOptions::new().implicit_conversions(respelled))
         .read()
         .with_context(|| format!("cannot read the tags in {}", path.display()))?;
     if tagged.primary_tag().is_none() {
@@ -709,6 +714,15 @@ pub(super) mod tests {
     fn saving_a_new_title_keeps_the_numbers_as_they_are_spelled() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("song.flac");
+        let spelled = |path: &Path, key| {
+            let tagged = Probe::open(path)
+                .unwrap()
+                .options(ParseOptions::new().implicit_conversions(false))
+                .read()
+                .unwrap();
+            let tag = tagged.primary_tag().unwrap();
+            tag.get_string(key).unwrap_or_default().to_owned()
+        };
         for (track, disc) in [("A1", "A"), ("01", "02")] {
             let comments = [format!("TRACKNUMBER={track}"), format!("DISCNUMBER={disc}")];
             flac(&path, &["TITLE=Song", &comments[0], &comments[1]]);
@@ -717,16 +731,30 @@ pub(super) mod tests {
             tags.title = "Renamed".to_owned();
             write(&path, &tags).unwrap();
 
-            let tag = stored(&path);
-            assert_eq!(tag.title().as_deref(), Some("Renamed"));
-            assert_eq!(tag.get_string(ItemKey::TrackNumber), Some(track));
-            assert_eq!(tag.get_string(ItemKey::DiscNumber), Some(disc));
+            assert_eq!(stored(&path).title().as_deref(), Some("Renamed"));
+            assert_eq!(spelled(&path, ItemKey::TrackNumber), track);
+            assert_eq!(spelled(&path, ItemKey::DiscNumber), disc);
 
             tags.track_number = "7".to_owned();
             write(&path, &tags).unwrap();
-            let tag = stored(&path);
-            assert_eq!(tag.get_string(ItemKey::TrackNumber), Some("7"));
-            assert_eq!(tag.get_string(ItemKey::DiscNumber), Some(disc));
+            assert_eq!(spelled(&path, ItemKey::TrackNumber), "7");
+            assert_eq!(spelled(&path, ItemKey::DiscNumber), disc);
+        }
+    }
+
+    #[test]
+    fn a_number_that_carries_its_total_is_split_and_can_be_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("song.flac");
+        flac(&path, &["TITLE=Song", "TRACKNUMBER=01/05"]);
+
+        for total in ["5", "6"] {
+            let mut tags = read(&path).unwrap();
+            assert_eq!((&*tags.track_number, &*tags.track_total), ("1", "5"));
+            tags.track_total = total.to_owned();
+            write(&path, &tags).unwrap();
+            let saved = read(&path).unwrap();
+            assert_eq!((&*saved.track_number, &*saved.track_total), ("1", total));
         }
     }
 
@@ -761,7 +789,7 @@ pub(super) mod tests {
         tags.title = "Renamed".to_owned();
         write(&path, &tags).unwrap();
 
-        assert_eq!(stored(&path).tag_type(), lofty::tag::TagType::Id3v2);
+        assert_eq!(stored(&path).tag_type(), TagType::Id3v2);
         let saved = read(&path).unwrap();
         assert_eq!(saved.title, "Renamed");
         assert_eq!((&*saved.track_number, &*saved.date), ("5", "1999"));
