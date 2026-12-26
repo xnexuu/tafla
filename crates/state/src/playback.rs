@@ -667,6 +667,12 @@ impl Origin {
     }
 }
 
+impl logic::queue::Provenance for Origin {
+    fn of_service(&self) -> bool {
+        !self.shelf().local()
+    }
+}
+
 impl Origin {
     /// The origin a pin plays as, or `None` for a folder, which holds playlists rather than
     /// tracks. The settings keep a pin's id as text, so this reads it back.
@@ -1419,6 +1425,7 @@ impl Playback {
         if shuffled {
             fastrand::shuffle(&mut upcoming);
         }
+        let origin = origin.filter(|origin| !origin.shelf().local());
         let context = origin.and_then(|origin| match origin.whence {
             Whence::Radio => Some(connect::Collection::Radio(origin.id.to_string())),
             Whence::CollectionRadio(seed) => Some(connect::Collection::CollectionRadio(

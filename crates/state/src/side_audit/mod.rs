@@ -1435,6 +1435,44 @@ fn a_main_song_never_carries_the_list_a_side_song_came_from(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_main_song_from_a_playlist_kept_here_names_no_playlist_to_the_main_account(
+    cx: &mut TestAppContext,
+) {
+    let kept = Origin::playlist(ItemId::local("local-playlist:road")).named("Road");
+    let mut stage = Stage::new(cx);
+    let queue = stage.deck.queue();
+    stage.leaves();
+    for songs in [
+        vec![other("before"), side(), other("after")],
+        vec![other("before"), other("after"), other("last")],
+    ] {
+        stage.forget();
+        let from = kept.clone();
+        stage.playback(|it, cx| it.start(songs, 0, Some(from), cx));
+        stage.settle();
+        for _ in 0..3 {
+            stage.plays();
+            stage.act(|stage, cx| {
+                assert_eq!(stage.playback.read(cx).origin(cx), Some(&kept));
+                assert_eq!(queue.read(cx).context_origin(), Some(&kept));
+            });
+            stage.hears_out();
+            stage.says(|id| PlaybackEvent::Ended { id });
+        }
+        let missed = stage.unheard(&["report_play", "streamed", "publish"]);
+        assert!(missed.is_empty(), "{missed:?}");
+        for name in ["report_play", "streamed"] {
+            stage.until(|stage| stage.told_as(name).len() >= 2);
+        }
+        let told = stage.told_the_main_account().concat();
+        assert!(told.contains("before") && told.contains("after"), "{told}");
+        assert!(!told.contains("local-playlist:"), "{told}");
+        assert!(!told.contains("Road"), "{told}");
+        assert!(!names_the_side_song(&told), "{told}");
+    }
+}
+
+#[gpui::test]
 fn a_side_list_whose_songs_are_turned_away_leaves_no_origin(cx: &mut TestAppContext) {
     let mut stage = Stage::new(cx);
     let queue = stage.deck.queue();
