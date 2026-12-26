@@ -73,6 +73,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Sounds with their own filters open straight in Advanced.
 - The equalizer says when it skips Spotify and offers to turn on.
+- Tab reaches dialog buttons, and Enter presses the focused one.
 - The equalizer page is calmer: one card shows the sound as Simple, Bands or Advanced.
 - Headphones, effects and device rules open on pages of their own.
 - Edits of a built-in equalizer sound go to one unsaved sound, which joins yours once you save it.
