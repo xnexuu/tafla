@@ -115,6 +115,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Turning on Spotify playback shows one clear step at a time.
 - Ctrl+F searches the list you are on, and Ctrl+Shift+F opens search.
 - The 8D effect passes in front of you instead of through the middle of your head.
+- Copying a playlist asks you when a title differs after a dash, as with another language version.
+- Copying to SoundCloud says that a playlist holds 500 songs there and copies the first 500.
+- Clearing the history now says that it erases your statistics too.
+- Hiding details on Discord also hides the title and artist in the status name.
+- With the official Sessions server off and no address of your own, no Session starts.
 
 ### Fixed
 
@@ -168,6 +173,57 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Shutting down the computer while Spotify renews your sign-in no longer signs you out.
 - Shutting down the computer while SoundCloud renews your sign-in no longer signs you out.
 - SoundCloud no longer signs you out when a renewed sign-in could not be saved in time.
+- Music goes on by itself after a short loss of connection instead of falling silent.
+- Without a connection Tafla keeps your place in the queue instead of skipping songs.
+- A song no longer ends early when the connection drops while it downloads.
+- When a service is busy, Tafla waits and tries the same song again instead of skipping it.
+- A service that is briefly down at launch no longer switches you to another account.
+- Tafla no longer asks a service that is down to sign in again every few seconds.
+- A service that stops answering no longer leaves Tafla, a song or the lyrics loading forever.
+- Navidrome, Jellyfin and Plex servers come back on their own after a lost connection.
+- Tafla says when your Jellyfin sign-in was revoked.
+- Playing downloads without a connection no longer makes pages reload into errors.
+- Play works again after the last song of a repeating queue stops.
+- An album you press still starts when the current song ends before it has loaded.
+- Pausing while Tafla reconnects no longer lets the music start by itself later.
+- The sleep timer stays when you press play in its last minute after a pause.
+- With crossfade on, stopping after a song fades it out before Spotify starts the next one.
+- Surround files play with their centre and rear channels, so vocals are no longer missing.
+- Speed and pitch follow every change in mono songs, and the first change leaves no gap.
+- Changing the volume no longer clicks when an effect plays over Spotify.
+- Seeking just before a song starts no longer leaves it shown as loading.
+- When Spotify's player cannot start, Tafla pauses and says why instead of loading forever.
+- A stuck Spotify song is rescued again even after you pause, play or seek in it.
+- On Windows, Spotify no longer plays on after Tafla crashes or is closed by force.
+- Equalized Spotify no longer drops out after you raise the volume from your phone.
+- The Soloist setup no longer opens by itself when the player only needs an update.
+- An update that failed to start and was rolled back no longer installs itself again.
+- Tafla no longer restarts for an update while it copies a playlist.
+- A downloaded update gives way to a newer release instead of installing first.
+- A failed update shows its whole message and a link to the releases page.
+- Copying a playlist finds more songs with a dash in the title and lists those YouTube refused.
+- A stopped copy names the service that failed, and goes on past refused songs or a new sign-in.
+- A copy that ends in the background tells you when songs were left out.
+- Discord no longer shows the address of your Jellyfin server.
+- Covers are no longer uploaded for the Discord status while Discord is closed.
+- The log no longer names the people in your Sessions.
+- A Session can no longer make Tafla open files or network folders.
+- A damaged cover or broken lyrics no longer close or stall the app.
+- Theme links from the community page open Tafla on Windows and never replace your own theme.
+- The phone remote keeps its open playlist and covers when you come back to it.
+- Tapping a song right after unlocking the phone plays it.
+- The phone remote shows no made-up time on radio stations and follows every library change.
+- Turning on a VPN no longer closes the phone remote on computers with a Hyper-V switch.
+- Songs you move or rename keep their play counts in the statistics.
+- Songs played offline appear in History, which also opens offline.
+- Dates of likes and added songs show the right day near midnight.
+- Tafla starts while another Windows account has it running.
+- Q and L no longer hide the left sidebar in a narrow window.
+- Theme cards show the colours the app draws.
+- Turning on the adaptive theme keeps a light window light.
+- Settings say why a choice is greyed out, and how to keep the cover's colours off the window.
+- Damaged saved data no longer silently clears your pins, queue and layout.
+- A setting changed right before quitting is saved.
 
 ## [0.55.1] - 2026-12-20
 
