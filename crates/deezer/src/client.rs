@@ -1201,17 +1201,19 @@ impl DeezerClient {
             "media": [{ "type": "FULL", "formats": [{ "cipher": "BF_CBC_STRIPE", "format": format }] }],
             "track_tokens": [token],
         });
-        let answer: Value = self
+        let response = self
             .inner
             .http
             .post(MEDIA)
             .json(&payload)
             .send()
             .await
-            .context("cannot reach the deezer media api")?
+            .context("cannot reach the deezer media api")?;
+        let status = response.status();
+        let answer: Value = response
             .json()
             .await
-            .context("cannot read the deezer media api answer")?;
+            .with_context(|| format!("cannot read the deezer media api answer ({status})"))?;
         let entry = &answer["data"][0];
         if let Some(errors) = entry.get("errors").and_then(Value::as_array)
             && !errors.is_empty()

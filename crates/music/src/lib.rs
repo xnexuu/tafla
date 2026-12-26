@@ -1282,6 +1282,13 @@ impl std::fmt::Display for Throttled {
 
 impl std::error::Error for Throttled {}
 
+impl Throttled {
+    pub fn told(error: &anyhow::Error) -> bool {
+        let reason = format!("{error:#}");
+        error.is::<Self>() || (trouble::busy(&reason) && !trouble::offline(&reason))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsure;
 
@@ -1804,6 +1811,22 @@ fn remaster_note(note: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_asking_to_slow_down_is_told_from_one_out_of_reach() {
+        let told = |reason: &str| Throttled::told(&anyhow::anyhow!(reason.to_owned()));
+        assert!(told("deezer song.getData: too many requests"));
+        assert!(told("the jellyfin server answered 503 Service Unavailable"));
+        assert!(Throttled::told(
+            &anyhow::Error::new(Throttled).context("no key")
+        ));
+        assert!(!told(
+            "the jellyfin server answered 500 Internal Server Error"
+        ));
+        assert!(!told(
+            "the apple music gateway is busy: error sending request"
+        ));
+    }
 
     #[test]
     fn a_server_is_looked_for_on_its_own_port() {
