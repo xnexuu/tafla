@@ -68,10 +68,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Copy a playlist or your liked songs to another service, checking every match first. Deezer can
   be copied from, but not to yet.
 - Control Tafla and play your playlists from your phone's browser on the same Wi-Fi.
-- Experimental: play Spotify and SoundCloud songs in one queue. It is off until you turn on
-  "All services in one" in Settings or the account menu. Paste a SoundCloud link into search or
-  add your SoundCloud likes to the queue. There is a short silence at each change of service. With
-  crossfade or DJ mix on, a Spotify song before a SoundCloud song ends where its fade would begin.
+- Experimental: play Spotify, SoundCloud and YouTube Music songs in one queue. It is off until you
+  turn on "All services in one" in Settings or the account menu. There is a short silence at each
+  change of service. With crossfade or DJ mix on, a Spotify song before a song of another service
+  ends where its fade would begin.
+- Keep playlists in Tafla that hold songs of every service together with your own files.
 - Like a SoundCloud or YouTube Music song in a mixed queue, on its own service.
 - Search shows songs, artists, albums and playlists of every service you signed in to.
 - The same song from several services shows once in search, and you pick where it plays from.
