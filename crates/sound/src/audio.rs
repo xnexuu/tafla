@@ -649,12 +649,23 @@ mod tests {
         samples: &[f32],
         spectrum: Spectrum,
     ) -> Chained<SamplesBuffer> {
-        let equalizer = EqualizerWriter::new(false, false, Curve::bands(&[]));
+        let off = EqualizerWriter::new(false, false, Curve::bands(&[]));
+        equalized(off.reader(), 1., effects, audition, samples, spectrum)
+    }
+
+    fn equalized(
+        equalizer: Equalizer,
+        volume: f32,
+        effects: Effects,
+        audition: Audition,
+        samples: &[f32],
+        spectrum: Spectrum,
+    ) -> Chained<SamplesBuffer> {
         let chain = Chain {
-            volume: Volume::new(1.),
+            volume: Volume::new(volume),
             analyzer: Analyzer::default(),
             speed: Speed::default(),
-            equalizer: equalizer.reader(),
+            equalizer,
             effects,
             audition,
             spectrum,
@@ -854,5 +865,38 @@ mod tests {
         assert_eq!(power(&heard[200_000..384_000]), 0.);
         let change = 10. * (power(&heard[440_000..]) / power(&music[440_000..])).log10();
         assert!(change.abs() < 0.2, "{change} dB");
+    }
+
+    #[test]
+    fn comparing_a_loud_song_is_fair_and_never_clips() {
+        const TURN: usize = 240_000;
+        let music = steady(0.7, TURN);
+        let boosted = EqualizerWriter::new(true, true, Curve::bands(&[6.; 10]));
+        let heard = |volume: f32| {
+            let mut audition = AuditionWriter::new();
+            audition.set_armed(true);
+            let mut chain = equalized(
+                boosted.reader(),
+                volume,
+                Effects::default(),
+                audition.reader(),
+                &music,
+                Spectrum::new(),
+            );
+            let mut heard: Vec<f32> = chain.by_ref().take(TURN).collect();
+            audition.choose(Pick::Dry);
+            heard.extend(chain);
+            heard
+        };
+        let power = |samples: &[f32]| samples.iter().map(|sample| sample * sample).sum::<f32>();
+        let quiet = heard(0.3);
+        let usual = power(&quiet[TURN / 2..TURN]);
+        let change = 10. * (power(&quiet[TURN + TURN / 2..]) / usual).log10();
+        assert!(change.abs() < 0.5, "{change} dB");
+        assert!(
+            heard(1.)[4_800..]
+                .iter()
+                .all(|sample| sample.abs() <= FULL_SCALE)
+        );
     }
 }
