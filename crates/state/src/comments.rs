@@ -113,6 +113,10 @@ impl Comments {
             .detach();
         cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::SignedIn | SessionEvent::SignedOut => {
+                if matches!(event, SessionEvent::SignedOut) {
+                    this.writes.clear();
+                    this.posting = false;
+                }
                 this.forget();
                 this.chosen = None;
                 this.follow(cx);
@@ -558,22 +562,25 @@ impl Comments {
         self.writes.push(cx.spawn(async move |this, cx| {
             let done = join(write).await;
             this.update(cx, |this, cx| {
-                if this.track != held {
-                    return;
-                }
+                let shown = this.track == held;
                 this.posting = false;
                 match crate::settled(done, cx) {
                     Ok(comment) => {
                         this.posted += 1;
-                        this.place(comment);
-                        if let Some(counted) = this.engagement.as_mut() {
-                            let comments = &mut counted.engagement.comments;
-                            *comments = comments.map(|count| count + 1);
+                        if shown {
+                            this.place(comment);
+                            if let Some(counted) = this.engagement.as_mut() {
+                                let comments = &mut counted.engagement.comments;
+                                *comments = comments.map(|count| count + 1);
+                            }
                         }
                     }
                     Err(reason) => {
                         log::warn!("comments: cannot write a comment: {reason}");
-                        this.refused = Some(reason);
+                        match shown {
+                            true => this.refused = Some(reason),
+                            false => Toasts::show(Outcome::Failed, "comments-post-failed", cx),
+                        }
                     }
                 }
                 cx.notify();
@@ -901,7 +908,6 @@ impl Comments {
         self.comments.clear();
         self.threads.clear();
         self.timed.clear();
-        self.posting = false;
         self.refused = None;
         self.pages = None;
         self.reading = false;
@@ -917,12 +923,14 @@ impl Comments {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use anyhow::Result;
     use gpui::{AppContext as _, TestAppContext};
     use logic::transfer::shop::Shop;
     use music::Features;
+    use tokio::sync::Notify;
 
     use super::*;
     use crate::PlaybackState;
@@ -932,6 +940,8 @@ mod tests {
     struct Wall {
         broken: AtomicBool,
         reads: AtomicUsize,
+        gate: Notify,
+        written: Mutex<Vec<(String, String)>>,
     }
 
     impl Wall {
@@ -955,6 +965,31 @@ mod tests {
         }
     }
 
+    #[async_trait::async_trait]
+    impl CommentWriting for Wall {
+        async fn post_comment(
+            &self,
+            track_id: &str,
+            body: &str,
+            _: Duration,
+            _: Option<&Comment>,
+        ) -> Result<Comment> {
+            self.gate.notified().await;
+            self.answers()?;
+            let written = (track_id.to_owned(), body.to_owned());
+            self.written.lock().unwrap().push(written);
+            Ok(Comment {
+                id: body.to_owned(),
+                body: body.to_owned(),
+                ..Comment::default()
+            })
+        }
+
+        async fn delete_comment(&self, _: &str, _: &str) -> Result<()> {
+            anyhow::bail!("nothing is deleted here")
+        }
+    }
+
     struct Panel<'a> {
         listener: Listener<'a>,
         comments: Entity<Comments>,
@@ -968,7 +1003,9 @@ mod tests {
             let mut listener = Listener::new(Features::default(), cx);
             let (session, settings) = listener.deck.owners();
             let playback = listener.deck.playback.clone();
-            let features = Features::default().with::<dyn features::Comments>(wall.clone());
+            let features = Features::default()
+                .with::<dyn features::Comments>(wall.clone())
+                .with::<dyn CommentWriting>(wall.clone());
             session.update(listener.deck.cx, |session, _| {
                 session.serve("wall", Shop::new(Vec::new()), features)
             });
@@ -1007,6 +1044,24 @@ mod tests {
         fn reads(&self) -> usize {
             self.wall.reads.load(Ordering::Relaxed)
         }
+
+        fn posts(&mut self, body: &str) {
+            self.asks(|comments, cx| comments.post(body, None, cx));
+        }
+
+        fn lands(&mut self) {
+            assert!(self.asks(|comments, _| comments.posting()));
+            self.wall.gate.notify_one();
+            self.waits("the answer", |comments| !comments.posting());
+        }
+
+        fn told(&mut self) -> Vec<String> {
+            let toasts = self.listener.deck.cx.update(Toasts::entity);
+            self.listener.deck.cx.read_entity(&toasts, |toasts, _| {
+                let shown = toasts.shown().iter();
+                shown.map(|toast| toast.key.to_string()).collect()
+            })
+        }
     }
 
     fn failed(comments: &Comments) -> bool {
@@ -1042,5 +1097,32 @@ mod tests {
             panel.waits("the network to come back", ready);
             assert_eq!(panel.reads(), reads);
         }
+    }
+
+    #[gpui::test]
+    fn a_comment_on_its_way_outlives_the_song_it_is_on(cx: &mut TestAppContext) {
+        let mut panel = Panel::new(cx);
+        panel.plays("a");
+        panel.posts("first");
+        panel.plays("b");
+        panel.posts("second");
+        panel.lands();
+        let written = [("a".to_owned(), "first".to_owned())];
+        assert_eq!(*panel.wall.written.lock().unwrap(), written);
+        panel.asks(|comments, _| {
+            assert_eq!(comments.posted(), 1);
+            assert!(comments.comments().is_empty());
+        });
+        assert!(panel.told().is_empty());
+
+        panel.wall.breaks(true);
+        panel.posts("third");
+        panel.plays("c");
+        panel.lands();
+        panel.asks(|comments, _| {
+            assert_eq!(comments.posted(), 1);
+            assert_eq!(comments.refused(), None);
+        });
+        assert_eq!(panel.told(), ["comments-post-failed"]);
     }
 }
