@@ -235,6 +235,10 @@ pub trait PlaylistLeaving: Send + Sync {
     async fn leave_playlist(&self, playlist_id: &str) -> Result<Departure>;
 }
 
+pub trait DealtPlaylists: Send + Sync {
+    fn deals_anew(&self, playlist_id: &str) -> bool;
+}
+
 /// The listener files playlists into folders, which may nest, as on Spotify.
 #[async_trait]
 pub trait PlaylistFolders: Send + Sync {
@@ -585,6 +589,7 @@ impl Feature for dyn PlaylistVisibility {}
 impl Feature for dyn PlaylistMembers {}
 impl Feature for dyn PlaylistLeaving {}
 impl Feature for dyn PlaylistInvites {}
+impl Feature for dyn DealtPlaylists {}
 impl Feature for dyn PlaylistFolders {}
 impl Feature for dyn FolderEdits {}
 impl Feature for dyn SmartPlaylists {}

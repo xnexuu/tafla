@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
-use music::features::{DownloadGap, PlainDownloads};
+use music::features::{DealtPlaylists, DownloadGap, PlainDownloads};
 use music::{Album, AlbumDetail, Fraction, ItemId, Playlist, PlaylistDetail, Track};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -962,8 +962,9 @@ impl Downloads {
 
     /// The next owed playlist that is still downloaded, with the catalog to list it from. When
     /// none is left the sync ends in the same update, so a playlist owed later starts a new one.
-    /// A playlist whose first listing is still running is skipped, since that one is fresh. The
-    /// rest stay owed while the network is gone or the account is not signed in yet.
+    /// A playlist whose first listing is still running is skipped, since that one is fresh, and
+    /// so is one dealt anew each time, since its download keeps the songs it was dealt. The rest
+    /// stay owed while the network is gone or the account is not signed in yet.
     fn next_owed(&mut self, cx: &mut Context<Self>) -> Option<(ItemId, Arc<CatalogSource>)> {
         while !Network::lost(cx) {
             let Some(id) = self.owed.pop_front() else {
@@ -1053,6 +1054,14 @@ impl Downloads {
             .filter(|track| downloadable(track))
             .cloned()
             .collect();
+    pub fn deals_anew(&self, playlist: &ItemId, cx: &App) -> bool {
+        self.session
+            .read(cx)
+            .features_of(Shelf::of(playlist))
+            .get::<dyn DealtPlaylists>()
+            .is_some_and(|dealt| dealt.deals_anew(playlist.as_str()))
+    }
+
         for track in &tracks {
             self.enlist(track, false);
         }
@@ -1064,6 +1073,7 @@ impl Downloads {
     }
 
     /// Adds a later page of tracks to an album or playlist already downloading. Says whether the
+                || self.deals_anew(&id, cx)
     /// set is still there to take them, since one cancelled meanwhile wants no more pages.
     fn extend_set(
         &mut self,

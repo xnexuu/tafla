@@ -10,7 +10,9 @@ use gpui::{
 
 use i18n::t;
 use music::features::PlaylistArrival;
-use music::{Album, AlbumDetail, Arrival, Contributor, ItemId, Playlist, ReleaseType, Track};
+use music::{
+    Album, AlbumDetail, Arrival, Contributor, ItemId, Playlist, PlaylistDetail, ReleaseType, Track,
+};
 use router::navigate;
 use state::{
     AppSettings, Collection, Detail, DownloadsChanged, LibraryEvent, Origin, Outcome, Playback,
@@ -892,7 +894,21 @@ impl DetailView {
                         );
                     }
                     (None | Some(Progress::Failed), None, Some(playlist)) => {
-                        downloads.download_playlist_by_id(playlist, cx);
+                        let shown = match downloads.deals_anew(&playlist.id, cx) {
+                            true => page.read(cx).tracks().to_vec(),
+                            false => Vec::new(),
+                        };
+                        match shown.is_empty() {
+                            true => downloads.download_playlist_by_id(playlist, cx),
+                            false => downloads.download_playlist(
+                                PlaylistDetail {
+                                    playlist: playlist.clone(),
+                                    tracks: shown,
+                                    continuation: None,
+                                },
+                                cx,
+                            ),
+                        }
                     }
                     (None | Some(Progress::Failed), None, None) => {}
                     _ => downloads.remove_set(kind, &id, cx),
