@@ -490,6 +490,18 @@ fn refusals_are_told_apart() {
             Problem::Offline,
         ),
         ("operation timed out", Problem::Offline),
+        (
+            "browse/edit_playlist failed (401 Unauthorized): no credentials",
+            Problem::SignedOut,
+        ),
+        (
+            "apple music answered 401 Unauthorized for POST /me: no reason given",
+            Problem::SignedOut,
+        ),
+        (
+            "tidal refused /tracks/401: not ready (401 Unauthorized, 4005)",
+            Problem::Refused,
+        ),
         ("not a soundcloud track", Problem::Refused),
         ("YouTube refused the edit: STATUS_FAILED", Problem::Refused),
         ("cannot add the track 1429503", Problem::Refused),

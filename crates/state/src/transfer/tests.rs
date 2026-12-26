@@ -326,6 +326,7 @@ fn a_stopped_copy_goes_on_from_where_it_was(cx: &mut TestAppContext) {
             transfer.stage(),
             Some(&TransferStage::Paused(TransferProblem::Stopped))
         );
+        assert!(transfer.place.is_none());
         transfer.resume(cx);
     });
     bench.finished(cx);

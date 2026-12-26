@@ -388,16 +388,9 @@ impl Transfer {
     }
 
     pub fn resume(&mut self, cx: &mut Context<Self>) {
-        let Some(TransferStage::Paused(problem)) = self.stage else {
-            return;
-        };
-        if problem == TransferProblem::SignedOut {
-            self.place = None;
+        if matches!(self.stage, Some(TransferStage::Paused(_))) {
+            self.proceed(cx);
         }
-        if let Some(place) = &self.place {
-            place.rested();
-        }
-        self.proceed(cx);
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
@@ -819,6 +812,7 @@ impl Transfer {
     ) {
         self.task = None;
         self.seeking = None;
+        self.place = None;
         self.slowed = false;
         self.detail = detail;
         self.stage = Some(TransferStage::Paused(problem));
