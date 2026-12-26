@@ -166,7 +166,7 @@ impl Writer<'_> {
 
     async fn fill(&mut self, playlist: &str) -> Result<(), Halt> {
         if self.ledger.sending > 0 {
-            self.reconcile(playlist).await?;
+            self.reconcile(playlist, LOOKS).await?;
         }
         while self.ledger.added < self.plan.songs.len() {
             let start = self.ledger.added;
@@ -191,7 +191,15 @@ impl Writer<'_> {
                 continue;
             };
             log::warn!("transfer: a write failed, reading the playlist back: {halt}");
-            if self.reconcile(playlist).await? {
+            let held_back = halt.problem == Problem::Busy && self.waits(Problem::Busy);
+            let looks = match held_back {
+                true => {
+                    self.place.pace.turn().await;
+                    1
+                }
+                false => LOOKS,
+            };
+            if self.reconcile(playlist, looks).await? || held_back {
                 continue;
             }
             match halt.problem {
@@ -245,10 +253,10 @@ impl Writer<'_> {
         }
     }
 
-    async fn reconcile(&mut self, playlist: &str) -> Result<bool, Halt> {
+    async fn reconcile(&mut self, playlist: &str, looks: usize) -> Result<bool, Halt> {
         let start = self.ledger.added;
         let end = (start + self.ledger.sending).min(self.plan.songs.len());
-        for _ in 0..LOOKS {
+        for _ in 0..looks {
             self.place.pace.settle().await;
             let held = self.held(playlist).await?;
             if self.arrived(start, end, &held) {

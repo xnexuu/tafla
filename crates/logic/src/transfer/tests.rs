@@ -312,6 +312,7 @@ async fn a_service_that_only_refuses_writes_is_not_asked_forever() {
         .unwrap_err();
     assert_eq!(halt.problem, Problem::Busy);
     assert_eq!(shop.count("add"), 1 + QUICK.busy_tries as usize);
+    assert_eq!(shop.count("read"), QUICK.busy_tries as usize + 2);
 }
 
 #[tokio::test]
