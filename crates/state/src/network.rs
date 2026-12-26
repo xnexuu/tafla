@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
 
@@ -14,6 +14,12 @@ const PROBE: [Duration; 4] = [
     Duration::from_secs(10),
     Duration::from_secs(30),
 ];
+const HELD: [Duration; 3] = [
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+    Duration::from_secs(300),
+];
+const RELAPSE: Duration = Duration::from_secs(120);
 /// How long a check may take before it counts as a failure.
 const PATIENCE: Duration = Duration::from_secs(4);
 
@@ -31,6 +37,8 @@ pub struct Network {
     lost: bool,
     /// Whether the listener turned offline mode on.
     offline: bool,
+    relapses: usize,
+    found_at: Option<Instant>,
     probe: Option<Task<()>>,
 }
 
@@ -45,6 +53,8 @@ impl Network {
             io,
             lost: false,
             offline,
+            relapses: 0,
+            found_at: None,
             probe: None,
         }
     }
@@ -102,7 +112,10 @@ impl Network {
                 .session
                 .update(cx, |session, cx| session.go_offline(cx)),
             false if !self.lost => cx.emit(Reconnected),
-            false => {}
+            false => {
+                self.relapses = 0;
+                self.watch(cx);
+            }
         }
     }
 
@@ -124,6 +137,10 @@ impl Network {
             }
             log::warn!("network: the connection is gone: {reason}");
             this.lost = true;
+            this.relapses = match this.found_at.take() {
+                Some(at) if at.elapsed() < RELAPSE => this.relapses + 1,
+                _ => 0,
+            };
             this.watch(cx);
             cx.notify();
             cx.refresh_windows();
@@ -138,7 +155,11 @@ impl Network {
         else {
             return;
         };
-        network.update(cx, |this, cx| this.found(cx));
+        network.update(cx, |this, cx| {
+            this.relapses = 0;
+            this.found_at = None;
+            this.found(cx);
+        });
     }
 
     fn found(&mut self, cx: &mut Context<Self>) {
@@ -162,7 +183,12 @@ impl Network {
 
         self.probe = Some(cx.spawn(async move |this, cx| {
             for tried in 0.. {
-                let wait = PROBE[tried.min(PROBE.len() - 1)];
+                let Ok(wait) = this.update(cx, |this, cx| {
+                    let live = this.session.read(cx).client().is_some();
+                    pause(tried, this.relapses, live)
+                }) else {
+                    return;
+                };
                 cx.background_executor().timer(wait).await;
 
                 let Ok(probe) = this.update(cx, |this, cx| this.session.read(cx).network_probe())
@@ -178,10 +204,40 @@ impl Network {
                     })
                     .await;
                 if matches!(reached, Ok(true)) {
-                    this.update(cx, |this, cx| this.found(cx)).ok();
+                    this.update(cx, |this, cx| {
+                        this.found_at = Some(Instant::now());
+                        this.found(cx);
+                    })
+                    .ok();
                     return;
                 }
             }
         }));
+    }
+}
+
+fn pause(tried: usize, relapses: usize, live: bool) -> Duration {
+    match relapses.checked_sub(PROBE.len()) {
+        Some(step) if tried == 0 && !live => HELD[step.min(HELD.len() - 1)],
+        _ => PROBE[tried.max(relapses).min(PROBE.len() - 1)],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_account_that_keeps_failing_is_tried_less_and_less_often() {
+        let waits = |live| (0..9).map(move |relapses| pause(0, relapses, live).as_secs());
+        assert!(waits(false).eq([3_u64, 5, 10, 30, 60, 120, 300, 300, 300]));
+        assert!(waits(true).eq([3_u64, 5, 10, 30, 30, 30, 30, 30, 30]));
+    }
+
+    #[test]
+    fn a_network_that_stays_gone_is_looked_for_every_half_minute() {
+        for relapses in [0, 9] {
+            assert!((3..9).all(|tried| pause(tried, relapses, false).as_secs() == 30));
+        }
     }
 }

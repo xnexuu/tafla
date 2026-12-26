@@ -1004,6 +1004,9 @@ fn refusal<F: Fetch>(fetch: &F, id: TrackId, error: &anyhow::Error) -> PlaybackE
         _ if error.is::<music::Throttled>() => PlaybackEvent::Throttled { id: Some(id) },
         _ if fetch.gated(error) => PlaybackEvent::Gated,
         _ if fetch.blocked(error) => PlaybackEvent::Blocked,
+        _ if id.provider().is_some() && music::Throttled::told(error) => {
+            PlaybackEvent::Throttled { id: Some(id) }
+        }
         _ => PlaybackEvent::Unavailable {
             id: Some(id),
             cause: Unplayable::of(error),
@@ -2260,6 +2263,16 @@ mod tests {
         assert!(matches!(
             told(Some(anyhow!("limit").context(music::Throttled))),
             PlaybackEvent::Throttled { .. }
+        ));
+        assert!(matches!(
+            told(Some(anyhow!("the server answered 429 Too Many Requests"))),
+            PlaybackEvent::Throttled { .. }
+        ));
+        let full = Heads(Some(Arc::new(anyhow!("503 Service Unavailable"))));
+        let station = TrackId::Station("http://radio.example/live".to_owned());
+        assert!(matches!(
+            unopened(&full, station, &()),
+            PlaybackEvent::Unavailable { .. }
         ));
         assert!(matches!(
             told(None),

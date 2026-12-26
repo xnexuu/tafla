@@ -93,6 +93,8 @@ pub const SUGGESTIONS: usize = 10;
 /// The duration tolerance for recognizing the same recording across releases.
 const SAME_SONG: Duration = Duration::from_secs(5);
 
+const HTTPS: u16 = 443;
+
 pub fn distinct_covers<'a>(
     tracks: impl IntoIterator<Item = &'a Track>,
     wanted: usize,
@@ -1280,6 +1282,13 @@ impl std::fmt::Display for Throttled {
 
 impl std::error::Error for Throttled {}
 
+impl Throttled {
+    pub fn told(error: &anyhow::Error) -> bool {
+        let reason = format!("{error:#}");
+        error.is::<Self>() || (trouble::busy(&reason) && !trouble::offline(&reason))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsure;
 
@@ -1616,17 +1625,17 @@ pub trait MusicProvider: Send + Sync {
     fn connection(&self) -> Option<Connection> {
         None
     }
-    /// The host to open a connection to when checking whether the network is back. `None`
-    /// where the provider needs no network, which is what keeps a local library from ever
-    /// looking for one.
+    /// The host to open a connection to when checking whether the network is back, or the whole
+    /// address of a server of the user's own, which names its port. `None` where the provider
+    /// needs no network, which is what keeps a local library from ever looking for one.
     fn reach(&self) -> Option<String> {
         None
     }
     /// Makes an unauthenticated reachability check using the provider's transport.
     fn network_probe(&self) -> Option<futures::future::BoxFuture<'static, bool>> {
-        let host = self.reach()?;
+        let (host, port) = endpoint(&self.reach()?)?;
         Some(Box::pin(async move {
-            tokio::net::TcpStream::connect((host.as_str(), 443))
+            tokio::net::TcpStream::connect((host.as_str(), port))
                 .await
                 .is_ok()
         }))
@@ -1691,6 +1700,14 @@ pub trait MusicProvider: Send + Sync {
     fn web_sign_in(&self) -> Option<WebSignIn> {
         None
     }
+}
+
+fn endpoint(address: &str) -> Option<(String, u16)> {
+    let Some(url) = link::address(address) else {
+        return Some((address.to_owned(), HTTPS));
+    };
+    let host = url.host_str()?.trim_matches(['[', ']']).to_owned();
+    Some((host, url.port_or_known_default()?))
 }
 
 /// Leniently convert an ISO8601 timestamp to unix epoch seconds. Accepts only
@@ -1794,6 +1811,39 @@ fn remaster_note(note: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_asking_to_slow_down_is_told_from_one_out_of_reach() {
+        let told = |reason: &str| Throttled::told(&anyhow::anyhow!(reason.to_owned()));
+        assert!(told("deezer song.getData: too many requests"));
+        assert!(told("the jellyfin server answered 503 Service Unavailable"));
+        assert!(Throttled::told(
+            &anyhow::Error::new(Throttled).context("no key")
+        ));
+        assert!(!told(
+            "the jellyfin server answered 500 Internal Server Error"
+        ));
+        assert!(!told(
+            "the apple music gateway is busy: error sending request"
+        ));
+    }
+
+    #[test]
+    fn a_server_is_looked_for_on_its_own_port() {
+        let at = |host: &str, port: u16| Some((host.to_owned(), port));
+        assert_eq!(endpoint("http://nas:4533"), at("nas", 4533));
+        assert_eq!(
+            endpoint("https://jf.example.org/music"),
+            at("jf.example.org", 443)
+        );
+        assert_eq!(endpoint("http://nas/navidrome"), at("nas", 80));
+        assert_eq!(endpoint("http://[::1]:8096"), at("::1", 8096));
+        assert_eq!(
+            endpoint("https://10-0-0-2.abc.plex.direct:32400"),
+            at("10-0-0-2.abc.plex.direct", 32400)
+        );
+        assert_eq!(endpoint("api.tidal.com"), at("api.tidal.com", 443));
+    }
 
     #[test]
     fn iso_8601_to_epoch_parses_correctly() {

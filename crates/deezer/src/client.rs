@@ -672,12 +672,14 @@ impl DeezerClient {
             bail!("deezer {method}: too many requests");
         }
         self.adopt_cookies(response.headers()).await;
+        let status = response.status();
         let text = response
             .text()
             .await
             .context("cannot read the deezer gateway answer")?;
-        let answer: Value = serde_json::from_str(&text)
-            .with_context(|| format!("the deezer gateway answered {method} with no json"))?;
+        let answer: Value = serde_json::from_str(&text).with_context(|| {
+            format!("the deezer gateway answered {method} with no json ({status})")
+        })?;
         if let Some(error) = answer.get("error") {
             let trouble = match error {
                 Value::Object(map) if !map.is_empty() => Some(error.to_string()),
@@ -1199,17 +1201,19 @@ impl DeezerClient {
             "media": [{ "type": "FULL", "formats": [{ "cipher": "BF_CBC_STRIPE", "format": format }] }],
             "track_tokens": [token],
         });
-        let answer: Value = self
+        let response = self
             .inner
             .http
             .post(MEDIA)
             .json(&payload)
             .send()
             .await
-            .context("cannot reach the deezer media api")?
+            .context("cannot reach the deezer media api")?;
+        let status = response.status();
+        let answer: Value = response
             .json()
             .await
-            .context("cannot read the deezer media api answer")?;
+            .with_context(|| format!("cannot read the deezer media api answer ({status})"))?;
         let entry = &answer["data"][0];
         if let Some(errors) = entry.get("errors").and_then(Value::as_array)
             && !errors.is_empty()

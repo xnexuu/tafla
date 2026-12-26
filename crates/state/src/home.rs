@@ -191,6 +191,8 @@ impl Home {
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         self.failures = 0;
         self.task = None;
+        self.session
+            .update(cx, |session, cx| session.restore_if_offline(cx));
         self.feed(cx);
     }
 
