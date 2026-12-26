@@ -926,13 +926,11 @@ fn stat(path: &Path) -> Option<(i64, u64)> {
 }
 
 fn modified(metadata: &Metadata) -> Option<i64> {
-    let mtime = metadata
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    i64::try_from(mtime).ok()
+    let nanos = |span: Duration| i64::try_from(span.as_nanos()).unwrap_or(i64::MAX);
+    Some(match metadata.modified().ok()?.duration_since(UNIX_EPOCH) {
+        Ok(since) => nanos(since),
+        Err(before) => -nanos(before.duration()),
+    })
 }
 
 /// Detects Unix permission changes using the same metadata read that checks the folder.
@@ -1379,6 +1377,27 @@ mod tests {
         let back = scan(&roots, root.path(), &index);
         assert!(back.report.away.is_empty());
         assert_eq!(playable(&back), [true, true]);
+    }
+
+    #[test]
+    fn a_song_dated_before_1970_is_in_the_library() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("song.flac");
+        flac(&song, &["TITLE=Song"]);
+        let file = fs::File::options().write(true).open(&song).unwrap();
+        file.set_modified(UNIX_EPOCH - Duration::from_secs(60 * 60))
+            .unwrap();
+        drop(file);
+
+        let roots = std::slice::from_ref(&dir);
+        for _ in 0..2 {
+            let scanned = scan(roots, root.path(), &index);
+            assert_eq!(scanned.tracks.len(), 1);
+            assert_eq!(scanned.report.issues, Vec::<String>::new());
+        }
+        assert!(index.load().files[&song].mtime < 0);
     }
 
     #[test]
