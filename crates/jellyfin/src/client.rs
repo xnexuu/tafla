@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
@@ -83,6 +84,7 @@ pub struct JellyfinClient {
     device_id: String,
     /// The remote control handle of a signed-in session, which the session's client hands out.
     remote: Option<Arc<Connect>>,
+    revoked: Arc<AtomicBool>,
 }
 
 /// What the server records about a track that playback wants before the decoder can tell.
@@ -236,6 +238,7 @@ impl JellyfinClient {
             session: Session::default(),
             device_id: credentials.device_id.clone(),
             remote: None,
+            revoked: Arc::default(),
             server,
             user_id: credentials.user_id.clone(),
             username: credentials.username.clone(),
@@ -245,6 +248,13 @@ impl JellyfinClient {
                 Some(&credentials.token),
             ),
         }
+    }
+
+    fn checked(&self, response: reqwest::Response, what: &str) -> Result<reqwest::Response> {
+        if response.status() == StatusCode::UNAUTHORIZED {
+            self.revoked.store(true, Ordering::Relaxed);
+        }
+        checked(response, what)
     }
 
     /// Hands out `remote` as this client's remote control, for the client of a signed-in
@@ -390,7 +400,7 @@ impl JellyfinClient {
             .send()
             .await
             .map_err(lost)?;
-        checked(response, "the stream")
+        self.checked(response, "the stream")
     }
 
     /// The length, loudness and encoding the server records for a track. Jellyfin's
@@ -434,7 +444,8 @@ impl JellyfinClient {
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        let answer = checked(response, &path)?
+        let answer = self
+            .checked(response, &path)?
             .json()
             .await
             .context("cannot read the jellyfin lyrics")?;
@@ -451,7 +462,7 @@ impl JellyfinClient {
             .send()
             .await
             .map_err(lost)?;
-        checked(response, path)?
+        self.checked(response, path)?
             .json()
             .await
             .with_context(|| format!("cannot read what jellyfin answered for {path}"))
@@ -474,7 +485,7 @@ impl JellyfinClient {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        checked(request.send().await.map_err(lost)?, path)
+        self.checked(request.send().await.map_err(lost)?, path)
     }
 
     /// The user id every per-user listing is asked for.
@@ -769,6 +780,10 @@ impl JellyfinClient {
 
 #[async_trait]
 impl MusicApi for JellyfinClient {
+    fn alive(&self) -> bool {
+        !self.revoked.load(Ordering::Relaxed)
+    }
+
     fn connect(&self) -> Option<Arc<Connect>> {
         self.remote.clone()
     }
@@ -1622,7 +1637,8 @@ impl PlaylistCovers for JellyfinClient {
             .send()
             .await
             .map_err(lost)?;
-        checked(response, &path).context("cannot change the playlist cover")?;
+        self.checked(response, &path)
+            .context("cannot change the playlist cover")?;
         if let Some(name) = name {
             self.rename_playlist(playlist_id, name).await?;
         }
@@ -1883,13 +1899,17 @@ mod tests {
     async fn expired_token_asks_to_sign_in_again() {
         crypto();
         let mock = Mock::start(|_| (401, String::new())).await;
+        let client = mock.client();
+        let held = client.clone();
+        assert!(held.alive());
 
-        let error = mock.client().all_albums().await.unwrap_err();
+        let error = client.all_albums().await.unwrap_err();
 
         assert_eq!(
             error.downcast_ref::<SignInFailure>(),
             Some(&SignInFailure(SignInProblem::Credentials))
         );
+        assert!(!held.alive());
     }
 
     #[tokio::test]
