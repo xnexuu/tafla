@@ -251,10 +251,15 @@ fn main() -> ExitCode {
         ui::Theme::init(look, &overrides, cx);
         ui::set_artwork_variants(thumbnail_at, cx);
 
-        let lingers = tray::install(show_window, toggle_window, cx);
-        if lingers {
-            cx.set_quit_mode(QuitMode::Explicit);
+        #[cfg(target_os = "linux")]
+        {
+            let settings = Sonora::global(cx).settings.read(cx);
+            if quiet && settings.tray_icon() && settings.start_in_tray() {
+                tray::wait_for_host();
+            }
         }
+        let lingers = tray::install(show_window, toggle_window, cx);
+        cx.set_quit_mode(QuitMode::Explicit);
         actions::register(lingers, cx);
         #[cfg(target_os = "macos")]
         gestures::install(cx);

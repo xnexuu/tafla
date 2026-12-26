@@ -124,7 +124,7 @@ impl Icon {
 
     /// Puts the icon in the tray, or takes it out. The status item stays alive once built, so the
     /// menu and its handlers survive a round trip.
-    pub fn place(&mut self, placed: bool) -> Result<()> {
+    pub fn place(&mut self, placed: bool, _starting: bool) -> Result<()> {
         match &self.icon {
             Some(icon) => icon
                 .set_visible(placed)
