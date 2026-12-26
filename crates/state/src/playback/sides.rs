@@ -1294,7 +1294,7 @@ pub(crate) mod tests {
         fn sign_out(&self) {}
     }
 
-    pub(crate) const OTHER: &str = "soundcloud-2";
+    pub(crate) const OTHER: &str = "youtube";
 
     pub(crate) struct Tube;
 
@@ -1306,10 +1306,6 @@ pub(crate) mod tests {
 
         fn slug(&self) -> &'static str {
             OTHER
-        }
-
-        fn kind(&self) -> &'static str {
-            SLOT
         }
 
         fn sign_in_options(&self) -> Vec<SignIn> {
@@ -1928,8 +1924,8 @@ pub(crate) mod tests {
         assert_eq!(rig.now(), Some(S1.into()));
     }
 
-    const T1: &str = "side:soundcloud-2:1";
-    const T2: &str = "side:soundcloud-2:2";
+    const T1: &str = "side:youtube:1";
+    const T2: &str = "side:youtube:2";
 
     #[gpui::test]
     fn a_queue_goes_through_three_services_and_back(cx: &mut TestAppContext) {
@@ -2716,6 +2712,48 @@ pub(crate) mod tests {
         assert_eq!(rig.queue(), whole);
         undo(&mut rig, "side-back-session");
         assert_eq!(rig.queue(), ["a", "b"]);
+    }
+
+    #[gpui::test]
+    fn songs_of_two_services_wait_and_come_back_in_their_places(cx: &mut TestAppContext) {
+        let whole = ["a", T1, S1, "b", S2, T2];
+        let mut rig = Rig::new(&whole, SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck
+            .act(|playback, cx| playback.keep_together(true, cx));
+        assert_eq!(rig.queue(), ["a", "b"]);
+        rig.deck
+            .act(|playback, cx| playback.keep_together(false, cx));
+        assert_eq!(rig.queue(), whole);
+
+        rig.deck
+            .act(|playback, cx| playback.keep_together(true, cx));
+        let (session, _) = rig.deck.owners();
+        session.update(rig.deck.cx, |session, cx| session.lose_side(OTHER, cx));
+        rig.deck.cx.run_until_parked();
+        assert!(rig.toasts().contains(&"side-left-out".to_owned()));
+        rig.deck
+            .act(|playback, cx| playback.keep_together(false, cx));
+        assert_eq!(rig.queue(), ["a", S1, "b", S2]);
+    }
+
+    #[gpui::test]
+    fn undo_brings_both_services_back_but_none_that_signed_out(cx: &mut TestAppContext) {
+        let whole = ["a", T1, S1, "b", T2];
+        let mut rig = Rig::new(&whole, SideStatus::Live, cx);
+        switches(&mut rig, false);
+        assert_eq!(rig.queue(), ["a", "b"]);
+        undo(&mut rig, "toast-queue-removed-tracks");
+        assert_eq!(rig.queue(), whole);
+        rig.seat_other(SideStatus::Live);
+        rig.seat(SideStatus::Live);
+
+        let (session, _) = rig.deck.owners();
+        session.update(rig.deck.cx, |session, cx| session.lose_side(OTHER, cx));
+        rig.deck.cx.run_until_parked();
+        assert_eq!(rig.queue(), ["a", S1, "b"]);
+        undo(&mut rig, "toast-queue-removed-tracks");
+        assert_eq!(rig.queue(), ["a", S1, "b"]);
     }
 
     #[gpui::test]

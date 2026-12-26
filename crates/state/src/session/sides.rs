@@ -10,7 +10,7 @@ use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
 use crate::{Outcome, Toasts, join, side_songs};
 
-const ADMITTED: [&str; 1] = ["soundcloud"];
+const ADMITTED: [&str; 2] = ["soundcloud", "youtube"];
 const LET_GO: Duration = Duration::from_secs(5);
 const QUIT_WAIT: Duration = Duration::from_secs(3);
 
@@ -654,6 +654,7 @@ mod tests {
         settings: Entity<AppSettings>,
         spotify: Arc<Service>,
         cloud: Arc<Service>,
+        tube: Arc<Service>,
         deezer: Arc<Service>,
         io: Io,
         root: tempfile::TempDir,
@@ -666,7 +667,17 @@ mod tests {
             bench
         }
 
+        fn both(cx: &mut TestAppContext) -> Self {
+            let bench = Self::among(true, cx);
+            bench.set(true, cx);
+            bench
+        }
+
         fn off(cx: &mut TestAppContext) -> Self {
+            Self::among(false, cx)
+        }
+
+        fn among(tubes: bool, cx: &mut TestAppContext) -> Self {
             rustls::crypto::ring::default_provider()
                 .install_default()
                 .ok();
@@ -676,24 +687,24 @@ mod tests {
             cx.update(|cx| cx.set_global(io.clone()));
             let spotify = Service::new("spotify");
             let cloud = Service::new("soundcloud");
+            let tube = Service::new("youtube");
             let deezer = Service::new("deezer");
             let files = Service::new("files");
             files.stored.store(false, Ordering::SeqCst);
             let settings = cx.new(|_| AppSettings::scratch(root.path()));
-            let session = cx.new(|cx| {
-                Session::new(
-                    vec![spotify.clone(), cloud.clone(), deezer.clone()],
-                    files,
-                    settings.clone(),
-                    io.clone(),
-                    cx,
-                )
-            });
+            let mut services: Vec<Arc<dyn MusicProvider>> =
+                vec![spotify.clone(), cloud.clone(), deezer.clone()];
+            if tubes {
+                services.push(tube.clone());
+            }
+            let session =
+                cx.new(|cx| Session::new(services, files, settings.clone(), io.clone(), cx));
             let bench = Self {
                 session,
                 settings,
                 spotify,
                 cloud,
+                tube,
                 deezer,
                 io,
                 root,
@@ -842,6 +853,117 @@ mod tests {
         });
         bench.main_untouched(cx);
         bench.one_at_a_time();
+    }
+
+    fn lives(bench: &Bench, slot: &str, cx: &mut TestAppContext) {
+        bench.act(cx, |session, cx| session.wake_side(slot, cx));
+        bench.until(cx, |session| session.side_status(slot) == SideStatus::Live);
+    }
+
+    #[gpui::test]
+    fn two_sides_live_beside_the_main_service_without_touching_each_other(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        for slot in ["soundcloud", "youtube"] {
+            lives(&bench, slot, cx);
+        }
+        assert_eq!((bench.cloud.restores(), bench.tube.restores()), (1, 1));
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.side_services(), "soundcloud, youtube");
+            for slot in ["soundcloud", "youtube"] {
+                assert_eq!(session.side(slot).unwrap().profile.id, slot);
+                let id = TrackId::from(format!("side:{slot}:7"));
+                assert_eq!(session.owner_of(&id).unwrap().provider.slug(), slot);
+            }
+        });
+        bench.main_untouched(cx);
+
+        bench.act(cx, |session, cx| session.forget("youtube", cx));
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.side_status("youtube"), SideStatus::Asleep);
+            assert!(session.side_gone("youtube") && !session.side_gone("soundcloud"));
+            assert_eq!(session.side_status("soundcloud"), SideStatus::Live);
+        });
+        assert!(bench.cloud.stored());
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn one_side_that_fails_leaves_the_other(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        bench.tube.answers(Answer::Fault(Fault::SignedOut));
+        lives(&bench, "soundcloud", cx);
+        bench.act(cx, |session, cx| session.wake_side("youtube", cx));
+        bench.until(cx, |session| {
+            session.side_status("youtube") == SideStatus::Failed
+        });
+        assert_eq!(bench.status(cx), SideStatus::Live);
+        assert!(bench.tube.stored());
+        assert_eq!(bench.tube.sign_outs.load(Ordering::SeqCst), 0);
+        bench.main_untouched(cx);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn either_of_two_sides_can_be_the_main_service(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        for (main, beside) in [("youtube", "soundcloud"), ("soundcloud", "youtube")] {
+            bench.act(cx, |session, cx| session.switch(main, cx));
+            bench.main_is(main, cx);
+            bench.session.read_with(cx, |session, _| {
+                assert_eq!(session.together(), Together::Ready);
+                assert!(!session.side_eligible(main) && session.side_eligible(beside));
+            });
+            lives(&bench, beside, cx);
+        }
+        for service in [&bench.cloud, &bench.tube] {
+            assert!(!service.crowded.load(Ordering::SeqCst));
+            assert_eq!(service.living().len(), 1);
+        }
+    }
+
+    #[gpui::test]
+    fn a_guest_of_the_second_side_is_not_taken(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        bench.tube.guest.store(true, Ordering::SeqCst);
+        let status = bench.act(cx, |session, cx| session.wake_side("youtube", cx));
+        assert_eq!(status, SideStatus::Asleep);
+        assert_eq!(bench.tube.restores(), 0);
+        lives(&bench, "soundcloud", cx);
+    }
+
+    #[gpui::test]
+    fn with_the_switch_off_the_second_side_is_a_main_service_as_before(cx: &mut TestAppContext) {
+        let bench = Bench::among(true, cx);
+        bench.act(cx, |session, cx| session.switch("youtube", cx));
+        bench.main_is("youtube", cx);
+        bench.act(cx, |session, cx| {
+            session.switch_identity("youtube", "b", cx).unwrap()
+        });
+        bench.main_is("youtube", cx);
+        assert_eq!(bench.tube.restores(), 2);
+
+        bench
+            .settings
+            .update(cx, |settings, cx| settings.set_offline_mode(true, cx));
+        bench.act(cx, |session, cx| session.go_offline(cx));
+        bench
+            .settings
+            .update(cx, |settings, cx| settings.set_offline_mode(false, cx));
+        bench.act(cx, |session, cx| session.restore_if_offline(cx));
+        bench.main_is("youtube", cx);
+        assert_eq!(bench.tube.restores(), 3);
+
+        bench.act(cx, |session, cx| {
+            session.sign_in("youtube", SignIn::Secret, cx)
+        });
+        bench.until(cx, |_| bench.tube.sign_ins.load(Ordering::SeqCst) == 1);
+        bench.main_is("youtube", cx);
+        bench.until(cx, |_| bench.tube.living().len() == 1);
+        assert_eq!(bench.tube.sign_outs.load(Ordering::SeqCst), 0);
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.act(cx, |session, cx| session.sign_out(cx));
+        bench.main_is("spotify", cx);
+        assert!(!bench.tube.stored());
     }
 
     #[gpui::test]

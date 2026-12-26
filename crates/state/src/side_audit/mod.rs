@@ -35,6 +35,7 @@ use main_service::{MAIN, Main, MainLyrics, Service};
 pub(crate) mod main_service;
 
 const SLOT: &str = "soundcloud";
+const TUBE: &str = "youtube";
 const NATIVE: &str = "9081726354";
 const TITLE: &str = "Sidewalk Nocturne";
 const ARTIST: &str = "Quiet Aurelia";
@@ -467,7 +468,8 @@ const ACTIONS: &[Action] = &[
     }),
     ("playback.enqueue_side_likes", &[], |stage, song| {
         stage.playing(&song);
-        stage.playback(|it, cx| it.enqueue_side_likes(SLOT, cx))
+        let slot = stage.slot;
+        stage.playback(|it, cx| it.enqueue_side_likes(slot, cx))
     }),
     (
         "control.answer, like",
@@ -674,6 +676,8 @@ impl LyricsProvider for Public {
 }
 
 struct Stage<'a> {
+    slot: &'static str,
+    near: Arc<Main>,
     deck: Deck<'a>,
     voice: Voice,
     main: Arc<Main>,
@@ -701,6 +705,10 @@ struct Stage<'a> {
 
 impl<'a> Stage<'a> {
     fn new(cx: &'a mut TestAppContext) -> Self {
+        Self::beside(SLOT, cx)
+    }
+
+    fn beside(slot: &'static str, cx: &'a mut TestAppContext) -> Self {
         cx.executor().allow_parking();
         let mut deck = Deck::new(false, &["first"], cx);
         let root = tempfile::tempdir().unwrap();
@@ -728,23 +736,26 @@ impl<'a> Stage<'a> {
             settings.set_skip_ai_music(true, cx);
         });
         let voice = Voice::default();
-        let maker = Arc::new(Maker {
-            named: "side ",
-            voice: Some(voice.clone()),
-            joins: deck.joins.clone(),
-            gains: Default::default(),
-            calls: deck.log.clone(),
-            gathers: false,
-            jam: Default::default(),
-        });
-        session.update(deck.cx, |session, cx| {
-            let cloud = Arc::new(Service {
-                name: "SoundCloud",
-                slug: SLOT,
+        let near = Main::new();
+        for (name, slug) in [("YouTube Music", TUBE), ("SoundCloud", SLOT)] {
+            let ours = slug == slot;
+            let maker: Arc<dyn PlaybackFactory> = Arc::new(Maker {
+                named: if ours { "side " } else { "near " },
+                voice: ours.then(|| voice.clone()),
+                joins: deck.joins.clone(),
+                gains: Default::default(),
+                calls: deck.log.clone(),
+                gathers: false,
+                jam: Default::default(),
             });
-            let maker: Arc<dyn PlaybackFactory> = maker;
-            session.seat_side(cloud, SideStatus::Live, Some(maker), cx)
-        });
+            session.update(deck.cx, |session, cx| {
+                let service = Arc::new(Service { name, slug });
+                session.seat_side(service, SideStatus::Live, Some(maker), cx);
+                if !ours {
+                    session.serve_side_with(slug, near.clone(), near.features());
+                }
+            });
+        }
 
         let cx = &mut *deck.cx;
         let io = cx.update(|cx| Io::global(cx));
@@ -873,6 +884,8 @@ impl<'a> Stage<'a> {
         let session_told = listening.update(cx, |listening, cx| listening.seat(MAIN, cx));
 
         let mut stage = Self {
+            slot,
+            near,
             deck,
             voice,
             main,
@@ -1018,6 +1031,7 @@ impl<'a> Stage<'a> {
 
     fn forget(&mut self) {
         self.main.forget();
+        self.near.forget();
         self.deck.calls();
         self.shared.clear();
     }
@@ -1040,6 +1054,14 @@ impl<'a> Stage<'a> {
             .filter(|call| call.contains(NATIVE) && !call.starts_with("side "))
             .map(|call| format!("engine: {call}"));
         calls.chain(engine).collect()
+    }
+
+    fn told_the_other_side(&self) -> Vec<String> {
+        let calls = self.near.calls();
+        let calls = calls.iter().filter(|call| call.says_something());
+        calls
+            .map(|call| format!("{}: {}", call.name, call.about))
+            .collect()
     }
 
     fn queued(&mut self) -> Vec<String> {
@@ -1072,7 +1094,7 @@ impl<'a> Stage<'a> {
     }
 
     fn idles(&mut self) {
-        let song = [side(), song("maintrack")].map(|song| id(&song));
+        let song = [song(NATIVE).into_side(self.slot), song("maintrack")].map(|song| id(&song));
         let busy = |stage: &mut Self| {
             let cx = &mut *stage.deck.cx;
             let writing = cx.read_entity(&stage.library, |library, _| {
@@ -1172,12 +1194,23 @@ fn names_the_side_song(text: &str) -> bool {
 
 #[gpui::test]
 fn nothing_about_a_side_song_reaches_the_main_account(cx: &mut TestAppContext) {
-    let mut stage = Stage::new(cx);
+    audits(SLOT, cx);
+}
+
+#[gpui::test]
+fn nothing_about_a_song_of_the_second_side_reaches_another_account(cx: &mut TestAppContext) {
+    audits(TUBE, cx);
+}
+
+fn audits(slot: &'static str, cx: &mut TestAppContext) {
+    let mut stage = Stage::beside(slot, cx);
     stage.leaves();
     for (name, _, act) in ACTIONS {
         stage.forget();
-        act(&mut stage, side());
+        act(&mut stage, song(NATIVE).into_side(slot));
         stage.idles();
+        let near = stage.told_the_other_side();
+        assert!(near.is_empty(), "{name} told the other side {near:#?}");
         let told = stage.told_the_main_account();
         assert!(told.is_empty(), "{name} told the main account {told:#?}");
         let shared = std::mem::take(&mut stage.shared);
@@ -1190,6 +1223,8 @@ fn nothing_about_a_side_song_reaches_the_main_account(cx: &mut TestAppContext) {
     stage.settle();
     let told = stage.told_the_main_account();
     assert!(told.is_empty(), "the main account was told late {told:#?}");
+    let near = stage.told_the_other_side();
+    assert!(near.is_empty(), "the other side was told late {near:#?}");
 }
 
 #[gpui::test]
@@ -1368,6 +1403,8 @@ fn the_same_actions_are_heard_for_a_song_of_the_main_account(cx: &mut TestAppCon
         let missed = stage.unheard(wanted);
         stage.idles();
         assert!(missed.is_empty(), "{name} was not heard as {missed:?}");
+        let near = stage.told_the_other_side();
+        assert!(near.is_empty(), "{name} told a side {near:#?}");
     }
 }
 
