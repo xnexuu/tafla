@@ -5658,7 +5658,7 @@ impl Library {
     /// the last scan, so its folders are scanned again first and the shelf loads once that lands.
     /// Asked while a load is under way, it becomes a refresh once that load ends rather than a
     /// second read of the whole library beside it. A rescan goes ahead at once, since it replaces
-    /// the scan under way.
+    /// the scan under way. With the network gone it is a quiet refresh, so the rows stay.
     pub fn reload(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
         if shelf == Shelf::Streaming && Network::lost(cx) {
             self.refresh(shelf, cx);
