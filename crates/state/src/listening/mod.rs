@@ -309,9 +309,13 @@ impl Listening {
         else {
             return Toasts::show(Outcome::Info, "toast-session-needs-provider", cx);
         };
+        let Some(server) = self.server(cx) else {
+            return Toasts::show(Outcome::Info, "toast-session-needs-server", cx);
+        };
         let (name, image) = self.me(cx);
         self.code_shown = true;
         self.connect(
+            server,
             Request::Create {
                 version: VERSION,
                 name,
@@ -340,11 +344,14 @@ impl Listening {
         if session.client().is_none() || session.provider_slug().is_none() {
             return Toasts::show(Outcome::Info, "toast-session-join-needs-provider", cx);
         }
+        let Some(server) = self.server(cx) else {
+            return Toasts::show(Outcome::Info, "toast-session-needs-server", cx);
+        };
         if self.room.is_some() {
             self.leave(cx);
         }
         let request = self.join_request(code, cx);
-        self.connect(request, cx);
+        self.connect(server, request, cx);
     }
 
     /// Leaves the session, which ends it for everyone when this app hosts it.
@@ -380,9 +387,8 @@ impl Listening {
         let hosting = self.room.as_ref().is_some_and(Room::hosting);
         if let (true, Some(link)) = (hosting, &self.link) {
             log::info!(
-                "listening {}: removing {} from the session",
-                self.tag(),
-                self.named(id)
+                "listening {}: removing member {id} from the session",
+                self.tag()
             );
             link.send(Request::Kick {
                 member: id.to_owned(),
@@ -465,18 +471,14 @@ impl Listening {
     }
 
     /// The server sessions go through: the one `SONORA_SESSION_SERVER` names, else the
-    /// listener's own when they turned the official one off and gave an address that reads,
-    /// else the official one.
-    fn server(&self, cx: &App) -> String {
+    /// official one, or the listener's own when they turned the official one off. `None` when
+    /// they did and gave no address that reads.
+    fn server(&self, cx: &App) -> Option<String> {
         if let Ok(forced) = std::env::var(server::VARIABLE) {
-            return forced;
+            return Some(forced);
         }
         let settings = self.settings.read(cx);
-        if settings.sessions_official() {
-            return server::OFFICIAL.to_owned();
-        }
-        server::socket(settings.sessions_server())
-            .map_or_else(|| server::OFFICIAL.to_owned(), |url| url.to_string())
+        server::chosen(settings.sessions_official(), settings.sessions_server())
     }
 
     fn reject(&mut self, cx: &mut Context<Self>) {
@@ -527,8 +529,7 @@ impl Listening {
         cx.notify();
     }
 
-    fn connect(&mut self, first: Request, cx: &mut Context<Self>) {
-        let url = self.server(cx);
+    fn connect(&mut self, url: String, first: Request, cx: &mut Context<Self>) {
         let (link, heard) = Link::open(&self.io, url, first);
         self.link = Some(link);
         self.asking = true;
@@ -619,9 +620,8 @@ impl Listening {
                     return;
                 }
                 log::info!(
-                    "listening {}: {} shared {} as its state {seq}, playing {}, at {} ms",
+                    "listening {}: member {by} shared {} as its state {seq}, playing {}, at {} ms",
                     self.tag(),
-                    self.named(&by),
                     state
                         .track
                         .as_ref()
@@ -714,8 +714,12 @@ impl Listening {
             this.update(cx, |this, cx| {
                 this.retry = None;
                 if this.room.is_some() {
+                    let Some(server) = this.server(cx) else {
+                        this.reset(cx);
+                        return Toasts::show(Outcome::Info, "toast-session-needs-server", cx);
+                    };
                     let request = this.join_request(code, cx);
-                    this.connect(request, cx);
+                    this.connect(server, request, cx);
                 }
             })
             .ok();
@@ -848,14 +852,6 @@ impl Listening {
         self.room.as_ref().map_or("?", |room| room.code.as_str())
     }
 
-    /// The name the session gives the member `id`, for the log.
-    fn named(&self, id: &str) -> &str {
-        self.room
-            .as_ref()
-            .and_then(|room| room.members.iter().find(|member| member.id == id))
-            .map_or("someone", |member| member.name.as_str())
-    }
-
     /// Says in the log what session this app just joined, since every line after it is read
     /// against that. A session that does not match songs across providers is worth a warning:
     /// the server or the host is an older one, so every member plays from the session's own
@@ -865,14 +861,15 @@ impl Listening {
             return;
         };
         log::info!(
-            "listening {}: joined a session of {} on {} as {}, protocol v{VERSION}",
+            "listening {}: joined a session of {} on {} as {} {}, protocol v{VERSION}",
             room.code,
             room.members.len(),
             room.provider,
             match room.hosting() {
-                true => "the host",
-                false => "a member",
-            }
+                true => "the host, member",
+                false => "member",
+            },
+            room.you
         );
         if !room.cross_provider() {
             log::info!(
@@ -899,31 +896,31 @@ impl Listening {
                 room.code
             );
         }
-        let name = |member: &Member| member.name.clone();
+        let id = |member: &Member| member.id.clone();
         let code = room.code.clone();
         let joined: Vec<String> = room
             .members
             .iter()
             .filter(|member| !before.iter().any(|was| was.id == member.id))
-            .map(name)
+            .map(id)
             .collect();
         let left: Vec<String> = before
             .iter()
             .filter(|was| !room.members.iter().any(|member| member.id == was.id))
-            .map(name)
+            .map(id)
             .collect();
-        let hosted = before.iter().find(|member| member.host).map(name);
-        let hosts = room.host().map(name);
+        let hosted = before.iter().find(|member| member.host).map(id);
+        let hosts = room.host().map(id);
         if !joined.is_empty() {
-            log::info!("listening {code}: {} joined", joined.join(", "));
+            log::info!("listening {code}: member {} joined", joined.join(", "));
         }
         if !left.is_empty() {
-            log::info!("listening {code}: {} left", left.join(", "));
+            log::info!("listening {code}: member {} left", left.join(", "));
         }
         if hosts != hosted
             && let Some(host) = &hosts
         {
-            log::info!("listening {code}: {host} hosts the session now");
+            log::info!("listening {code}: member {host} hosts the session now");
         }
     }
 

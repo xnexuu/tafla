@@ -157,7 +157,7 @@ impl PlexClient {
             &server.connections,
         )
         .await?;
-        log::info!("plex: reached {} at {uri}", stored.server.name);
+        log::info!("plex: reached the server again through plex.tv");
         if let Some(mut remembered) = auth::load(self.inner.slug)
             && remembered.server.id == stored.server.id
             && remembered.server.uri != uri

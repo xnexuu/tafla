@@ -50,6 +50,7 @@ The sources on by default are:
 
 - lrc.red, listed as "Apple Music" in the settings, which receives title, artist, album and length
 - LRCLIB, which receives title and artist
+- Unison (unison.betterlyrics.org), which receives title, artist and length, and for a YouTube Music, Spotify, Apple Music or Tidal track also the track's ID on that service, which shows which service you use
 - YouTube Music, searched as a guest with title and artist, even without a YouTube account
 - Spotify, searched with title and artist through the signed-in account, only when a Spotify account is signed in
 
@@ -61,7 +62,7 @@ Lyrics can be turned off entirely, per source, or for local files alone in the s
 
 When you use Spotify, Apple Music, YouTube Music, Deezer, Tidal, SoundCloud, Subsonic, Jellyfin, Plex or another online integration, Tafla communicates with that service as needed to provide what you asked for. Data handled by those services is subject to their own privacy policies and terms.
 
-Some services are told what you play. Apple Music receives a report for every catalog track played. Subsonic, Jellyfin and Plex servers receive now-playing and stop reports with the playback position. To check that the network is up, Tafla opens a connection to the current service's host.
+Some services are told what you play. Apple Music receives a report for every catalog track played. YouTube Music and SoundCloud receive every track played, for the history of the signed-in account, and SoundCloud also the playlist it was played from. A YouTube Music guest sends nothing. Spotify receives a report of every play, as from its own apps: when it started and ended, how long it played, whether shuffle was on, what it was played from, such as a playlist, and why it started and stopped. When Spotify's own player plays the track, that player reports it instead. Subsonic, Jellyfin and Plex servers receive now-playing and stop reports with the playback position. To check that the network is up, Tafla opens a connection to the current service's host.
 
 Plex and Jellyfin receive the computer's hostname as the device name with their requests, along with a random identifier Tafla keeps on the device. Plex sees the same identifier for every Plex account on the device, and Jellyfin gets a new one at each sign-in.
 
@@ -95,7 +96,7 @@ The connection is not encrypted, so someone who can watch the traffic of the sam
 
 ## Tafla Sessions
 
-Tafla Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings.
+Tafla Sessions lets people listen together. It runs on the Sonora project's server at sessions.sonorahq.org and is used only when the user starts or joins a session. A different server can be set in the settings. With the official server turned off and no other address saved, no session starts.
 
 While in a session, Tafla sends the server and every other member:
 
@@ -110,6 +111,12 @@ Local files are never shared with a session. Covers from Subsonic, Jellyfin and 
 
 Opening a spotify.link or Deezer short link (link.deezer.com, deezer.page.link or dzr.page.link), or a YouTube channel link written with an @ handle, makes Tafla fetch that link from its host to find out where it points. The host receives the request like it would from a web browser.
 
+Opening the "Copy link" menu of a song, an album or an artist from Spotify, Apple Music, YouTube Music, Deezer or Tidal sends the item's public link, or its title and artist when it has no link, to sono.rs (api.sono.rs), which finds the same item on other services. This happens as soon as the menu opens, so that the "Tafla" link is ready when you choose it. For anything else, such as a local file or a song from your own server, nothing is sent until you choose the "Tafla" link. sono.rs then receives the title and artist. When Tafla knows such a song's ISRC, it makes the link itself and sends nothing.
+
+## Internet radio
+
+Playing an internet radio station connects to the station's own address. When the station says which song it plays, as an artist and a title, Tafla searches for its cover by those two on Deezer, then on iTunes when Deezer has none. The search carries only the artist and the title, and nothing about you or the station.
+
 ## Headphone corrections
 
 Picking your headphones on the equalizer page asks GitHub (raw.githubusercontent.com) for that model's file from the AutoEq repository, so GitHub sees which model was asked for and the IP address the request comes from. The request carries the Tafla version and nothing about you or your device. The correction is kept in the settings and is not asked for again. Searching the list and recognising headphones from the device's name happen on your device, and offline mode asks nothing.
@@ -120,23 +127,33 @@ SponsorBlock is off by default. When it is on, Tafla asks SponsorBlock (sponsor.
 
 ## Discord rich presence
 
-Discord rich presence is off by default. When it is turned on and Discord is running on the same computer, Tafla sends Discord the title, artist and album of the playing track, a link to its cover, and when it started. Discord shows this on the user's profile. By default the status also carries a button linking to the track on its provider. The settings can hide the track details, so the status only says that music is playing.
+Discord rich presence is off by default. When it is turned on and Discord is running on the same computer, Tafla sends Discord the title, artist and album of the playing track, a link to its cover, and when it started. Discord shows this on the user's profile. By default the status also carries a button linking to the track on its provider, and its lines and cover link there too. Only tracks from Spotify, Apple Music, YouTube Music, Deezer and Tidal get such links, so the address of your own server never appears on your profile. The settings can hide the track details, so the status only says that music is playing.
 
 Discord can only show a cover it can download. When the track's own cover is not public, as for local files and Subsonic, Jellyfin or Plex tracks, Tafla by default uploads a copy of the cover, at most 512 pixels wide, to Sonora's cover server at covers.sonorahq.org. The server keeps the picture in memory, serves it to anyone who has its link and deletes it after three hours. Tafla uploads it again every two and a half hours while the status stays up. The settings take the address of another cover server, such as one the user runs, and uploading can be turned off there too.
 
 When the upload is off or fails, Tafla searches public catalogs for a cover by the track's artist and album, or its title when it has no album. It asks Deezer first, then iTunes, then MusicBrainz and the Cover Art Archive. For local files this search can be turned off in the settings.
 
+Covers are uploaded and searched for only while Discord answers. After Discord closes, this may still happen for one more track before Tafla notices.
+
 ## Scrobbling
 
 Scrobbling is off until an account is linked in the settings. Tafla can scrobble to Last.fm, Libre.fm, ListenBrainz, a self-hosted Maloja server and teal.fm. A linked service receives the artist, title, album and length of each track played long enough to count, and when it was played. Last.fm, Libre.fm, ListenBrainz and teal.fm are also told which track is playing right now.
 
-teal.fm has no server of its own to send listens to. Tafla signs in to the user's ATProto account, usually on Bluesky, with an app password and writes each listen and the current track as records in that account's repository. Those records are public, like posts, and teal.fm and any other ATProto app can read them. To find the account's server, Tafla looks the handle up on the handle's own domain, then on Bluesky's public API, and reads the account's identity document from the PLC directory or the domain of a `did:web` identity. To link each listen to a recording, Tafla also looks the track up on MusicBrainz by its ISRC, or by its title and artist.
+ListenBrainz also receives the ISRC, the track and disc numbers and, for a track from Spotify, Apple Music, YouTube Music, Deezer or Tidal, the name of that service and the track's link there. For Spotify the links to its album and artists go along too, and for YouTube Music the video's ID.
+
+To link each listen to a recording, Tafla looks the track up on MusicBrainz (musicbrainz.org) by its ISRC, or by its title and artist. It does so for ListenBrainz and teal.fm, for local files and tracks from your own server as well.
+
+teal.fm has no server of its own to send listens to. Tafla signs in to the user's ATProto account, usually on Bluesky, with an app password and writes each listen and the current track as records in that account's repository. Those records are public, like posts, and teal.fm and any other ATProto app can read them. To find the account's server, Tafla looks the handle up on the handle's own domain, then on Bluesky's public API, and reads the account's identity document from the PLC directory or the domain of a `did:web` identity.
 
 The keys, tokens and app passwords that link these accounts are stored in Tafla's accounts folder next to the streaming sign-ins, in files on Linux and macOS only the user can read.
 
 ## About page
 
 The About section of the settings loads contributors' profile pictures from GitHub when it is opened.
+
+## Offline mode
+
+Offline mode plays only what is on the device. It does not stop update checks, announcements, scrobbling, or the Discord status and its covers. Each of these can be turned off on its own in the settings.
 
 ## Authentication credentials
 
@@ -157,6 +174,8 @@ By default, Tafla keeps the tracks you play on disk, so playing them again downl
 Tafla may write diagnostic logs locally on the user's device.
 
 These logs are not uploaded to servers run by Tafla or Sonora.
+
+The log keeps the last five runs. It shows what you listened to, since it names the songs Tafla looked up, and it can hold the names of cast devices on your network and the address of your own music server. When you report a bug, copy only the lines from the moment it went wrong rather than the whole file.
 
 Users may choose to share logs manually when reporting bugs or requesting support.
 
