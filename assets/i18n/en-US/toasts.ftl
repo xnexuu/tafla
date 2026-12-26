@@ -263,6 +263,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Removed { $name }
 toast-folder-missing = { $name } is no longer on disk
+toast-folder-covered = This folder overlaps { $name }, which is already added
 toast-station-not-saved = The radio station could not be saved
 toast-station-not-removed = The radio station could not be removed
 toast-stations-imported = { $count ->

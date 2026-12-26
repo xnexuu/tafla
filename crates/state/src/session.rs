@@ -1765,19 +1765,24 @@ impl Session {
     /// Same as [`Session::add_local_folder`], for a batch picked in one native dialog.
     pub fn add_local_folders(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let mut folders = self.local_folders.clone();
+        let mut covered = None;
         for path in paths {
-            if folders.iter().any(|existing| overlaps(existing, &path)) {
+            if let Some(existing) = covering(&folders, &path) {
                 log::warn!(
                     "session: {} overlaps an already-added local folder",
                     path.display()
                 );
+                covered.get_or_insert_with(|| folder_name(existing));
                 continue;
             }
             self.local_order.retain(|existing| existing != &path);
-            self.local_order.push(path.clone());
-            folders.push(path);
+            replace_inside(&mut self.local_order, &path);
+            replace_inside(&mut folders, &path);
         }
-        if folders.len() == self.local_folders.len() {
+        if let Some(name) = covered {
+            Toasts::about(Outcome::Plain, "toast-folder-covered", name, cx);
+        }
+        if folders == self.local_folders {
             return;
         }
         self.set_local_folders(folders, ScanDepth::Changed, cx);
@@ -2064,8 +2069,24 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     a == b || a.starts_with(&b) || b.starts_with(&a)
 }
 
+fn covering<'a>(folders: &'a [PathBuf], path: &Path) -> Option<&'a PathBuf> {
+    folders.iter().find(|existing| {
+        overlaps(existing, path) && (*existing == path || !existing.starts_with(path))
+    })
+}
+
+fn replace_inside(folders: &mut Vec<PathBuf>, path: &Path) {
+    let at = folders
+        .iter()
+        .position(|existing| existing.starts_with(path))
+        .unwrap_or(folders.len());
+    folders.retain(|existing| !existing.starts_with(path));
+    folders.insert(at, path.to_path_buf());
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -2073,9 +2094,31 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
     use music::{SignInFailure, SignInProblem};
 
-    use super::{FOLDER_CHECKS, Failure, Session, held_up};
+    use super::{FOLDER_CHECKS, Failure, Session, covering, held_up, replace_inside};
     use crate::playback::tests::Spotify;
     use crate::{AppSettings, Io};
+
+    #[test]
+    fn a_wider_folder_takes_the_place_of_the_ones_inside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name);
+        for name in ["music/rock/live", "music/jazz", "other", "musical"] {
+            std::fs::create_dir_all(at(name)).unwrap();
+        }
+        let mut folders: Vec<PathBuf> = ["other", "music/rock", "musical", "music/jazz"]
+            .map(at)
+            .into();
+
+        for covered in ["music/rock", "music/rock/live"] {
+            assert_eq!(covering(&folders, &at(covered)), Some(&at("music/rock")));
+        }
+        assert_eq!(covering(&folders, &at("music")), None);
+
+        replace_inside(&mut folders, &at("music"));
+        assert_eq!(folders, ["other", "music", "musical"].map(at));
+        replace_inside(&mut folders, Path::new("elsewhere"));
+        assert_eq!(folders.last(), Some(&PathBuf::from("elsewhere")));
+    }
 
     #[gpui::test]
     fn a_music_folder_that_comes_back_is_scanned_once(cx: &mut TestAppContext) {

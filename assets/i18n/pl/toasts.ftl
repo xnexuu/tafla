@@ -297,6 +297,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Usunięto { $name }
 toast-folder-missing = Folderu { $name } nie ma już na dysku
+toast-folder-covered = Ten folder pokrywa się z dodanym już folderem { $name }
 toast-station-not-saved = Nie udało się zapisać stacji radiowej
 toast-station-not-removed = Nie udało się usunąć stacji radiowej
 toast-stations-imported = { $count ->
