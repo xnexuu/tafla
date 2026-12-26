@@ -14,7 +14,7 @@ use router::{Destination, LibraryTab, NavigationEvent, SettingsPage, back, forwa
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
     Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
-    Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
+    Search, Session, SessionEvent, SessionState, Shelf, SideTab, SongDetail, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
@@ -26,7 +26,7 @@ use ui::{
 use crate::chrome::{
     AppNotice, Busy, Chrome, JamCode, JamInvite, JamJoin, PhoneRemote, PlayerBar, SessionCode,
     SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar,
-    Tooled, Wallpaper, foot_radius,
+    Tooled, Wallpaper, foot_radius, startup_page,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -220,6 +220,7 @@ pub struct Root {
     shells: Shells,
     view: RootView,
     page: Option<Destination>,
+    source: Option<&'static str>,
     signing_in: bool,
     toolbar: Option<Entity<Toolbar>>,
     pending: Option<Focus>,
@@ -289,6 +290,13 @@ impl Root {
                 this.screens.playlist_detail = None;
             }
             cx.notify();
+        })
+        .detach();
+
+        cx.subscribe(&session, |this, _, event, cx| match event {
+            SessionEvent::SignedOut => this.page = None,
+            SessionEvent::SignedIn => this.settle_page(cx),
+            SessionEvent::Reconnected | SessionEvent::WentOffline | SessionEvent::LocalChanged => {}
         })
         .detach();
 
@@ -458,6 +466,7 @@ impl Root {
         let adaptive = cx.new(|cx| Adaptive::new(playback.clone(), cx));
 
         let mut root = Self {
+            source: source_of(session.read(cx)),
             session,
             playback,
             io,
@@ -1195,6 +1204,18 @@ impl Root {
         self.pending = pending;
     }
 
+    fn settle_page(&mut self, cx: &mut Context<Self>) {
+        let source = source_of(self.session.read(cx));
+        let before = std::mem::replace(&mut self.source, source);
+        let switched = before.is_some() && before != source;
+        if switched && belongs_to_service(&router::trail(cx).read(cx).page()) {
+            router::replace_page(startup_page(cx), cx);
+        }
+        if self.page.is_none() {
+            self.reload(cx);
+        }
+    }
+
     fn keeps_page(&self, destination: &Destination, cx: &App) -> bool {
         let over = destination.in_settings() || self.screens.settings.read(cx).is_open();
         over && *destination != Destination::Fullscreen
@@ -1353,6 +1374,36 @@ impl Root {
             .workspace
             .update(cx, |workspace, cx| workspace.set_content(content, cx));
         cx.notify();
+    }
+}
+
+fn source_of(session: &Session) -> Option<&'static str> {
+    match session.local_only() {
+        true => Some(session.local_slug()),
+        false => session.provider_slug(),
+    }
+}
+
+fn belongs_to_service(page: &Destination) -> bool {
+    match page {
+        Destination::Album(id)
+        | Destination::Playlist(id)
+        | Destination::Folder(id)
+        | Destination::Artist(id)
+        | Destination::Genre(id) => !Shelf::of(&routed(id)).local(),
+        Destination::Song(id) => !TrackId::from(id.as_ref()).is_local(),
+        Destination::User(_) | Destination::Picks | Destination::Shelf(_) => true,
+        Destination::Home
+        | Destination::History
+        | Destination::Statistics
+        | Destination::Releases
+        | Destination::Library(_)
+        | Destination::Radio
+        | Destination::Search
+        | Destination::Settings(_)
+        | Destination::Equalizer(_)
+        | Destination::Fullscreen
+        | Destination::Customize => false,
     }
 }
 
@@ -2032,5 +2083,26 @@ impl Render for Root {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let root = root.child(WindowFrame::new());
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use music::{LOCAL_ALBUM_PREFIX, LOCAL_TRACK_PREFIX};
+
+    use super::*;
+
+    #[test]
+    fn only_a_page_of_the_service_goes_with_its_account() {
+        assert!(belongs_to_service(&Destination::Album("7".into())));
+        assert!(belongs_to_service(&Destination::Song("7".into())));
+        assert!(belongs_to_service(&Destination::User("7".into())));
+        let album = format!("{LOCAL_ALBUM_PREFIX}7");
+        let song = format!("{LOCAL_TRACK_PREFIX}7");
+        assert!(!belongs_to_service(&Destination::Album(album.into())));
+        assert!(!belongs_to_service(&Destination::Song(song.into())));
+        assert!(!belongs_to_service(&Destination::Library(
+            LibraryTab::Songs
+        )));
     }
 }

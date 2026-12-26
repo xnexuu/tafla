@@ -1229,9 +1229,13 @@ fn dev_badge() -> impl IntoElement {
 
 /// Opens the screen chosen as the startup page in Settings, where a newly switched provider lands.
 fn open_startup(cx: &mut App) {
-    let startup = Sonora::global(cx).settings.read(cx).startup().to_owned();
-    let screen = Screen::from_id(&startup).unwrap_or(Screen::Home);
-    navigate(screen.destination(), cx);
+    navigate(startup_page(cx), cx);
+}
+
+pub(crate) fn startup_page(cx: &App) -> Destination {
+    Screen::from_id(Sonora::global(cx).settings.read(cx).startup())
+        .unwrap_or(Screen::Home)
+        .destination()
 }
 
 /// The window controls Sonora draws. `traffic_light` holds whether the dots are reversed when

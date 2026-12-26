@@ -251,16 +251,17 @@ impl DetailView {
                 let LibraryEvent::PlaylistGone(id) = event else {
                     return;
                 };
-                let trail = router::trail(cx);
-                if trail.read(cx).current() != router::Destination::Playlist(id.text().into()) {
+                let gone = router::Destination::Playlist(id.text().into());
+                let trail = router::trail(cx).read(cx);
+                if trail.page() != gone {
                     return;
                 }
-                match trail.read(cx).can_go_back() {
-                    true => router::back(cx),
-                    false => router::navigate(
-                        router::Destination::Library(router::LibraryTab::Playlists),
-                        cx,
-                    ),
+                let covered = trail.current() != gone;
+                let playlists = router::Destination::Library(router::LibraryTab::Playlists);
+                match (covered, trail.can_go_back()) {
+                    (true, _) => router::replace_page(playlists, cx),
+                    (false, true) => router::back(cx),
+                    (false, false) => router::navigate(playlists, cx),
                 }
             })
             .detach();
@@ -269,10 +270,12 @@ impl DetailView {
         if section == "album" {
             cx.subscribe(&detail, |_, _, event, cx| {
                 let state::DetailEvent::AlbumGone(id) = event;
-                if router::trail(cx).read(cx).current()
-                    == router::Destination::Album(id.text().into())
+                if router::trail(cx).read(cx).page() == router::Destination::Album(id.text().into())
                 {
-                    router::replace(router::Destination::Library(router::LibraryTab::Albums), cx);
+                    router::replace_page(
+                        router::Destination::Library(router::LibraryTab::Albums),
+                        cx,
+                    );
                 }
             })
             .detach();
