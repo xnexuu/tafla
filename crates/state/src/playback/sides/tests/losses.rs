@@ -657,6 +657,23 @@ fn a_stuck_song_gives_way_once_its_service_is_known_to_be_out(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_loss_the_session_finds_itself_still_asks_the_other_service(cx: &mut TestAppContext) {
+    let mut world = World::new(&[M1, S1], true, cx);
+    world.cuts(Loss::Main, true);
+    let network = world.network.clone();
+    let (session, _) = world.rig.deck.owners();
+    session.update(world.rig.deck.cx, |_, cx| {
+        network.update(cx, |network, cx| {
+            network.lose("timed out", cx);
+            assert!(network.gone());
+        });
+    });
+    world.passes(Duration::from_secs(10));
+    let gone = |network: &Network, _: &gpui::App| (network.gone(), network.gone_to("soundcloud"));
+    assert_eq!(world.rig.deck.cx.read_entity(&network, gone), (true, false));
+}
+
+#[gpui::test]
 fn without_the_switch_a_loss_asks_nothing_of_another_service(cx: &mut TestAppContext) {
     let mut world = World::new(&[M1, M2], false, cx);
     let (_, settings) = world.rig.deck.owners();
