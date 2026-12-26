@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -20,6 +20,12 @@ use storage::{Cache, Database};
 const MAIN: &str = "spotify";
 const SIDE: &str = "soundcloud";
 const FILE: &str = "file";
+
+static ONE_SCAN: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE_SCAN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 struct Silent;
 
@@ -347,6 +353,7 @@ fn asked_nothing_foreign(services: &[Arc<Service>]) {
 
 #[gpui::test]
 fn a_playlist_of_every_service_outlives_whatever_the_accounts_do(cx: &mut TestAppContext) {
+    let _alone = alone();
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let folder = root.join("music");
@@ -484,6 +491,7 @@ fn a_playlist_of_every_service_outlives_whatever_the_accounts_do(cx: &mut TestAp
 fn a_change_still_waiting_when_the_main_service_changes_lands_on_the_same_songs(
     cx: &mut TestAppContext,
 ) {
+    let _alone = alone();
     let root = tempfile::tempdir().unwrap();
     let services = [Service::new(MAIN), Service::new(SIDE)];
     let run = Run::start(root.path(), &services, cx);
@@ -534,6 +542,7 @@ fn a_change_still_waiting_when_the_main_service_changes_lands_on_the_same_songs(
 
 #[gpui::test]
 fn ten_thousand_songs_are_kept_and_opened_without_asking_a_service(cx: &mut TestAppContext) {
+    let _alone = alone();
     let root = tempfile::tempdir().unwrap();
     let services = [Service::new(MAIN), Service::new(SIDE)];
     let run = Run::start(root.path(), &services, cx);

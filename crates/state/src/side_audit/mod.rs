@@ -1387,7 +1387,7 @@ fn a_playlist_kept_here_takes_every_song_in_one_write(cx: &mut TestAppContext) {
     ];
     stage.library(|it, cx| it.add_tracks_to_playlist(here(), songs(), cx));
     stage.idles();
-    assert_eq!(stage.drawer.rows(), [rows.clone()]);
+    assert_eq!(stage.drawer.rows(), std::slice::from_ref(&rows));
     stage.library(|it, cx| it.create_playlist("Road".to_owned(), songs(), Shelf::Local, cx));
     stage.idles();
     assert_eq!(stage.drawer.rows(), [rows.clone(), rows]);
