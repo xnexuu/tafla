@@ -648,9 +648,9 @@ fn latin(name: &str) -> String {
 }
 
 /// Whether `earlier`, the installed variants of family `id`, are an older copy of `offer`: the
-/// same family name from the same authors.
+/// same family name from the same authors, none of them the theme editor.
 fn same(id: &str, earlier: Vec<ThemeVariant>, offer: &ThemeFamily) -> bool {
-    if earlier.is_empty() {
+    if earlier.is_empty() || earlier.iter().any(|theme| theme.author == OWN_AUTHOR) {
         return false;
     }
     let mut family = ThemeFamily {
@@ -1031,5 +1031,31 @@ mod tests {
         for start in ["other://theme/", "tafla://open/", "theme/", ""] {
             assert!(read_link(&format!("{start}{payload}")).is_err(), "{start}");
         }
+    }
+
+    #[test]
+    fn a_linked_theme_never_replaces_one_made_in_the_editor() {
+        let root = tempfile::tempdir().unwrap();
+        let draft = ThemeDraft {
+            id: None,
+            name: "My theme".to_owned(),
+            overrides: ThemeOverrides::of(&Theme::dark()),
+        };
+        assert_eq!(save(&draft, root.path(), &[]).unwrap(), "my-theme");
+        let own = fs::read(root.path().join("my-theme.json")).unwrap();
+
+        let offer = read_link(&format!(
+            "sonora://theme/{}",
+            payload("My theme", OWN_AUTHOR)
+        ))
+        .unwrap();
+        let themes = load(root.path(), &[]).themes;
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "my-theme-2");
+        assert_eq!(fs::read(root.path().join("my-theme.json")).unwrap(), own);
+
+        let offer = read_link(&format!("sonora://theme/{}", payload("Ocean", "Someone"))).unwrap();
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "ocean");
+        let themes = load(root.path(), &[]).themes;
+        assert_eq!(install(&offer, root.path(), &themes).unwrap(), "ocean");
     }
 }
