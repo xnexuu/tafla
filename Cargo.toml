@@ -78,6 +78,7 @@ getrandom = "0.4"
 fluent-bundle = "0.16"
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 gpui_renderer_d3d11 = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
+gpui_platform_apple = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = [
     "font-kit",
     "wayland",
@@ -279,6 +280,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = [
 
 [patch."https://github.com/sonorahq/gpui"]
 gpui_renderer_d3d11 = { path = "third-party/gpui_renderer_d3d11" }
+gpui_platform_apple = { path = "third-party/gpui_platform_apple" }
 
 [patch.crates-io]
 # Symphonia 0.6.1 plus a fix that decodes the 33-bit side channel of 32-bit stereo FLAC. Every

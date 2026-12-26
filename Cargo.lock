@@ -2852,7 +2852,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/sonorahq/gpui?rev=863918372b0be02a0034968acaaf3ae2c1238dd0#863918372b0be02a0034968acaaf3ae2c1238dd0"
 dependencies = [
  "anyhow",
  "async-task",
