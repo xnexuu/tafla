@@ -1620,6 +1620,9 @@ impl Session {
     }
 
     fn signed_in(&mut self, session: Arc<Live>, index: usize, cx: &mut Context<Self>) {
+        if self.joins_beside(&session, index, cx) {
+            return self.seat_beside(session, index, cx);
+        }
         let local = self.local_only;
         self.local_only = false;
         let location = self.providers[index].location();

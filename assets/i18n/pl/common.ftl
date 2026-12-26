@@ -88,6 +88,10 @@ all-services-sign-in = Zaloguj się też do { $names ->
     [SoundCloud] SoundClouda
    *[other] { $names }
 }
+all-services-sign-in-first = Najpierw zaloguj się do { $names ->
+    [SoundCloud] SoundClouda
+   *[other] { $names }
+}. To przełączy Taflę na ten serwis i opróżni kolejkę
 all-services-switch = Najpierw przełącz się na serwis inny niż { $names }
 all-services-alone = Zaloguj się do innego serwisu i przełącz się na niego
 account-side-likes = Dodaj polubione z { $name ->

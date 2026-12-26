@@ -63,6 +63,11 @@ side-signing-in = Logowanie do { $name ->
     [SoundCloud] SoundClouda
    *[other] { $name }
 } jeszcze trwa. Spróbuj ponownie za chwilę
+side-signed-in = Zalogowano do { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}. Główny serwis i kolejka zostają bez zmian
+side-signed-in-note = Aby był głównym serwisem, przełącz się na niego. To opróżni kolejkę
 side-unreachable = Nie można teraz połączyć się z { $name ->
     [SoundCloud] SoundCloudem
    *[other] { $name }

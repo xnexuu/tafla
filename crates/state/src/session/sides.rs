@@ -3,12 +3,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
-use gpui::{Context, Task};
+use gpui::{App, Context, Task};
 use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId};
 
 use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
-use crate::{Outcome, Toasts, join, side_songs};
+use crate::{Outcome, Toast, Toasts, join, side_songs};
 
 const ADMITTED: [&str; 1] = ["soundcloud"];
 const LET_GO: Duration = Duration::from_secs(5);
@@ -266,6 +266,55 @@ impl Session {
         }
     }
 
+    pub(super) fn joins_beside(&self, live: &Live, index: usize, cx: &App) -> bool {
+        self.settings.read(cx).all_services()
+            && !self.local_only
+            && live.authenticated
+            && admitted(self.providers[index].kind())
+            && self
+                .resume
+                .as_ref()
+                .is_some_and(|resume| resume.index != index)
+    }
+
+    pub(super) fn seat_beside(&mut self, live: Arc<Live>, index: usize, cx: &mut Context<Self>) {
+        let Some(resume) = self.resume.take() else {
+            return;
+        };
+        self.active = Some(resume.index);
+        self.state = resume.state;
+        self.awaiting = None;
+        self.look_up_sides();
+        self.keep_spares();
+        self.release_side(index);
+        if self.all_services && matches!(self.state, SessionState::SignedIn(_)) {
+            self.sides.push(Side {
+                index,
+                state: SideState::Live(live),
+                attempt: 0,
+                retry_at: cx.background_executor().now(),
+                _task: Task::ready(()),
+            });
+        }
+        let slot = self.providers[index].slug();
+        let session = cx.entity().downgrade();
+        let toast = Toast::new(Outcome::Done, "side-signed-in")
+            .name(self.providers[index].name())
+            .note("side-signed-in-note")
+            .action("side-link-switch", move |cx| {
+                session
+                    .update(cx, |session, cx| {
+                        if session.side_stored(slot) {
+                            session.switch(slot, cx);
+                        }
+                    })
+                    .ok();
+            })
+            .lasting();
+        Toasts::post(toast, cx);
+        cx.notify();
+    }
+
     fn position(&self, slot: &str) -> Option<usize> {
         self.providers
             .iter()
@@ -422,7 +471,7 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::session::Opening;
+    use crate::session::{Opening, SessionEvent};
 
     #[test]
     fn all_services_works_only_with_a_second_service_beside_the_main_one() {
@@ -913,8 +962,76 @@ mod tests {
         bench.act(cx, |session, cx| {
             session.sign_in("soundcloud", SignIn::Secret, cx)
         });
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(told(&bench, cx), (true, true, true));
+    }
+
+    #[gpui::test]
+    fn a_sign_in_beside_the_main_service_leaves_it_alone(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.cloud.stored.store(false, Ordering::SeqCst);
+        let events = Arc::new(AtomicUsize::new(0));
+        let heard = events.clone();
+        cx.update(|cx| {
+            cx.subscribe(&bench.session, move |_, _: &SessionEvent, _| {
+                heard.fetch_add(1, Ordering::SeqCst);
+            })
+            .detach();
+        });
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.turns(SideStatus::Live, cx);
+        bench.main_untouched(cx);
+        assert_eq!(events.load(Ordering::SeqCst), 0);
+        assert_eq!(bench.cloud.restores(), 0);
+        assert!(bench.cloud.stored());
+        assert_eq!(bench.cloud.living().len(), 1);
+
+        let toast = cx.update(|cx| {
+            let toasts = Toasts::entity(cx);
+            let toasts = toasts.read(cx);
+            let told = |toast: &&Toast| toast.key == "side-signed-in";
+            toasts.shown().iter().find(told).cloned()
+        });
+        cx.update(|cx| toast.unwrap().action.unwrap().run(cx));
         bench.main_is("soundcloud", cx);
-        assert_eq!(told(&bench, cx), (true, false, false));
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_sign_in_while_the_main_service_is_out_of_reach_waits_for_it(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let failure = Failure::new(&Fault::Offline.error());
+        bench.act(cx, |session, _| {
+            session.state = SessionState::Offline(failure.clone());
+        });
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.until(cx, |session| !session.is_pending());
+        bench.session.read_with(cx, |session, _| {
+            assert_eq!(session.state(), &SessionState::Offline(failure));
+            assert_eq!(session.provider_slug(), Some("spotify"));
+        });
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        assert!(bench.cloud.stored());
+    }
+
+    #[gpui::test]
+    fn a_sign_in_with_the_switch_off_takes_over(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.status(cx), SideStatus::Asleep);
+        bench.set(true, cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("deezer", SignIn::Secret, cx)
+        });
+        bench.main_is("deezer", cx);
     }
 
     #[gpui::test]
@@ -923,7 +1040,7 @@ mod tests {
         bench.act(cx, |session, cx| {
             session.sign_in("soundcloud", SignIn::Secret, cx)
         });
-        bench.main_is("soundcloud", cx);
+        bench.turns(SideStatus::Live, cx);
         assert_eq!(bench.cloud.restores(), 1);
         assert_eq!(bench.cloud.living().len(), 1);
         bench.cloud.let_through();
@@ -1021,7 +1138,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(bench.cloud.sign_ins.load(Ordering::SeqCst), 0);
         bench.cloud.let_through();
-        bench.main_is("soundcloud", cx);
+        bench.turns(SideStatus::Live, cx);
         assert_eq!(bench.cloud.sign_ins.load(Ordering::SeqCst), 1);
         assert_eq!(bench.cloud.restores(), 1);
         bench.until(cx, |_| bench.cloud.living().len() == 1);

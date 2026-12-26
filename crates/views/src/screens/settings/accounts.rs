@@ -190,7 +190,7 @@ impl SettingsView {
         Row::switch(t!("account-all-services"), switch)
             .detail(t!("account-all-services-note", names = &names))
             .disabled(!operable)
-            .when_some(crate::shared::together::blocked(reach, &names), Row::status)
+            .when_some(crate::shared::together::blocked(reach, on, &names), Row::status)
             .into_any_element()
     }
 

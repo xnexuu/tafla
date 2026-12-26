@@ -354,7 +354,9 @@ mod tests {
         let cases = [
             ("account-all-services-note", "names", "z SoundClouda"),
             ("all-services-sign-in", "names", "do SoundClouda"),
+            ("all-services-sign-in-first", "names", "do SoundClouda"),
             ("side-waking", "name", "do SoundClouda"),
+            ("side-signed-in", "name", "do SoundClouda"),
             ("side-signing-in", "name", "do SoundClouda"),
             ("side-unreachable", "name", "z SoundCloudem"),
             ("side-from", "name", "Z SoundClouda"),
