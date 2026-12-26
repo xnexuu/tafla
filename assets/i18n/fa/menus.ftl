@@ -34,6 +34,7 @@ menu-unfollow-person = لغو دنبال کردن این فرد
 menu-follow-checking = بررسی وضعیت دنبال کردن…
 menu-go-to-album = رفتن به آلبوم
 menu-go-to-artist = رفتن به هنرمند
+menu-go-to-playlist = رفتن به لیست پخش
 menu-go-to-folder = رفتن به پوشه
 menu-move-to-folder = انتقال به پوشه
 menu-folder-top = بدون پوشه

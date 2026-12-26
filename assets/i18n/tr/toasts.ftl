@@ -132,9 +132,12 @@ side-link-switches = Bu bağlantı Tafla'yı { $name } servisine geçirir ve sı
 side-link-switch = Geç
 side-from = Kaynak: { $name }
 side-likes-reading = { $name } servisindeki favorilerin okunuyor…
+side-lists-reading = { $name } servisindeki çalma listelerin okunuyor…
 side-likes-queued = { $name } favorilerin zaten sırada
 side-liked = { $name } favorilerine eklendi
-side-liked-note = Parçayı o servisteki favorilerinde ara. Tafla'daki Favoriler'e eklenmez
+side-liked-note = Parça Favoriler'de de var
+side-liked-open = Favoriler'i aç
+side-liked-note-there = Parçayı o servisteki favorilerinde ara. Tafla'daki Favoriler'e eklenmez
 side-unliked = { $name } favorilerinden çıkarıldı
 side-unliked-songs = { $count ->
     [one] { $count } parça

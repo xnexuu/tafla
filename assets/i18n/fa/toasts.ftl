@@ -150,9 +150,12 @@ side-link-switches = این پیوند Tafla را به { $name } می‌برد �
 side-link-switch = تغییر سرویس
 side-from = از { $name }
 side-likes-reading = در حال خواندن علاقه‌مندی‌های { $name }…
+side-lists-reading = در حال خواندن لیست‌های پخش شما در { $name }…
 side-likes-queued = علاقه‌مندی‌های { $name } از قبل در صف پخش هستند
 side-liked = در { $name } به علاقه‌مندی‌ها افزوده شد
-side-liked-note = آهنگ را در علاقه‌مندی‌هایتان در آن سرویس پیدا کنید. به علاقه‌مندی‌های Tafla افزوده نمی‌شود
+side-liked-note = آهنگ در علاقه‌مندی‌ها هم هست
+side-liked-open = باز کردن علاقه‌مندی‌ها
+side-liked-note-there = آهنگ را در علاقه‌مندی‌هایتان در آن سرویس پیدا کنید. به علاقه‌مندی‌های Tafla افزوده نمی‌شود
 side-unliked = { $name } از علاقه‌مندی‌هایتان حذف شد
 side-unliked-songs = { $count ->
     [one] { $count } آهنگ

@@ -96,9 +96,12 @@ side-link-switches = Tautan ini mengalihkan Tafla ke { $name } dan mengosongkan 
 side-link-switch = Beralih
 side-from = Dari { $name }
 side-likes-reading = Membaca favorit Anda di { $name }…
+side-lists-reading = Membaca playlist Anda di { $name }…
 side-likes-queued = Favorit Anda dari { $name } sudah ada di antrean
 side-liked = Ditambahkan ke favorit di { $name }
-side-liked-note = Cari lagunya di favorit Anda di layanan itu. Lagu tidak masuk ke Favorit di Tafla
+side-liked-note = Lagunya juga ada di Favorit
+side-liked-open = Buka Favorit
+side-liked-note-there = Cari lagunya di favorit Anda di layanan itu. Lagu tidak masuk ke Favorit di Tafla
 side-unliked = { $name } dihapus dari favorit Anda
 side-unliked-songs = { $count ->
    *[other] { $count } lagu

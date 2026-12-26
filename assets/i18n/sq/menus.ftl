@@ -34,6 +34,7 @@ menu-unfollow-person = Mos e ndiq më këtë person
 menu-follow-checking = Duke kontrolluar nëse e ndjek…
 menu-go-to-album = Shko te albumi
 menu-go-to-artist = Shko te artisti
+menu-go-to-playlist = Shko te lista e luajtjes
 menu-go-to-folder = Shko te dosja
 menu-move-to-folder = Zhvendos në dosje
 menu-folder-top = Pa dosje

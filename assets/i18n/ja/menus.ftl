@@ -28,6 +28,7 @@ menu-unfollow-person = この人のフォローを解除
 menu-follow-checking = フォローしているか確認しています…
 menu-go-to-album = アルバムを表示
 menu-go-to-artist = アーティストを表示
+menu-go-to-playlist = プレイリストを表示
 menu-go-to-folder = フォルダを表示
 menu-move-to-folder = フォルダに移動
 menu-folder-top = フォルダなし

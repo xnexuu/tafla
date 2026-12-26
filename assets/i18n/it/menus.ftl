@@ -34,6 +34,7 @@ menu-unfollow-person = Smetti di seguire questa persona
 menu-follow-checking = Verifica se segui questa persona…
 menu-go-to-album = Vai all'album
 menu-go-to-artist = Vai all'artista
+menu-go-to-playlist = Vai alla playlist
 menu-go-to-folder = Vai alla cartella
 menu-move-to-folder = Sposta nella cartella
 menu-folder-top = Nessuna cartella

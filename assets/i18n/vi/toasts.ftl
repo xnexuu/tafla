@@ -101,9 +101,12 @@ side-link-switches = Liên kết này sẽ chuyển Tafla sang { $name } và xó
 side-link-switch = Chuyển
 side-from = Từ { $name }
 side-likes-reading = Đang đọc bài yêu thích của bạn trên { $name }…
+side-lists-reading = Đang đọc danh sách phát của bạn trên { $name }…
 side-likes-queued = Bài yêu thích của bạn trên { $name } đã có trong hàng đợi
 side-liked = Đã thêm vào mục yêu thích trên { $name }
-side-liked-note = Tìm bài hát trong mục yêu thích trên dịch vụ đó. Bài không được thêm vào Yêu thích trong Tafla
+side-liked-note = Bài hát cũng có trong Yêu thích
+side-liked-open = Mở Yêu thích
+side-liked-note-there = Tìm bài hát trong mục yêu thích trên dịch vụ đó. Bài không được thêm vào Yêu thích trong Tafla
 side-unliked = Đã xóa { $name } khỏi mục yêu thích
 side-unliked-songs = Đã xóa { $count ->
    *[other] { $count } bài hát

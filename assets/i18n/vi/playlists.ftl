@@ -31,5 +31,5 @@ kept-why-main-only = { $name } chỉ phát được khi là dịch vụ chính
 kept-why-offline = Bài này cần có kết nối
 kept-why-other-server = Bài này nằm trên máy chủ bạn không còn dùng
 kept-why-gone = Không còn trên { $name }
-kept-why-unknown = Phiên bản Tafla này không biết dịch vụ của bài hát
+kept-why-unknown = Phiên bản Tafla này không nhận ra dịch vụ của bài hát
 kept-why-unreadable = Không thể đọc bài này. Bạn chỉ có thể xóa nó

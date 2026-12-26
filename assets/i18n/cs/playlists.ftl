@@ -2,10 +2,10 @@
 kept-owner = Tafla
 kind-tafla-playlist = Playlist Tafly
 menu-tafla-playlists = Playlisty Tafly
-menu-tafla-playlists-detail = Berou skladby ze všech služeb
+menu-tafla-playlists-detail = Přijímají skladby ze všech služeb
 menu-new-tafla-playlist = Nový playlist Tafly
 menu-service-playlists = Playlisty služby { $name }
-menu-service-playlists-detail = Berou jen skladby ze služby { $name }
+menu-service-playlists-detail = Přijímají jen skladby ze služby { $name }
 menu-new-service-playlist = Nový playlist na službě { $name }
 playlist-create-in-tafla = Zůstane v Tafle a bude brát skladby ze všech služeb
 playlist-create-on-service = Zůstane na službě { $name } a bude brát jen skladby odtamtud

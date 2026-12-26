@@ -101,9 +101,12 @@ side-link-switches = このリンクを開くと Tafla が { $name } に切り�
 side-link-switch = 切り替え
 side-from = { $name } から
 side-likes-reading = { $name } のお気に入りの曲を読み込んでいます…
+side-lists-reading = { $name } のプレイリストを読み込んでいます…
 side-likes-queued = { $name } のお気に入りの曲はすでに再生キューにあります
 side-liked = { $name } のお気に入りに追加しました
-side-liked-note = そのサービスのお気に入りで曲を確認してください。Tafla のお気に入りには追加されません
+side-liked-note = この曲は Tafla の「お気に入り」にも表示されます
+side-liked-open = お気に入りを開く
+side-liked-note-there = そのサービスのお気に入りで曲を確認してください。Tafla のお気に入りには追加されません
 side-unliked = { $name } をお気に入りから削除しました
 side-unliked-songs = { $count ->
    *[other] { $count }曲

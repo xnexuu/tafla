@@ -150,9 +150,12 @@ side-link-switches = Aquest enllaç canvia Tafla a { $name } i buida la cua
 side-link-switch = Canvia
 side-from = De { $name }
 side-likes-reading = S'estan llegint els preferits de { $name }…
+side-lists-reading = S'estan llegint les teves llistes de { $name }…
 side-likes-queued = Els preferits de { $name } ja són a la cua
 side-liked = Afegida als preferits de { $name }
-side-liked-note = Busca la cançó als teus preferits d'aquell servei. No s'afegeix als Preferits de Tafla
+side-liked-note = La cançó també és als Preferits
+side-liked-open = Obre Preferits
+side-liked-note-there = Busca la cançó als teus preferits d'aquell servei. No s'afegeix als Preferits de Tafla
 side-unliked = S'ha tret { $name } dels teus preferits
 side-unliked-songs = { $count ->
     [one] S'ha tret { $count } cançó

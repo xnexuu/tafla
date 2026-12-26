@@ -176,9 +176,12 @@ side-link-switches = Це посилання перемкне Tafla на { $name
 side-link-switch = Перемкнути
 side-from = З { $name }
 side-likes-reading = Завантаження улюбленого з { $name }…
+side-lists-reading = Завантаження плейлистів з { $name }…
 side-likes-queued = Улюблене з { $name } уже в черзі
 side-liked = Додано в улюблене в сервісі { $name }
-side-liked-note = Шукайте трек в улюбленому того сервісу. До Улюбленого в Tafla він не потрапить
+side-liked-note = Трек є й в Улюбленому
+side-liked-open = Відкрити Улюблене
+side-liked-note-there = Шукайте трек в улюбленому того сервісу. До Улюбленого в Tafla він не потрапить
 side-unliked = Прибрано з улюбленого: { $name }
 side-unliked-songs = { $count ->
     [one] Прибрано { $count } трек

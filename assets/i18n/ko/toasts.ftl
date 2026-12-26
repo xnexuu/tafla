@@ -101,9 +101,12 @@ side-link-switches = 이 링크를 열면 Tafla가 { $name }(으)로 전환되�
 side-link-switch = 전환
 side-from = 출처: { $name }
 side-likes-reading = { $name } 즐겨찾기를 불러오는 중…
+side-lists-reading = { $name } 플레이리스트를 불러오는 중…
 side-likes-queued = { $name } 즐겨찾기는 이미 재생 목록에 있습니다.
 side-liked = { $name } 즐겨찾기에 추가했습니다.
-side-liked-note = 해당 서비스의 즐겨찾기에서 트랙을 찾아보세요. Tafla의 즐겨찾기에는 추가되지 않습니다.
+side-liked-note = 이 곡은 즐겨찾기에도 있습니다.
+side-liked-open = 즐겨찾기 열기
+side-liked-note-there = 해당 서비스의 즐겨찾기에서 트랙을 찾아보세요. Tafla의 즐겨찾기에는 추가되지 않습니다.
 side-unliked = 즐겨찾기에서 제거했습니다: { $name }
 side-unliked-songs = 즐겨찾기에서 { $count ->
    *[other] { $count }트랙

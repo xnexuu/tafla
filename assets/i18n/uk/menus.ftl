@@ -39,6 +39,7 @@ menu-unfollow-person = Відписатися від цієї людини
 menu-follow-checking = Перевіряємо, чи ви підписані…
 menu-go-to-album = Перейти до альбому
 menu-go-to-artist = Перейти до виконавця
+menu-go-to-playlist = Перейти до плейлиста
 menu-go-to-folder = Перейти до папки
 menu-move-to-folder = Перемістити в папку
 menu-folder-top = Без папки

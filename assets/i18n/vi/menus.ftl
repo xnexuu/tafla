@@ -31,6 +31,7 @@ menu-unfollow-person = Bỏ theo dõi người này
 menu-follow-checking = Đang kiểm tra bạn có theo dõi người này không…
 menu-go-to-album = Chuyển đến album
 menu-go-to-artist = Chuyển đến nghệ sĩ
+menu-go-to-playlist = Chuyển đến danh sách phát
 menu-go-to-folder = Chuyển đến thư mục
 menu-move-to-folder = Chuyển vào thư mục
 menu-folder-top = Không nằm trong thư mục

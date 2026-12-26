@@ -31,6 +31,7 @@ menu-unfollow-person = 이 사용자 팔로우 취소
 menu-follow-checking = 팔로우 여부 확인 중…
 menu-go-to-album = 앨범으로 이동
 menu-go-to-artist = 아티스트로 이동
+menu-go-to-playlist = 플레이리스트로 이동
 menu-go-to-folder = 폴더로 이동
 menu-move-to-folder = 폴더로 이동
 menu-folder-top = 폴더 없음

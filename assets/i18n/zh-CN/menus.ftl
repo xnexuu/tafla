@@ -32,6 +32,7 @@ menu-unfollow-person = 取消关注此人
 menu-follow-checking = 正在检查是否已关注…
 menu-go-to-album = 前往专辑
 menu-go-to-artist = 前往歌手
+menu-go-to-playlist = 前往播放列表
 menu-go-to-folder = 前往文件夹
 menu-move-to-folder = 移至文件夹
 menu-folder-top = 不放入文件夹

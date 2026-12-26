@@ -37,6 +37,7 @@ menu-unfollow-person = Přestat sledovat tuto osobu
 menu-follow-checking = Zjišťuje se, jestli tuto osobu sleduješ…
 menu-go-to-album = Přejít na album
 menu-go-to-artist = Přejít na interpreta
+menu-go-to-playlist = Přejít na playlist
 menu-go-to-folder = Přejít do složky
 menu-move-to-folder = Přesunout do složky
 menu-folder-top = Bez složky

@@ -166,9 +166,12 @@ side-link-switches = Tento odkaz přepne Taflu na službu { $name } a vyprázdn�
 side-link-switch = Přepnout
 side-from = Ze služby { $name }
 side-likes-reading = Načítání oblíbených ze služby { $name }…
+side-lists-reading = Načítání playlistů ze služby { $name }…
 side-likes-queued = Oblíbené ze služby { $name } už jsou ve frontě
 side-liked = Přidáno do oblíbených na službě { $name }
-side-liked-note = Skladbu najdeš mezi oblíbenými na té službě. Do Oblíbených v Tafle se nepřidá
+side-liked-note = Skladba je také v Oblíbených
+side-liked-open = Otevřít Oblíbené
+side-liked-note-there = Skladbu najdeš mezi oblíbenými na té službě. Do Oblíbených v Tafle se nepřidá
 side-unliked = Odebráno z oblíbených: { $name }
 side-unliked-songs = { $count ->
     [one] Byla odebrána { $count } skladba

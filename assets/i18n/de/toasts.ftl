@@ -150,9 +150,12 @@ side-link-switches = Dieser Link wechselt Tafla zu { $name } und leert die Warte
 side-link-switch = Wechseln
 side-from = Von { $name }
 side-likes-reading = Favoriten von { $name } werden geladen …
+side-lists-reading = Playlists von { $name } werden geladen …
 side-likes-queued = Deine Favoriten von { $name } sind schon in der Warteschlange
 side-liked = Bei { $name } zu Favoriten hinzugefügt
-side-liked-note = Du findest den Titel in deinen Favoriten bei diesem Dienst. In die Favoriten von Tafla kommt er nicht
+side-liked-note = Der Titel ist auch in den Favoriten
+side-liked-open = Favoriten öffnen
+side-liked-note-there = Du findest den Titel in deinen Favoriten bei diesem Dienst. In die Favoriten von Tafla kommt er nicht
 side-unliked = { $name } aus deinen Favoriten entfernt
 side-unliked-songs = { $count ->
     [one] { $count } Titel

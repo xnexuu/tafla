@@ -28,6 +28,7 @@ menu-unfollow-person = Bu kişiyi takip etmeyi bırak
 menu-follow-checking = Takip edip etmediğine bakılıyor…
 menu-go-to-album = Albüme git
 menu-go-to-artist = Sanatçıya git
+menu-go-to-playlist = Çalma listesine git
 menu-go-to-folder = Klasöre git
 menu-move-to-folder = Klasöre taşı
 menu-folder-top = Klasör yok

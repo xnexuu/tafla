@@ -24,6 +24,7 @@ menu-downloading = Mengunduh. Klik untuk berhenti
 menu-start-radio = Mulai radio
 menu-go-to-album = Buka album
 menu-go-to-artist = Buka artis
+menu-go-to-playlist = Buka playlist
 menu-view-details = Lihat detail
 menu-open-in-apple-music = Buka di Apple Music
 menu-copy-link = Salin tautan

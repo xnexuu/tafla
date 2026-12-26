@@ -150,9 +150,12 @@ side-link-switches = Kjo lidhje e kalon Tafla-n te { $name } dhe e zbraz radhën
 side-link-switch = Kalo
 side-from = Nga { $name }
 side-likes-reading = Po lexohen të preferuarat e tua në { $name }…
+side-lists-reading = Po lexohen listat e tua të luajtjes në { $name }…
 side-likes-queued = Të preferuarat e tua nga { $name } janë tashmë në radhë
 side-liked = U shtua te të preferuarat në { $name }
-side-liked-note = Kërkoje këngën te të preferuarat e tua në atë shërbim. Ajo nuk shtohet te Të preferuarat e Tafla-s
+side-liked-note = Kënga është edhe te Të preferuarat
+side-liked-open = Hap Të preferuarat
+side-liked-note-there = Kërkoje këngën te të preferuarat e tua në atë shërbim. Ajo nuk shtohet te Të preferuarat e Tafla-s
 side-unliked = { $name } u hoq nga të preferuarat e tua
 side-unliked-songs = { $count ->
     [one] U hoq { $count } këngë

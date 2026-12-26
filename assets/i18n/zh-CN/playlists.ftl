@@ -30,6 +30,6 @@ kept-why-signed-out = 登录 { $name } 即可播放这首歌
 kept-why-main-only = { $name } 只有作为主服务时才能播放
 kept-why-offline = 这首歌需要联网
 kept-why-other-server = 这首歌位于你已不再使用的服务器上
-kept-why-gone = { $name } 上已下架
+kept-why-gone = 已从 { $name } 下架
 kept-why-unknown = 此版本的 Tafla 无法识别这首歌所属的服务
 kept-why-unreadable = 这首歌无法读取。只能将其移除

@@ -150,9 +150,12 @@ side-link-switches = Este enlace cambia Tafla a { $name } y vacía la cola
 side-link-switch = Cambiar
 side-from = De { $name }
 side-likes-reading = Leyendo tus favoritos de { $name }…
+side-lists-reading = Leyendo tus listas de { $name }…
 side-likes-queued = Tus favoritos de { $name } ya están en la cola
 side-liked = Añadida a favoritos en { $name }
-side-liked-note = Busca la canción en tus favoritos de ese servicio. No se añade a Favoritos en Tafla
+side-liked-note = La canción también está en Favoritos
+side-liked-open = Abrir Favoritos
+side-liked-note-there = Busca la canción en tus favoritos de ese servicio. No se añade a Favoritos en Tafla
 side-unliked = Se quitó { $name } de tus favoritos
 side-unliked-songs = { $count ->
     [one] Se quitó { $count } canción

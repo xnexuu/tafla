@@ -30,6 +30,7 @@ menu-unfollow-person = 取消追蹤此人
 menu-follow-checking = 正在確認你是否已追蹤…
 menu-go-to-album = 前往專輯
 menu-go-to-artist = 前往藝人
+menu-go-to-playlist = 前往播放清單
 menu-go-to-folder = 前往資料夾
 menu-move-to-folder = 移至資料夾
 menu-folder-top = 不放入資料夾
