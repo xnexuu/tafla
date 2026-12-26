@@ -1,6 +1,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, SharedString, div};
 use i18n::t;
+use router::{Destination, SettingsPage, navigate};
 use state::{Asked, Hit, HitSource, Kind, Shelf, SideAnswer, SideTrouble, Sonora};
 use ui::{Button, Spinner, TabBar};
 
@@ -126,7 +127,11 @@ impl SearchView {
             led(tab, slot, lead)
                 .explained(state_of(side))
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    let session = Sonora::global(cx).session.read(cx);
                     match trouble {
+                        true if session.side_refused(slot) => {
+                            navigate(Destination::Settings(SettingsPage::Accounts), cx)
+                        }
                         true => this
                             .search
                             .update(cx, |search, cx| search.ask_side_again(slot, cx)),

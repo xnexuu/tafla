@@ -167,6 +167,8 @@ impl Search {
             return;
         };
         let slot = self.beside.asked[at].seat.slot;
+        self.session
+            .update(cx, |session, cx| session.excuse_side(slot, cx));
         let task = self.reach(slot, trouble == SideTrouble::Checked, cx);
         let side = &mut self.beside.asked[at];
         side.answer = SideAnswer::Waking;

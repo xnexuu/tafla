@@ -134,6 +134,14 @@ impl Session {
         self.rouse_side(slot, Rouse::Quiet, cx)
     }
 
+    pub(crate) fn excuse_side(&mut self, slot: &str, cx: &App) {
+        let now = cx.background_executor().now();
+        let index = self.position(slot);
+        if let Some(side) = self.sides.iter_mut().find(|side| Some(side.index) == index) {
+            side.retry_at = now;
+        }
+    }
+
     fn rouse_side(&mut self, slot: &str, how: Rouse, cx: &mut Context<Self>) -> SideStatus {
         self.follow_services(cx);
         let now = cx.background_executor().now();
@@ -1424,6 +1432,25 @@ mod tests {
         assert_eq!(bench.cloud.restores(), 3);
         bench.main_untouched(cx);
         bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_side_that_failed_is_tried_at_once_when_it_is_asked_for_again(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let hush = |cx: &mut TestAppContext| {
+            bench.act(cx, |session, cx| {
+                session.wake_side_quietly("soundcloud", cx)
+            })
+        };
+        bench.cloud.answers(Answer::Fault(Fault::Offline));
+        hush(cx);
+        bench.turns(SideStatus::Failed, cx);
+        assert_eq!(hush(cx), SideStatus::Failed);
+        bench.act(cx, |session, cx| session.excuse_side("soundcloud", cx));
+        assert_eq!(hush(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        bench.main_untouched(cx);
     }
 
     #[gpui::test]
