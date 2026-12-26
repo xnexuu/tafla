@@ -615,6 +615,17 @@ impl Player for Remote {
         self.spectrum.clone()
     }
 
+    fn downloaded(&self, track_id: &TrackId) -> bool {
+        self.shelf
+            .as_ref()
+            .zip(track_id.provider())
+            .is_some_and(|(shelf, id)| shelf.holds(id))
+    }
+
+    fn plays_offline(&self, _track_id: &TrackId) -> bool {
+        false
+    }
+
     fn discard(&self, track_id: &TrackId) {
         if let (Some(shelf), Some(id)) = (&self.shelf, track_id.provider()) {
             shelf.discard(id);

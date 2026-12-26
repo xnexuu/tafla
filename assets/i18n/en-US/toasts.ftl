@@ -210,6 +210,7 @@ trouble-blocked-detail = The service is refusing connections from your network. 
 trouble-failed-detail = Something went wrong on the service's side. Try again in a moment.
 toast-offline = No connection. Nothing will stream until it is back.
 toast-offline-unsupported = { $name } plays downloads only when online.
+toast-offline-missing = The downloaded file is missing. Remove the download and get the song again once you are online.
 toast-offline-mode = You are offline. Go online to stream this song.
 offline-title = You are offline.
 offline-go-online = Go online
