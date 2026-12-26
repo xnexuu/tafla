@@ -78,7 +78,9 @@ impl SpeedStage {
         if self.frames.between() && self.reader.engaged() {
             return self.engage(input);
         }
-        self.frames.pull(input)
+        let pulled = self.frames.pull(input)?;
+        self.dry = pulled.1.is_none();
+        Some(pulled)
     }
 
     fn play(&mut self, input: &mut impl Source) -> Option<(f32, Option<Place>)> {
@@ -128,7 +130,9 @@ impl SpeedStage {
         };
         let format = self.frames.format();
         let width = format.width();
-        let boundary = input.current_span_len().is_none_or(|left| left < width);
+        let boundary = input
+            .current_span_len()
+            .is_none_or(|left| left < width.max(2));
         if self.motor.is_none() {
             self.motor = self.garage.take();
         }
