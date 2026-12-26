@@ -55,9 +55,18 @@ toast-last-artist = Wykonawca zagra na końcu
 toast-queue-failed = Nie udało się dodać do kolejki
 toast-transfer-failed = Nie udało się odtworzyć na tym urządzeniu
 toast-queue-local-elsewhere = Lokalnych plików nie można dodać do kolejki na innym urządzeniu
-side-waking = Trwa logowanie do { $name }…
-side-signing-in = Logowanie do { $name } jeszcze trwa. Spróbuj ponownie za chwilę
-side-unreachable = Nie można teraz połączyć się z { $name }
+side-waking = Trwa logowanie do { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}…
+side-signing-in = Logowanie do { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+} jeszcze trwa. Spróbuj ponownie za chwilę
+side-unreachable = Nie można teraz połączyć się z { $name ->
+    [SoundCloud] SoundCloudem
+   *[other] { $name }
+}
 side-unplayable = { $name } nie ma tu nic, co da się odtworzyć
 side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, więc nie można ich dodać, gdy odtwarza inne urządzenie
 side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
@@ -104,10 +113,22 @@ side-queue-replaced = Odtwarzanie z innej aplikacji lub urządzenia zastąpiło 
 side-link-beside = Ten link przełączy Taflę na { $name } i opróżni kolejkę. Aby zagrać go w tej kolejce, wklej go w wyszukiwarkę
 side-link-switches = Ten link przełączy Taflę na { $name } i opróżni kolejkę
 side-link-switch = Przełącz
-side-from = Z { $name }
-side-likes-reading = Wczytywanie polubionych z { $name }…
-side-likes-queued = Polubione z { $name } są już w kolejce
-side-cut = Ta lista z { $name } ma ponad { $count } utworów, więc wczytano tylko pierwsze { $count }
+side-from = Z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}
+side-likes-reading = Wczytywanie polubionych z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+}…
+side-likes-queued = Polubione z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+} są już w kolejce
+side-cut = Ta lista z { $name ->
+    [SoundCloud] SoundClouda
+   *[other] { $name }
+} ma ponad { $count } utworów, więc wczytano tylko pierwsze { $count }
 side-set-cut = { $name } · tylko pierwsze { $count } utworów
 side-set = { $name } · { $count ->
     [one] { $count } utwór

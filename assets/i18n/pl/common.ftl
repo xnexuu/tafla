@@ -80,7 +80,16 @@ nav-settings = Ustawienia
 account-view = Zobacz konto
 account-manage = Zarządzaj kontami
 account-all-services = Wszystkie serwisy w jednym
-account-all-services-note = Na razie działa z utworami z { $names }
+account-all-services-note = Na razie działa z utworami z { $names ->
+    [SoundCloud] SoundClouda
+   *[other] { $names }
+}
+all-services-sign-in = Zaloguj się też do { $names ->
+    [SoundCloud] SoundClouda
+   *[other] { $names }
+}
+all-services-switch = Najpierw przełącz się na serwis inny niż { $names }
+all-services-alone = Zaloguj się do innego serwisu i przełącz się na niego
 account-side-likes = Dodaj polubione z { $name ->
     [SoundCloud] SoundClouda
    *[other] { $name }

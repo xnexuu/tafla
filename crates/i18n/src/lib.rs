@@ -350,6 +350,28 @@ mod tests {
     }
 
     #[test]
+    fn polish_declines_soundcloud_in_every_sentence_about_all_services() {
+        let cases = [
+            ("account-all-services-note", "names", "z SoundClouda"),
+            ("all-services-sign-in", "names", "do SoundClouda"),
+            ("side-waking", "name", "do SoundClouda"),
+            ("side-signing-in", "name", "do SoundClouda"),
+            ("side-unreachable", "name", "z SoundCloudem"),
+            ("side-from", "name", "Z SoundClouda"),
+            ("side-likes-reading", "name", "z SoundClouda"),
+            ("side-likes-queued", "name", "z SoundClouda"),
+            ("side-cut", "name", "z SoundClouda"),
+        ];
+        for (key, argument, expected) in cases {
+            let mut args = FluentArgs::new();
+            args.set(argument, "SoundCloud");
+            args.set("count", 500);
+            let text = format(Language::Polish, key, Some(&args)).unwrap();
+            assert!(text.contains(expected), "{key}: {text}");
+        }
+    }
+
+    #[test]
     fn translate_resolves_known_key_or_preserves_literal() {
         assert_eq!(translate("home-quick-picks"), "Quick picks");
         assert_eq!(translate("home-recently-added"), "Recently added");
