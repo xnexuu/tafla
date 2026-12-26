@@ -23,7 +23,8 @@ const RADIUS_SCALE: f32 = 0.3;
 const BAR: f32 = 0.2;
 const ACTIVE_BAR: f32 = 0.4;
 const ACCENT: f32 = 0.9;
-const FAINT: f32 = 0.005;
+const FAINT: f32 = 0.025;
+const SHADE: f32 = 0.06;
 
 /// The sidebar's width. It runs the full height, so it alone carries the left corners.
 const SIDEBAR: f32 = 38.;
@@ -146,7 +147,7 @@ fn miniature(palette: &Theme, outer: Pixels, mark: Pixels, scale: f32) -> Div {
 fn panel(palette: &Theme) -> Hsla {
     let glass = palette.background.blend(palette.panel_fill());
     match (glass.l - palette.background.l).abs() < FAINT {
-        true => palette.secondary,
+        true => palette.foreground.opacity(SHADE),
         false => glass,
     }
 }
@@ -181,11 +182,14 @@ mod tests {
     }
 
     #[test]
-    fn a_white_page_keeps_its_panels_in_sight() {
-        let page = Theme {
-            background: white(),
-            ..Theme::light()
-        };
-        assert_eq!(panel(&page), page.secondary);
+    fn a_pale_page_keeps_its_panels_in_sight() {
+        for background in [white(), Theme::light().background] {
+            let page = Theme {
+                background,
+                ..Theme::light()
+            };
+            let drawn = page.background.blend(panel(&page));
+            assert!(page.background.l - drawn.l > FAINT);
+        }
     }
 }
