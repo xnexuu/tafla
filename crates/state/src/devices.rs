@@ -647,6 +647,11 @@ impl Devices {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn observe(&mut self) {
+        self.mode = Mode::Observe;
+    }
+
     /// Moves playback onto another device, which shows as connecting until it has taken it.
     pub fn transfer(&mut self, device: &str, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else {
@@ -656,7 +661,11 @@ impl Devices {
             // Soloist plays for this app, or nothing plays. A transfer from Soloist would carry
             // only what Soloist holds, so the device starts this app's queue and this app pauses.
             Mode::Observe if self.elsewhere().is_none() => {
-                if let Some(state) = self.snapshot(cx) {
+                if let Some(mut state) = self.snapshot(cx) {
+                    let current = self.queue.read(cx).current();
+                    if current.is_some_and(Track::is_side) && !leads_with_next(&mut state) {
+                        return Toasts::show(Outcome::Info, "side-stays-here", cx);
+                    }
                     let start = Start {
                         state: Arc::new(state.handed_over()),
                         preserve_queue: true,
@@ -1950,6 +1959,18 @@ impl Devices {
             ));
         }
     }
+}
+
+fn leads_with_next(state: &mut Snapshot) -> bool {
+    if state.upcoming.is_empty() {
+        return false;
+    }
+    state.track = Some(state.upcoming.remove(0));
+    state.index = None;
+    state.position = Duration::ZERO;
+    state.duration = Duration::ZERO;
+    state.stamp = None;
+    true
 }
 
 /// How many of the queue's next songs the engine playing them is told of: those before the first
