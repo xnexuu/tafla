@@ -3924,6 +3924,9 @@ impl AppSettings {
     }
 
     fn keep_frame(&mut self, window: &Window, under: DisplayUnder, cx: &mut Context<Self>) {
+        if window.is_fullscreen() {
+            return;
+        }
         let frame = Frame::of(window, under, cx);
         if !frame.sane() || self.state.window == Some(frame) {
             return;
@@ -4981,6 +4984,28 @@ mod tests {
         };
         let written = serde_json::to_string(&kept).unwrap();
         assert_eq!(serde_json::from_str::<Frame>(&written).unwrap(), kept);
+    }
+
+    #[gpui::test]
+    fn full_screen_keeps_the_frame_from_before_it(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            settings.update(cx, |settings, cx| {
+                let maximized = Frame {
+                    maximized: true,
+                    ..frame(10., 20., 920., 640.)
+                };
+                settings.state.window = Some(maximized);
+                window.toggle_fullscreen();
+                settings.watch_window(window, |_, _| None, cx);
+                assert_eq!(settings.state.window, Some(maximized));
+                window.toggle_fullscreen();
+                settings.watch_window(window, |_, _| None, cx);
+                assert_ne!(settings.state.window, Some(maximized));
+            });
+        });
     }
 
     #[gpui::test]
