@@ -1931,7 +1931,9 @@ impl Library {
     ) -> Self {
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn => {
-                this.send_held_off(cx);
+                if session.read(cx).authenticated() {
+                    this.send_held_off(cx);
+                }
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
