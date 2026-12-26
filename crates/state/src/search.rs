@@ -629,6 +629,7 @@ impl Search {
         if query == self.query && answered {
             return;
         }
+        self.served = None;
         match carried {
             Some(catalog) => {
                 self.catalog = catalog;
