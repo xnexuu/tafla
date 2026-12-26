@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::{App, Context, Task};
 use logic::queue::{Order, Waiting, collected};
 use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
+use music::kept::Away;
 use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId};
 
 use super::{
@@ -16,7 +17,8 @@ use crate::queue::{CLOSED, Queue};
 use crate::session::sides::SideStatus;
 use crate::side_songs;
 use crate::{
-    Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, Toast, Toasts,
+    Absent, Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, Target,
+    Toast, Toasts,
 };
 
 pub(super) const WAKE_PATIENCE: Duration = Duration::from_secs(20);
@@ -252,13 +254,40 @@ impl Playback {
             return;
         }
         let mut told = false;
+        let mut kept = Vec::new();
         tracks.retain(|track| {
             let closed = self.side_closed(track, cx);
             told |= closed && picked.is_none_or(|picked| track.id.as_ref() == Some(picked));
+            if closed && !track.playable {
+                kept.push(track.clone());
+            }
             !closed
         });
-        if told {
-            Toasts::show(Outcome::Info, CLOSED, cx);
+        let absences = self.session.read(cx).absences(&kept);
+        match absences.is_empty() {
+            true if told => Toasts::show(Outcome::Info, CLOSED, cx),
+            false if picked.is_none() => self.tell_absences(absences, cx),
+            _ => {}
+        }
+    }
+
+    pub(super) fn tell_absences(&self, absences: Vec<Absent>, cx: &mut Context<Self>) {
+        for absent in absences {
+            let mut toast = Toast::new(Outcome::Info, absent.key()).count(absent.count);
+            if let Some(name) = absent.name {
+                toast = toast.name(name);
+            }
+            let toast = match absent.away {
+                Away::SwitchOff => {
+                    let settings = self.settings.clone();
+                    toast.action("kept-turn-on", move |cx| {
+                        settings.update(cx, |settings, cx| settings.set_all_services(true, cx));
+                    })
+                }
+                Away::SignedOut => toast.open("toast-sign-in", Target::ProviderSettings),
+                _ => toast,
+            };
+            Toasts::post(toast, cx);
         }
     }
 

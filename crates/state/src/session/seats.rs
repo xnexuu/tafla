@@ -177,19 +177,32 @@ impl Session {
         })
     }
 
-    pub(crate) fn reader(&self, slot: &str) -> Result<Reader, Unkept> {
+    fn leads(&self, slot: &str) -> bool {
         let main = self.seats.main.as_ref();
-        if main.is_some_and(|main| *main.slot == *slot) {
+        main.is_some_and(|main| *main.slot == *slot)
+    }
+
+    pub(crate) fn readable(&self, slot: &str) -> Result<&'static str, Unkept> {
+        let name = self.service_name(slot).ok_or(Unkept::Unknown)?;
+        let reached = match self.leads(slot) {
+            true => self.client.is_some(),
+            false => !self.seats.offline,
+        };
+        if !reached {
+            return Err(Unkept::Offline);
+        }
+        match self.leads(slot) || self.side_eligible(slot) {
+            true => Ok(name),
+            false => Err(Unkept::MainOnly(name)),
+        }
+    }
+
+    pub(crate) fn reader(&self, slot: &str) -> Result<Reader, Unkept> {
+        if self.leads(slot) {
             let client = self.client.clone();
             return client.map(Reader::Open).ok_or(Unkept::Offline);
         }
-        let name = self.service_name(slot).ok_or(Unkept::Unknown)?;
-        if self.seats.offline {
-            return Err(Unkept::Offline);
-        }
-        if !self.side_eligible(slot) {
-            return Err(Unkept::MainOnly(name));
-        }
+        let name = self.readable(slot)?;
         match self.opening(slot) {
             Some(Opening::Live(api, ..)) => Ok(Reader::Open(api)),
             Some(Opening::Shared(waking)) => Ok(Reader::Waking(waking)),
@@ -525,5 +538,74 @@ mod tests {
         for id in ["7", "side:spotify:7"] {
             assert_eq!(bench.claimed(id, cx), Err(Unkept::SwitchOff));
         }
+    }
+
+    #[gpui::test]
+    fn songs_that_cannot_play_are_counted_under_what_would_help(cx: &mut TestAppContext) {
+        let bench = Bench::new(None, true, cx);
+        bench.serves_files(cx);
+        let absences = |ids: &[&str], cx: &mut TestAppContext| {
+            let tracks: Vec<Track> = ids
+                .iter()
+                .map(|id| Track {
+                    id: Some(TrackId::from(*id)),
+                    ..Track::default()
+                })
+                .collect();
+            bench.session.read_with(cx, |session, _| {
+                let found = session.absences(&tracks).into_iter();
+                found
+                    .map(|absent| (absent.away, absent.name, absent.count))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let both = [
+            "7",
+            "side:soundcloud:7",
+            "local:/a.mp3",
+            "side:soundcloud:8",
+        ];
+        assert_eq!(absences(&both, cx), []);
+        bench.set(false, cx);
+        assert_eq!(absences(&both, cx), [(Away::SwitchOff, None, 2)]);
+
+        bench.led_by(SIDE, cx);
+        let led_by_side = ["side:spotify:7", "7", "side:nowhere:7", "side:spotify:8"];
+        let main_only = [
+            (Away::MainOnly, Some("Spotify"), 2),
+            (Away::Unknown, None, 1),
+        ];
+        assert_eq!(absences(&led_by_side, cx), main_only);
+        bench.set(true, cx);
+        assert_eq!(absences(&led_by_side, cx), main_only);
+    }
+
+    #[gpui::test]
+    fn a_song_nobody_named_is_called_by_its_service(cx: &mut TestAppContext) {
+        let bench = Bench::new(None, true, cx);
+        bench.serves_files(cx);
+        let called = |id: &str, name: &str| {
+            let track = Track {
+                id: Some(TrackId::from(id)),
+                name: name.to_owned(),
+                ..Track::default()
+            };
+            bench
+                .session
+                .read_with(cx, |session, _| session.unnamed(&track))
+                .map(String::from)
+        };
+        let named = |name: &str| Some(name.to_owned());
+        assert_eq!(called("7", ""), named("Song from Spotify"));
+        assert_eq!(
+            called("side:soundcloud:7", ""),
+            named("Song from SoundCloud")
+        );
+        assert_eq!(
+            called("side:nowhere:7", ""),
+            named("Song from another service")
+        );
+        assert_eq!(called("side:soundcloud:7", "Nocturne"), None);
+        assert_eq!(called("local:/a.mp3", ""), None);
     }
 }

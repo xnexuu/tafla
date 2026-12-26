@@ -26,10 +26,12 @@ use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
 use clients::Clients;
 use sides::Side;
 
+mod absent;
 mod clients;
 mod seats;
 pub(crate) mod sides;
 
+pub use absent::Absent;
 pub use clients::Live;
 pub use seats::Unkept;
 pub(crate) use seats::{Claim, Reader};

@@ -2710,6 +2710,10 @@ impl Playback {
             self.queue
                 .update(cx, |queue, cx| queue.set_shuffle(true, cx));
         }
+        if origin.whence == Whence::Playlist && origin.shelf().local() {
+            let absences = self.session.read(cx).absences(&tracks);
+            self.tell_absences(absences, cx);
+        }
         let index = self.opener(&tracks, cx).unwrap_or_default();
         let station = next.map(|next| Station::of(origin.clone(), next));
         if self.begin(tracks, index, Some(origin), cx) {

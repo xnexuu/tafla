@@ -582,6 +582,7 @@ impl Phone {
             return;
         };
         let playback = self.sources.playback.read(cx);
+        let session = self.sources.session.read(cx);
         let items: Vec<Entry> = songs
             .iter()
             .enumerate()
@@ -593,7 +594,10 @@ impl Phone {
                     at,
                 }
                 .text(),
-                title: wire::clipped(&song.name),
+                title: match session.unnamed(song) {
+                    Some(name) => wire::clipped(&name),
+                    None => wire::clipped(&song.name),
+                },
                 artists: wire::clipped(&song.artists),
                 duration_ms: wire::millis(song.duration),
                 playable: plays(playback, song, cx),
