@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use music::features::PlaylistOrder;
@@ -22,6 +22,7 @@ use crate::{
 const RELEASE_RETRY: Duration = Duration::from_secs(30);
 /// How many times a released album is fetched again before the page settles for what it has.
 const RELEASE_TRIES: u32 = 10;
+const MEND_PAUSE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Collection {
@@ -188,6 +189,7 @@ pub struct Detail {
     /// Whether the rows are the kept copy, or the rows from before a change, while the whole
     /// playlist is read again behind them. They play, and edits wait for the fresh rows.
     stale: bool,
+    mended: Option<Instant>,
 }
 
 impl EventEmitter<DetailEvent> for Detail {}
@@ -371,6 +373,7 @@ impl Detail {
             release_tries: 0,
             reload_after_order: false,
             stale: false,
+            mended: None,
         }
     }
 
@@ -461,6 +464,7 @@ impl Detail {
         if offline || self.library.read(cx).reordering(&id) {
             return;
         }
+        self.mended = Some(Instant::now());
         self.load(Collection::Playlist, id, false, cx);
     }
 
@@ -764,7 +768,9 @@ impl Detail {
     ) -> bool {
         if self.shows(kind, id) {
             self.reload_released_album(cx);
-            self.mend(cx);
+            if self.mended.is_none_or(|at| at.elapsed() >= MEND_PAUSE) {
+                self.mend(cx);
+            }
             return false;
         }
 
@@ -896,6 +902,7 @@ impl Detail {
                 match crate::settled(loaded, cx) {
                     Ok(detail) => {
                         this.stale = false;
+                        this.mended = None;
                         this.adopt(Loaded::Playlist(Arc::new(detail)), cx);
                     }
                     Err(reason) => log::warn!("detail: cannot load the playlist again: {reason}"),
@@ -1153,6 +1160,7 @@ impl Detail {
         self.release = None;
         self.release_tries = 0;
         self.stale = false;
+        self.mended = None;
         self.id = None;
         self.header = None;
         self.kind = None;
@@ -1386,22 +1394,39 @@ mod tests {
         let whole = |cx: &mut TestAppContext| {
             detail.read_with(cx, |detail, _| detail.playlist_tracks_complete())
         };
+        let cut = |cx: &mut TestAppContext| detail.read_with(cx, |detail, _| detail.cut_short());
+        let changed = |cx: &mut TestAppContext| {
+            let mix = mix.clone();
+            let library = &stand.library;
+            library.update(cx, |_, cx| cx.emit(LibraryEvent::PlaylistChanged(mix)));
+        };
         detail.update(cx, |detail, cx| detail.open_playlist(&mix, cx));
         waits(cx, "the playlist opens", whole);
 
         account.go_down(true);
-        stand.library.update(cx, |_, cx| {
-            cx.emit(LibraryEvent::PlaylistChanged(mix.clone()))
-        });
-        waits(cx, "the second read fails", |cx| {
-            detail.read_with(cx, |detail, _| detail.cut_short())
-        });
+        changed(cx);
+        waits(cx, "the second read fails", cut);
         assert!(!whole(cx));
         assert_eq!(detail.read_with(cx, |detail, _| detail.tracks().len()), 2);
 
         account.go_down(false);
         detail.update(cx, |detail, cx| detail.open_playlist(&mix, cx));
         waits(cx, "the playlist is whole again", whole);
+
+        account.go_down(true);
+        changed(cx);
+        waits(cx, "the next read fails", cut);
+        detail.update(cx, |detail, cx| detail.open_playlist(&mix, cx));
+        assert!(!cut(cx));
+        waits(cx, "the read for the open page fails", cut);
+        detail.update(cx, |detail, cx| detail.open_playlist(&mix, cx));
+        assert!(cut(cx), "a playlist that keeps failing is let be");
+        account.go_down(false);
+        detail.update(cx, |detail, cx| {
+            detail.remove_from_playlist(TrackId::from("a"), cx)
+        });
+        waits(cx, "a removal has the playlist read again", whole);
+        assert_eq!(detail.read_with(cx, |detail, _| detail.tracks().len()), 2);
     }
 
     #[test]
