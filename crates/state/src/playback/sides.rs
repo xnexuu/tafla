@@ -633,9 +633,10 @@ impl Playback {
         if side.bar.is_some() {
             return Reach::Out;
         }
-        let status = self
-            .session
-            .update(cx, |session, cx| session.wake_side(slot, cx));
+        let status = self.session.update(cx, |session, cx| match asked {
+            true => session.wake_side_now(slot, cx),
+            false => session.wake_side(slot, cx),
+        });
         match status {
             SideStatus::Live if self.raise_side(slot, cx) => Reach::Ready,
             SideStatus::Waking => {
@@ -1693,6 +1694,25 @@ pub(crate) mod tests {
         rig.wait(SECOND);
         assert_eq!(rig.loads(), ["side load 1 30"]);
         assert_eq!(rig.wakes(), 1);
+    }
+
+    #[gpui::test]
+    fn only_a_press_tries_a_failed_service_again_at_once(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1, S2, "b"], SideStatus::Failed, cx);
+        let wakes = rig.wakes();
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!((rig.now(), rig.wakes()), (Some("b".into()), wakes));
+        rig.deck.act(|playback, cx| {
+            let first = playback.queue_uid(QueuePosition::Upcoming(0), cx).unwrap();
+            playback.play_queue(&first, cx);
+        });
+        rig.wait(SECOND);
+        assert_eq!((rig.now(), rig.wakes()), (Some(S1.into()), wakes + 1));
+        rig.seat(SideStatus::Live);
+        rig.wait(SECOND);
+        assert!(rig.loads().contains(&"side load 1 0".to_owned()));
     }
 
     #[gpui::test]
