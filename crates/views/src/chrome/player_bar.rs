@@ -1,4 +1,3 @@
-use router::Destination;
 use ui::ActiveTheme as _;
 
 use gpui::accesskit::Role;
@@ -29,6 +28,7 @@ use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{jam, members};
 use crate::chrome::{panel_radius, row_radius};
 use crate::shared::ahead::LinkAhead as _;
+use crate::shared::beside::album_page;
 use crate::shared::cover_turn::CoverTurn;
 use crate::shared::menus::ItemMenu;
 use crate::shared::now_playing::track_details;
@@ -607,10 +607,9 @@ impl PlayerBar {
             .id("now-playing-artwork")
             .relative()
             .when_some(track.and_then(|track| drag_of(track, cx)), Pinnable::pin)
-            .when_some(
-                track.and_then(|track| track.album_id.clone()),
-                |this, album| this.link_ahead(Destination::Album(album.text().into())),
-            )
+            .when_some(track.and_then(album_page), |this, page| {
+                this.link_ahead(page)
+            })
             .when_some(album, |this, album| this.aria_label(album))
             .when(track.is_some(), |this| {
                 this.on_mouse_down(

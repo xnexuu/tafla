@@ -2,7 +2,8 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Entity, FontWeight, SharedString, div};
 use i18n::t;
 use music::{
-    Album, ArtistRef, Genre, GenreItem, ItemId, Playlist, ReleaseType, SavedArtist, Station, Track,
+    Album, ArtistRef, Genre, GenreItem, ItemId, MediaKind, Playlist, ReleaseType, SavedArtist,
+    SideListing, Station, Track,
 };
 use router::{Destination, navigate};
 use state::{Folder, Origin, Peek, Playback, Sonora};
@@ -106,6 +107,33 @@ pub(crate) fn playlist_card(
             playback.clone(),
         ))
         .when_some(pin, Pinnable::pin)
+}
+
+pub(crate) fn listing_card(id: impl Into<ElementId>, listing: &SideListing) -> Card {
+    let year = match listing.kind {
+        MediaKind::Album => year_label(listing.year, listing.release),
+        MediaKind::Artist => Some(i18n::lookup("artist-eyebrow", None)),
+        MediaKind::Playlist | MediaKind::Track => {
+            (listing.count > 0).then(|| t!("count-songs", count = listing.count))
+        }
+    };
+    let owner = SharedString::from(listing.owner.clone());
+    let caption = match listing.kind {
+        MediaKind::Album => [year.unwrap_or_default(), owner],
+        MediaKind::Artist | MediaKind::Playlist | MediaKind::Track => {
+            [owner, year.unwrap_or_default()]
+        }
+    };
+    let caption = spoken_caption(caption);
+
+    Card::new(id, SharedString::from(listing.name.clone()))
+        .aria_description(caption.clone())
+        .cover(listing.cover.clone())
+        .when(listing.kind == MediaKind::Artist, |card| {
+            card.circle().fallback(PinKind::Artist.icon())
+        })
+        .weight(FontWeight::SEMIBOLD)
+        .meta(ui::ClippedText::new("meta", caption))
 }
 
 /// A station of the provider's own. It has no page, as in the provider's own app, so a press
@@ -238,14 +266,9 @@ pub(crate) fn track_artists(
     track: &Track,
     theme: &Theme,
 ) -> InlineLinks {
-    InlineLinks::artists(
-        id,
-        &track.artist_refs,
-        track.artists.clone(),
-        theme.muted_foreground,
-    )
-    .text_size(theme.text(Text::Small))
-    .truncate()
+    InlineLinks::artists(id, track, track.artists.clone(), theme.muted_foreground)
+        .text_size(theme.text(Text::Small))
+        .truncate()
 }
 
 /// A shelf item as a card, whatever it is: an album, playlist or artist opens its page and

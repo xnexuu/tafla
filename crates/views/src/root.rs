@@ -14,7 +14,7 @@ use router::{Destination, LibraryTab, NavigationEvent, SettingsPage, back, forwa
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
     Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
-    Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
+    Search, Session, SessionState, Shelf, SidePages, SideTab, SongDetail, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
@@ -28,12 +28,14 @@ use crate::chrome::{
     SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar,
     Tooled, Wallpaper, foot_radius,
 };
+use crate::screens::beside::BesideView;
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsWindow;
 use crate::screens::statistics::StatisticsView;
 use crate::shared::ambient::{self, Ambient};
+use crate::shared::beside;
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
 use crate::shared::overlay::Overlays;
@@ -92,6 +94,7 @@ struct Screens {
     genre: Option<Entity<GenreView>>,
     genre_detail: Option<Entity<GenreDetails>>,
     settings: Entity<SettingsWindow>,
+    beside: Option<(Entity<BesideView>, Entity<SidePages>)>,
 }
 
 struct Shells {
@@ -283,6 +286,7 @@ impl Root {
                     .update(cx, |workspace, cx| workspace.finish_transition(cx));
                 this.screens.artist = None;
                 this.screens.artist_detail = None;
+                this.screens.beside = None;
                 this.screens.album = None;
                 this.screens.album_detail = None;
                 this.screens.playlist = None;
@@ -504,6 +508,7 @@ impl Root {
                 folder: None,
                 genre_detail: None,
                 settings,
+                beside: None,
             },
             adaptive,
             ambient,
@@ -545,6 +550,17 @@ impl Root {
         self.screens.artist = Some(view.clone());
         self.screens.artist_detail = Some(detail.clone());
         (view, detail)
+    }
+
+    fn beside(&mut self, cx: &mut Context<Self>) -> (Entity<BesideView>, Entity<SidePages>) {
+        if let Some(beside) = &self.screens.beside {
+            return beside.clone();
+        }
+        let settings = Sonora::global(cx).settings.clone();
+        let pages = cx.new(|cx| SidePages::new(self.session.clone(), settings, cx));
+        let view = cx.new(|cx| BesideView::new(pages.clone(), self.playback.clone(), cx));
+        self.screens.beside = Some((view.clone(), pages.clone()));
+        (view, pages)
     }
 
     fn folder(&mut self, cx: &mut Context<Self>) -> Entity<FolderView> {
@@ -932,6 +948,10 @@ impl Root {
                 let detail = self.screens.artist_detail.clone()?;
                 Box::new(move |cx| detail.read(cx).is_loading())
             }
+            Destination::Beside(..) => {
+                let (_, pages) = self.screens.beside.clone()?;
+                Box::new(move |cx| pages.read(cx).is_filling())
+            }
             Destination::Genre(_) | Destination::Picks | Destination::Shelf(_) => {
                 let detail = self.screens.genre_detail.clone()?;
                 Box::new(move |cx| detail.read(cx).is_loading())
@@ -1003,6 +1023,11 @@ impl Root {
             Destination::Artist(_) => {
                 if let Some(detail) = self.screens.artist_detail.clone() {
                     detail.update(cx, |detail, cx| detail.refresh(cx));
+                }
+            }
+            Destination::Beside(..) => {
+                if let Some((_, pages)) = self.screens.beside.clone() {
+                    pages.update(cx, |pages, cx| pages.refresh(cx));
                 }
             }
             Destination::Genre(_) | Destination::Picks | Destination::Shelf(_) => {
@@ -1247,6 +1272,11 @@ impl Root {
         }
         clear_listing(cx);
         self.page = Some(page.clone());
+        if !matches!(page, Destination::Beside(..))
+            && let Some((_, pages)) = &self.screens.beside
+        {
+            pages.update(cx, |pages, _| pages.leave());
+        }
 
         let mut toolbar = None;
         let content: AnyView = match page {
@@ -1313,6 +1343,12 @@ impl Root {
                 detail.update(cx, |artist, cx| artist.open(&routed(&id), cx));
                 toolbar = Some(artist.read(cx).toolbar());
                 artist.into()
+            }
+            Destination::Beside(kind, id) => {
+                let (view, pages) = self.beside(cx);
+                pages.update(cx, |pages, cx| pages.open(beside::place(kind, &id), cx));
+                toolbar = Some(view.read(cx).toolbar());
+                view.into()
             }
             Destination::Genre(id) => {
                 let (genre, detail) = self.genre(cx);

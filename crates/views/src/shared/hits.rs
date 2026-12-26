@@ -6,16 +6,15 @@ use gpui::{AnyElement, App, Entity, SharedString, div};
 use i18n::t;
 use music::{Track, TrackId};
 use router::{Destination, navigate};
-use state::{Hit, Kind, Origin, Peek, Playback, Sonora, Spot};
+use state::{Hit, Kind, Origin, Playback, Sonora, Spot};
 use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable, Text, clock, tabular};
 
-use crate::shared::ahead::{CardAhead as _, rest};
-use crate::shared::artist_links::ArtistLinks as _;
-use crate::shared::beside;
+use crate::shared::ahead::{CardAhead as _, peek, rest};
+use crate::shared::artist_links::{ArtistLinks as _, Credits};
+use crate::shared::beside::{self, album_page};
 use crate::shared::cards;
 use crate::shared::kept;
 use crate::shared::pins::drag_of_hit;
-use crate::shared::shelved::routed;
 use crate::shared::station_menu::tune_all;
 use crate::shared::tracks::playback_status;
 
@@ -302,19 +301,19 @@ fn subtitle(hit: &Hit, place: usize, compact: bool, cx: &App) -> AnyElement {
         Hit::Song(track) => (
             Kind::Song,
             format!("song-artist-{place}"),
-            &*track.artist_refs,
+            Credits::Song(track),
             SharedString::from(track.artists.clone()),
         ),
         Hit::Album(album) => (
             Kind::Album,
             format!("album-artist-{place}"),
-            &album.artist_refs[..],
+            Credits::Named(&album.artist_refs),
             album.artists.clone().into(),
         ),
         Hit::Playlist(list) if !list.owner.is_empty() => (
             Kind::Playlist,
             format!("playlist-owner-{place}"),
-            &[][..],
+            Credits::Named(&[]),
             list.owner.clone().into(),
         ),
         Hit::Artist(_) | Hit::Playlist(_) | Hit::Radio(_) | Hit::Station(_) | Hit::Set(_) => {
@@ -333,14 +332,22 @@ fn subtitle(hit: &Hit, place: usize, compact: bool, cx: &App) -> AnyElement {
                 format!("song-album-{place}"),
                 [InlineLink::new(
                     track.album.clone(),
-                    track.album_id.clone().map(|id| id.text().into()),
+                    album_page(track).map(|_| track.album.clone().into()),
                 )],
                 track.album.clone(),
                 muted,
             )
             .truncate()
-            .on_click(|id, cx| navigate(Destination::Album(id), cx))
-            .on_rest(|id, resting, cx| rest(Peek::Album(routed(&id)), Spot::Link, resting, cx)),
+            .when_some(album_page(track), |links, page| {
+                let ahead = peek(&page);
+                links
+                    .on_click(move |_, cx| navigate(page.clone(), cx))
+                    .when_some(ahead, |links, ahead| {
+                        links.on_rest(move |_, resting, cx| {
+                            rest(ahead.clone(), Spot::Link, resting, cx)
+                        })
+                    })
+            }),
         ),
         _ => None,
     };

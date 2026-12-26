@@ -2,9 +2,9 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Entity, SharedString, Window, div};
 use i18n::{FluentArgs, Value as _, t};
-use music::{Track, TrackId};
-use router::{Destination, SettingsPage, navigate};
-use state::{Hit, Outcome, Search, Shelf, SideNote, SideTrouble, Sonora, Toast, Toasts};
+use music::{MediaKind, SideId, Track, TrackId};
+use router::{BesideKind, Destination, SettingsPage, navigate};
+use state::{Hit, Outcome, Search, Shelf, SideNote, SidePlace, SideTrouble, Sonora, Toast, Toasts};
 use ui::{
     ActiveTheme as _, Badge, Button, Card, Perch, Pin, PinKind, Spinner, Tipped as _, Vacancy,
 };
@@ -19,17 +19,53 @@ pub(crate) struct ServiceMark {
 
 impl ServiceMark {
     pub(crate) fn of(track: &Track, cx: &App) -> Option<Self> {
-        let id = track.id.as_ref()?;
-        let slot = &id.side()?.slot;
+        Some(Self::slot(&track.id.as_ref()?.side()?.slot, cx))
+    }
+
+    pub(crate) fn slot(slot: &str, cx: &App) -> Self {
         let session = Sonora::global(cx).session.read(cx);
-        let name = session
-            .provider_for(id)
-            .map_or(&**slot, |provider| provider.name());
-        Some(Self {
+        let name = session.service_name(slot).unwrap_or(slot);
+        Self {
             icon: ProviderMark::of(slot).logo(),
             label: t!("side-from", name = name),
-        })
+        }
     }
+}
+
+pub(crate) fn place(kind: BesideKind, id: &str) -> SidePlace {
+    let (kind, of_song) = match kind {
+        BesideKind::Artist => (MediaKind::Artist, None),
+        BesideKind::ArtistOf(credit) => (MediaKind::Artist, Some(credit)),
+    };
+    let at = SideId::read(id).unwrap_or_else(|| SideId {
+        slot: "".into(),
+        id: id.to_owned(),
+    });
+    SidePlace { kind, at, of_song }
+}
+
+fn beside(kind: BesideKind, at: &SideId) -> Destination {
+    Destination::Beside(kind, at.to_string().into())
+}
+
+pub(crate) fn side_artist(at: &SideId) -> Destination {
+    beside(BesideKind::Artist, at)
+}
+
+pub(crate) fn artist_page(track: &Track, credit: usize) -> Option<Destination> {
+    if !track.is_side() {
+        let artist = track.artist_refs.get(credit)?.id.as_ref()?;
+        return Some(Destination::Artist(artist.text().into()));
+    }
+    match track.side_untold() {
+        Some(song) => Some(beside(BesideKind::ArtistOf(credit), song)),
+        None => Some(side_artist(&track.side_artist(credit)?)),
+    }
+}
+
+pub(crate) fn album_page(track: &Track) -> Option<Destination> {
+    let album = track.album_id.as_ref().filter(|_| !track.is_side())?;
+    Some(Destination::Album(album.text().into()))
 }
 
 impl RenderOnce for ServiceMark {
@@ -143,7 +179,11 @@ pub(crate) fn note(
 
 #[cfg(test)]
 mod tests {
+    use music::{ArtistRef, ItemId};
+
     use super::*;
+    use crate::shared::ahead::peek;
+    use crate::shared::artist_links::Credits;
     use crate::shared::menus::Item;
     use crate::shared::pins::{Pinned as _, carried};
 
@@ -178,6 +218,54 @@ mod tests {
         assert!(!savable(&track("station:http://radio")));
         assert!(!savable(&Track::default()));
         assert!(!has_page(&Track::default()));
+    }
+
+    fn credited(id: &str) -> Track {
+        Track {
+            artist_refs: [("A", Some("1")), ("B", None)]
+                .map(|(name, id)| ArtistRef {
+                    name: name.to_owned(),
+                    id: id.map(ItemId::provider),
+                    channel: false,
+                })
+                .into(),
+            album_id: Some(ItemId::provider("9")),
+            ..track(id)
+        }
+    }
+
+    #[test]
+    fn a_side_song_leads_to_the_artist_of_its_own_service() {
+        let pages = |track: &Track| {
+            let credits = Credits::from(track);
+            [credits.page(0), credits.page(1), album_page(track)]
+        };
+        let at = |kind, id: &str| {
+            let id = format!("side:soundcloud:{id}");
+            Some(Destination::Beside(kind, id.into()))
+        };
+        let artist = Some(Destination::Artist("1".into()));
+        let album = Some(Destination::Album("9".into()));
+        assert_eq!(pages(&credited("7")), [artist, None, album]);
+
+        let side = credited("7").into_side("soundcloud");
+        assert_eq!(pages(&side), [at(BesideKind::Artist, "1"), None, None]);
+
+        let kept = credited(SIDE);
+        let artists = [0, 1].map(|credit| at(BesideKind::ArtistOf(credit), "1"));
+        let [first, second] = artists;
+        assert_eq!(pages(&kept), [first, second, None]);
+        let song = place(BesideKind::ArtistOf(1), SIDE);
+        assert_eq!((song.kind, song.of_song), (MediaKind::Artist, Some(1)));
+    }
+
+    #[test]
+    fn a_page_of_another_service_is_read_ahead_by_nobody() {
+        let page = Destination::Beside(BesideKind::Artist, SIDE.into());
+        assert_eq!(peek(&page), None);
+        let place = place(BesideKind::Artist, SIDE);
+        assert_eq!(place.at.to_string(), SIDE);
+        assert_eq!(&*super::place(BesideKind::Artist, "1").at.slot, "");
     }
 
     #[test]

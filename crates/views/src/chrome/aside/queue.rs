@@ -661,7 +661,7 @@ impl QueuePanel {
                     .child(
                         ui::InlineLinks::artists(
                             SharedString::from(format!("queue-track-artist-{key}")),
-                            &track.artist_refs,
+                            &track,
                             track.artists.clone(),
                             theme.muted_foreground,
                         )

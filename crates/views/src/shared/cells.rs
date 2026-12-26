@@ -11,8 +11,8 @@ use gpui::{
     SharedString, StyleRefinement, Task, Window, div, px, relative, rems, svg,
 };
 use i18n::t;
+use music::Contributor;
 use music::features::AccountPages;
-use music::{ArtistRef, Contributor};
 use router::{Destination, navigate};
 use state::{Origin, Playback, Shelf, Sonora};
 use ui::{
@@ -22,7 +22,7 @@ use ui::{
 
 use crate::chrome::jam;
 use crate::shared::ahead::LinkAhead as _;
-use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::artist_links::{ArtistLinks as _, Credits};
 use crate::shared::menus::{CardMenu, Item};
 
 const PLAY: &str = "icons/play-filled.svg";
@@ -453,9 +453,9 @@ pub(crate) struct ArtistsCell {
 }
 
 impl ArtistsCell {
-    pub(crate) fn new<F>(
+    pub(crate) fn new<'a, F>(
         cell: &Cell<F>,
-        artists: &[ArtistRef],
+        artists: impl Into<Credits<'a>>,
         fallback: impl Into<SharedString>,
         color: Hsla,
     ) -> Self {
@@ -716,8 +716,8 @@ pub(crate) struct ArtistsUnder {
 
 impl ArtistsUnder {
     /// `quiet` keeps a cut line's tooltip off, as `Cell::tipped` does.
-    pub(crate) fn new(
-        artists: &[ArtistRef],
+    pub(crate) fn new<'a>(
+        artists: impl Into<Credits<'a>>,
         fallback: impl Into<SharedString>,
         color: Hsla,
         quiet: bool,

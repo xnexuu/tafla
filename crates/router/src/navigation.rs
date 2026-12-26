@@ -11,6 +11,7 @@ pub struct Navigation {
     at: usize,
     /// The settings destination last on show, which opening settings again returns to.
     last_settings: Option<Destination>,
+    returned: bool,
 }
 
 impl EventEmitter<NavigationEvent> for Navigation {}
@@ -21,6 +22,7 @@ impl Navigation {
             trail: vec![start],
             at: 0,
             last_settings: None,
+            returned: false,
         }
     }
 
@@ -58,6 +60,10 @@ impl Navigation {
         self.arrive(cx);
     }
 
+    pub fn returned(&self) -> bool {
+        self.returned
+    }
+
     pub fn can_go_back(&self) -> bool {
         self.at > 0
     }
@@ -80,6 +86,7 @@ impl Navigation {
                 self.at = self.trail.len() - 1;
             }
         }
+        self.returned = false;
         self.arrive(cx);
     }
 
@@ -88,6 +95,7 @@ impl Navigation {
             return;
         }
         self.at -= 1;
+        self.returned = true;
         self.arrive(cx);
     }
 
@@ -97,6 +105,7 @@ impl Navigation {
             return;
         }
         self.trail[self.at] = destination;
+        self.returned = false;
         self.arrive(cx);
     }
 
@@ -129,6 +138,7 @@ impl Navigation {
             return;
         }
         self.at += 1;
+        self.returned = true;
         self.arrive(cx);
     }
 
@@ -191,6 +201,21 @@ mod tests {
             assert_eq!(navigation.page(), Destination::Radio);
             navigation.close_settings(cx);
             assert_eq!(navigation.current(), Destination::Radio);
+        });
+    }
+
+    #[gpui::test]
+    fn a_page_come_back_to_is_told_from_one_opened_anew(cx: &mut TestAppContext) {
+        let navigation = cx.new(|_| Navigation::new(Destination::Home));
+        navigation.update(cx, |navigation, cx| {
+            navigation.go(Destination::Radio, cx);
+            assert!(!navigation.returned());
+            navigation.back(cx);
+            assert!(navigation.returned());
+            navigation.forward(cx);
+            assert!(navigation.returned());
+            navigation.go(Destination::History, cx);
+            assert!(!navigation.returned());
         });
     }
 }

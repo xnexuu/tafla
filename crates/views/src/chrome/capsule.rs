@@ -45,6 +45,7 @@ impl Part {
             | Destination::Playlist(_)
             | Destination::Folder(_)
             | Destination::Artist(_)
+            | Destination::Beside(..)
             | Destination::Radio
             | Destination::History
             | Destination::Statistics => Some(Self::Library),

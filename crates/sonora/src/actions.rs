@@ -89,6 +89,7 @@ pub fn register(lingers: bool, cx: &mut App) {
                     }
                 });
             }
+            Destination::Beside(..) => {}
             at if !at.refreshes() => {}
             at => {
                 let library = Sonora::global(cx).library.clone();

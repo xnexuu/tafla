@@ -27,7 +27,7 @@ use ui::{
 use crate::chrome::panels::{self, Look};
 use crate::chrome::{Chrome, Sides};
 use crate::shared::ahead::CardAhead as _;
-use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::artist_links::{ArtistLinks as _, Credits};
 use crate::shared::beside;
 use crate::shared::cards;
 use crate::shared::hits::{HitActions as _, HitCard as _, KindName as _};
@@ -1056,13 +1056,17 @@ impl SearchView {
         let theme = *cx.theme();
         let hit = self.best_hit(cx)?;
         let (kind, title, artists) = match hit {
-            Hit::Song(track) => (Kind::Song, track.name.clone(), &*track.artist_refs),
-            Hit::Artist(artist) => (Kind::Artist, artist.name.clone(), &[][..]),
-            Hit::Album(album) => (Kind::Album, album.name.clone(), &album.artist_refs[..]),
-            Hit::Playlist(list) => (Kind::Playlist, list.name.clone(), &[][..]),
-            Hit::Radio(station) => (Kind::Radio, station.name.clone(), &[][..]),
-            Hit::Station(station) => (Kind::Station, station.name.clone(), &[][..]),
-            Hit::Set(set) => (Kind::Playlist, set.name.clone(), &[][..]),
+            Hit::Song(track) => (Kind::Song, track.name.clone(), Credits::Song(track)),
+            Hit::Artist(artist) => (Kind::Artist, artist.name.clone(), Credits::Named(&[])),
+            Hit::Album(album) => (
+                Kind::Album,
+                album.name.clone(),
+                Credits::Named(&album.artist_refs),
+            ),
+            Hit::Playlist(list) => (Kind::Playlist, list.name.clone(), Credits::Named(&[])),
+            Hit::Radio(station) => (Kind::Radio, station.name.clone(), Credits::Named(&[])),
+            Hit::Station(station) => (Kind::Station, station.name.clone(), Credits::Named(&[])),
+            Hit::Set(set) => (Kind::Playlist, set.name.clone(), Credits::Named(&[])),
         };
 
         let me = cx.entity().downgrade();

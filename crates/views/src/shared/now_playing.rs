@@ -12,6 +12,7 @@ use ui::{ActiveTheme as _, Badge, ClippedText, Perch, Pinnable, Sparkle, Tails a
 
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside::album_page;
 use crate::shared::pins::drag_of;
 use crate::shared::transport::LikeButton;
 
@@ -148,7 +149,7 @@ pub(crate) fn track_details<V: 'static>(
                 this.child(
                     ui::InlineLinks::artists(
                         "now-playing-artist",
-                        &track.artist_refs,
+                        track,
                         track.artists.clone(),
                         muted,
                     )
@@ -164,6 +165,9 @@ pub(crate) fn track_details<V: 'static>(
 /// own or the song came out on no album, and its album otherwise. `None` for a song with neither,
 /// such as a radio station's or another service's.
 pub(crate) fn title_page(track: &music::Track, cx: &App) -> Option<Destination> {
+    if track.is_side() {
+        return album_page(track);
+    }
     let id = track
         .id
         .as_ref()

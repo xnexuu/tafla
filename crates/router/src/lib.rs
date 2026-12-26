@@ -432,6 +432,12 @@ impl EqualizerPage {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BesideKind {
+    Artist,
+    ArtistOf(usize),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Home,
@@ -446,6 +452,7 @@ pub enum Destination {
     /// A folder of playlists, by the id its provider's library gives it.
     Folder(SharedString),
     Artist(SharedString),
+    Beside(BesideKind, SharedString),
     User(SharedString),
     Genre(SharedString),
     /// The provider's page of what its editors picked as new.

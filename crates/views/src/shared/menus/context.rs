@@ -26,7 +26,7 @@ use ui::{
     PinKind, Scrollbar, SubmenuState,
 };
 
-use crate::shared::beside::tell_left_out;
+use crate::shared::beside::{album_page, artist_page, tell_left_out};
 use crate::shared::blend::LOCAL_MARK;
 use crate::shared::confirm::Confirm;
 use crate::shared::copy_text;
@@ -496,17 +496,17 @@ impl ItemMenu {
                     MenuItem::disabled,
                 )
         });
+        let open = |page: &Destination| router::trail(cx).read(cx).current() == *page;
+        let aside = album_page(track).filter(|page| track.is_side() && !open(page));
         let album = (!many
-            && shared
+            && (shared || aside.is_some())
             && !columns.album
             && (track.album_id.is_none() || track.album_id.as_ref() != current_album))
             .then(|| {
                 MenuItem::new("go-to-album", t!("menu-go-to-album"))
                     .icon("icons/disc-3.svg")
-                    .map(|item| match track.album_id.clone() {
-                        Some(id) => item.on_click(move |_, _, cx| {
-                            navigate(Destination::Album(id.text().into()), cx)
-                        }),
+                    .map(|item| match album_page(track) {
+                        Some(page) => item.on_click(move |_, _, cx| navigate(page.clone(), cx)),
                         None => item.disabled(),
                     })
             });
@@ -514,30 +514,26 @@ impl ItemMenu {
         let artists = track
             .artist_refs
             .iter()
-            .filter_map(|artist| {
-                let id = artist.id.clone()?;
-                Some((artist.name.clone(), id))
-            })
+            .enumerate()
+            .filter_map(|(at, artist)| Some((artist.name.clone(), artist_page(track, at)?)))
             .collect::<Vec<_>>();
-        let artist = (!many && shared && !columns.artists).then(|| {
+        let known = shared || !artists.is_empty();
+        let artist = (!many && known && !columns.artists).then(|| {
             let item =
                 MenuItem::new("go-to-artist", t!("menu-go-to-artist")).icon("icons/guitar.svg");
             match artists.len() {
                 0 => item.disabled(),
                 1 => {
-                    let id = artists[0].1.clone();
-                    item.on_click(move |_, _, cx| {
-                        navigate(Destination::Artist(id.text().into()), cx)
-                    })
+                    let page = artists[0].1.clone();
+                    item.on_click(move |_, _, cx| navigate(page.clone(), cx))
                 }
                 _ => {
                     let artist_menu = Menu::new("artist-submenu")
                         .w(SUBMENU_WIDTH)
                         .max_h(SUBMENU_HEIGHT)
-                        .items(artists.into_iter().map(|(name, id)| {
-                            MenuItem::new(format!("artist-{id}"), name).on_click(move |_, _, cx| {
-                                navigate(Destination::Artist(id.text().into()), cx)
-                            })
+                        .items(artists.into_iter().enumerate().map(|(at, (name, page))| {
+                            MenuItem::new(format!("artist-{at}"), name)
+                                .on_click(move |_, _, cx| navigate(page.clone(), cx))
                         }));
                     item.submenu(artist_menu, self.artist_submenu.clone())
                 }
