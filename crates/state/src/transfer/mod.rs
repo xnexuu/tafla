@@ -536,16 +536,16 @@ impl Transfer {
                 number: info.number,
                 local: false,
             });
-        let home =
-            (source.shelf() != Shelf::Local && session.local_client().is_some()).then(|| {
-                TransferTarget {
-                    slug: session.local_slug().into(),
-                    name: session.local_provider().name().into(),
-                    label: None,
-                    number: None,
-                    local: true,
-                }
-            });
+        let home = (source.shelf() != Shelf::Local
+            && session.local_client().is_some()
+            && !session.bare_files())
+        .then(|| TransferTarget {
+            slug: session.local_slug().into(),
+            name: session.local_provider().name().into(),
+            label: None,
+            number: None,
+            local: true,
+        });
         accounts.chain(home).collect()
     }
 

@@ -17,7 +17,7 @@ use state::{
     Sonora, Variant,
 };
 use ui::{
-    Artwork, Button, Flight, Glass as _, Picker, Pinnable, Popovers, Popup, Room, Scrollbar,
+    Artwork, Button, Flight, Glass as _, Menu, Picker, Pinnable, Popovers, Popup, Room, Scrollbar,
     ScrubberState, Sprung,
 };
 
@@ -32,7 +32,7 @@ use crate::shared::ahead::LinkAhead as _;
 use crate::shared::cover_turn::CoverTurn;
 use crate::shared::menus::ItemMenu;
 use crate::shared::now_playing::track_details;
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::drag_of;
 use crate::shared::seek::moved;
 use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap, panel_cover};
 use crate::shared::transport::{PLAY_SIDE, Transport};
@@ -550,8 +550,13 @@ impl PlayerBar {
     }
 
     fn add_button(&self, track: &music::Track, cx: &App) -> Option<AnyElement> {
-        let open = self.popovers.shows(ADD_PLAYING);
-        let menu = self.track_menu.playlists_for(track, open, cx)?;
+        if !self.track_menu.takes_playlists(track, cx) {
+            return None;
+        }
+        let menu = match self.popovers.shows(ADD_PLAYING) {
+            true => self.track_menu.playlists_for(track, cx),
+            false => None,
+        };
         let menus = self.track_menu.clone();
         let theme = *cx.theme();
         let add = Button::new("add-playing-picker")
@@ -565,7 +570,7 @@ impl PlayerBar {
                 .ml(-theme.metrics.control_small * 0.3)
                 .left()
                 .sticky()
-                .menu(menu)
+                .menu(menu.unwrap_or_else(|| Menu::new("playlist-submenu")))
                 .on_open(move |_, _, cx| menus.reset(cx))
                 .into_any_element(),
         )
@@ -601,7 +606,7 @@ impl PlayerBar {
         div()
             .id("now-playing-artwork")
             .relative()
-            .when_some(track.and_then(|track| track.pin()), Pinnable::pin)
+            .when_some(track.and_then(|track| drag_of(track, cx)), Pinnable::pin)
             .when_some(
                 track.and_then(|track| track.album_id.clone()),
                 |this, album| this.link_ahead(Destination::Album(album.text().into())),

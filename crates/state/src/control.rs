@@ -9,7 +9,7 @@ use cli::commands::{
 };
 use cli::wire::{
     self, Current, Failure, LyricsStatus, QueueEntry, QueueEntryKind, QueueSnapshot, Reply,
-    SessionInfo, State, Value,
+    SessionInfo, SongRefusal, State, Value,
 };
 use futures::future;
 use gpui::{App, Context, Entity, Subscription, Task};
@@ -23,11 +23,12 @@ use music::{
 use tokio::sync::{mpsc, oneshot};
 
 use crate::search::{self, Catalog};
+use crate::session::Claim;
 use crate::side_songs::{self, Miss};
 use crate::{
     Addition, Hit, Io, Library, LibraryPart, LyricsState, Origin, Playback, PlaybackState,
     QueueKind, QueuePlacement, QueuePosition, Repeat, Session, SessionState, Shelf, SideRefusal,
-    SideTrouble, Sonora, Whence, join, noted,
+    SideTrouble, Sonora, Unkept, Whence, join, noted,
 };
 
 /// What `sonora current` calls the provider of a local file, the slug `sonora providers` gives it.
@@ -367,9 +368,32 @@ impl Control {
             | PlaylistCommand::RemoveTracks { tracks, .. } => tracks.as_slice(),
             _ => &[],
         };
-        if typed(named).iter().any(|id| id.side().is_some()) {
+        let (kept, adds) = match &command {
+            PlaylistCommand::Create { local, .. } => (*local, true),
+            PlaylistCommand::AddTracks { id, .. } => (ItemId::read(id).is_local(), true),
+            PlaylistCommand::RemoveTracks { id, .. } => (ItemId::read(id).is_local(), false),
+            _ => (false, false),
+        };
+        let mut named = typed(named);
+        if !kept && named.iter().any(|id| id.side().is_some()) {
             reply.send(Reply::Failed(Failure::Unsupported)).ok();
             return;
+        }
+        if kept {
+            let session = self.session.read(cx);
+            let refused = named
+                .iter()
+                .filter(|_| adds)
+                .find_map(|id| Some((id, unkept(session, id)?)));
+            if let Some((song, why)) = refused {
+                let failure = Failure::SongRefused {
+                    song: song.to_string(),
+                    why,
+                };
+                reply.send(Reply::Failed(failure)).ok();
+                return;
+            }
+            named = named.into_iter().map(|id| session.seated_id(id)).collect();
         }
 
         // The playlist a command names arrives as text from the command line and is read here.
@@ -433,8 +457,7 @@ impl Control {
                     let task = cx.spawn(async move |this, cx| {
                         let fetched = join(fetch).await;
                         this.update(cx, |this, cx| {
-                            let wanted: HashSet<TrackId> =
-                                tracks.iter().map(TrackId::from).collect();
+                            let wanted: HashSet<TrackId> = named.into_iter().collect();
                             let rows = match fetched {
                                 Ok(tracks) => Some(
                                     tracks
@@ -486,16 +509,17 @@ impl Control {
                 }
                 change => {
                     self.library.update(cx, |library, cx| match change {
-                        (PlaylistCommand::Create { name, tracks, .. }, _) => library
-                            .create_playlist(name, Addition::Tracks(typed(&tracks)), shelf, cx),
+                        (PlaylistCommand::Create { name, .. }, _) => {
+                            library.create_playlist(name, Addition::Tracks(named), shelf, cx)
+                        }
                         (PlaylistCommand::Rename { name, .. }, Some(id)) => {
                             library.rename_playlist(id, name, cx)
                         }
                         (PlaylistCommand::Visibility { public, .. }, Some(id)) => {
                             library.set_playlist_public(id, public, cx)
                         }
-                        (PlaylistCommand::AddTracks { tracks, .. }, Some(id)) => {
-                            library.add_tracks_to_playlist(id, Addition::Tracks(typed(&tracks)), cx)
+                        (PlaylistCommand::AddTracks { .. }, Some(id)) => {
+                            library.add_tracks_to_playlist(id, Addition::Tracks(named), cx)
                         }
                         (PlaylistCommand::Delete { .. }, Some(id)) => {
                             library.delete_playlist(id, cx)
@@ -1055,6 +1079,23 @@ fn play(playback: &mut Playback, command: PlaybackCommand, cx: &mut Context<Play
 }
 
 /// The track ids a command names, read from their text.
+fn unkept(session: &Session, id: &TrackId) -> Option<SongRefusal> {
+    if id.is_local() {
+        return None;
+    }
+    let read = |claim: Claim| session.readable(&claim.slot);
+    let why = session.claim(id).and_then(read).err()?;
+    Some(match why {
+        Unkept::SwitchOff => SongRefusal::SwitchOff,
+        Unkept::SignedOut(name) => SongRefusal::SignedOut(name.to_owned()),
+        Unkept::MainOnly(name) => SongRefusal::MainOnly(name.to_owned()),
+        Unkept::Offline => SongRefusal::Offline,
+        Unkept::OtherServer | Unkept::Gone => SongRefusal::Unavailable,
+        Unkept::Unknown => SongRefusal::UnknownService,
+        Unkept::NotASong | Unkept::Unread | Unkept::OtherService(_) => SongRefusal::NotASong,
+    })
+}
+
 fn typed(ids: &[String]) -> Vec<TrackId> {
     ids.iter().map(TrackId::from).collect()
 }

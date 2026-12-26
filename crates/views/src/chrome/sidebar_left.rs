@@ -25,6 +25,7 @@ use state::{
 use crate::chrome::panels;
 use crate::shared::beside;
 use crate::shared::cards::track_status;
+use crate::shared::kept;
 use crate::shared::menus::{ItemMenu, item_menu};
 use crate::shared::pins::leaving;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
@@ -848,6 +849,9 @@ impl SidebarLeft {
     fn about(&self, pin: &Pin, cx: &App) -> SharedString {
         let library = self.library.read(cx);
         let said = match pin.kind {
+            PinKind::Playlist if state::pinned_item(pin).is_local() && kept::mixing(cx) => {
+                Some(t!("kind-tafla-playlist"))
+            }
             PinKind::Playlist => library
                 .playlist(&state::pinned_item(pin))
                 .map(|playlist| SharedString::from(playlist.owner.clone())),
@@ -868,9 +872,41 @@ impl SidebarLeft {
     fn accepts(&self, dragged: &DraggedPin, target: &Pin, cx: &App) -> bool {
         let playlist = state::pinned_item(target);
         let shelf = Shelf::of(&playlist);
+        let taken = |pins: &[Pin]| match shelf.local() && kept::mixing(cx) {
+            true => kept::takes_drop(pins, cx),
+            false => beside::taken(pins, shelf).is_some(),
+        };
         target.kind == PinKind::Playlist
-            && beside::taken(&dragged.pins(), shelf).is_some()
             && self.library.read(cx).is_editable(&playlist)
+            && taken(&dragged.pins())
+    }
+
+    fn keep_into(&self, target: &Pin, songs: &[Pin], cx: &mut Context<Self>) {
+        let playlist = state::pinned_item(target);
+        let library = self.library.read(cx);
+        let mut seen = HashSet::new();
+        let fresh: Vec<Pin> = songs
+            .iter()
+            .filter(|pin| {
+                let track = state::pinned_track(pin);
+                library.holds(&playlist, &track) != Some(true) && seen.insert(track)
+            })
+            .cloned()
+            .collect();
+        if fresh.is_empty() {
+            return Toasts::about(Outcome::Info, "toast-track-held", target.title.clone(), cx);
+        }
+        self.library.update(cx, |library, cx| {
+            library.add_tracks_to_playlist(playlist, kept::dropped(&fresh, cx), cx)
+        });
+    }
+
+    fn moves(&self, target: &Pin, dragged: &DraggedPin, window: &Window, cx: &App) -> bool {
+        let playlist = state::pinned_item(target);
+        window.modifiers().shift
+            && !dragged.is_group()
+            && state::pinned_track(&dragged.pin).is_local()
+            && self.leaves(&dragged.pin, &playlist, cx).is_some()
     }
 
     /// Adds a dropped selection of songs to a playlist in their order, leaving out the songs the
@@ -1026,7 +1062,17 @@ impl Render for SidebarLeft {
                 let gap = this.drop_gap.take();
                 let shelf = this.shelf_gap.take();
                 this.dropping = false;
-                match (this.drop_into.take(), dragged.is_group()) {
+                let into = this.drop_into.take();
+                if let Some(playlist) = &into
+                    && state::pinned_item(playlist).is_local()
+                    && kept::mixing(cx)
+                    && !this.moves(playlist, dragged, window, cx)
+                {
+                    this.keep_into(playlist, &dragged.pins(), cx);
+                    cx.notify();
+                    return;
+                }
+                match (into, dragged.is_group()) {
                     (Some(playlist), true) => {
                         let shelf = Shelf::of(&state::pinned_item(&playlist));
                         if let Some((songs, left_out)) = beside::taken(&dragged.pins(), shelf) {

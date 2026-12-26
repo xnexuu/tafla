@@ -13,7 +13,7 @@ use crate::shared::ahead::{CardAhead as _, rest};
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::beside;
 use crate::shared::cards;
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::drag_of_hit;
 use crate::shared::shelved::routed;
 use crate::shared::station_menu::tune_all;
 use crate::shared::tracks::playback_status;
@@ -117,7 +117,7 @@ impl HitCard for Hit {
 
         beside::marked(cards::marked_local(card, local), self, cx)
             .meta(meta)
-            .when_some(self.pin(), Pinnable::pin)
+            .when_some(drag_of_hit(self, cx), Pinnable::pin)
             .when(compact, Card::tucked)
             // The mixed list tags each row with its kind, which the card's name leaves out.
             .when(compact, |card| card.aria_description(self.kind().noun()))

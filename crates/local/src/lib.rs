@@ -19,8 +19,8 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 use music::features::{
-    FileDeletion, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistFiles, PlaylistOrder,
-    SingleCopies, TagEditing,
+    FileDeletion, MixedPlaylists, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistFiles,
+    PlaylistOrder, SingleCopies, TagEditing,
 };
 use music::{
     Arrival, Catalog, Features, InputSource, MusicProvider, PlaybackFactory, PromptSink,
@@ -90,6 +90,9 @@ impl LocalProvider {
                 }
                 Err(error) => log::warn!("local: cannot check missing music references: {error:#}"),
             }
+            if let Err(error) = store.sweep() {
+                log::warn!("local: {error:#}");
+            }
             anyhow::Ok(scanned)
         })
         .await
@@ -113,6 +116,7 @@ impl LocalProvider {
             features: Features::default()
                 .with::<dyn PlaylistCovers>(client.clone())
                 .with::<dyn PlaylistOrder>(client.clone())
+                .with::<dyn MixedPlaylists>(client.clone())
                 .with::<dyn TagEditing>(client.clone())
                 .with::<dyn FileDeletion>(client.clone())
                 .with::<dyn PlaylistFiles>(client.clone())
@@ -199,6 +203,14 @@ impl MusicProvider for LocalProvider {
 
     fn stored(&self) -> bool {
         false
+    }
+
+    fn kept_songs(&self) -> Option<bool> {
+        let store = store::Store::new(self.database.clone());
+        Some(store.keeps_songs().unwrap_or_else(|error| {
+            log::warn!("local: {error:#}");
+            true
+        }))
     }
 
     async fn restore(&self) -> Result<Option<ProviderSession>> {

@@ -13,8 +13,8 @@ use music::features::PlaylistArrival;
 use music::{Album, AlbumDetail, Arrival, Contributor, ItemId, Playlist, ReleaseType, Track};
 use router::navigate;
 use state::{
-    AppSettings, Collection, Detail, DownloadsChanged, LibraryEvent, Origin, Outcome, Playback,
-    Progress, Reorder, Shelf, Sonora, Toasts,
+    Absent, AppSettings, Collection, Detail, DownloadsChanged, LibraryEvent, Origin, Outcome,
+    Playback, Progress, Reorder, Shelf, Sonora, Toasts,
 };
 use ui::{
     ActiveTheme as _, ArrowRing, Button, InlineLink, InlineLinks, Label, Menu, Picker, Popovers,
@@ -39,6 +39,7 @@ use crate::shared::cover_viewer::CoverViewer;
 use crate::shared::hero::{
     ACTION_GAP, HeroMetaStrip, HeroPlayButton, PageHero, copyright_notices, release_date_label,
 };
+use crate::shared::kept::{self, AbsenceNote};
 use crate::shared::list_bar::{ListBar, OVERFLOW};
 use crate::shared::page::Page;
 use crate::shared::participants::{self, ParticipantsWindow, PeopleLine};
@@ -138,6 +139,7 @@ pub(crate) struct DetailView {
     countdown_tick: Option<Task<()>>,
     narrow: bool,
     people: Vec<Arc<Contributor>>,
+    absences: Vec<Absent>,
     toolbar: Entity<Toolbar>,
     hero: Entity<PinnedHero>,
     popovers: Popovers,
@@ -356,6 +358,7 @@ impl DetailView {
             countdown_tick: None,
             narrow: true,
             people: Vec::new(),
+            absences: Vec::new(),
             toolbar,
             hero,
             popovers: Popovers::default(),
@@ -414,6 +417,7 @@ impl DetailView {
     /// drag moves them on.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let tracks = self.detail.read(cx).tracks();
+        self.absences = Sonora::global(cx).session.read(cx).absences(tracks);
         let picked = self.table.read(cx).delegate().picked();
         let moved = self.moved.take().filter(|(at, ids)| {
             picked.iter().copied().eq(*at..at + ids.len())
@@ -424,6 +428,7 @@ impl DetailView {
         self.table.update(cx, |table, cx| {
             let delegate = table.delegate_mut();
             delegate.source_mut().count_repeats(cx);
+            delegate.source_mut().count_places(cx);
             delegate.clear_selection();
             if let Some((at, ids)) = &moved {
                 delegate.select_span(*at, at + ids.len() - 1);
@@ -542,7 +547,9 @@ impl DetailView {
         let track_count = header.map(|header| header.track_count).unwrap_or(0);
         let listed = self.detail.read(cx).tracks();
         let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
+        let here = self.detail.read(cx).id().is_some_and(ItemId::is_local);
         let eyebrow = match kind {
+            Collection::Playlist if here && kept::mixing(cx) => t!("kind-tafla-playlist"),
             Collection::Playlist => t!("kind-playlist"),
             Collection::Album => i18n::lookup(cards::release_key(release), None),
         };
@@ -1080,6 +1087,10 @@ impl Render for DetailView {
                     .child(div().when_some(countdown, |this, pill| {
                         this.flex().px(inset).pb_6().child(pill)
                     }))
+                    .children(
+                        AbsenceNote::new(&self.absences)
+                            .map(|note| div().px(inset).pb_4().child(note)),
+                    )
                     .table(&self.table)
                     .children(self.unmatched(cx))
                     .children(self.notices(cx))

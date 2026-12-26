@@ -904,6 +904,7 @@ impl History {
             .read(cx)
             .origin(cx)
             .filter(|origin| matches!(origin.whence, Whence::Playlist | Whence::Station))
+            .filter(|origin| !origin.shelf().local())
             .map(|origin| (origin.whence, origin.id.to_string()));
         self.io.spawn(async move {
             let from = from.as_ref().map(|(whence, id)| match whence {

@@ -293,6 +293,7 @@ impl Session {
             .iter()
             .filter(|provider| !provider.plays_beside())
             .any(|provider| provider.stored() && !provider.stored_guest());
+        self.accounts = self.stored_accounts();
     }
 
     pub fn side_stored(&self, slot: &str) -> bool {

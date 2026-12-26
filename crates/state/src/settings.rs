@@ -1603,8 +1603,8 @@ impl AppSettings {
         Self::load_from(settings_path(), StateStore::new(database))
     }
 
-    #[cfg(test)]
-    pub(crate) fn scratch(root: &std::path::Path) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn scratch(root: &std::path::Path) -> Self {
         Self::load_from(
             root.join("settings.toml"),
             StateStore::new(Database::at(root.join("state.sqlite"))),

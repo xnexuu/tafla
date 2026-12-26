@@ -16,11 +16,12 @@ use anyhow::Result;
 use async_trait::async_trait;
 use jiff::civil::Date;
 
+use crate::kept::{Away, Entry, KeptSong, Seats};
 use crate::{
     Arrival, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow, FriendActivity,
     GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages,
     Participants, PinOutcome, PinTarget, PinTargetKind, PlaylistDetail, RadioSeed, RadioStation,
-    RuleVocabulary, SkipSegment, SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station,
+    RuleVocabulary, SideId, SkipSegment, SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station,
     StationDraft, Track, TrackId, TrackTags,
 };
 
@@ -212,6 +213,23 @@ pub trait PlaylistOrder: Send + Sync {
         seen: &[String],
         wanted: &[String],
     ) -> Result<()>;
+}
+
+#[async_trait]
+pub trait MixedPlaylists: Send + Sync {
+    fn seat(&self, seats: Seats);
+
+    fn mixed(&self) -> bool;
+
+    fn away(&self, song: &SideId) -> Option<Away>;
+
+    async fn keep(&self, playlist_id: &str, entries: &[Entry]) -> Result<()>;
+
+    async fn renew(&self, songs: &[KeptSong]) -> Result<()>;
+
+    async fn mark_gone(&self, songs: &[SideId], gone: bool) -> Result<()>;
+
+    async fn stale(&self, playlist_id: &str, before: i64, limit: usize) -> Result<Vec<SideId>>;
 }
 
 /// A playlist can be made public or private.
@@ -595,6 +613,7 @@ impl Feature for dyn ShelfPages {}
 impl Feature for dyn Pins {}
 impl Feature for dyn PlaylistCovers {}
 impl Feature for dyn PlaylistOrder {}
+impl Feature for dyn MixedPlaylists {}
 impl Feature for dyn PlaylistVisibility {}
 impl Feature for dyn PlaylistMembers {}
 impl Feature for dyn PlaylistLeaving {}

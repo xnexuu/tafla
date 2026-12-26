@@ -192,10 +192,11 @@ enum PlaylistArg {
     /// Create a playlist, optionally filled with track ids.
     Create {
         name: String,
-        /// Track ids to put in the new playlist.
+        /// Track ids to put in the new playlist. With `--local`, songs of any signed-in
+        /// service as `side:<account>:<id>`, files and songs of the current provider.
         #[arg(long, num_args = 1..)]
         tracks: Vec<String>,
-        /// Create in the local library instead of on the current provider.
+        /// Keep the playlist in Tafla instead of on the current provider.
         #[arg(long)]
         local: bool,
     },
@@ -207,7 +208,7 @@ enum PlaylistArg {
         #[arg(action = ArgAction::Set, value_parser = visibility)]
         public: bool,
     },
-    /// Add track ids to a playlist.
+    /// Add track ids to a playlist. One kept in Tafla also takes `side:<account>:<id>`.
     Add {
         id: String,
         #[arg(required = true)]

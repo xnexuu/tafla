@@ -257,7 +257,7 @@ impl QueueKind {
     }
 }
 
-impl<O> Entry<O> {
+impl<O: Provenance> Entry<O> {
     fn new(track: Track, origin: Option<O>, kind: QueueKind) -> Self {
         Self::with_uid(queue_uid(), track, origin, kind)
     }
@@ -272,7 +272,9 @@ impl<O> Entry<O> {
             recommended: false,
         }
     }
+}
 
+impl<O> Entry<O> {
     fn id(&self) -> Option<&TrackId> {
         self.track.id.as_ref()
     }
@@ -302,11 +304,15 @@ struct Seat {
     before: Option<String>,
 }
 
-pub fn collected<'a, O>(
+pub trait Provenance {
+    fn of_service(&self) -> bool;
+}
+
+pub fn collected<'a, O: Provenance>(
     tracks: impl IntoIterator<Item = &'a Track>,
     origin: Option<O>,
 ) -> Option<O> {
-    origin.filter(|_| !tracks.into_iter().any(Track::is_side))
+    origin.filter(|origin| !origin.of_service() || !tracks.into_iter().any(Track::is_side))
 }
 
 impl<O> Removed<O> {
@@ -563,7 +569,7 @@ pub fn gap_target(from: usize, gap: usize, len: usize) -> usize {
 }
 
 /// Pairs each track with the collection it was queued from.
-fn tagged<O: Clone>(
+fn tagged<O: Clone + Provenance>(
     tracks: impl IntoIterator<Item = Track>,
     origin: Option<O>,
     kind: QueueKind,
@@ -615,7 +621,7 @@ pub struct Order<O> {
     following: Option<O>,
 }
 
-impl<O: Clone + PartialEq> Order<O> {
+impl<O: Clone + PartialEq + Provenance> Order<O> {
     /// An empty order that shuffles what it is given the way `shuffle` says.
     pub fn new(shuffle: impl Into<Shuffle>) -> Self {
         Self {
@@ -864,8 +870,9 @@ impl<O: Clone + PartialEq> Order<O> {
             let recommended = stub.recommended;
             let origin = stub
                 .from
-                .filter(|index| !beside.contains(index))
-                .and_then(|index| origins.get(index).cloned());
+                .and_then(|index| Some((index, origins.get(index)?)))
+                .filter(|(index, origin)| !origin.of_service() || !beside.contains(index))
+                .map(|(_, origin)| origin.clone());
             Entry {
                 recommended,
                 ..Entry::new(hydrate(stub), origin, kind)
@@ -2171,6 +2178,18 @@ mod tests {
         move_item, record, restore, scramble, select_past, select_upcoming, sift, stub, trim,
     };
 
+    impl super::Provenance for () {
+        fn of_service(&self) -> bool {
+            true
+        }
+    }
+
+    impl super::Provenance for &str {
+        fn of_service(&self) -> bool {
+            *self != "kept here"
+        }
+    }
+
     fn track(id: &str) -> Track {
         Track {
             id: Some(TrackId::from(id)),
@@ -3049,6 +3068,21 @@ mod tests {
         saved.origins.clear();
         again.revive(saved);
         assert_eq!(again.context_origin(), None);
+    }
+
+    #[test]
+    fn a_list_no_service_keeps_holds_songs_of_every_service() {
+        let side = || track("9").into_side("soundcloud");
+        let mut order = Order::new(false);
+        order.start(vec![side(), track("a")], 0, Some("kept here"));
+        assert_eq!(order.origin(), Some(&"kept here"));
+        assert_eq!(order.context_origin(), Some(&"kept here"));
+
+        let saved = order.record("spotify").unwrap();
+        let mut again = Order::new(false);
+        again.revive(saved);
+        assert_eq!(again.origin(), Some(&"kept here"));
+        assert_eq!(again.record("spotify").unwrap().origins, ["kept here"]);
     }
 
     fn with_smart_pick() -> Order<()> {

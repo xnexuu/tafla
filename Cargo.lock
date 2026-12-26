@@ -7360,6 +7360,7 @@ version = "0.55.1"
 dependencies = [
  "anyhow",
  "apple",
+ "async-trait",
  "block2 0.6.2",
  "bytes",
  "cli",
@@ -7381,6 +7382,7 @@ dependencies = [
  "libc",
  "local",
  "log",
+ "logic",
  "lyric-sources",
  "music",
  "objc2 0.6.5",

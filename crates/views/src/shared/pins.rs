@@ -1,9 +1,10 @@
 use gpui::App;
 use music::{Album, Playlist, SavedArtist, Station, Track, TrackId};
-use state::{Hit, Leaving, Origin, Sonora, Whence};
+use state::{Addition, Hit, Leaving, Origin, Sonora, Whence};
 use ui::{DragOrigin, Pin, PinKind};
 
 use crate::shared::beside::is_side_pin;
+use crate::shared::kept;
 
 pub(crate) trait Pinned {
     fn pin(&self) -> Option<Pin>;
@@ -95,22 +96,61 @@ impl Pinned for Hit {
     }
 }
 
+struct Hauled {
+    songs: Addition,
+    leaving: Option<Leaving>,
+}
+
+pub(crate) fn hauled(pin: Pin, track: &Track, cx: &App) -> Pin {
+    if pin.kind != PinKind::Song || !kept::mixing(cx) {
+        return pin;
+    }
+    let hauled = Hauled {
+        songs: Addition::songs(vec![track.clone()], Sonora::global(cx).session.read(cx)),
+        leaving: pin.origin.as_ref().and_then(leaving),
+    };
+    pin.origin(Some(DragOrigin::new(hauled)))
+}
+
+pub(crate) fn hauled_song(pin: &Pin) -> Option<&Track> {
+    match &pin.origin.as_ref()?.get::<Hauled>()?.songs {
+        Addition::Songs(songs) => songs.first(),
+        Addition::Tracks(_) | Addition::Album(_) => None,
+    }
+}
+
+pub(crate) fn drag_of(track: &Track, cx: &App) -> Option<Pin> {
+    match kept::mixing(cx) {
+        true => carried(track).map(|pin| hauled(pin, track, cx)),
+        false => track.pin(),
+    }
+}
+
+pub(crate) fn drag_of_hit(hit: &Hit, cx: &App) -> Option<Pin> {
+    match hit {
+        Hit::Song(track) => drag_of(track, cx),
+        _ => hit.pin(),
+    }
+}
+
 pub(crate) fn dropped_sides(pins: &[Pin], cx: &App) -> Vec<Track> {
-    let wanted: Vec<TrackId> = pins
+    let (held, lost): (Vec<&Pin>, Vec<&Pin>) = pins
         .iter()
         .filter(|pin| is_side_pin(pin))
-        .map(state::pinned_track)
-        .collect();
+        .partition(|pin| hauled_song(pin).is_some());
+    let mut known: Vec<Track> = held.into_iter().filter_map(hauled_song).cloned().collect();
+    let wanted: Vec<TrackId> = lost.into_iter().map(state::pinned_track).collect();
     if wanted.is_empty() {
-        return Vec::new();
+        return known;
     }
     let history = Sonora::global(cx).history.read(cx);
-    history
+    let listed = history
         .tracks()
         .iter()
         .filter(|track| track.id.as_ref().is_some_and(|id| wanted.contains(id)))
-        .cloned()
-        .collect()
+        .cloned();
+    known.extend(listed);
+    known
 }
 
 /// The drag tag for a song picked up from `origin`: what a move takes it out of, the favorites
@@ -126,5 +166,8 @@ pub(crate) fn origin_tag(origin: &Origin) -> Option<DragOrigin> {
 
 /// What a song dragged with `tag` leaves when it moves, as `origin_tag` put it.
 pub(crate) fn leaving(tag: &DragOrigin) -> Option<Leaving> {
-    tag.get::<Leaving>().cloned()
+    match tag.get::<Hauled>() {
+        Some(hauled) => hauled.leaving.clone(),
+        None => tag.get::<Leaving>().cloned(),
+    }
 }

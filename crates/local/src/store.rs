@@ -1,10 +1,15 @@
-use std::collections::{HashMap, HashSet};
+mod songs;
+
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use music::{ItemId, LOCAL_PLAYLIST_PREFIX, ScanReport, Track, TrackId};
-use rusqlite::{Connection, OptionalExtension as _, params};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
 use storage::Database;
+
+pub use songs::{Added, Placed, Song};
+use songs::{number, text};
 
 const FOLLOW_MOVES: &str = "
     UPDATE OR IGNORE playlist_tracks
@@ -82,9 +87,7 @@ impl Store {
             .filter_map(|track| track.album_id.as_ref().map(ItemId::as_str))
             .collect();
         let mut connection = self.open()?;
-        let transaction = connection
-            .transaction()
-            .context("cannot repair moved music references")?;
+        let transaction = begin(&mut connection).context("cannot repair moved music references")?;
         transaction.execute_batch(
             "CREATE TEMP TABLE moved_tracks (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL)",
         )?;
@@ -239,16 +242,17 @@ impl Store {
             .context("cannot read local playlists")?;
         let rows = query
             .query_map([], |row| {
-                Ok(Stored {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    modified_at: row.get(2)?,
-                    cover: row.get::<_, Option<String>>(3)?.map(PathBuf::from),
-                })
+                Ok(text(row, 0).map(|id| Stored {
+                    id,
+                    name: text(row, 1).unwrap_or_default(),
+                    modified_at: number(row, 2).unwrap_or_default(),
+                    cover: text(row, 3).map(PathBuf::from),
+                }))
             })
             .context("cannot read local playlists")?;
 
-        rows.collect::<rusqlite::Result<Vec<_>>>()
+        rows.filter_map(rusqlite::Result::transpose)
+            .collect::<rusqlite::Result<Vec<_>>>()
             .context("cannot read local playlists")
     }
 
@@ -261,10 +265,10 @@ impl Store {
                 params![id],
                 |row| {
                     Ok(Stored {
-                        id: row.get(0)?,
-                        name: row.get(1)?,
-                        modified_at: row.get(2)?,
-                        cover: row.get::<_, Option<String>>(3)?.map(PathBuf::from),
+                        id: id.to_owned(),
+                        name: text(row, 1).unwrap_or_default(),
+                        modified_at: number(row, 2).unwrap_or_default(),
+                        cover: text(row, 3).map(PathBuf::from),
                     })
                 },
             )
@@ -292,99 +296,60 @@ impl Store {
         Ok(())
     }
 
-    pub fn delete(&self, id: &str) -> Result<()> {
-        let connection = self.open()?;
-        connection
-            .execute(
-                "DELETE FROM playlist_tracks WHERE playlist_id = ?",
-                params![id],
-            )
-            .context("cannot empty a local playlist")?;
-        connection
-            .execute("DELETE FROM playlists WHERE id = ?", params![id])
+    pub fn delete(&self, id: &str) -> Result<Option<PathBuf>> {
+        let mut connection = self.open()?;
+        let transaction = begin(&mut connection).context("cannot delete a local playlist")?;
+        let cover = cover_of(&transaction, id)?;
+        for statement in [
+            "DELETE FROM playlist_covers WHERE playlist_id = ?",
+            "DELETE FROM playlist_tracks WHERE playlist_id = ?",
+            "DELETE FROM playlists WHERE id = ?",
+        ] {
+            transaction
+                .execute(statement, params![id])
+                .context("cannot delete a local playlist")?;
+        }
+        transaction
+            .commit()
             .context("cannot delete a local playlist")?;
-        Ok(())
+        Ok(cover)
     }
 
     /// Records `cover` as the playlist's own picture, or forgets it when `None`. Answers the
     /// picture it replaces, so the caller can delete that file.
     pub fn set_cover(&self, id: &str, cover: Option<&Path>) -> Result<Option<PathBuf>> {
-        let connection = self.open()?;
-        let previous = connection
-            .query_row(
-                "SELECT path FROM playlist_covers WHERE playlist_id = ?",
-                params![id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .context("cannot read a local playlist cover")?;
+        let mut connection = self.open()?;
+        let transaction = begin(&mut connection).context("cannot change a local playlist cover")?;
+        let previous = cover_of(&transaction, id)?;
         match cover {
-            Some(path) => connection.execute(
+            Some(path) => transaction.execute(
                 "INSERT OR REPLACE INTO playlist_covers (playlist_id, path) VALUES (?, ?)",
                 params![id, path.to_string_lossy()],
             ),
-            None => connection.execute(
+            None => transaction.execute(
                 "DELETE FROM playlist_covers WHERE playlist_id = ?",
                 params![id],
             ),
         }
         .context("cannot change a local playlist cover")?;
-        touch(&connection, id)?;
-        Ok(previous.map(PathBuf::from))
-    }
-
-    pub fn add(&self, id: &str, track_id: &str) -> Result<()> {
-        let connection = self.open()?;
-        let position: i64 = connection
-            .query_row(
-                "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?",
-                params![id],
-                |row| row.get(0),
-            )
-            .context("cannot place a track in a local playlist")?;
-        connection
-            .execute(
-                "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
-                 VALUES (?, ?, ?)",
-                params![id, track_id, position],
-            )
-            .context("cannot add a track to a local playlist")?;
-        touch(&connection, id)
+        touch(&transaction, id)?;
+        transaction
+            .commit()
+            .context("cannot change a local playlist cover")?;
+        Ok(previous)
     }
 
     /// Adds `track_ids` to the end of a playlist in order, in one write. A track it holds
     /// already stays where it is.
     pub fn extend(&self, id: &str, track_ids: &[String]) -> Result<()> {
-        let mut connection = self.open()?;
-        let transaction = connection
-            .transaction()
-            .context("cannot add tracks to a local playlist")?;
-        let start: i64 = transaction
-            .query_row(
-                "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?",
-                params![id],
-                |row| row.get(0),
-            )
-            .context("cannot place a track in a local playlist")?;
-        for (position, track_id) in (start..).zip(track_ids) {
-            transaction
-                .execute(
-                    "INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
-                     VALUES (?, ?, ?)",
-                    params![id, track_id, position],
-                )
-                .context("cannot add a track to a local playlist")?;
-        }
-        touch(&transaction, id)?;
-        transaction
-            .commit()
-            .context("cannot add tracks to a local playlist")
+        let added: Vec<Added> = track_ids.iter().cloned().map(Added::file).collect();
+        self.append(id, &added)
     }
 
     /// Removes the track and its old aliases together, preserving unrelated playlist members.
     pub fn remove(&self, id: &str, track_ids: &[String]) -> Result<()> {
         let mut connection = self.open()?;
-        let transaction = connection.transaction()?;
+        let transaction = begin(&mut connection)?;
         {
             let mut remove = transaction
                 .prepare("DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?")?;
@@ -402,16 +367,19 @@ impl Store {
     /// tracks it already holds, since only their positions change.
     pub fn reorder(&self, id: &str, track_ids: &[String]) -> Result<()> {
         let mut connection = self.open()?;
-        let transaction = connection
-            .transaction()
-            .context("cannot reorder a local playlist")?;
-        for (position, track_id) in (0_i64..).zip(track_ids) {
-            transaction
-                .execute(
-                    "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND track_id = ?",
-                    params![position, id, track_id],
+        let transaction = begin(&mut connection).context("cannot reorder a local playlist")?;
+        {
+            let mut place = transaction
+                .prepare(
+                    "UPDATE playlist_tracks SET position = ?1
+                     WHERE playlist_id = ?2 AND track_id = ?3 AND position IS NOT ?1",
                 )
                 .context("cannot reorder a local playlist")?;
+            for (position, track_id) in (0_i64..).zip(track_ids) {
+                place
+                    .execute(params![position, id, track_id])
+                    .context("cannot reorder a local playlist")?;
+            }
         }
         touch(&transaction, id)?;
         transaction
@@ -419,6 +387,7 @@ impl Store {
             .context("cannot reorder a local playlist")
     }
 
+    #[cfg(test)]
     pub fn tracks(&self, id: &str) -> Result<Vec<String>> {
         let connection = self.open()?;
         let mut query = connection
@@ -431,27 +400,22 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .context("cannot read a local playlist")
     }
+}
 
-    /// The tracks of every playlist in order, by playlist id, read in one query.
-    pub fn every_track(&self) -> Result<HashMap<String, Vec<String>>> {
-        let connection = self.open()?;
-        let mut query = connection
-            .prepare(
-                "SELECT playlist_id, track_id FROM playlist_tracks ORDER BY playlist_id, position",
-            )
-            .context("cannot read the local playlists")?;
-        let rows = query
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .context("cannot read the local playlists")?;
-        let mut tracks: HashMap<String, Vec<String>> = HashMap::new();
-        for row in rows {
-            let (playlist, track) = row.context("cannot read the local playlists")?;
-            tracks.entry(playlist).or_default().push(track);
-        }
-        Ok(tracks)
-    }
+fn begin(connection: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
+    connection.transaction_with_behavior(TransactionBehavior::Immediate)
+}
+
+fn cover_of(connection: &Connection, id: &str) -> Result<Option<PathBuf>> {
+    let cover = connection
+        .query_row(
+            "SELECT path FROM playlist_covers WHERE playlist_id = ?",
+            params![id],
+            |row| Ok(text(row, 0)),
+        )
+        .optional()
+        .context("cannot read a local playlist cover")?;
+    Ok(cover.flatten().map(PathBuf::from))
 }
 
 fn touch(connection: &Connection, id: &str) -> Result<()> {

@@ -160,8 +160,8 @@ pub use search::{
     SideNote,
 };
 pub use session::{
-    Failure, Live, Owner, ProviderInfo, Session, SessionEvent, SessionState, SideSeat, SideStatus,
-    Source, Together, quit_within,
+    Absent, Failure, Live, Owner, ProviderInfo, Session, SessionEvent, SessionState, SideSeat,
+    SideStatus, Source, Together, Unkept, quit_within,
 };
 pub use settings::{
     AppSettings, AppStyle, ConnectName, DiscordBadge, DiscordName, FilterValue,

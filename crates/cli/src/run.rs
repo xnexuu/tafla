@@ -3,7 +3,9 @@ use std::process::ExitCode;
 
 use crate::args;
 use crate::commands::{Format, Kind, Local, Repeat, Request};
-use crate::wire::{self, Company, Failure, LyricsStatus, QueueEntryKind, Reply, Value};
+use crate::wire::{
+    self, Company, Failure, LyricsStatus, QueueEntryKind, Reply, SongRefusal, Value,
+};
 
 /// The running Sonora refused the command, or the exchange broke.
 const FAILED: u8 = 1;
@@ -366,6 +368,23 @@ fn describe(failure: &Failure) -> String {
             };
             format!("songs from another service cannot be added {during}")
         }
+        Failure::SongRefused { song, why } => format!("cannot add '{song}': {}", refusal(why)),
+    }
+}
+
+fn refusal(why: &SongRefusal) -> String {
+    match why {
+        SongRefusal::SwitchOff => {
+            "turn on All services in one to keep songs from a service in Tafla".to_owned()
+        }
+        SongRefusal::SignedOut(name) => format!("sign in to {name} first"),
+        SongRefusal::MainOnly(name) => {
+            format!("{name} can only be read here as your main service")
+        }
+        SongRefusal::Offline => "reading it needs a connection".to_owned(),
+        SongRefusal::Unavailable => "its service no longer has it".to_owned(),
+        SongRefusal::UnknownService => "this Tafla does not know its service".to_owned(),
+        SongRefusal::NotASong => "a playlist takes only songs".to_owned(),
     }
 }
 

@@ -1993,6 +1993,9 @@ pub(crate) fn recent_queue(queue: &Queue) -> Vec<QueuedTrack> {
 /// The collection a track was queued from, as the device network names it. `None` for one it has
 /// no name for, such as an artist or a radio.
 pub(crate) fn collection_of(origin: &Origin) -> Option<Collection> {
+    if origin.shelf().local() {
+        return None;
+    }
     match origin.whence {
         Whence::Album => Some(Collection::Album(origin.id.to_string())),
         Whence::Playlist => Some(Collection::Playlist(origin.id.to_string())),

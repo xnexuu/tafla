@@ -16,6 +16,8 @@ mod glyphs;
 #[cfg(windows)]
 mod hotkey;
 mod http;
+#[cfg(test)]
+mod kept_playlists;
 mod logging;
 mod memory;
 mod single;

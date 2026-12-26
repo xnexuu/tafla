@@ -417,6 +417,22 @@ pub enum Failure {
     SideUnplayable(String),
     SideLapsed(String),
     SideRefused(Company),
+    SongRefused {
+        song: String,
+        why: SongRefusal,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SongRefusal {
+    SwitchOff,
+    SignedOut(String),
+    MainOnly(String),
+    Offline,
+    Unavailable,
+    UnknownService,
+    NotASong,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

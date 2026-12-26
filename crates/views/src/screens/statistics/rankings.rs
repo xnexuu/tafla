@@ -20,6 +20,7 @@ use super::{GAP, LEAD, StatisticsView, Tops};
 use crate::shared::album_grid::{CardGrid, CardLayout};
 use crate::shared::beside;
 use crate::shared::cards;
+use crate::shared::kept;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 
 const RANK: Pixels = px(24.);
@@ -501,8 +502,10 @@ impl StatisticsView {
         let streams = session.client_of(Shelf::Streaming).is_some()
             && !session.guest()
             && songs().any(|id| on_shelf(Shelf::Streaming, id));
+        let keeps = kept::mixing(cx) && songs().any(|id| !id.is_station());
         let shelf = match streams {
             true => Shelf::Streaming,
+            false if keeps => Shelf::Local,
             false => {
                 session.client_of(Shelf::Local)?;
                 songs().find(|id| id.is_local())?;
@@ -517,13 +520,20 @@ impl StatisticsView {
                 .icon("icons/list-plus.svg")
                 .label(t!("statistics-save"))
                 .on_click(move |_, window, cx| {
+                    if let Some(edit) = kept::whole(rankings.queue(MIX), cx) {
+                        return PlaylistEditor::open(edit, window, cx);
+                    }
                     let held: Vec<TrackId> = rankings
                         .queue(MIX)
                         .into_iter()
                         .filter_map(|track| track.id)
                         .collect();
                     let left_out = beside::sides(&held);
-                    let ids = held.into_iter().filter(|id| on_shelf(shelf, id)).collect();
+                    let ids: Vec<TrackId> =
+                        held.into_iter().filter(|id| on_shelf(shelf, id)).collect();
+                    if ids.is_empty() {
+                        return beside::tell_left_out(left_out, cx);
+                    }
                     let edit = Edit::Create {
                         addition: Addition::Tracks(ids),
                         shelf,

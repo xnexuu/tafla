@@ -69,10 +69,50 @@ side-refused-jam = Songs from another service cannot be added during a Jam
 side-refused-session = Songs from another service cannot be added during a Session
 side-refused-closed = To play this song, sign in to its service and turn on All services in one in Settings
 side-stays-here = Songs from another service play only on this computer, and the queue has nothing else to move to another device
-side-not-pinned = Songs from another service cannot be pinned or added to playlists
+side-not-pinned = Songs from another service cannot be pinned. Drop them on a Tafla playlist to keep them
 side-left-out = { $count ->
     [one] { $count } song from another service was left out
    *[other] { $count } songs from another service were left out
+}
+kept-refused-switch-off = { $count ->
+    [one] The song was left out. Turn on All services in one to add songs from a service to a Tafla playlist
+   *[other] { $count } songs were left out. Turn on All services in one to add songs from a service to a Tafla playlist
+}
+kept-refused-signed-out = { $count ->
+    [one] The song was left out. Sign in to { $name } to add it
+   *[other] { $count } songs were left out. Sign in to { $name } to add them
+}
+kept-refused-main-only = { $count ->
+    [one] The song was left out. { $name } can only be read here as your main service
+   *[other] { $count } songs were left out. { $name } can only be read here as your main service
+}
+kept-refused-offline = { $count ->
+    [one] The song was left out. Adding it needs a connection
+   *[other] { $count } songs were left out. Adding them needs a connection
+}
+kept-refused-other-server = { $count ->
+    [one] The song was left out. It is on a server you no longer use
+   *[other] { $count } songs were left out. They are on a server you no longer use
+}
+kept-refused-gone = { $count ->
+    [one] The song was left out. Its service no longer has it
+   *[other] { $count } songs were left out. Their service no longer has them
+}
+kept-refused-unknown = { $count ->
+    [one] The song was left out. This Tafla does not know its service
+   *[other] { $count } songs were left out. This Tafla does not know their service
+}
+kept-refused-not-a-song = { $count ->
+    [one] It was left out. A playlist takes only songs
+   *[other] { $count } items were left out. A playlist takes only songs
+}
+kept-refused-unread = { $count ->
+    [one] The song was left out. Its service did not answer
+   *[other] { $count } songs were left out. Their service did not answer
+}
+kept-refused-other-service = { $count ->
+    [one] The song was left out. This playlist takes only songs from { $name }
+   *[other] { $count } songs were left out. This playlist takes only songs from { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } song from another service waits until the Session ends

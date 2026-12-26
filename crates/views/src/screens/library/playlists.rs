@@ -19,6 +19,7 @@ use crate::shared::cells::{
     self, ArtworkCell, DATE, IndexCell, LinkCell, NUMBER, TRAILING, TextCell,
 };
 use crate::shared::format;
+use crate::shared::kept;
 use crate::shared::menus::{Item, ItemMenu};
 use crate::shared::pins::Pinned as _;
 use crate::shared::text::{folded, holds};
@@ -115,7 +116,7 @@ impl PlaylistSource {
 
     /// Whether the page badges its local playlists, see `Reach::marks_local`.
     pub(super) fn marks_local(&self, cx: &App) -> bool {
-        self.reach.marks_local(self.playlists(cx).mixed())
+        self.reach.marks_local(self.playlists(cx).mixed()) && !kept::mixing(cx)
     }
 
     pub(super) fn at(&self, row: usize, cx: &App) -> Option<Playlist> {
@@ -460,9 +461,15 @@ impl TableSource for PlaylistSource {
                 .local(self.marks_local(cx) && Shelf::of(&playlist.id).local())
                 .into_any_element(),
             PlaylistField::Owner => match playlist.owner_id.is_empty() {
-                true => TextCell::new(&cell, playlist.owner.clone())
-                    .text_color(muted)
-                    .into_any_element(),
+                true => TextCell::new(
+                    &cell,
+                    match playlist.id.is_local() && kept::mixing(cx) {
+                        true => t!("kept-owner"),
+                        false => playlist.owner.clone().into(),
+                    },
+                )
+                .text_color(muted)
+                .into_any_element(),
                 false => LinkCell::new(
                     &cell,
                     "playlist-owner",

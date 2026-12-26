@@ -11,6 +11,7 @@ use ui::{
     ActiveTheme as _, Artwork, Button, Field, Form, Input, Modal, ModalFocus, PinKind, TabBar,
 };
 
+use crate::shared::kept;
 use crate::shared::overlay::Overlay;
 
 #[derive(Clone)]
@@ -291,13 +292,18 @@ impl PlaylistEditor {
         let provider = session
             .provider_name()
             .filter(|_| session.authenticated())?;
-        if !addition.is_empty() || session.local_paths().is_empty() {
+        let mixing = kept::mixing(cx);
+        if !addition.is_empty() || (session.local_paths().is_empty() && !mixing) {
             return None;
         }
         let chosen = *shelf;
+        let here = match mixing {
+            true => t!("kept-owner"),
+            false => t!("common-local-files"),
+        };
         let options = [
             (SharedString::from(provider), Shelf::Streaming),
-            (t!("common-local-files"), Shelf::Local),
+            (here, Shelf::Local),
         ];
         let bar = TabBar::segmented(
             "playlist-shelf",
@@ -309,6 +315,21 @@ impl PlaylistEditor {
         .flex_none();
         // The modal sets each child in a block that would stretch the bar to its full width.
         Some(div().flex().child(bar))
+    }
+
+    fn home(&self, edit: &Edit, cx: &App) -> Option<SharedString> {
+        let Edit::Create { shelf, .. } = edit else {
+            return None;
+        };
+        if !kept::mixing(cx) {
+            return None;
+        }
+        if shelf.local() {
+            return Some(t!("playlist-create-in-tafla"));
+        }
+        let session = Sonora::global(cx).session.read(cx);
+        let name = session.provider_name()?;
+        Some(t!("playlist-create-on-service", name = name))
     }
 
     /// What else the dialog for a blank new playlist offers. The local shelf takes a playlist
@@ -464,7 +485,10 @@ impl Render for PlaylistEditor {
         Modal::new("playlist-editor", edit.title())
             .focus(self.focus.handle())
             .w(width)
-            .when_some(edit.detail(), Modal::detail)
+            .when_some(
+                edit.detail().or_else(|| self.home(&edit, cx)),
+                Modal::detail,
+            )
             .when_some(shelves, Modal::child)
             .map(|modal| match &edit {
                 Edit::Details(playlist) => modal.child(self.details(playlist, cx)),

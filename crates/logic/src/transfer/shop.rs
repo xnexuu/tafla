@@ -197,7 +197,7 @@ impl MusicApi for Shop {
             .playlists
             .iter()
             .map(|(id, name, _)| Playlist {
-                id: ItemId::provider(id),
+                id: ItemId::read(id),
                 name: name.clone(),
                 owned: true,
                 ..Playlist::default()

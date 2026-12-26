@@ -81,12 +81,96 @@ side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
 side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu
 side-refused-closed = Aby odtworzyć ten utwór, zaloguj się do jego serwisu i włącz w ustawieniach „Wszystkie serwisy w jednym”
 side-stays-here = Utwory z innego serwisu grają tylko na tym komputerze, a w kolejce nie ma nic innego do przeniesienia na inne urządzenie
-side-not-pinned = Utworów z innego serwisu nie można przypinać ani dodawać do playlist
+side-not-pinned = Utworów z innego serwisu nie można przypinać. Upuść je na playliście Tafli, aby je zachować
 side-left-out = { $count ->
     [one] Pominięto { $count } utwór z innego serwisu
     [few] Pominięto { $count } utwory z innego serwisu
     [many] Pominięto { $count } utworów z innego serwisu
    *[other] Pominięto { $count } utworów z innego serwisu
+}
+kept-refused-switch-off = { $count ->
+    [one] Pominięto utwór. Włącz „Wszystkie serwisy w jednym”, aby dodawać utwory z serwisów do playlisty Tafli
+    [few] Pominięto { $count } utwory. Włącz „Wszystkie serwisy w jednym”, aby dodawać utwory z serwisów do playlisty Tafli
+    [many] Pominięto { $count } utworów. Włącz „Wszystkie serwisy w jednym”, aby dodawać utwory z serwisów do playlisty Tafli
+   *[other] Pominięto { $count } utworów. Włącz „Wszystkie serwisy w jednym”, aby dodawać utwory z serwisów do playlisty Tafli
+}
+kept-refused-signed-out = { $count ->
+    [one] Pominięto utwór. Aby go dodać, zaloguj się do { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+    [few] Pominięto { $count } utwory. Aby je dodać, zaloguj się do { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+    [many] Pominięto { $count } utworów. Aby je dodać, zaloguj się do { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+   *[other] Pominięto { $count } utworów. Aby je dodać, zaloguj się do { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+}
+kept-refused-main-only = { $count ->
+    [one] Pominięto utwór. { $name } można tu czytać tylko jako główny serwis
+    [few] Pominięto { $count } utwory. { $name } można tu czytać tylko jako główny serwis
+    [many] Pominięto { $count } utworów. { $name } można tu czytać tylko jako główny serwis
+   *[other] Pominięto { $count } utworów. { $name } można tu czytać tylko jako główny serwis
+}
+kept-refused-offline = { $count ->
+    [one] Pominięto utwór. Aby go dodać, trzeba mieć połączenie
+    [few] Pominięto { $count } utwory. Aby je dodać, trzeba mieć połączenie
+    [many] Pominięto { $count } utworów. Aby je dodać, trzeba mieć połączenie
+   *[other] Pominięto { $count } utworów. Aby je dodać, trzeba mieć połączenie
+}
+kept-refused-other-server = { $count ->
+    [one] Pominięto utwór. Jest na serwerze, z którego już nie korzystasz
+    [few] Pominięto { $count } utwory. Są na serwerze, z którego już nie korzystasz
+    [many] Pominięto { $count } utworów. Są na serwerze, z którego już nie korzystasz
+   *[other] Pominięto { $count } utworów. Są na serwerze, z którego już nie korzystasz
+}
+kept-refused-gone = { $count ->
+    [one] Pominięto utwór. Nie ma go już w jego serwisie
+    [few] Pominięto { $count } utwory. Nie ma ich już w ich serwisie
+    [many] Pominięto { $count } utworów. Nie ma ich już w ich serwisie
+   *[other] Pominięto { $count } utworów. Nie ma ich już w ich serwisie
+}
+kept-refused-unknown = { $count ->
+    [one] Pominięto utwór. Ta wersja Tafli nie zna jego serwisu
+    [few] Pominięto { $count } utwory. Ta wersja Tafli nie zna ich serwisu
+    [many] Pominięto { $count } utworów. Ta wersja Tafli nie zna ich serwisu
+   *[other] Pominięto { $count } utworów. Ta wersja Tafli nie zna ich serwisu
+}
+kept-refused-not-a-song = { $count ->
+    [one] Pominięto { $count } pozycję. Playlista przyjmuje tylko utwory
+    [few] Pominięto { $count } pozycje. Playlista przyjmuje tylko utwory
+    [many] Pominięto { $count } pozycji. Playlista przyjmuje tylko utwory
+   *[other] Pominięto { $count } pozycji. Playlista przyjmuje tylko utwory
+}
+kept-refused-unread = { $count ->
+    [one] Pominięto utwór. Jego serwis nie odpowiedział
+    [few] Pominięto { $count } utwory. Ich serwis nie odpowiedział
+    [many] Pominięto { $count } utworów. Ich serwis nie odpowiedział
+   *[other] Pominięto { $count } utworów. Ich serwis nie odpowiedział
+}
+kept-refused-other-service = { $count ->
+    [one] Pominięto utwór. Ta playlista przyjmuje tylko utwory z { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+    [few] Pominięto { $count } utwory. Ta playlista przyjmuje tylko utwory z { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+    [many] Pominięto { $count } utworów. Ta playlista przyjmuje tylko utwory z { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
+   *[other] Pominięto { $count } utworów. Ta playlista przyjmuje tylko utwory z { $name ->
+        [SoundCloud] SoundClouda
+       *[other] { $name }
+    }
 }
 side-waits-session = { $count ->
     [one] { $count } utwór z innego serwisu czeka do końca Sesji

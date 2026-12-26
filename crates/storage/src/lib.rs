@@ -98,6 +98,21 @@ const SCHEMA: &str = "
         playlist_id TEXT PRIMARY KEY,
         path TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS playlist_songs (
+        track_id TEXT PRIMARY KEY,
+        home TEXT,
+        name TEXT NOT NULL,
+        artists TEXT NOT NULL,
+        artist_refs TEXT NOT NULL,
+        album TEXT NOT NULL,
+        album_id TEXT,
+        cover TEXT,
+        duration_ms INTEGER NOT NULL,
+        explicit INTEGER NOT NULL,
+        isrc TEXT,
+        seen_at INTEGER NOT NULL,
+        gone_at INTEGER
+    );
     CREATE TABLE IF NOT EXISTS favorites (
         track_id TEXT PRIMARY KEY,
         added_at INTEGER NOT NULL
@@ -452,5 +467,40 @@ mod tests {
         let before = std::fs::read(&path).unwrap().len();
         Database::at(path.clone()).open().ok();
         assert!(std::fs::read(&path).unwrap().len() >= before);
+    }
+
+    #[test]
+    fn the_tables_an_older_tafla_keeps_playlists_in_stay_as_it_made_them() {
+        let folder = Folder::new("playlists");
+        let connection = Database::at(folder.0.join("state.sqlite")).open().unwrap();
+        for (name, made) in [
+            (
+                "playlists",
+                "CREATE TABLE playlists ( id TEXT PRIMARY KEY, name TEXT NOT NULL, \
+                 modified_at INTEGER NOT NULL )",
+            ),
+            (
+                "playlist_tracks",
+                "CREATE TABLE playlist_tracks ( playlist_id TEXT NOT NULL, track_id TEXT NOT NULL, \
+                 position INTEGER NOT NULL, PRIMARY KEY (playlist_id, track_id) )",
+            ),
+            (
+                "playlist_tracks_order",
+                "CREATE INDEX playlist_tracks_order ON playlist_tracks (playlist_id, position)",
+            ),
+            (
+                "playlist_covers",
+                "CREATE TABLE playlist_covers ( playlist_id TEXT PRIMARY KEY, path TEXT NOT NULL )",
+            ),
+        ] {
+            let sql: String = connection
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE name = ?1",
+                    [name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(sql.split_whitespace().collect::<Vec<_>>().join(" "), made);
+        }
     }
 }

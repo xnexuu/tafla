@@ -30,8 +30,9 @@ use crate::chrome::{Chrome, PlayerBar, section_label};
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::beside::{self, ServiceMark};
 use crate::shared::effects;
+use crate::shared::kept;
 use crate::shared::menus::ItemMenu;
-use crate::shared::pins::{carried, dropped_sides};
+use crate::shared::pins::{carried, dropped_sides, hauled};
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
 
 use super::sheet::FADE;
@@ -321,11 +322,19 @@ impl QueuePanel {
                     .tint(theme.muted_foreground)
                     .disabled(!self.savable(cx))
                     .on_click(cx.listener(|this, _, window, cx| {
+                        let queued = this.queued(cx).cloned().collect();
+                        if let Some(edit) = kept::whole(queued, cx) {
+                            return PlaylistEditor::open(edit, window, cx);
+                        }
+                        let own = this.kept_tracks(cx);
+                        let left_out = beside::sides(&this.queued_ids(cx).collect::<Vec<_>>());
+                        if own.is_empty() {
+                            return beside::tell_left_out(left_out, cx);
+                        }
                         let edit = Edit::Create {
-                            addition: Addition::Tracks(this.kept_tracks(cx)),
+                            addition: Addition::Tracks(own),
                             shelf: Shelf::Streaming,
                         };
-                        let left_out = beside::sides(&this.queued_ids(cx).collect::<Vec<_>>());
                         PlaylistEditor::open(edit, window, cx);
                         beside::tell_left_out(left_out, cx);
                     })),
@@ -364,7 +373,9 @@ impl QueuePanel {
 
     fn savable(&self, cx: &App) -> bool {
         let session = Sonora::global(cx).session.read(cx);
-        session.client_of(Shelf::Streaming).is_some() && self.queue_tracks(cx).next().is_some()
+        let main =
+            session.client_of(Shelf::Streaming).is_some() && self.queue_tracks(cx).next().is_some();
+        main || kept::mixing(cx) && self.queued_ids(cx).any(|id| !id.is_station())
     }
 
     fn queue_tracks<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = TrackId> + 'a {
@@ -372,12 +383,12 @@ impl QueuePanel {
     }
 
     fn queued_ids<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = TrackId> + 'a {
+        self.queued(cx).filter_map(|track| track.id.clone())
+    }
+
+    fn queued<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Track> + 'a {
         let queue = self.queue.read(cx);
-        queue
-            .current()
-            .into_iter()
-            .chain(queue.upcoming())
-            .filter_map(|track| track.id.clone())
+        queue.current().into_iter().chain(queue.upcoming())
     }
 
     /// The upcoming occurrence ids in the order the queue lists them.
@@ -602,7 +613,7 @@ impl QueuePanel {
             QueuePosition::Upcoming(_) => theme.foreground,
         };
         let station = ListenMode::of(Some(&track)).live();
-        let pin = carried(&track);
+        let pin = carried(&track).map(|pin| hauled(pin, &track, cx));
         let menu_track = track.clone();
         // A queue entry keeps its uid while it moves, so its nodes stay put for screen readers.
         let key = match (uid.as_deref(), position) {
@@ -631,7 +642,11 @@ impl QueuePanel {
 
         let card = Card::new(
             SharedString::from(format!("queue-track-{key}")),
-            SharedString::from(track.name.clone()),
+            Sonora::global(cx)
+                .session
+                .read(cx)
+                .unnamed(&track)
+                .unwrap_or_else(|| SharedString::from(track.name.clone())),
         )
         .aria_description(about)
         .cover(track.cover.as_deref().map(str::to_owned))

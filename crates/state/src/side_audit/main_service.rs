@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use music::connect::{self, Connect, Pairing};
 use music::features::{self, Feature, Features, PublicService, ServiceIds};
+use music::kept::{Away, Entry, KeptSong, Seats};
 use music::link::Linked;
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Canvas, Comment,
@@ -14,7 +15,7 @@ use music::{
     GenreDetail, HomeFeed, ImportedPlaylist, InputSource, Isrc, ItemId, LyricsHit, LyricsProvider,
     LyricsQuery, MediaKind, MusicApi, MusicProvider, OutlineEntry, Pages, Participants, PinOutcome,
     PinTarget, PinTargetKind, PlayedFrom, Playlist, PlaylistDetail, Plays, PromptSink,
-    ProviderSession, RadioSeed, RadioStation, Report, SavedArtist, SignIn, SkipSegment,
+    ProviderSession, RadioSeed, RadioStation, Report, SavedArtist, SideId, SignIn, SkipSegment,
     SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station, StationDraft, Stream, Track, TrackId,
     TrackNotes, TrackTags, UserDetail, UserProfile,
 };
@@ -133,7 +134,7 @@ impl Main {
             PlaylistLeaving PlaylistFolders FolderEdits SmartPlaylists RadioStations ServerShares
             EditableLibrary TagEditing FileDeletion PlaylistFiles SkipSegments AiMarks IsrcLookup
             Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists PlainSearch
-            FriendFeed UserFollows Canvases
+            FriendFeed UserFollows Canvases MixedPlaylists
         )
     }
 }
@@ -325,6 +326,29 @@ records! {
     features::PlaylistOrder {
         fn reorder_playlist(playlist_id: &str, seen: &[String], wanted: &[String])
             -> Result<()> = done();
+    }
+}
+
+records! {
+    features::MixedPlaylists {
+        fn keep(playlist_id: &str, entries: &[Entry]) -> Result<()> = done();
+        fn renew(songs: &[KeptSong]) -> Result<()> = done();
+        fn mark_gone(songs: &[SideId], gone: bool) -> Result<()> = done();
+        fn stale(playlist_id: &str, before: i64, limit: usize) -> Result<Vec<SideId>> = done();
+    }
+
+    fn seat(&self, seats: Seats) {
+        self.note("seat", &[format!("{seats:?}")]);
+    }
+
+    fn mixed(&self) -> bool {
+        self.note("mixed", &[]);
+        false
+    }
+
+    fn away(&self, song: &SideId) -> Option<Away> {
+        self.note("away", &[format!("{song:?}")]);
+        None
     }
 }
 

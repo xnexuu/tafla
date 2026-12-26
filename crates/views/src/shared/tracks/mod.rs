@@ -15,6 +15,7 @@ use crate::shared::cells::{
     TitleCell,
 };
 use crate::shared::format;
+use crate::shared::kept::{self, PlaceMark};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
 use gpui::accesskit::Role;
 use gpui::prelude::FluentBuilder as _;
@@ -35,7 +36,7 @@ use ui::{
 };
 
 use crate::shared::blend::{Joined, Reach};
-use crate::shared::pins::{carried, origin_tag};
+use crate::shared::pins::{carried, hauled, origin_tag};
 
 pub(crate) use columns::{
     HISTORY_COLUMNS, LIBRARY_COLUMNS, SONGS_COLUMNS, STATION_COLUMNS, TrackField, album_columns,
@@ -188,6 +189,9 @@ impl TrackTable for Entity<TableState<TrackSource>> {
 
     fn play(&self, display: usize, cx: &mut App) {
         let row = self.read(cx).delegate().row(display);
+        if turned_away(self, row, cx) {
+            return;
+        }
         let (queued, start) = queue(self, Some(row), cx);
         let Some(start) = start else {
             return;
@@ -204,6 +208,10 @@ impl TrackTable for Entity<TableState<TrackSource>> {
     }
 
     fn play_or_toggle(&self, display: usize, cx: &mut App) {
+        let row = self.read(cx).delegate().row(display);
+        if turned_away(self, row, cx) {
+            return;
+        }
         let (track, playback) = {
             let state = self.read(cx);
             let delegate = state.delegate();
@@ -248,6 +256,11 @@ impl TrackTable for Entity<TableState<TrackSource>> {
             cx.notify();
         });
     }
+}
+
+fn turned_away(table: &Entity<TableState<TrackSource>>, row: usize, cx: &mut App) -> bool {
+    let track = table.read(cx).delegate().source().at(row, cx);
+    track.is_some_and(|track| kept::turned_away(&track, cx))
 }
 
 /// The songs the filters keep in display order, and where among them the song on source row
@@ -328,6 +341,7 @@ pub(crate) struct TrackSource {
     sieve: TrackSieve,
     spread: RefCell<Option<Spread>>,
     repeats: HashSet<(String, String)>,
+    many_places: bool,
     /// The first row the playing track sits on, kept for the rows and the track it was found for.
     playing: RefCell<Option<(Stamp, TrackId, Option<usize>)>>,
     /// Keys the Random sort, so the shuffle holds still until the page is opened again or
@@ -423,6 +437,7 @@ impl TrackSource {
             sieve: TrackSieve::default(),
             spread: RefCell::new(None),
             repeats: HashSet::new(),
+            many_places: false,
             playing: RefCell::new(None),
             seed: RandomState::new(),
             counted: RefCell::default(),
@@ -605,6 +620,18 @@ impl TrackSource {
             true => sieve::repeats(self.provider.tracks(cx).iter()),
             false => HashSet::new(),
         };
+    }
+
+    pub(crate) fn count_places(&mut self, cx: &App) {
+        self.many_places =
+            self.playlist.is_some() && kept::many_places(self.provider.tracks(cx).iter());
+    }
+
+    fn name_of(&self, track: &Track, cx: &App) -> SharedString {
+        let session = Sonora::global(cx).session.read(cx);
+        session
+            .unnamed(track)
+            .unwrap_or_else(|| SharedString::from(track.name.clone()))
     }
 
     /// Whether the Favorites only filter is on, so a change to the favorites changes the rows.
@@ -795,9 +822,9 @@ impl TrackSource {
         let status = match self.marks_local(cx) && track.id.as_ref().is_some_and(TrackId::is_local)
         {
             true => Some(LocalBadge::new(cell.row).into_any_element()),
-            false => download_mark(cell, track, cx),
+            false => self.place_mark(cell, track, cx),
         };
-        TitleCell::new(cell, track.name.clone())
+        TitleCell::new(cell, self.name_of(track, cx))
             .when(!subtitle.is_empty(), |this| {
                 this.subtitle(title.len(), faint)
             })
@@ -814,6 +841,22 @@ impl TrackSource {
             .when_some(status, TitleCell::status)
             .when_some(self.liked_button(cell, track, cx), TitleCell::liked)
             .into_any_element()
+    }
+
+    fn place_mark(&self, cell: &Cell<TrackField>, track: &Track, cx: &App) -> Option<AnyElement> {
+        let download = download_mark(cell, track, cx);
+        let place = PlaceMark::of(cell.row, track, cx).filter(|_| self.many_places);
+        let Some(place) = place else {
+            return download;
+        };
+        let marks = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .child(place)
+            .children(download);
+        Some(marks.into_any_element())
     }
 
     /// Whether the title names the track's artists under it. An album page has no artist column
@@ -1152,6 +1195,9 @@ impl TableSource for TrackSource {
     /// of the toast picking it would raise.
     fn tip(&self, row: usize, cx: &App) -> Option<SharedString> {
         let track = self.provider.tracks(cx).get(row)?;
+        if let Some(absent) = kept::absent(track, cx) {
+            return Some(kept::why(absent));
+        }
         let playback = self.playback.read(cx);
         if playback.side_closed(track, cx) {
             return playback
@@ -1173,17 +1219,18 @@ impl TableSource for TrackSource {
     /// The track's title and artists, which is what a screen reader announces for its row.
     fn name(&self, row: usize, cx: &App) -> Option<SharedString> {
         let track = self.provider.tracks(cx).get(row)?;
+        let title = self.name_of(track, cx);
         let name = match track.artists.is_empty() {
-            true => SharedString::from(track.name.clone()),
-            false => t!(
-                "track-row-name",
-                title = track.name.as_str(),
-                artists = &*track.artists
-            ),
+            true => title,
+            false => t!("track-row-name", title = &title, artists = &*track.artists),
         };
-        Some(match track.playable {
-            true => name,
-            false => t!("common-unavailable", name = &name),
+        Some(match (track.playable, kept::absent(track, cx)) {
+            (true, _) => name,
+            (false, None) => t!("common-unavailable", name = &name),
+            (false, Some(absent)) => {
+                let name = t!("common-unavailable", name = &name);
+                format!("{name}. {}", kept::why(absent)).into()
+            }
         })
     }
 
@@ -1195,7 +1242,8 @@ impl TableSource for TrackSource {
     fn pin(&self, row: usize, cx: &App) -> Option<Pin> {
         let tracks = self.provider.tracks(cx);
         let track = tracks.get(row)?;
-        Some(carried(track)?.origin(self.origin_tag(track, tracks, cx)))
+        let pin = carried(track)?.origin(self.origin_tag(track, tracks, cx));
+        Some(hauled(pin, track, cx))
     }
 
     fn cell(&self, cell: Cell<TrackField>, cx: &mut App) -> AnyElement {

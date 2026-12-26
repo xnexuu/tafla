@@ -25,8 +25,12 @@ use crate::outline::{Filed, Outline, OutlineChange};
 use crate::session::folder_name;
 use crate::snapshot::{Kind, Remembered, Snapshots};
 use crate::{
-    Io, Network, Outcome, Session, SessionEvent, SessionState, Target, Toast, Toasts, join, mosaic,
+    Io, Network, Outcome, Session, SessionEvent, SessionState, Target, Toast, Toasts, Unkept, join,
+    mosaic,
 };
+use filling::tell_unkept;
+
+mod filling;
 
 const FATAL: [LibraryPart; 3] = [
     LibraryPart::Tracks,
@@ -441,6 +445,7 @@ impl Landed {
 #[derive(Clone, Debug)]
 pub enum Addition {
     Tracks(Vec<TrackId>),
+    Songs(Vec<Track>),
     Album(ItemId),
 }
 
@@ -448,20 +453,25 @@ impl Addition {
     fn tracks_mut(&mut self) -> Option<&mut Vec<TrackId>> {
         match self {
             Self::Tracks(ids) => Some(ids),
-            Self::Album(_) => None,
+            Self::Songs(_) | Self::Album(_) => None,
         }
     }
 
     /// Whether there is nothing to add. An album always counts as something, since its
     /// tracks are not known until it is read.
     pub fn is_empty(&self) -> bool {
-        matches!(self, Self::Tracks(ids) if ids.is_empty())
+        match self {
+            Self::Tracks(ids) => ids.is_empty(),
+            Self::Songs(songs) => songs.is_empty(),
+            Self::Album(_) => false,
+        }
     }
 
     /// The track ids to add, reading an album's tracks from `client` first.
     async fn resolve(self, client: &Arc<dyn MusicApi>) -> anyhow::Result<Vec<TrackId>> {
         match self {
             Self::Tracks(ids) => Ok(ids),
+            Self::Songs(songs) => Ok(songs.into_iter().filter_map(|song| song.id).collect()),
             Self::Album(id) => Ok(client
                 .album_tracks(id.as_str())
                 .await?
@@ -709,6 +719,7 @@ struct HeldRows {
     /// The shelf's account epoch when the rows were removed. A removal from an account or
     /// folder set that has since gone is dropped unwritten.
     epoch: u64,
+    seatings: u64,
     stage: Stage,
 }
 
@@ -872,6 +883,10 @@ fn leave_sides_out(ids: &mut Vec<TrackId>) -> bool {
 
 fn texts(ids: &[TrackId]) -> Vec<String> {
     ids.iter().map(TrackId::to_string).collect()
+}
+
+fn address(client: Option<Arc<dyn MusicApi>>) -> Option<usize> {
+    client.map(|client| Arc::as_ptr(&client).cast::<()>().addr())
 }
 
 fn stamp() -> i64 {
@@ -1778,7 +1793,7 @@ struct Membership {
 /// The result of adding tracks, with a separate read outcome for a confirmed local write.
 enum PlaylistAddition {
     Streaming(Vec<TrackId>),
-    Local(anyhow::Result<LocalPlaylistSnapshot>),
+    Local(anyhow::Result<LocalPlaylistSnapshot>, usize),
 }
 
 /// The fields and membership a local add can change, resolved by the provider.
@@ -1813,6 +1828,9 @@ pub struct Library {
     /// Tracks and albums on their way into or out of the provider's own library, by id.
     pending_library: HashMap<Subject, Task<()>>,
     contents: HashMap<ItemId, Membership>,
+    files: Option<usize>,
+    main: Option<Arc<str>>,
+    seatings: u64,
     hidden_local_tracks: HashSet<TrackId>,
     reading: HashMap<ItemId, Rc<Task<()>>>,
     mosaics: mosaic::Tasks,
@@ -1859,6 +1877,7 @@ impl Library {
     ) -> Self {
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn => {
+                this.follow_seats(cx);
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
@@ -1892,6 +1911,7 @@ impl Library {
                 this.load(Shelf::Streaming, cx);
             }
             SessionEvent::SignedOut => {
+                this.follow_seats(cx);
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
@@ -1928,6 +1948,16 @@ impl Library {
             SessionEvent::WentOffline => {}
             SessionEvent::Reconnected => this.refresh(Shelf::Streaming, cx),
             SessionEvent::LocalChanged => {
+                this.follow_seats(cx);
+                let files = address(session.read(cx).local_client());
+                if files.is_some() && files == this.files {
+                    this.seatings += 1;
+                    this.reading.retain(|id, _| !id.is_local());
+                    this.contents.retain(|id, _| !id.is_local());
+                    this.refresh(Shelf::Local, cx);
+                    return;
+                }
+                this.files = files;
                 this.epochs[Shelf::Local.slot()] += 1;
                 this.hidden_local_tracks.clear();
                 match session.read(cx).client_of(Shelf::Local) {
@@ -1970,6 +2000,9 @@ impl Library {
             held_back: HashMap::new(),
             pending_library: HashMap::new(),
             contents: HashMap::new(),
+            files: None,
+            main: None,
+            seatings: 0,
             hidden_local_tracks: HashSet::new(),
             reading: HashMap::new(),
             mosaics: HashMap::new(),
@@ -1992,6 +2025,8 @@ impl Library {
             writing_order: None,
             settling: None,
         };
+        library.follow_seats(cx);
+        library.files = address(library.session.read(cx).local_client());
         library.held_mut(Shelf::Streaming).state = LibraryState::Loading;
         library.prime(Shelf::Streaming, cx);
         match library.session.read(cx).client_of(Shelf::Local).is_some() {
@@ -3025,15 +3060,17 @@ impl Library {
     pub fn create_playlist(
         &mut self,
         name: String,
-        mut addition: Addition,
+        addition: Addition,
         shelf: Shelf,
         cx: &mut Context<Self>,
     ) {
-        if let Some(ids) = addition.tracks_mut()
-            && Self::refuse_sides(ids, cx)
-        {
+        let Some(addition) = self.addressed(addition, shelf, cx) else {
             return;
-        }
+        };
+        let Some(filling) = self.filling(addition, shelf, cx) else {
+            return;
+        };
+        let seatings = self.seatings;
         self.mutate_playlist(
             PlaylistMutation {
                 action: "create playlist",
@@ -3044,16 +3081,15 @@ impl Library {
                 shelf,
             },
             move |client| async move {
-                let tracks = addition.resolve(&client).await?;
+                let filled = filling.read(&client).await?;
+                let (wanted, missed) = (filled.len(), filled.missed());
                 let id = client.create_playlist(&name).await?;
-                client.add_tracks_to_playlist(&id, &texts(&tracks)).await?;
+                filled.write(&client, &id).await?;
                 let (playlist, contents) = match client.playlist(&id).await {
                     Ok(detail) => {
-                        let contents = if tracks.is_empty() {
+                        let contents = if wanted == 0 {
                             Some(HashSet::new())
-                        } else if detail.continuation.is_none()
-                            && detail.tracks.len() >= tracks.len()
-                        {
+                        } else if detail.continuation.is_none() && detail.tracks.len() >= wanted {
                             Some(
                                 detail
                                     .tracks
@@ -3063,7 +3099,7 @@ impl Library {
                             )
                         } else {
                             client.playlist_tracks(&id).await.ok().and_then(|listed| {
-                                (listed.len() >= tracks.len()).then(|| {
+                                (listed.len() >= wanted).then(|| {
                                     listed.into_iter().filter_map(|track| track.id).collect()
                                 })
                             })
@@ -3076,16 +3112,20 @@ impl Library {
                             id: shelf.id(id),
                             name,
                             owned: true,
-                            track_count: tracks.len() as u32,
+                            track_count: wanted as u32,
                             ..Default::default()
                         };
-                        let contents = tracks.is_empty().then(HashSet::new);
+                        let contents = (wanted == 0).then(HashSet::new);
                         (playlist, contents)
                     }
                 };
-                Ok((playlist, contents))
+                Ok((playlist, contents, missed))
             },
-            move |this, (playlist, contents), cx| {
+            move |this, (playlist, contents, missed), cx| {
+                if missed > 0 {
+                    tell_unkept(Unkept::Unread, missed, cx);
+                }
+                let contents = contents.filter(|_| this.seatings == seatings);
                 let unread = contents.is_none();
                 if let Some(tracks) = contents {
                     this.contents.insert(
@@ -3541,19 +3581,17 @@ impl Library {
     pub fn add_tracks_to_playlist(
         &mut self,
         playlist_id: ItemId,
-        mut addition: Addition,
+        addition: Addition,
         cx: &mut Context<Self>,
     ) {
-        if let Some(ids) = addition.tracks_mut()
-            && Self::refuse_sides(ids, cx)
-        {
+        let shelf = Shelf::of(&playlist_id);
+        let Some(mut addition) = self.addressed(addition, shelf, cx) else {
             return;
-        }
+        };
         // a track whose removal from the playlist still waits on its toast is only taken back
-        if let Addition::Tracks(ids) = &mut addition {
-            let back = self.take_back_tracks(&playlist_id, ids, cx);
-            ids.retain(|id| !back.contains(id));
-        }
+        let ids = addition.ids(self.session.read(cx));
+        let back = self.take_back_tracks(&playlist_id, &ids, cx);
+        addition.leave_out(&back);
         if addition.is_empty() {
             return;
         }
@@ -3565,8 +3603,7 @@ impl Library {
             return;
         }
         let added = playlist_id.clone();
-        let shelf = Shelf::of(&playlist_id);
-        let epoch = self.epochs[shelf.slot()];
+        let (epoch, seatings) = (self.epochs[shelf.slot()], self.seatings);
         let known = match addition {
             Addition::Album(_) if !shelf.local() => self
                 .contents
@@ -3574,6 +3611,9 @@ impl Library {
                 .map(|membership| membership.tracks.clone())
                 .unwrap_or_default(),
             _ => HashSet::new(),
+        };
+        let Some(filling) = self.filling(addition, shelf, cx) else {
+            return;
         };
         let name = self
             .playlist(&playlist_id)
@@ -3589,24 +3629,27 @@ impl Library {
                 invalidated: vec![playlist_id.clone()],
             },
             move |client| async move {
-                let mut track_ids = addition.resolve(&client).await?;
-                track_ids.retain(|id| !known.contains(id));
-                let ids = texts(&track_ids);
-                let write = client.add_tracks_to_playlist(playlist_id.as_str(), &ids);
+                let mut filled = filling.read(&client).await?;
+                filled.leave_out(&known);
+                let missed = filled.missed();
+                let write = filled.write(&client, playlist_id.as_str());
                 if shelf.local() {
                     let snapshot =
                         read_after_local_add(write, || client.playlist(playlist_id.as_str()))
                             .await?;
-                    Ok(PlaylistAddition::Local(snapshot))
+                    Ok(PlaylistAddition::Local(snapshot, missed))
                 } else {
                     write.await?;
-                    Ok(PlaylistAddition::Streaming(track_ids))
+                    Ok(PlaylistAddition::Streaming(filled.named()))
                 }
             },
             move |this, outcome, cx| match outcome {
                 PlaylistAddition::Streaming(track_ids) => this.note_added(&added, track_ids, cx),
-                PlaylistAddition::Local(snapshot) => {
-                    if this.epochs[shelf.slot()] == epoch {
+                PlaylistAddition::Local(snapshot, missed) => {
+                    if missed > 0 {
+                        tell_unkept(Unkept::Unread, missed, cx);
+                    }
+                    if this.epochs[shelf.slot()] == epoch && this.seatings == seatings {
                         this.note_local_add(&added, snapshot, cx);
                     } else {
                         // The write succeeded, but only the current client can reconcile it. A
@@ -3631,6 +3674,14 @@ impl Library {
         leaving: Leaving,
         cx: &mut Context<Self>,
     ) {
+        let shelf = Shelf::of(&playlist_id);
+        let apart = match &leaving {
+            Leaving::Playlist(origin) => Shelf::of(origin) != shelf,
+            Leaving::Liked => false,
+        };
+        if apart || (shelf.local() && !track_id.is_local()) {
+            return self.add_to_playlist(playlist_id, track_id, cx);
+        }
         if Self::refuse_sides(&mut vec![track_id.clone()], cx) {
             return;
         }
@@ -3928,11 +3979,13 @@ impl Library {
         mut rows: Vec<TrackId>,
         cx: &mut Context<Self>,
     ) -> bool {
-        leave_sides_out(&mut rows);
+        let shelf = Shelf::of(&playlist_id);
+        if !shelf.local() {
+            leave_sides_out(&mut rows);
+        }
         if rows.is_empty() {
             return true;
         }
-        let shelf = Shelf::of(&playlist_id);
         if self.reordering(&playlist_id) {
             log::warn!(
                 "library: cannot remove tracks before the new order of the playlist is written"
@@ -4008,6 +4061,7 @@ impl Library {
                         .playlist(&playlist_id)
                         .map(|playlist| playlist.name.clone()),
                     epoch: self.epochs[Shelf::of(&playlist_id).slot()],
+                    seatings: self.seatings,
                     playlist: playlist_id,
                     rows,
                     stage: Stage::Waiting,
@@ -4089,6 +4143,13 @@ impl Library {
         let held = self.held_rows.remove(at);
         if self.epochs[Shelf::of(&held.playlist).slot()] == held.epoch {
             self.restore_rows(held.playlist, &held.rows, cx);
+            self.recount(held.seatings, cx);
+        }
+    }
+
+    fn recount(&mut self, seatings: u64, cx: &mut Context<Self>) {
+        if self.seatings != seatings {
+            self.refresh(Shelf::Local, cx);
         }
     }
 
@@ -4130,6 +4191,7 @@ impl Library {
         };
         let wanted: HashSet<&TrackId> = tracks.iter().collect();
         let held = &mut self.held_rows[at];
+        let seatings = held.seatings;
         let (back, kept): (Vec<TrackId>, Vec<TrackId>) = std::mem::take(&mut held.rows)
             .into_iter()
             .partition(|row| wanted.contains(row));
@@ -4151,6 +4213,7 @@ impl Library {
             }
         }
         self.restore_rows(playlist_id.clone(), &back, cx);
+        self.recount(seatings, cx);
         back.into_iter().collect()
     }
 
@@ -4230,6 +4293,7 @@ impl Library {
                 }
                 false => self.restore_rows(held.playlist, &held.rows, cx),
             }
+            self.recount(held.seatings, cx);
         }
         self.write_held_rows(cx);
     }
@@ -4281,8 +4345,10 @@ impl Library {
         mut wanted: Vec<TrackId>,
         cx: &mut Context<Self>,
     ) {
-        leave_sides_out(&mut seen);
-        leave_sides_out(&mut wanted);
+        if !Shelf::of(&playlist_id).local() {
+            leave_sides_out(&mut seen);
+            leave_sides_out(&mut wanted);
+        }
         self.forget_ahead(&playlist_id, cx);
         self.release_held_rows(&playlist_id, cx);
         self.reorders
@@ -4299,7 +4365,11 @@ impl Library {
 
     /// The account generation of `shelf`, so a delayed edit can refuse to run after a switch.
     pub fn shelf_epoch(&self, shelf: Shelf) -> u64 {
-        self.epochs[shelf.slot()]
+        let seated = match shelf {
+            Shelf::Streaming => 0,
+            Shelf::Local => self.seatings,
+        };
+        self.epochs[shelf.slot()] + seated
     }
 
     /// Whether the playlist has a new order that is not written yet, or is being written.
