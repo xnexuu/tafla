@@ -5287,6 +5287,9 @@ impl Playback {
             return;
         }
         self.overhear(&event, from);
+        if self.main_refused(&event, from, cx) {
+            return;
+        }
         if self.service().unwrap_or(Service::Main) != *from || self.sides.awaits() {
             return;
         }
@@ -5883,6 +5886,11 @@ impl Playback {
                  this session"
             );
         }
+        self.tell_refused(cx);
+        cx.notify();
+    }
+
+    fn tell_refused(&self, cx: &mut Context<Self>) {
         let note = match self
             .session
             .read(cx)
@@ -5908,7 +5916,6 @@ impl Playback {
         {
             soloist.update(cx, |soloist, cx| soloist.refused(cx));
         }
-        cx.notify();
     }
 }
 

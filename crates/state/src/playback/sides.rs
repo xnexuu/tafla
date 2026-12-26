@@ -10,7 +10,8 @@ use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
 use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId};
 
 use super::{
-    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Start, Station, retire, song_target,
+    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Refusal, Start, Station, retire,
+    song_target,
 };
 use crate::queue::{CLOSED, Queue, QueueKind};
 use crate::session::sides::SideStatus;
@@ -426,6 +427,23 @@ impl Playback {
             }
             _ => {}
         }
+    }
+
+    pub(super) fn main_refused(
+        &mut self,
+        event: &BackendEvent,
+        from: &Service,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let refused =
+            matches!(event, BackendEvent::Refused) && *from == Service::Main && self.on_side();
+        if refused {
+            log::warn!("playback: the main service refuses to play from now on");
+            self.refused = Some(Refusal::Keys);
+            self.tell_refused(cx);
+            cx.notify();
+        }
+        refused
     }
 
     pub(super) fn called_back(
@@ -1227,8 +1245,8 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::SessionEvent;
+    use crate::playback::Sleep;
     use crate::playback::tests::{Deck, Gains, Maker, Voice};
-    use crate::playback::{Refusal, Sleep};
     use crate::transition::TransitionKind;
 
     pub(crate) const SLOT: &str = "soundcloud";
@@ -1570,7 +1588,6 @@ pub(crate) mod tests {
             BackendEvent::Ended {
                 id: Some("a".into()),
             },
-            BackendEvent::Refused,
             BackendEvent::Position {
                 id: Some("a".into()),
                 at,
@@ -1846,6 +1863,27 @@ pub(crate) mod tests {
             rig.deck
                 .act(|playback, cx| assert_eq!(playback.window(cx).cut, cut));
         }
+    }
+
+    #[gpui::test]
+    fn a_main_service_refused_behind_a_side_song_says_so_once(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&[S1, "b", S2, "c"], SideStatus::Live, cx);
+        rig.side_plays(0);
+        rig.deck.calls();
+        rig.main_says(BackendEvent::Refused);
+        assert_eq!(rig.toasts(), ["toast-keys-error"]);
+        assert_eq!(rig.shows(), (S1.to_owned(), PlaybackState::Playing, 0));
+        assert!(rig.deck.calls().is_empty());
+        rig.deck.cx.update(Toasts::clear);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["side load 2 0"]);
+        assert!(rig.toasts().is_empty());
+        rig.side_plays(0);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.toasts(), ["toast-keys-error"]);
+        assert!(matches!(rig.shows().1, PlaybackState::Failed(_)));
     }
 
     #[gpui::test]
