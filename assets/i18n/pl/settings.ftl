@@ -207,6 +207,7 @@ settings-theme-delete-detail = Motyw zostanie usunięty z folderu motywów. Nie 
 settings-theme-unavailable = Ten motyw można zastosować tylko przy wyłączonym motywie adaptacyjnym
 settings-adaptive = Motyw adaptacyjny
 settings-adaptive-detail = Zabarw paletę okładką odtwarzanego albumu
+settings-adaptive-swaps = Włączenie zamieni wybrany motyw na „{ $theme }”
 settings-ambient = Tło nastrojowe
 settings-ambient-detail = Wypełnij barwami okładki Teraz odtwarzane, a w stylu Panele także tło głównego okna
 settings-ambient-motion = Ruch tła

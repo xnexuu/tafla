@@ -621,16 +621,27 @@ impl SettingsView {
     }
 
     pub(super) fn adaptive_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (on, neutral) = {
+        let (on, neutral, plain) = {
             let settings = self.settings.read(cx);
             let theme = settings.theme();
+            let light = settings
+                .theme_variant()
+                .is_some_and(|(_, variant)| variant.is_light());
             (
                 settings.adaptive_theme(),
                 [ThemeKind::System, ThemeKind::Dark, ThemeKind::Light]
                     .into_iter()
                     .any(|kind| kind.id() == theme),
+                match light {
+                    true => ThemeKind::Light,
+                    false => ThemeKind::Dark,
+                },
             )
         };
+        let swaps = (!on && !neutral).then(|| {
+            let theme = plain.label();
+            t!("settings-adaptive-swaps", theme = &theme)
+        });
         let look = self.look(cx);
 
         Row::switch(
@@ -639,7 +650,7 @@ impl SettingsView {
                 let adaptive = !on;
                 let reset = adaptive && !neutral;
                 let kind = match reset {
-                    true => ThemeKind::Dark,
+                    true => plain,
                     false => look.kind,
                 };
                 let overrides = this.settings.update(cx, |settings, cx| {
@@ -654,6 +665,7 @@ impl SettingsView {
                 }
             })),
         )
+        .when_some(swaps, Row::status)
         .into_any_element()
     }
 

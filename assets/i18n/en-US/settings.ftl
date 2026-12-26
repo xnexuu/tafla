@@ -205,6 +205,7 @@ settings-theme-delete-detail = This removes it from your themes folder. It canno
 settings-theme-unavailable = This theme can be applied only when adaptive theme is disabled
 settings-adaptive = Adaptive theme
 settings-adaptive-detail = Tint the palette with the artwork of the playing album
+settings-adaptive-swaps = Turning this on swaps the chosen theme for { $theme }
 settings-ambient = Ambient background
 settings-ambient-detail = Fill Now playing with colours drawn from the cover, and in the Panels style the background of the main window too
 settings-ambient-motion = Ambient motion
