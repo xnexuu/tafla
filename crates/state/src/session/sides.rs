@@ -1067,6 +1067,7 @@ mod tests {
         bench.cloud.shut();
         bench.cloud.answers(Answer::Check);
         assert_eq!(hush(cx), SideStatus::Waking);
+        bench.until(cx, |_| bench.cloud.running() == 1);
         assert_eq!(bench.wake(cx), SideStatus::Waking);
         bench.cloud.let_through();
         bench.until(cx, |session| session.side("soundcloud").is_some());
