@@ -200,6 +200,14 @@ impl MusicProvider for LocalProvider {
         false
     }
 
+    fn kept_songs(&self) -> Option<bool> {
+        let store = store::Store::new(self.database.clone());
+        Some(store.keeps_songs().unwrap_or_else(|error| {
+            log::warn!("local: {error:#}");
+            true
+        }))
+    }
+
     async fn restore(&self) -> Result<Option<ProviderSession>> {
         Ok(None)
     }
