@@ -2,6 +2,24 @@ members-title = Üyeler
 members-empty = Seninle birlikte kimlerin dinlediğini görmek için bir oturum başlat ya da bir oturuma katıl
 members-picked = Şu an çalan şarkıyı sıraya ekledi
 members-listens-on = { $name }, { $service } üzerinden dinliyor
+participants-title = Katılımcılar
+participants-open = Katılımcıları göster
+participants-two = { $first } ve { $second }
+participants-more = { $first }, { $second } ve { $others } kişi daha
+participants-you = { $name } (Sen)
+participants-creator = Oluşturan
+participants-contributor = Katkıda bulunan
+participants-viewer = Dinleyebilir
+participants-added = { $count ->
+    [0] Şarkı eklemedi
+    [one] { $count } şarkı
+   *[other] { $count } şarkı
+}
+participants-profile = Profili aç
+participants-incomplete = Hiçbir şey eklememiş kişiler burada görünmeyebilir.
+participants-open-in = { $service } üzerinde aç
+playlist-invite = Davet bağlantısını kopyala
+playlist-leave = Çalma listesinden ayrıl
 
 # login
 login-restoring = Kayıtlı oturumun denetleniyor…
@@ -14,7 +32,7 @@ challenge-window-title = { $provider } servisine robot olmadığını göster
 login-problem-region = Spotify, bulunduğun ülkeden oturum açılmasına izin vermiyor. Kendi ülkenden oturum aç ya da Spotify hesabındaki ülkeyi değiştir.
 login-problem-credentials = Bu servis için kayıtlı oturumun artık geçerli değil. Sürdürmek için yeniden oturum aç.
 login-problem-password = Sunucu bu kullanıcı adını ve parolayı kabul etmedi. Bilgilerini denetleyip yeniden dene.
-login-problem-network = Tafla, müzik hizmetine ulaşamadı. İnternet bağlantını denetleyip yeniden dene.
+login-problem-network = Tafla, müzik servisine ulaşamadı. İnternet bağlantını denetleyip yeniden dene.
 login-problem-blocked = Müzik servisi, ağından gelen bağlantıları reddediyor. VPN kullanıyorsan başka bir sunucu dene ya da VPN'i kapat.
 login-problem-cancelled = Oturum açma tarayıcıda onaylanmadı ya da süresi doldu. Bitirmek için yeniden başla.
 login-problem-refused = Spotify oturum açma isteğini geri çevirdi. Biraz bekleyip yeniden dene.
@@ -54,6 +72,10 @@ login-quick-connect = Quick Connect ile oturum aç
 login-username-hint = Kullanıcı adı
 login-password-hint = Parola
 login-server-submit = Oturum aç
+login-server-edit-title = Sunucuyu düzenle
+login-password-keep = Geçerli parolayı korumak için boş bırak.
+login-connection-name = Ad
+login-connection-name-hint = Ev sunucusu
 login-account-title = Bir hesap seç
 login-account-detail = Bu oturumda birden çok Google hesabı açık. Tafla'nın kullanacağı hesabı seç.
 login-profile-title = Profil seç
@@ -67,6 +89,10 @@ login-choose-detail = { $provider } için oturum açma yolunu seç.
 login-providers = Müzik servisleri
 login-welcome-title = Tafla'ya hoş geldin
 login-welcome-detail = Daha sonra Ayarlar'dan başka servisler ekleyebilirsin.
+login-headline = Tüm müziğin
+login-spotify-detail = Spotify Premium hesabını bağla. Oturumu tarayıcında, Spotify'ın kendi sayfasında açarsın.
+login-connect-spotify = Spotify'ı bağla
+login-other-services = Diğer servisler
 login-or = veya
 login-offline-title = Çevrimdışı
 login-offline-use = Çevrimdışı sürdür
@@ -149,10 +175,16 @@ user-following =
     { $count ->
        *[other] { $value } takip ediliyor
     }
+user-follow = Takip et
+user-followed = Takip ediliyor
+user-unfollow = Takibi bırak
 user-playlists = Herkese açık çalma listeleri
 user-playlists-empty = Henüz herkese açık çalma listesi yok
 
 # home page
+home-greeting-morning = Günaydın
+home-greeting-afternoon = İyi günler
+home-greeting-evening = İyi akşamlar
 home-quick-picks = Hızlı seçimler
 home-quick-picks-empty = Birkaç şarkı beğen, burada görünsünler
 home-recently-added = Son eklenenler
@@ -168,6 +200,8 @@ powerbar-title = Hızlı arama
 powerbar-open = Aç
 powerbar-queue = Sıraya ekle
 powerbar-song = Şarkıya git
+powerbar-mine = Kitaplığında
+powerbar-others = { $name } üzerinde
 
 # search page
 search-placeholder = Ne dinlemek istersin?
@@ -222,7 +256,7 @@ song-credits-writing = Beste ve söz
 song-credits-production = Yapım ve mühendislik
 song-credits-sources = Kaynaklar
 song-role-main-artist = Ana sanatçı
-song-role-featured-artist = Öne çıkan sanatçı
+song-role-featured-artist = Konuk sanatçı
 song-role-performer = İcracı
 song-role-remixer = Yeniden düzenleyen
 song-role-actor = Oyuncu
@@ -247,7 +281,7 @@ song-role-programmer = Programlama
 song-role-soloist = Solist
 song-role-choir = Koro
 song-role-chorus-master = Koro şefi
-song-role-concertmaster = Konzertmeister
+song-role-concertmaster = Başkemancı
 song-tempo = Tempo
 song-language = Dil
 song-explicit = Müstehcen
@@ -317,6 +351,118 @@ releases-unsupported = Bu servis henüz Yeni yayınları desteklemiyor.
 releases-guest = Yeni yayınlar konuk modda kullanılamaz. Oturum açılmadan Tafla hangi sanatçıları takip ettiğini göremez.
 releases-offline = Yeni yayınları yüklemeyi tamamlamak için yeniden bağlan.
 releases-incomplete = Bazı sanatçıların yayınları yüklenemedi.
+statistics-title = İstatistiklerin
+statistics-periods = Dönem
+statistics-period-week = Hafta
+statistics-period-month = Ay
+statistics-period-year = Yıl
+statistics-period-all = Tüm zamanlar
+statistics-listened-week = Bu haftaki dinleme süren
+statistics-listened-month = Bu ayki dinleme süren
+statistics-listened-year = Bu yılki dinleme süren
+statistics-listened-all = Toplam dinleme süren
+statistics-hours = { $hours } sa { $minutes } dk
+statistics-minutes = { $minutes } dk
+statistics-more = { $period ->
+    [week] Geçen haftanın
+    [month] Geçen ayın
+   *[year] Geçen yılın
+    } bu zamanına göre { $time } daha fazla
+statistics-less = { $period ->
+    [week] Geçen haftanın
+    [month] Geçen ayın
+   *[year] Geçen yılın
+    } bu zamanına göre { $time } daha az
+statistics-same = { $period ->
+    [week] Geçen haftanın
+    [month] Geçen ayın
+   *[year] Geçen yılın
+    } bu zamanıyla aynı
+statistics-plays = { $count ->
+    [one] dinleme
+   *[other] dinleme
+}
+statistics-songs = { $count ->
+    [one] farklı şarkı
+   *[other] farklı şarkı
+}
+statistics-peak = En çok bu saatte dinliyorsun
+statistics-chart-days = Günlere göre dinleme süresi
+statistics-chart-months = Aylara göre dinleme süresi
+statistics-chart-hours = Günün saatlerine göre dinleme süresi
+statistics-bar = { $when }: { $time }, { $plays }
+statistics-top-artists = En çok dinlenen sanatçılar
+statistics-top-songs = En çok dinlenen şarkılar
+statistics-top-albums = En çok dinlenen albümler
+statistics-empty = Hesaplamak için henüz çok az dinleme var
+statistics-empty-detail = Birkaç şarkı dinle, favori sanatçıların, şarkıların ve albümlerin burada görünsün.
+statistics-not-loaded = İstatistikler yüklenemedi.
+statistics-note = Tafla'da çaldıkların sayılır, başka cihazlarda çaldıkların ise yalnızca Tafla açıkken sayılır.
+statistics-note-since = { statistics-note } { $date } tarihinden beri sayılıyor.
+statistics-estimated = { $date } tarihine kadarki dinleme süresi, dinleme geçmişine göre tahmin edildi.
+statistics-earlier = Önceki dönem
+statistics-later = Sonraki dönem
+statistics-listened = Dinleme süresi
+statistics-listened-range = Dinleme süresi: { $range }
+statistics-day = { $weekday }, { $day } { $month }
+statistics-with-year = { $when } { $year }
+statistics-range-month = { $from }–{ $to } { $month }
+statistics-range-months = { $from } { $first } – { $to } { $last }
+statistics-range-full = { $from } – { $to }
+statistics-more-before = { $period ->
+    [week] Önceki haftaya
+    [month] Önceki aya
+   *[year] Önceki yıla
+} göre { $time } daha fazla
+statistics-less-before = { $period ->
+    [week] Önceki haftaya
+    [month] Önceki aya
+   *[year] Önceki yıla
+} göre { $time } daha az
+statistics-same-before = { $period ->
+    [week] Önceki haftayla
+    [month] Önceki ayla
+   *[year] Önceki yılla
+} aynı
+statistics-share = { $period ->
+    [week] Haftanın
+    [month] Ayın
+    [year] Yılın
+   *[all] Tüm dinlemelerin
+    } toplamındaki payı: %{ $percent }
+statistics-back = Tüm döneme dön
+statistics-back-hours = Tüm saatlere dön
+statistics-day-ahead = O gün henüz gelmedi
+statistics-month-ahead = O ay henüz gelmedi
+statistics-quiet = Burada ses seda yok
+statistics-quiet-day = O gün hiçbir şey çalmadı.
+statistics-quiet-then = O dönemde hiçbir şey çalmadı.
+statistics-quiet-hour = Bu saatte hiçbir şey çalmadı.
+statistics-quiet-yet = Henüz hiçbir şey çalmadı. Bir şey çal, burada görünsün.
+statistics-open-history = Dinleme geçmişini açar
+statistics-show-songs = Şarkı sıralamasının tamamını gösterir
+statistics-open-day = O günü gösterir
+statistics-order = Sıralama
+statistics-order-plays = Dinleme
+statistics-order-time = Süre
+statistics-long-artists = En uzun süre dinlenen sanatçılar
+statistics-long-songs = En uzun süre dinlenen şarkılar
+statistics-long-albums = En uzun süre dinlenen albümler
+statistics-show-all = Tümünü göster ({ $count })
+statistics-play-top = İlk { $count } şarkıyı çal
+statistics-save = Çalma listesi olarak kaydet
+statistics-days = { $count ->
+    [one] { $count } gün
+   *[other] { $count } gün
+}
+statistics-streak = üst üste müzik dinledin, rekorun { $longest }
+statistics-streak-record = üst üste müzik dinledin, bu senin rekorun!
+statistics-streak-longest = üst üste, en uzun müzik dinleme serin
+statistics-busiest = En çok dinlediğin gün: { $time }
+statistics-newcomers = { $count ->
+    [one] ilk kez dinlediğin sanatçı
+   *[other] ilk kez dinlediğin sanatçı
+}
 song-fans = Hayranlar
 song-fans-boards = Hayran panosu
 song-fans-top = En çok
@@ -325,7 +471,7 @@ song-fans-top-caption = En çok çalan
 song-fans-first-caption = İlk { $days ->
     [one] { $days } gün
    *[other] { $days } gün
-} içinde en çok çalan
+    } içinde en çok çalan
 song-fan-plays = { $count ->
     [one] { $shown } dinlenme
    *[other] { $shown } dinlenme

@@ -5,9 +5,10 @@ common-search = Поиск
 common-unknown = Неизвестно
 common-not-provided = Не указано
 common-not-available = Нет данных
-common-unavailable = { $name } (недоступна)
+common-unavailable = { $name } (недоступно)
 common-cancel = Отмена
 common-save = Сохранить
+common-required = Обязательно
 common-delete = Удалить
 common-play = Играть
 common-more = Ещё
@@ -22,6 +23,8 @@ common-copy = Копировать
 common-paste = Вставить
 common-show-all = Показать все
 common-show-less = Показать меньше
+common-open-named = Открыть: { $name }
+shelf-earlier = Ранее
 common-local-files = Локальные файлы
 common-server-address = Адрес сервера
 common-api-key = API-ключ
@@ -45,27 +48,44 @@ unit-hz = { $value } Гц
 unit-khz = { $value } кГц
 unit-bpm = { $value } BPM
 unit-kbps = { $value } кбит/с
+unit-seconds = { $value } с
 unit-gb = { $value } ГБ
 unit-mb = { $value } МБ
 unit-px = { $value } px
+color-picker = Выбор цвета
+color-hue = Оттенок
+color-saturation = Насыщенность
+color-lightness = Яркость
+color-hex = Код цвета
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } с
 runtime-minutes = { $minutes } мин { $seconds } с
 runtime-hours = { $hours } ч { $minutes } мин
 
 # navigation
+capsule-title = Навигация
+capsule-home = Главная
+capsule-now-playing = Сейчас играет
+capsule-library = Медиатека
 nav-history = Недавние
+nav-statistics = Статистика
+nav-releases = Новые релизы
 nav-home = Главная
+nav-new = Выбор редакции
 nav-search = Поиск
 nav-library = Моя медиатека
 sidebar-library = Медиатека
 nav-settings = Настройки
 account-view = Открыть профиль
 account-manage = Мои аккаунты
+account-spotify-web = Управление аккаунтом Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Треки
 nav-albums = Альбомы
 nav-playlists = Плейлисты
 nav-artists = Исполнители
+nav-radio = Радио
 nav-local = Локальная музыка
 nav-back = Назад
 nav-forward = Вперёд
@@ -75,6 +95,67 @@ nav-sidebar-right = Показать или скрыть текст и очер�
 nav-pinned = Закреплённое
 nav-unpin = Открепить
 nav-pin-hint = Перетащите сюда, чтобы закрепить
+
+# customizing the bars
+panels-customize = Настроить панели
+panels-title = Настройка панелей
+panels-hint = Перетаскивайте элементы на панели или нажимайте на них здесь.
+panels-layouts = Раскладки
+panels-bars = На панелях
+panels-offers = Элементы
+panels-add = Добавить: { $name }
+panels-goes-to = Добавить сюда: { $slot }
+panels-placed-unseen = { $slot }, сейчас не видно
+panels-unseen = Сейчас не видно
+panels-empty = Пусто
+panels-added = Добавлено: { $name } — { $slot }
+panels-moved = Перемещено: { $name } — { $slot }
+panels-removed = Убрано: { $name }
+panels-applied = Включена раскладка «{ $name }»
+panels-saved = Раскладка «{ $name }» сохранена
+panels-undone = Отменено
+panels-redone = Повторено
+panels-remove = Убрать: { $name }
+panels-move-back = Сдвинуть назад
+panels-move-on = Сдвинуть вперёд
+panels-move-to = Переместить сюда: { $slot }
+panels-take-out = Убрать с панели
+panels-redo = Повторить
+panels-restore = Сбросить
+panels-done = Готово
+panels-group-pages = Страницы
+panels-group-playback = Воспроизведение
+panels-group-side = Правая панель
+panels-group-tools = Инструменты
+panels-layout-standard = По умолчанию
+panels-layout-minimal = Минимальная
+panels-layout-listening = Для прослушивания
+panels-layout-everything = Всё под рукой
+panels-layout-save = Сохранить раскладку
+panels-layout-new = Моя раскладка { $number }
+panels-layout-name = Название раскладки
+panels-layout-options = Действия с раскладкой «{ $name }»
+panels-layout-update = Сохранить сюда текущую раскладку
+panels-layout-rename = Переименовать
+panels-layout-delete = Удалить раскладку
+panels-layout-taken = Раскладка с таким названием уже есть
+panels-layout-replaces = Заменит вашу раскладку с этим названием
+panels-separator = Разделитель
+panels-like = В избранное
+panels-dark-theme = Тёмная тема
+panels-transitions-off = Переходы между треками: выкл.
+panels-transitions-crossfade = Переходы между треками: кроссфейд
+panels-transitions-dj-mix = Переходы между треками: DJ-микс
+toolbar-menu = Панель инструментов
+toolbar-sidebar = Боковая панель
+toolbar-sidebar-right = Текст и очередь
+panels-slot-title-start = Заголовок окна, слева
+panels-slot-title-center = Заголовок окна, по центру
+panels-slot-title-end = Заголовок окна, справа
+panels-slot-sidebar = Боковая панель
+panels-slot-library = Медиатека в боковой панели
+panels-slot-player = Панель плеера
+panels-slot-player-end = Панель плеера, в конце
 library-liked-songs = Избранное
 library-no-songs = Пока нет избранного
 library-no-albums = Пока нет сохранённых альбомов
@@ -88,11 +169,11 @@ library-no-catalog-songs = Треки не найдены
 library-no-catalog-albums = Альбомы не найдены
 library-no-catalog-artists = Исполнители не найдены
 library-no-matches = Ничего не найдено
-library-not-loaded = Библиотека не загрузилась
-library-scanning = Просматриваю ваши папки…
-library-scanning-progress = Читаю вашу музыку… { $read } из { $found }
-library-part-not-loaded = Этот раздел библиотеки не загрузился
-library-local-unconfigured = Настройте локальную библиотеку
+library-not-loaded = Медиатека не загрузилась
+library-scanning = Просматриваем ваши папки…
+library-scanning-progress = Читаем вашу музыку… { $read } из { $found }
+library-part-not-loaded = Этот раздел медиатеки не загрузился
+library-local-unconfigured = Настройте локальную медиатеку
 
 # app menu
 app-refresh = Обновить
@@ -143,6 +224,7 @@ column-random = Случайный порядок
 column-added-by = Добавил
 column-modified = Изменён
 column-length = Длительность
+column-own-plays = Мои прослушивания
 column-plays = Прослушивания
 column-name = Название
 column-owner = Владелец
@@ -153,6 +235,9 @@ column-tracks = Треки
 filter-history = Фильтр истории прослушиваний
 history-empty = Прослушанные треки появятся здесь.
 history-not-loaded = Не удалось загрузить историю прослушиваний.
+filter-stations = Фильтр радиостанций
+stations-empty = Добавьте станцию по адресу потока или импортируйте плейлист со станциями.
+stations-not-loaded = Не удалось загрузить радиостанции.
 history-clear = Очистить историю
 history-clear-title = Очистить историю прослушиваний
 history-clear-confirm = Все прослушивания будут удалены с этого устройства. Отменить это нельзя.
@@ -165,6 +250,7 @@ filter-tracks = Треки
 filter-hide-explicit = Скрыть 18+
 filter-favorites = Только избранное
 filter-downloaded = Скачанное
+filter-repeated = Повторы
 filter-owned = Ваши
 filter-local-only = Только локальные
 filter-streaming-only = Только стриминг
@@ -177,6 +263,12 @@ view-cards = Сетка
 tool-sort = Сортировка
 tool-filters = Фильтры
 tool-account = Аккаунт
+sort-list-order = Порядок списка
+
+list-search = Поиск в этом списке
+list-person-only = Показать только треки, которые добавил(а) { $name }
+list-person-clear = Показаны треки, которые добавил(а) { $name }. Показать треки всех участников
+list-person-everyone = Показать треки всех участников
 
 # release kinds
 release-album = Альбом
@@ -190,6 +282,8 @@ kind-artist = Исполнитель
 kind-album = Альбом
 kind-playlist = Плейлист
 kind-folder = Папка
+kind-station = Радиостанция
+kind-provider-station = Станция
 
 # song languages
 language-ar = Арабский
@@ -215,11 +309,32 @@ count-songs =
         [few] { $count } трека
        *[other] { $count } треков
     }
+count-releases =
+    { $count ->
+        [one] { $count } релиз
+        [few] { $count } релиза
+        [many] { $count } релизов
+       *[other] { $count } релиза
+    }
 count-tracks =
     { $count ->
         [one] { $count } трек
         [few] { $count } трека
        *[other] { $count } треков
+    }
+count-stations =
+    { $count ->
+        [one] { $count } станция
+        [few] { $count } станции
+        [many] { $count } станций
+       *[other] { $count } станции
+    }
+count-themes =
+    { $count ->
+        [one] { $count } тема
+        [few] { $count } темы
+        [many] { $count } тем
+       *[other] { $count } темы
     }
 count-playlists =
     { $count ->
@@ -232,6 +347,13 @@ count-folders =
         [one] { $count } папка
         [few] { $count } папки
        *[other] { $count } папок
+    }
+count-plays =
+    { $count ->
+        [one] { $count } прослушивание
+        [few] { $count } прослушивания
+        [many] { $count } прослушиваний
+       *[other] { $count } прослушивания
     }
 
 # dates
@@ -260,6 +382,15 @@ month-9 = сен.
 month-10 = окт.
 month-11 = ноя.
 month-12 = дек.
+weekday-short = { $day ->
+    [1] Пн
+    [2] Вт
+    [3] Ср
+    [4] Чт
+    [5] Пт
+    [6] Сб
+   *[7] Вс
+}
 
 nav-pin = Закрепить
 nav-nothing-pinned = Здесь пусто
@@ -270,3 +401,17 @@ nav-return-top = Наверх
 
 # power
 wake-reason = Играет музыка
+autostart-reason = Открывать Tafla при входе в систему
+usage-title = Поможете Tafla расти?
+usage-detail = Tafla может анонимно считать, сколько людей ею пользуется. О том, кто вы и что слушаете, она не сообщает.
+usage-yes = Да, помогу
+usage-no = Нет, спасибо
+usage-what = Что именно отправляется?
+usage-sent-id = Случайный номер этой установки, он создаётся только после вашего согласия
+usage-sent-version = Версия Tafla и версия Windows: 10 или 11
+usage-sent-version-only = Версия Tafla
+usage-sent-playing = Играет ли сейчас музыка
+usage-sent-style = Выбранный стиль: «Панели» или «Капсула»
+usage-sent-language = Язык приложения
+usage-sent-trouble = Вид проблемы, когда музыка не играет, например из-за отсутствия сети. Если не играют треки из Spotify, из этого видно и то, что вы пользуетесь Spotify
+usage-rhythm = Примерно раз в 5 минут, пока Tafla открыта. Передумать можно в настройках, в разделе «Общие».

@@ -84,7 +84,7 @@ Gra ze **Spotify, YouTube Music, Apple Music, Tidala, Deezera, SoundClouda, Jell
 - status na Discordzie, klawisze multimedialne, własne skróty i szybkie wyszukiwanie z każdego miejsca w Windows
 - wyłącznik czasowy, który powoli wycisza muzykę, start w zasobniku i sterowanie z wiersza poleceń
 - automatyczne aktualizacje, w Windows także wtedy, gdy Tafla siedzi w zasobniku, i mała karta, gdy dzieje się coś ważnego, na przykład awaria serwisu
-- 21 języków, część przetłumaczona tylko częściowo
+- 21 języków
 
 Część z tego zależy od serwisu i systemu. Na przykład na macOS i Linuksie korektor i efekty nie działają na Spotify granym przez Soloist.
 

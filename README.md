@@ -84,7 +84,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - Discord status, media keys, your own keyboard shortcuts and quick search from anywhere in Windows
 - a sleep timer that fades the music out, starting hidden in the tray, and control from the command line
 - automatic updates, on Windows also while Tafla rests in the tray, and a small card when something important happens, such as an outage of a service
-- 21 languages, some of them translated only in part
+- 21 languages
 
 Some of these depend on the service and the system. On macOS and Linux, for example, the equalizer and effects do not reach Spotify played through Soloist.
 
