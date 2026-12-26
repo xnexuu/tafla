@@ -24,7 +24,7 @@ use sound::stream::{Plain, Stream};
 
 use crate::client::{Details, SubsonicClient};
 
-/// How long a kept track lets the server take to say its length and loudness.
+/// How long a track lets the server take to say its length and loudness.
 const DETAILS_PATIENCE: Duration = Duration::from_secs(5);
 
 /// A track downloading, and what the server says about its length and loudness.
@@ -94,6 +94,12 @@ impl Subsonic {
         format!("{}|{transcode:?}", self.client.identity())
     }
 
+    async fn details(&self, id: &str) -> Details {
+        tokio::time::timeout(DETAILS_PATIENCE, self.client.details(id))
+            .await
+            .unwrap_or_default()
+    }
+
     /// The track from the vault, when it was kept from this server in this format.
     async fn recall(&self, id: &str, transcode: Transcode) -> Option<Loaded> {
         let kept = self
@@ -130,9 +136,7 @@ impl Subsonic {
                 facts.converted,
             ),
             None => {
-                let details = tokio::time::timeout(DETAILS_PATIENCE, self.client.details(id))
-                    .await
-                    .unwrap_or_default();
+                let details = self.details(id).await;
                 let converted = converted(Some(kept.length), details.size);
                 (details, converted)
             }
@@ -202,7 +206,7 @@ impl Fetch for Subsonic {
                 anyhow::Ok((stream, prepared, file, total))
             },
             async {
-                let details = self.client.details(id).await;
+                let details = self.details(id).await;
                 told.set(details.clone()).ok();
                 details
             },
