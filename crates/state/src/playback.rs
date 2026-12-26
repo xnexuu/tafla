@@ -2759,7 +2759,10 @@ impl Playback {
         if let Some(reason) = self.barred_ahead(cx) {
             return reason.toast(cx);
         }
-        self.fetch = None;
+        let tuning_in = self.tuned_in.strong_count() > 0 && !self.queue.read(cx).has_next();
+        if !tuning_in {
+            self.fetch = None;
+        }
         let start = self.burst();
         // Next on the last song of a repeating queue wraps like the end of the song does
         if self.repeat_in_effect() == Repeat::All && self.runs_out(cx) {
@@ -3260,16 +3263,19 @@ impl Playback {
                 None => self.segue_queue(cx),
             },
             Repeat::All if self.runs_out(cx) => {
-                self.fetch = None;
+                self.drop_fetch();
                 if let Some(track) = self.queue.update(cx, |queue, cx| queue.rewind(cx)) {
                     self.follow_after(track, Start::Segue, cx);
                 }
             }
             // The station's next stretch is on its way; playing resumes when it lands.
             _ if self.topping.is_some() && !self.queue.read(cx).has_next() => {
-                self.fetch = None;
+                self.drop_fetch();
             }
-            _ if self.radio && !self.queue.read(cx).has_next() => {
+            _ if self.radio
+                && !self.queue.read(cx).has_next()
+                && self.sought_origin().is_none() =>
+            {
                 let seed = ended
                     .or_else(|| self.track.clone())
                     .filter(|seed| seed.id.as_ref().is_some_and(|id| self.stations(id, cx)));
@@ -3286,7 +3292,7 @@ impl Playback {
     /// can start it over. Does nothing while a track is loaded or more is queued.
     fn finish_queue(&mut self, cx: &mut Context<Self>) {
         if self.repeat == Repeat::Off && self.track.is_none() && !self.queue.read(cx).has_next() {
-            self.fetch = None;
+            self.drop_fetch();
             for engine in [&self.engine, &self.local_engine].into_iter().flatten() {
                 engine.stop();
             }
@@ -3296,8 +3302,14 @@ impl Playback {
     }
 
     fn segue_queue(&mut self, cx: &mut Context<Self>) {
-        self.fetch = None;
+        self.drop_fetch();
         self.follow_queue(Start::Segue, cx);
+    }
+
+    fn drop_fetch(&mut self) {
+        if self.sought_origin().is_none() {
+            self.fetch = None;
+        }
     }
 
     /// Appends the seed's radio to the queue and moves on, or just moves on if it fails.
@@ -6888,6 +6900,37 @@ pub(crate) mod tests {
         session.update(deck.cx, |_, cx| cx.emit(SessionEvent::Reconnected));
         deck.wait(Duration::ZERO);
         assert_eq!(deck.calls(), ["start", "hold a 0"]);
+    }
+
+    #[gpui::test]
+    fn a_pressed_collection_outlives_the_song_that_ends(cx: &mut TestAppContext) {
+        for songs in [&SONGS[..], &["a"]] {
+            let mut deck = Deck::new(false, songs, cx);
+            let pressed = Origin::album(ItemId::provider("pressed"));
+            deck.plays(0);
+            deck.act(|playback, _| {
+                playback.sought = Some((pressed.clone(), false));
+                playback.fetch = Some(Task::ready(()));
+            });
+            deck.hear(|id| BackendEvent::Ended { id });
+            deck.act(|playback, _| assert_eq!(playback.sought_origin(), Some(&pressed)));
+        }
+    }
+
+    #[gpui::test]
+    fn next_keeps_a_radio_that_is_still_loading(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["seed"], cx);
+        let radio = Rc::new(TunedIn {
+            id: TrackId::from("seed"),
+            title: String::new(),
+            origin: Origin::radio(&TrackId::from("seed")),
+        });
+        deck.act(|playback, cx| {
+            playback.tuned_in = Rc::downgrade(&radio);
+            playback.fetch = Some(Task::ready(()));
+            playback.next(cx);
+            assert!(playback.fetch.is_some());
+        });
     }
 
     #[gpui::test]
