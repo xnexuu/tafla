@@ -326,16 +326,28 @@ impl Powerbar {
     }
 
     /// Enter: plays the chosen song at once and opens anything else. With no result chosen it
-    /// opens the search page for what is typed.
+    /// opens the search page for what is typed, or a link that cannot be searched for by name.
     fn activate(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        match self.target() {
-            Some(hit) => hit.enter(&self.playback, cx),
-            None => {
+        match (self.target(), self.unsearchable_link(cx)) {
+            (Some(hit), _) => hit.enter(&self.playback, cx),
+            (None, Some(link)) => open_link(&link, cx),
+            (None, None) => {
                 let query = self.input.read(cx).text().trim().to_owned();
                 cx.emit(PowerbarEvent::Search(query));
             }
         }
         self.close(window, cx);
+    }
+
+    fn unsearchable_link(&self, cx: &App) -> Option<String> {
+        let search = self.search.read(cx);
+        let link = !search.is_loading()
+            && search.linked_query().is_none()
+            && Sonora::global(cx)
+                .links
+                .read(cx)
+                .recognizes(search.query(), cx);
+        link.then(|| search.query().to_owned())
     }
 
     /// Ctrl+Enter: opens the page of the chosen result, a song's included.
@@ -500,10 +512,32 @@ impl Powerbar {
         Some(t!("powerbar-others", name = name))
     }
 
+    fn link_row(&self, link: String, cx: &Context<Self>) -> AnyElement {
+        div()
+            .id("powerbar-links")
+            .role(Role::ListBox)
+            .aria_label(t!("search-results"))
+            .p(cx.theme().metrics.pad)
+            .child(
+                Card::new("powerbar-link", t!("search-open-link"))
+                    .tucked()
+                    .fallback("icons/search.svg")
+                    .press(cx.listener(move |this, _, window, cx| {
+                        open_link(&link, cx);
+                        this.close(window, cx);
+                    }))
+                    .chosen(true)
+                    .aria_position_in_set(1)
+                    .aria_size_of_set(1)
+                    .aria_active_descendant(),
+            )
+            .into_any_element()
+    }
+
     /// What shows under the field while there is a query and nothing to list for it: a spinner
-    /// while the answer is on its way, the reason with a retry when the search failed, and "no
-    /// matches" once it came back empty.
-    fn quiet(&self, cx: &App) -> Option<AnyElement> {
+    /// while the answer is on its way, the reason with a retry when the search failed, the row
+    /// that opens a link, and "no matches" once it came back empty.
+    fn quiet(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let search = self.search.read(cx);
         if search.query().is_empty() || !self.hits.is_empty() {
             return None;
@@ -531,6 +565,9 @@ impl Powerbar {
                 )
                 .into_any_element(),
             );
+        }
+        if let Some(link) = self.unsearchable_link(cx) {
+            return Some(self.link_row(link, cx));
         }
         Some(
             Label::new(t!("search-no-matches"))
@@ -780,6 +817,13 @@ impl Render for Powerbar {
         .with_priority(LAYER)
         .into_any_element()
     }
+}
+
+fn open_link(link: &str, cx: &mut App) {
+    Sonora::global(cx)
+        .links
+        .clone()
+        .update(cx, |links, cx| links.open(link, cx));
 }
 
 fn heading_height(window: &Window, cx: &App) -> Pixels {

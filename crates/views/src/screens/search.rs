@@ -419,8 +419,19 @@ impl SearchView {
         self.close_panel(cx);
     }
 
+    fn unsearchable_link(&self, cx: &App) -> Option<Offer> {
+        let suggestions = self.suggestions.read(cx);
+        let link = !suggestions.is_loading()
+            && suggestions.linked_query().is_none()
+            && Sonora::global(cx)
+                .links
+                .read(cx)
+                .recognizes(&self.typed, cx);
+        link.then(|| Offer::Link(self.typed.trim().to_owned()))
+    }
+
     /// Enter in the field: the panel row the arrow keys are on, or else a full search for what
-    /// is typed.
+    /// is typed, or the link itself when it is one that cannot be searched for by name.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         let picked = self
             .pick
@@ -432,6 +443,9 @@ impl SearchView {
                 let query = self.typed.clone();
                 if query.trim().is_empty() {
                     return;
+                }
+                if let Some(link) = self.unsearchable_link(cx) {
+                    return self.take(link, cx);
                 }
                 self.run(&query, cx);
                 // Opening the page through the shortcut's action keeps the keyboard in the field.
@@ -653,6 +667,9 @@ impl SearchView {
             .h(cx.theme().metrics.field)
             .disabled(self.typed.trim().is_empty())
             .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(link) = this.unsearchable_link(cx) {
+                    return this.take(link, cx);
+                }
                 let query = this.typed.clone();
                 this.run(&query, cx);
             }));
