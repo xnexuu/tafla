@@ -5934,7 +5934,7 @@ pub(crate) mod tests {
         fn sign_out(&self) {}
     }
 
-    struct Spotify;
+    pub(crate) struct Spotify;
 
     #[async_trait::async_trait]
     impl MusicProvider for Spotify {

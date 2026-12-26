@@ -1,3 +1,4 @@
+pub(crate) mod accounts;
 mod ledger;
 pub(crate) mod log;
 mod meter;
@@ -16,11 +17,12 @@ use music::{Track, TrackId};
 use storage::Database;
 use tokio::sync::{mpsc, oneshot};
 
+use self::accounts::Accounts;
 use self::log::{Key, Log, Write};
 use self::meter::{Heard, Meter, Moment, Sighting};
-use crate::history::{HistoryEvent, account_scope};
+use crate::history::HistoryEvent;
 use crate::playback::PlaybackEvent;
-use crate::{History, Io, Playback, PlaybackState, Session, SessionEvent, SessionState, join};
+use crate::{History, Io, Playback, PlaybackState, Session, SessionEvent, join};
 
 pub use self::period::{Grain, Period};
 pub use self::ranking::{Order, Ranked, Ranking};
@@ -50,7 +52,7 @@ pub struct Statistics {
     entry: Option<Entry>,
     born: i64,
     seeded: Option<String>,
-    former: Vec<String>,
+    accounts: Accounts,
     orders: mpsc::UnboundedSender<Errand>,
     _hearing: Task<()>,
     report: Option<Arc<Report>>,
@@ -79,7 +81,7 @@ impl Statistics {
             match event {
                 SessionEvent::SignedIn => this.forget(cx),
                 SessionEvent::SignedOut => {
-                    this.former.clear();
+                    this.accounts.forget();
                     this.forget(cx);
                 }
                 SessionEvent::Reconnected => {
@@ -120,6 +122,7 @@ impl Statistics {
         let (orders, landed) = writer(&io, log.clone());
         let kept = log.clone();
         let found = io.spawn_blocking(move || kept.scopes());
+        let history = history.downgrade();
         cx.spawn(async move |this, cx| {
             let found = match join(found).await {
                 Ok(found) => found,
@@ -128,7 +131,10 @@ impl Statistics {
                     return;
                 }
             };
-            this.update(cx, |this, cx| this.recall(found, cx)).ok();
+            history
+                .update(cx, |history, cx| history.recall(&found, cx))
+                .ok();
+            this.update(cx, |this, cx| this.recall(&found, cx)).ok();
         })
         .detach();
         let mut statistics = Self {
@@ -140,7 +146,7 @@ impl Statistics {
             entry: None,
             born: Moment::now().wall,
             seeded: None,
-            former: Vec::new(),
+            accounts: Accounts::default(),
             orders,
             _hearing: hear(landed, cx),
             report: None,
@@ -208,21 +214,11 @@ impl Statistics {
     }
 
     fn scope(&self, cx: &App) -> Option<String> {
-        let session = self.session.read(cx);
-        account_scope(session).or_else(|| match session.state() {
-            SessionState::Offline(_) | SessionState::Restoring | SessionState::Authorizing(_) => {
-                last_of(&self.former, session.playback_slug()?).cloned()
-            }
-            _ => None,
-        })
+        self.accounts.scope(self.session.read(cx))
     }
 
-    fn recall(&mut self, found: Vec<String>, cx: &mut Context<Self>) {
-        for scope in found {
-            if !self.former.contains(&scope) {
-                self.former.push(scope);
-            }
-        }
+    fn recall(&mut self, found: &[String], cx: &mut Context<Self>) {
+        self.accounts.recall(found);
         self.failed = false;
         self.follow(cx);
         cx.notify();
@@ -336,12 +332,8 @@ impl Statistics {
 
     fn follow(&mut self, cx: &mut Context<Self>) {
         let now = Moment::now();
-        if let Some(live) = account_scope(self.session.read(cx))
-            && self.former.first() != Some(&live)
-        {
-            self.former.retain(|scope| *scope != live);
-            self.former.insert(0, live);
-            self.order(Write::Accounts(self.former.clone()));
+        if self.accounts.follow(self.session.read(cx)) {
+            self.order(Write::Accounts(self.accounts.all().to_vec()));
         }
         let scope = self.scope(cx);
         if scope.is_some() && scope != self.seeded {
@@ -498,14 +490,6 @@ impl Statistics {
     }
 }
 
-fn last_of<'a>(scopes: &'a [String], provider: &str) -> Option<&'a String> {
-    scopes.iter().find(|scope| {
-        scope
-            .split_once(':')
-            .is_some_and(|(slug, _)| slug == provider)
-    })
-}
-
 fn writer(io: &Io, log: Log) -> (mpsc::UnboundedSender<Errand>, mpsc::UnboundedReceiver<()>) {
     let (orders, mut ordered) = mpsc::unbounded_channel();
     let (land, landed) = mpsc::unbounded_channel();
@@ -545,17 +529,4 @@ fn hear(mut landed: mpsc::UnboundedReceiver<()>, cx: &mut Context<Statistics>) -
             }
         }
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::last_of;
-
-    #[test]
-    fn an_offline_account_is_the_last_one_of_its_provider() {
-        let scopes = ["local:local", "spotify:new", "spotify:old"].map(str::to_owned);
-        assert_eq!(last_of(&scopes, "spotify"), Some(&scopes[1]));
-        assert_eq!(last_of(&scopes, "local"), Some(&scopes[0]));
-        assert_eq!(last_of(&scopes, "spot"), None);
-    }
 }

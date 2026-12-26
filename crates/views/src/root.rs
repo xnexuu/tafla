@@ -399,7 +399,7 @@ impl Root {
             Sonora::global(cx)
                 .history
                 .clone()
-                .update(cx, |history, cx| history.refresh(cx));
+                .update(cx, |history, cx| history.refresh_if_old(cx));
             ui::refresh_primary_paste(cx);
             let settings = Sonora::global(cx).settings.clone();
             let (stillness, pace) = {
