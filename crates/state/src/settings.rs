@@ -469,7 +469,7 @@ impl Screen {
     }
 
     fn reaches(&self, corner: &Point<Pixels>) -> bool {
-        self.bounds.dilate(px(1.)).contains(corner)
+        self.bounds.dilate(EDGE_SLACK).contains(corner)
     }
 
     fn hold(&self, mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
@@ -506,6 +506,7 @@ const RELOAD_DELAY: Duration = Duration::from_millis(150);
 const RELOAD_RETRY_DELAY: Duration = Duration::from_secs(1);
 const RELOAD_RETRIES: usize = 3;
 const THEMES_DIRECTORY: &str = "themes";
+const EDGE_SLACK: Pixels = px(8.);
 const DEFAULT_VOLUME: f32 = 0.7;
 /// The lowest frame rate cap settings.toml can set, so a typo cannot leave the window unusable.
 const MIN_FRAME_RATE: u32 = 15;
@@ -4963,6 +4964,16 @@ mod tests {
         assert_eq!(
             across.restored(LEAST, &screens),
             Some((across.placement(LEAST), DisplayId::new(1)))
+        );
+    }
+
+    #[test]
+    fn a_window_flush_with_its_display_stays_where_it_was() {
+        let screens = [screen(1, 0., 0., 1920., 1080.)];
+        let flush = frame(960., 4., 960., 1080.);
+        assert_eq!(
+            flush.restored(LEAST, &screens),
+            Some((flush.placement(LEAST), DisplayId::new(1)))
         );
     }
 
