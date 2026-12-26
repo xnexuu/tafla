@@ -413,6 +413,7 @@ async fn songs_of(
 mod tests {
     use gpui::{AppContext as _, TestAppContext};
     use logic::transfer::shop::{Fault, Shop, track};
+    use music::features::{Features, PlainSearch};
     use music::{
         Album, ArtistRef, InputSource, ItemId, MusicProvider, PlaybackConfig, PlaybackEvents,
         PlaybackFactory, Player, PromptSink, ProviderSession, SignIn, TrackId, UserProfile,
@@ -816,6 +817,64 @@ mod tests {
             numbered("side:two:t", LIMIT),
         ];
         assert_eq!(bench.songs(), blocks.concat());
+    }
+
+    struct Plain(Arc<Shop>, std::sync::Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl PlainSearch for Plain {
+        async fn plain_search(&self, query: &str) -> anyhow::Result<Vec<Track>> {
+            self.1.lock().unwrap().push(query.to_owned());
+            Ok(self.0.songs.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn a_search_is_one_request_to_every_service(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        let plain = Arc::new(Plain(bench.two.clone(), Default::default()));
+        let features = Features::default().with::<dyn PlainSearch>(plain.clone());
+        let (session, _) = bench.deck.owners();
+        let two = bench.two.clone();
+        session.update(bench.deck.cx, |session, _| {
+            session.serve_side_with(TWO, two, features)
+        });
+        bench.ask("night");
+        bench.settle();
+        let found = SideAnswer::Found(LIMIT);
+        assert_eq!(bench.answers(), [(ONE, found), (TWO, found)]);
+        assert_eq!(asked_for(&bench.one), ["search night"]);
+        assert_eq!(*plain.1.lock().unwrap(), ["night"]);
+        assert_eq!(bench.two.count(""), 0);
+    }
+
+    #[gpui::test]
+    fn a_blocked_network_is_a_break_and_a_slow_service_still_lands(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        bench.two.fail("search", [Some(Fault::Blocked)]);
+        shut(&bench.one);
+        bench.ask("night");
+        bench.until(|search| !search.is_loading() && !search.asked()[1].answer.pending());
+        let resting = SideAnswer::Trouble(SideTrouble::Resting);
+        assert_eq!(bench.answers(), [(ONE, SideAnswer::Asking), (TWO, resting)]);
+        let main = bench.songs();
+        assert_eq!(main, numbered("m", 8));
+        open(&bench.one);
+        bench.settle();
+        let rows = [main, numbered("side:one:o", 6)].concat();
+        assert_eq!(bench.songs(), rows);
+
+        bench.ask("last night");
+        bench.settle();
+        let found = SideAnswer::Found(LIMIT);
+        assert_eq!(bench.answers(), [(ONE, found), (TWO, resting)]);
+        assert_eq!(bench.one.count("search"), 2);
+        assert_eq!(bench.two.count("search"), 1);
+        bench.deck.wait(Duration::from_secs(5));
+        bench.again(TWO);
+        bench.settle();
+        assert_eq!(bench.answers(), [(ONE, found), (TWO, found)]);
+        assert_eq!(bench.songs(), [rows, numbered("side:two:t", 6)].concat());
     }
 
     #[gpui::test]

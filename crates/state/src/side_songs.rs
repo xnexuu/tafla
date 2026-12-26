@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use gpui::{App, AsyncApp, Entity};
-use music::features::{PlainLists, SongPages};
+use music::features::{PlainLists, PlainSearch, SongPages};
 use music::link::{self, Linked};
 use music::{Features, MusicApi, PlaylistDetail, SignInFailure, Throttled, Track, trouble};
 
@@ -203,7 +203,7 @@ pub(crate) async fn reach(
             api: live.api.clone(),
             features: live.features.clone(),
         });
-        live.ok_or_else(|| resting.unwrap_or(SideTrouble::Unreachable))
+        live.ok_or_else(|| resting.unwrap_or_else(|| session.side_trouble(slot)))
     })
 }
 
@@ -259,7 +259,10 @@ impl Listed {
 
 impl Reader {
     pub(crate) async fn search(&self, query: &str) -> Result<Vec<Track>> {
-        self.api.search(query).await
+        match self.features.get::<dyn PlainSearch>() {
+            Some(plain) => plain.plain_search(query).await,
+            None => self.api.search(query).await,
+        }
     }
 
     async fn linked(&self, linked: Linked) -> Result<Listed> {
@@ -851,6 +854,7 @@ mod tests {
                 anyhow::Error::new(Throttled).context("slowing down"),
                 SideTrouble::Resting,
             ),
+            (Fault::Blocked.error(), SideTrouble::Resting),
             (Fault::Offline.error(), SideTrouble::Unreachable),
             (Fault::SignedOut.error(), SideTrouble::Unreachable),
             (Fault::Refused.error(), SideTrouble::Unplayable),

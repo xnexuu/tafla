@@ -804,6 +804,7 @@ impl Session {
         if !current {
             provider.choose_identity(id)?;
             self.clients.forget(&*provider);
+            self.paces.forget(provider.slug());
         }
         let in_use = self.provider_slug() == Some(slug) && !self.local_only;
         let signed_in = matches!(self.state, SessionState::SignedIn(_));

@@ -23,6 +23,7 @@ pub enum Fault {
     LostAnswer,
     Silence,
     Challenged,
+    Blocked,
 }
 
 impl Fault {
@@ -34,6 +35,10 @@ impl Fault {
                 anyhow::Error::new(music::SignInFailure(music::SignInProblem::Credentials))
             }
             Self::Refused => anyhow!("the shop does not take that"),
+            Self::Blocked => {
+                anyhow::Error::new(music::SignInFailure(music::SignInProblem::Blocked))
+                    .context("the shop is closed to this street")
+            }
             Self::Challenged => anyhow!("the shop's anti-bot check wants a captcha solved"),
         }
     }

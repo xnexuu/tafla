@@ -132,8 +132,8 @@ impl Main {
             PlaylistCovers PlaylistOrder PlaylistVisibility PlaylistMembers PlaylistInvites
             PlaylistLeaving PlaylistFolders FolderEdits SmartPlaylists RadioStations ServerShares
             EditableLibrary TagEditing FileDeletion PlaylistFiles SkipSegments AiMarks IsrcLookup
-            Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists FriendFeed
-            UserFollows Canvases
+            Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists PlainSearch
+            FriendFeed UserFollows Canvases
         )
     }
 }
@@ -493,6 +493,12 @@ records! {
     fn liked(&self) -> &'static str {
         self.note("liked", &[]);
         "likes"
+    }
+}
+
+records! {
+    features::PlainSearch {
+        fn plain_search(query: &str) -> Result<Vec<Track>> = done();
     }
 }
 

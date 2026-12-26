@@ -19,6 +19,7 @@ pub(crate) struct Side {
     attempt: usize,
     retry_at: Instant,
     quiet: bool,
+    trouble: Option<SideTrouble>,
     _task: Task<()>,
 }
 
@@ -162,6 +163,7 @@ impl Session {
             attempt,
             retry_at: now,
             quiet,
+            trouble: None,
             _task: task,
         });
         cx.notify();
@@ -182,6 +184,13 @@ impl Session {
     pub fn side_status(&self, slot: &str) -> SideStatus {
         self.side_at(slot)
             .map_or(SideStatus::Asleep, |side| side.status())
+    }
+
+    pub(crate) fn side_trouble(&self, slot: &str) -> SideTrouble {
+        let known = self.side_at(slot).and_then(|side| side.trouble);
+        known
+            .filter(|trouble| *trouble != SideTrouble::Unplayable)
+            .unwrap_or(SideTrouble::Unreachable)
     }
 
     pub fn side_eligible(&self, slot: &str) -> bool {
@@ -348,6 +357,7 @@ impl Session {
                 let wait = BACKOFF[side.attempt.min(BACKOFF.len() - 1)];
                 side.retry_at = cx.background_executor().now() + wait;
                 side.state = SideState::Failed(Failure::new(&error));
+                side.trouble = Some(SideTrouble::of(&error));
                 if first {
                     Toasts::with_detail(
                         Outcome::Failed,
@@ -429,6 +439,7 @@ impl Session {
                 attempt: 1,
                 retry_at: cx.background_executor().now() + Duration::from_secs(3600),
                 quiet: false,
+                trouble: None,
                 _task: Task::ready(()),
             });
         }
@@ -1013,6 +1024,76 @@ mod tests {
         });
         assert!(bench.cloud.stored());
         bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn a_search_asks_two_sides_in_one_order_and_no_guest(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        let seats = |cx: &mut TestAppContext| {
+            let seats = bench
+                .session
+                .read_with(cx, |session, _| session.search_sides());
+            seats.into_iter().map(|seat| seat.slot).collect::<Vec<_>>()
+        };
+        assert_eq!(seats(cx), ["soundcloud", "youtube"]);
+        lives(&bench, "youtube", cx);
+        assert_eq!(seats(cx), ["soundcloud", "youtube"]);
+        bench.tube.guest.store(true, Ordering::SeqCst);
+        bench.act(cx, |session, _| session.look_up_sides());
+        assert_eq!(seats(cx), ["soundcloud"]);
+        assert!(
+            bench
+                .session
+                .read_with(cx, |session, _| session.side_services().contains("youtube"))
+        );
+    }
+
+    #[gpui::test]
+    fn a_side_whose_network_is_blocked_needs_a_break_and_is_not_lost(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        for (fault, trouble) in [
+            (Fault::Blocked, SideTrouble::Resting),
+            (Fault::Busy, SideTrouble::Resting),
+            (Fault::Offline, SideTrouble::Unreachable),
+            (Fault::Refused, SideTrouble::Unreachable),
+        ] {
+            bench.tube.answers(Answer::Fault(fault));
+            bench.act(cx, |session, cx| {
+                session.wake_side_quietly("youtube", cx);
+            });
+            bench.until(cx, |session| {
+                session.side_status("youtube") == SideStatus::Failed
+            });
+            bench.session.read_with(cx, |session, _| {
+                assert_eq!(session.side_trouble("youtube"), trouble, "{fault:?}")
+            });
+            cx.executor().advance_clock(Duration::from_secs(300));
+        }
+        lives(&bench, "youtube", cx);
+        assert_eq!(bench.tube.restores(), 5);
+        assert_eq!(bench.cloud.restores(), 0);
+        bench.main_untouched(cx);
+    }
+
+    #[gpui::test]
+    fn another_channel_starts_with_no_answers_of_the_last_one(cx: &mut TestAppContext) {
+        let bench = Bench::both(cx);
+        bench.act(cx, |session, cx| {
+            let now = cx.background_executor().now();
+            for slot in ["youtube", "soundcloud"] {
+                session
+                    .paces
+                    .answered(slot, "night".to_owned(), Arc::default());
+                session.paces.refused(slot, SideTrouble::Resting, now);
+            }
+            session.switch_identity("youtube", "b", cx).unwrap();
+        });
+        bench.act(cx, |session, cx| {
+            let now = cx.background_executor().now();
+            assert!(session.paces.known("youtube", "night").is_none());
+            assert_eq!(session.paces.resting("youtube", now), None);
+            assert!(session.paces.known("soundcloud", "night").is_some());
+        });
     }
 
     #[gpui::test]
