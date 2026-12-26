@@ -3750,7 +3750,9 @@ impl Library {
                 PlaylistAddition::Partial => {
                     this.doubted.insert(added.clone());
                     this.reading.remove(&added);
-                    this.contents.remove(&added);
+                    if let Some(client) = this.session.read(cx).client_of(shelf) {
+                        this.read_contents(vec![added.clone()], client, cx);
+                    }
                     let toast = Toast::new(Outcome::Failed, "toast-playlist-failed")
                         .note("toast-playlist-add-again");
                     Toasts::post(toast, cx);
