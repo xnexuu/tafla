@@ -213,11 +213,11 @@
       setFill(seek);
     }
     const shown = held ? seek.value * 1000 : position();
-    const elapsed = known ? clockText(shown) : '';
+    const elapsed = known && duration ? clockText(shown) : '';
     if (ui.elapsed.textContent !== elapsed) ui.elapsed.textContent = elapsed;
     if (forceSpoken || document.activeElement !== seek) {
       const spoken = !known ? '' : duration ? spokenTime(shown) + ' / ' + spokenTime(duration)
-        : spokenTime(shown) + (loading ? '' : ', ' + labels.live);
+        : loading ? labels.loading : labels.live;
       if (seek.getAttribute('aria-valuetext') !== spoken) seek.setAttribute('aria-valuetext', spoken);
     }
   }
