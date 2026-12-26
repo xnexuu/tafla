@@ -17,6 +17,7 @@ use ui::{ActiveTheme as _, Artwork, Button, Entrance, Springs, Sprung, TabBar, T
 use crate::chrome::{Aside, PlayerBar, Released, SessionsButton, Timeline};
 use crate::root::ui_font;
 use crate::shared;
+use crate::shared::adaptive::Adaptive;
 use crate::shared::transport::{LikeButton, Transport};
 use crate::shared::volume::{RisingVolume, VolumeHost, rising_volume};
 
@@ -62,6 +63,7 @@ pub struct MiniPlayer {
     /// The window background last asked of the platform, which follows the look's opacity and
     /// blur the way the main window's does.
     background: Option<WindowBackgroundAppearance>,
+    _adaptive: Entity<Adaptive>,
 }
 
 impl VolumeHost for MiniPlayer {
@@ -120,6 +122,7 @@ impl MiniPlayer {
             .detach();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let adaptive = cx.new(|cx| Adaptive::new(playback.clone(), cx));
         let mut player = Self {
             playback,
             cover,
@@ -139,6 +142,7 @@ impl MiniPlayer {
             focus,
             grabbed: false,
             background: None,
+            _adaptive: adaptive,
         };
         player.dialog = player.dialog_asked(cx);
         player.wake(cx);
