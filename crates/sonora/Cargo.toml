@@ -102,6 +102,12 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[dev-dependencies]
+async-trait.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+logic = { workspace = true, features = ["test-support"] }
+state = { workspace = true, features = ["test-support"] }
+
 [build-dependencies]
 embed.workspace = true
 winresource.workspace = true
