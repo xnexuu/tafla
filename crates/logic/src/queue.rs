@@ -1929,6 +1929,27 @@ impl<O: Clone + PartialEq> Order<O> {
         self.current().cloned()
     }
 
+    pub fn pass_to(&mut self, index: usize) -> Option<Track> {
+        let reached = self.upcoming.remove(index)?;
+        self.past.extend(self.current.replace(reached));
+        let behind = self.upcoming.split_off(index);
+        let (ahead, unplayable): (Vec<_>, Vec<_>) = self
+            .upcoming
+            .drain(..)
+            .partition(|entry| entry.track.playable);
+        self.past.extend(unplayable);
+        self.upcoming = ahead.into_iter().chain(behind).collect();
+        self.changed();
+        self.current().cloned()
+    }
+
+    pub fn postpone(&mut self) {
+        if let Some(current) = self.current.take() {
+            self.upcoming.push_front(current);
+            self.changed();
+        }
+    }
+
     /// Ends a queue that has run out. Its last song moves to the queue history.
     pub fn finish(&mut self) {
         let Some(last) = self.current.take() else {
@@ -2656,6 +2677,24 @@ mod tests {
         "b",
         "side:soundcloud:4",
     ];
+
+    #[test]
+    fn songs_passed_over_stay_ahead_of_the_one_reached() {
+        let mut order = super::Order::<()>::new(false);
+        let mut songs: Vec<Track> = ["a", "s1", "gone", "s2", "b", "c"].map(track).to_vec();
+        songs[2].playable = false;
+        order.start(songs, 0, None);
+        assert_eq!(order.pass_to(9), None);
+        assert_eq!(order.pass_to(3).unwrap().name, "b");
+        let names = |tracks: Vec<&Track>| -> Vec<String> {
+            tracks.into_iter().map(|track| track.name.clone()).collect()
+        };
+        assert_eq!(names(order.past().collect()), ["a", "gone"]);
+        assert_eq!(names(order.upcoming().collect()), ["s1", "s2", "c"]);
+        order.postpone();
+        assert!(order.current().is_none());
+        assert_eq!(names(order.upcoming().collect()), ["b", "s1", "s2", "c"]);
+    }
 
     #[test]
     fn songs_that_waited_go_back_into_the_unshuffled_order() {

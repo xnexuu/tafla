@@ -546,6 +546,14 @@ impl Queue {
         self.edit(cx, Order::advance)
     }
 
+    pub(crate) fn pass_to(&mut self, index: usize, cx: &mut Context<Self>) -> Option<Track> {
+        self.edit(cx, |order| order.pass_to(index))
+    }
+
+    pub(crate) fn postpone(&mut self, cx: &mut Context<Self>) {
+        self.edit(cx, Order::postpone);
+    }
+
     /// Puts the last song in history when the queue runs out, leaving nothing as now playing.
     pub fn finish(&mut self, cx: &mut Context<Self>) {
         self.edit(cx, Order::finish);

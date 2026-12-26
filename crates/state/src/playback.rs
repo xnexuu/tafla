@@ -1664,6 +1664,7 @@ impl Playback {
                 Reach::Out => {
                     self.silence_other(&id, cx);
                     self.say_unplayable(track, start, cx);
+                    self.postpone(Some(&id), cx);
                     return self.pass_side(Some(id), cx);
                 }
             },
@@ -3032,7 +3033,7 @@ impl Playback {
     /// or not radio suggestions are on; a fetch that fails drops the continuation and hands the
     /// end of the queue back to `advance` through `stranded`.
     fn continue_station(&mut self, cx: &mut Context<Self>) {
-        if self.topping.is_some() || !station::runs_low(self.queue.read(cx).ahead()) {
+        if self.topping.is_some() || !station::runs_low(self.left_to_play(cx)) {
             return;
         }
         let Some(station) = self.station.clone() else {
