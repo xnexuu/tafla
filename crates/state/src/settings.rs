@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -28,8 +29,8 @@ use anyhow::{Context as _, Result};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::WindowDecorations;
 use gpui::{
-    App, Bounds, Context, DisplayId, EventEmitter, Hsla, Pixels, Point, Size, Subscription, Task,
-    Window, WindowBounds, point, px, size,
+    App, Bounds, Context, DisplayId, EventEmitter, Hsla, Pixels, PlatformDisplay, Point, Size,
+    Subscription, Task, Window, WindowBounds, point, px, size,
 };
 use lyrics::LOCAL;
 use music::{Codec, Quality, Transcode, Transition, WritingSystem};
@@ -371,7 +372,7 @@ struct Frame {
     display: Option<Uuid>,
 }
 
-pub type DisplayUnder = fn(&Window, &App) -> Option<DisplayId>;
+pub type DisplayUnder = fn(&Window, &App) -> Option<Rc<dyn PlatformDisplay>>;
 
 impl Frame {
     fn of(window: &Window, under: DisplayUnder, cx: &App) -> Self {
@@ -383,9 +384,7 @@ impl Frame {
             width: bounds.size.width / px(1.),
             height: bounds.size.height / px(1.),
             maximized: matches!(placement, WindowBounds::Maximized(_)),
-            display: under(window, cx)
-                .and_then(|id| cx.find_display(id))
-                .and_then(|display| display.uuid().ok()),
+            display: under(window, cx).and_then(|display| display.uuid().ok()),
         }
     }
 

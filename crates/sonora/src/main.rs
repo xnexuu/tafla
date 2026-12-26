@@ -31,13 +31,14 @@ mod x11_icon;
 
 use std::path::PathBuf;
 use std::process::{ExitCode, exit};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cli::commands::CommandType;
 use gpui::{
-    App, AppContext as _, Bounds, DisplayId, Pixels, QuitMode, Size, TitlebarOptions, WindowBounds,
-    WindowKind, WindowOptions, point, px, size,
+    App, AppContext as _, Bounds, Pixels, PlatformDisplay, QuitMode, Size, TitlebarOptions,
+    WindowBounds, WindowKind, WindowOptions, point, px, size,
 };
 use music::link::Linked;
 use music::{ItemId, LyricsProvider};
@@ -990,7 +991,8 @@ fn platform_handle(_window: &gpui::Window) -> Option<*mut std::ffi::c_void> {
 }
 
 #[cfg(target_os = "windows")]
-fn display_under(window: &gpui::Window, _cx: &App) -> Option<DisplayId> {
+fn display_under(window: &gpui::Window, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    use gpui::DisplayId;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 
@@ -1000,12 +1002,12 @@ fn display_under(window: &gpui::Window, _cx: &App) -> Option<DisplayId> {
     };
     let handle = handle.hwnd.get() as *mut std::ffi::c_void;
     let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST) };
-    Some(DisplayId::new(monitor as u64))
+    cx.find_display(DisplayId::new(monitor as u64))
 }
 
 #[cfg(not(target_os = "windows"))]
-fn display_under(window: &gpui::Window, cx: &App) -> Option<DisplayId> {
-    window.display(cx).map(|display| display.id())
+fn display_under(window: &gpui::Window, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    window.display(cx)
 }
 
 #[cfg(test)]
