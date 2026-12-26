@@ -165,6 +165,7 @@ impl HeartTip {
     }
 }
 
+#[cfg(any(windows, test))]
 pub(crate) fn has_page(track: &Track) -> bool {
     track.id.is_some() && !track.is_side()
 }
