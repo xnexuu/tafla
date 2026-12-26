@@ -41,8 +41,8 @@ use super::verse::{
     leave_span, letter_rise, line_has_passed, lyric_row_count, lyrics_frame_scale, lyrics_parts,
     lyrics_wrap_rows, own_sung_end, pace_limit, paced_spring, plain_lyrics,
     primary_karaoke_visible, progress_between, ramp, reads_right_to_left, romanized_lyrics_lane,
-    secondary_lyrics_lane, selected_romanization, stepped, stepped_size, sung_line, verse_gap,
-    verse_sizes, wordless,
+    secondary_lyrics_lane, seek_landed, selected_romanization, stepped, stepped_size, sung_line,
+    sung_together, verse_gap, verse_sizes, wordless,
 };
 use super::words::{WordViews, Words};
 use super::{PanelFrame, PanelHeader, centre_lyrics};
@@ -205,6 +205,13 @@ struct SheetLayout {
     font: u64,
 }
 
+#[derive(Clone, Copy)]
+struct Sought {
+    row: usize,
+    at: Duration,
+    since: Instant,
+}
+
 /// The lyrics tab of the side panel: the sheet of the song playing, which follows the song, glides
 /// between verses and answers the pointer. The fullscreen player shows one of its own.
 pub(crate) struct LyricsSheet {
@@ -261,7 +268,7 @@ pub(crate) struct LyricsSheet {
     flew: bool,
     slid: Instant,
     drifts: HashMap<usize, SpringState>,
-    pinning: Option<usize>,
+    pinning: Option<Sought>,
     held: Option<Warm>,
     rising: Option<Warm>,
     sank: Instant,
@@ -326,6 +333,12 @@ pub(crate) struct LyricsSheet {
 pub(crate) struct PerchMoved;
 
 impl gpui::EventEmitter<PerchMoved> for LyricsSheet {}
+
+impl Sought {
+    fn over(self, lines: &[LyricsLine], position: Duration) -> bool {
+        seek_landed(lines, self.row, self.at, position) || self.since.elapsed() >= SETTLE
+    }
+}
 
 impl Credit {
     /// The credit of `hit`. A source that asks to be credited is named as that service, linked to
@@ -944,12 +957,11 @@ impl LyricsSheet {
 
         // aim before reading
         if let Some(lines) = &lines {
-            let live = active_lyrics_row(lines, position);
             let focus = match self.pinning {
-                Some(row) if Some(row) != live => Some(row),
+                Some(sought) if !sought.over(lines, position) => Some(sought.row),
                 _ => {
                     self.pinning = None;
-                    live
+                    active_lyrics_row(lines, position)
                 }
             };
             self.pin_verse(focus, window, cx);
@@ -1040,7 +1052,11 @@ impl LyricsSheet {
                     && karaoke_effects
                     && lines.iter().enumerate().any(|(index, line)| {
                         line.worded()
-                            && primary_karaoke_visible(line, Some(index) == active_line, position)
+                            && primary_karaoke_visible(
+                                line,
+                                sung_together(lines, index, active_line),
+                                position,
+                            )
                     })
                 {
                     self.keep_moving(window, cx);
@@ -1225,8 +1241,8 @@ impl LyricsSheet {
                     let drift = self.dragged(row, along, drag);
                     drifting |= drift.is_some();
                     let translation = presentation + drift.unwrap_or_default();
-                    let active = Some(index) == active_line;
-                    let departing = Some(index) == self.departing_line;
+                    let active = sung_together(lines, index, active_line);
+                    let departing = sung_together(lines, index, self.departing_line);
                     let karaoke = karaoke_effects
                         && line.worded()
                         && primary_karaoke_visible(line, active, position);
@@ -1258,7 +1274,7 @@ impl LyricsSheet {
                         continue;
                     }
                     let verse_touch = self.touch(Warm::Verse(index), sharpen, sink);
-                    let line_has_ended = active_line.is_some_and(|active| index < active)
+                    let line_has_ended = (!active && active_line.is_some_and(|sung| index < sung))
                         || line_has_passed(line, position);
                     let worded = karaoke_effects && line.worded() && line.words.is_some();
                     let shade = |singing: bool| match (singing, line_has_ended) {
@@ -1267,7 +1283,7 @@ impl LyricsSheet {
                         (false, true) => quiet(&theme).opacity(PAST),
                         (false, false) => quiet(&theme).opacity(AHEAD),
                     };
-                    let tint = shade(Some(index) == active_line);
+                    let tint = shade(active);
 
                     let dimming = (animations && departing).then_some(self.departure);
                     let growing = animations && active && self.arrived.elapsed() < arrive_span();
@@ -2057,7 +2073,11 @@ impl LyricsSheet {
     /// Seeks to a verse and holds the panel on `row`, since until the clock reports the new
     /// position the old verse is still the one sung and the panel would fly off to it.
     fn seek_verse(&mut self, row: usize, position: Duration, cx: &mut Context<Self>) {
-        self.pinning = Some(row);
+        self.pinning = Some(Sought {
+            row,
+            at: position,
+            since: Instant::now(),
+        });
         self.anchor_verse();
         self.playback
             .update(cx, |playback, cx| playback.seek(position, cx));
@@ -2083,6 +2103,7 @@ impl LyricsSheet {
         if self.nudges != nudges {
             self.nudges = nudges;
             self.pinned = false;
+            self.pinning = None;
             self.flying = false;
             self.put = None;
             self.drifts.clear();

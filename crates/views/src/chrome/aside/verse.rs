@@ -1864,6 +1864,21 @@ pub(super) fn sung_line(lines: &[LyricsLine], position: Duration) -> Option<usiz
     }
 }
 
+pub(super) fn sung_together(lines: &[LyricsLine], index: usize, lead: Option<usize>) -> bool {
+    lead.and_then(|lead| lines.get(lead))
+        .is_some_and(|lead| lead.start == lines[index].start)
+}
+
+pub(super) fn seek_landed(
+    lines: &[LyricsLine],
+    row: usize,
+    at: Duration,
+    position: Duration,
+) -> bool {
+    active_lyrics_row(lines, position) == Some(row)
+        || sung_line(lines, position).is_some_and(|sung| lines[sung].start == at)
+}
+
 pub(super) fn lanes_room(
     lanes: &[LyricsLane],
     scripts: Option<RomanizationScripts>,
@@ -2215,7 +2230,7 @@ mod tests {
         Pin, active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
         karaoke_parts, karaoke_tail, karaoke_window, lag_spring, line_has_passed, line_row,
         lyric_row_count, plain_lyrics_fragments, primary_karaoke_fade, primary_karaoke_visible,
-        wrap_fragment_widths,
+        seek_landed, sung_line, sung_together, wrap_fragment_widths,
     };
 
     fn secs(at: u64) -> Duration {
@@ -2261,6 +2276,41 @@ mod tests {
         assert_eq!(lyric_row_count(&lines), 3);
         assert_eq!(active_lyrics_row(&lines, secs(8)), Some(1));
         assert!(line_has_passed(&lines[0], secs(8)));
+    }
+
+    #[test]
+    fn lines_on_one_stamp_are_sung_together() {
+        let lines = [
+            line(1, 1, "original"),
+            line(1, 3, "translation"),
+            line(3, 3, "next original"),
+            line(3, 5, "next translation"),
+        ];
+        let lit = |at: u64| {
+            let sung = sung_line(&lines, secs(at));
+            (0..lines.len())
+                .filter(|index| sung_together(&lines, *index, sung))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(lit(0), [] as [usize; 0]);
+        assert_eq!(lit(2), [0, 1]);
+        assert_eq!(lit(4), [2, 3]);
+    }
+
+    #[test]
+    fn a_seek_to_a_line_sharing_its_stamp_lands() {
+        let lines = [
+            line(1, 1, "original"),
+            line(1, 3, "translation"),
+            line(3, 3, "next original"),
+            line(3, 5, "next translation"),
+        ];
+
+        assert!(!seek_landed(&lines, 0, secs(1), secs(4)));
+        assert!(seek_landed(&lines, 0, secs(1), secs(1)));
+        assert!(!seek_landed(&lines, 2, secs(3), secs(2)));
+        assert!(seek_landed(&lines, 2, secs(3), secs(4)));
     }
 
     #[test]
