@@ -80,7 +80,7 @@ const CREDITED: &[(ItemKey, &str)] = &[
 
 const PLAYABLE_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "m4a", "mp4", "aac", "ogg", "oga", "wav", "aiff", "aif", "aifc", "opus", "webm",
-    "mka", "wv", "ape",
+    "mka",
 ];
 
 /// Chooses the track or album artist keys when reading a tag's list of names.
@@ -307,6 +307,9 @@ pub struct Tagged {
 impl Tagged {
     /// Restores album artist and genre data from older index rows.
     pub(super) fn restored(mut self) -> Self {
+        if let Some(path) = self.track.id.as_ref().and_then(TrackId::local) {
+            self.track.playable &= is_playable(path);
+        }
         if self.track.album_artist.is_empty()
             && let Some(artist) = &self.album_artist
         {
@@ -1137,6 +1140,30 @@ mod tests {
         assert_eq!(&*restored.album_artist, "New Order");
         assert_eq!(restored.genres, ["Synth-pop"]);
         assert!(restored.meta.tags.is_empty());
+    }
+
+    #[test]
+    fn an_old_index_row_of_a_format_without_a_decoder_is_no_longer_playable() {
+        let playable = |name: &str| {
+            let tagged = Tagged {
+                track: Track {
+                    id: Some(track_id(Path::new(name))),
+                    playable: true,
+                    ..Track::default()
+                },
+                fingerprint: None,
+                readable: true,
+                album_artist: None,
+                album_artists: Vec::new(),
+                year: 0,
+                release: None,
+                label: String::new(),
+            };
+            tagged.restored().track.playable
+        };
+        assert!(playable("song.flac"));
+        assert!(!playable("song.wv"));
+        assert!(!playable("song.APE"));
     }
 
     #[test]
