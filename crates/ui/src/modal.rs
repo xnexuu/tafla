@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use crate::button::Button;
-use crate::form::{FORM_CONTEXT, Submit};
+use crate::form::{FORM_CONTEXT, NextField, PreviousField, Submit, step_focus};
 use crate::glass::Glass as _;
 use crate::input::FocusAfterFrame as _;
 use crate::linger::Linger;
@@ -359,6 +359,23 @@ impl RenderOnce for Modal {
             false => theme.metrics.pad,
         };
         let close = dismiss.clone().filter(|_| close_button);
+        let mut stops = Vec::new();
+        let actions: Vec<Button> = actions
+            .into_iter()
+            .enumerate()
+            .map(|(index, action)| {
+                let handle = window.use_keyed_state(
+                    ElementId::NamedChild(Arc::new(id.clone()), format!("action-{index}").into()),
+                    cx,
+                    |_, cx| cx.focus_handle().tab_index(0).tab_stop(true),
+                );
+                let handle = handle.read(cx).clone();
+                if action.pressable() {
+                    stops.push(handle.clone());
+                }
+                action.stop(&handle)
+            })
+            .collect();
         let overrides = std::mem::take(base.style());
         let scroller = bar(&id, cx);
         scroller.read(cx).sync();
@@ -583,6 +600,11 @@ impl RenderOnce for Modal {
                 .inset_0()
                 .key_context(FORM_CONTEXT)
                 .track_focus(&focus)
+                .on_action({
+                    let stops = stops.clone();
+                    move |_: &NextField, window, cx| step_focus(&stops, 1, window, cx)
+                })
+                .on_action(move |_: &PreviousField, window, cx| step_focus(&stops, -1, window, cx))
                 .when_some(dismiss, |this, dismiss| {
                     this.on_action(move |_: &crate::Dismiss, window, cx| {
                         cx.stop_propagation();
@@ -610,9 +632,12 @@ pub fn corners(radius: Pixels) -> Pixels {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Modifiers, Render, TestAppContext};
+    use gpui::{
+        KeyBinding, KeyUpEvent, Keystroke, Modifiers, Render, TestAppContext, VisualTestContext,
+    };
 
     use super::*;
+    use crate::swatch::CONTROL_CONTEXT;
 
     struct Page {
         stays: bool,
@@ -643,6 +668,80 @@ mod tests {
         let clicked = dismissed.get();
         cx.simulate_keystrokes("escape");
         [clicked, dismissed.get()]
+    }
+
+    struct Question {
+        focus: FocusHandle,
+        pressed: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl Render for Question {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let says = |answer: &'static str| {
+                let pressed = self.pressed.clone();
+                move || pressed.borrow_mut().push(answer)
+            };
+            let (cancel, delete, submit) = (says("cancel"), says("delete"), says("main"));
+            div().size_full().child(
+                Modal::new("question", "Question")
+                    .focus(&self.focus)
+                    .action(
+                        Button::new("cancel")
+                            .label("Cancel")
+                            .on_click(move |_, _, _| cancel()),
+                    )
+                    .action(
+                        Button::new("delete")
+                            .destructive()
+                            .label("Delete")
+                            .on_click(move |_, _, _| delete()),
+                    )
+                    .on_submit(move |_, _, _| submit()),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn enter_presses_the_answer_that_has_the_focus(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(crate::Theme::dark());
+            cx.bind_keys([
+                KeyBinding::new("enter", Submit, Some(FORM_CONTEXT)),
+                KeyBinding::new("tab", NextField, Some(FORM_CONTEXT)),
+                KeyBinding::new("shift-tab", PreviousField, Some(FORM_CONTEXT)),
+                KeyBinding::new("enter", gpui::NoAction {}, Some(CONTROL_CONTEXT)),
+            ]);
+        });
+        let pressed: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+        let seen = pressed.clone();
+        let (view, cx) = cx.add_window_view(move |_, cx| Question {
+            focus: cx.focus_handle(),
+            pressed: seen,
+        });
+        cx.update(|window, cx| {
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        cx.run_until_parked();
+
+        let enter = |cx: &mut VisualTestContext| {
+            cx.simulate_keystrokes("enter");
+            cx.simulate_event(KeyUpEvent {
+                keystroke: Keystroke::parse("enter").unwrap(),
+            });
+            cx.run_until_parked();
+            pressed.borrow_mut().drain(..).collect::<Vec<_>>()
+        };
+
+        assert_eq!(enter(cx), ["main"]);
+        cx.simulate_keystrokes("tab");
+        assert_eq!(enter(cx), ["cancel"]);
+        cx.simulate_keystrokes("tab");
+        assert_eq!(enter(cx), ["delete"]);
+        cx.simulate_keystrokes("tab");
+        assert_eq!(enter(cx), ["cancel"]);
+        cx.simulate_keystrokes("shift-tab");
+        assert_eq!(enter(cx), ["delete"]);
     }
 
     #[gpui::test]
