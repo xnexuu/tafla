@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use tokio::sync::mpsc::UnboundedSender;
@@ -82,21 +83,14 @@ impl Icon {
                 menus.send(event).ok();
             }
         })));
+        let doubled = AtomicBool::new(false);
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
             #[cfg(windows)]
             if let Some(anchor) = super::popup::Anchor::asked(&event) {
                 sender.send(Event::Menu(anchor)).ok();
                 return;
             }
-            let TrayIconEvent::Click {
-                button,
-                button_state,
-                ..
-            } = event
-            else {
-                return;
-            };
-            if let Some(event) = click(button, button_state) {
+            if let Some(event) = pressed(&event, &doubled) {
                 sender.send(event).ok();
             }
         }));
@@ -289,6 +283,27 @@ fn click(button: MouseButton, state: MouseButtonState) -> Option<Event> {
     }
 }
 
+fn pressed(event: &TrayIconEvent, doubled: &AtomicBool) -> Option<Event> {
+    match event {
+        TrayIconEvent::DoubleClick {
+            button: MouseButton::Left,
+            ..
+        } if !MENU_ON_CLICK => {
+            doubled.store(true, Ordering::Relaxed);
+            Some(Event::Show)
+        }
+        TrayIconEvent::Click {
+            button,
+            button_state,
+            ..
+        } => {
+            let second = *button == MouseButton::Left && doubled.swap(false, Ordering::Relaxed);
+            click(*button, *button_state).filter(|_| !second)
+        }
+        _ => None,
+    }
+}
+
 fn translate(id: &MenuId) -> Option<Event> {
     Some(match id.0.as_str() {
         "caption" => Event::Song,
@@ -317,6 +332,42 @@ mod tests {
                 false => Some(Event::Window),
             }
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_double_click_shows_the_window_and_leaves_it_shown() {
+        use tray_icon::dpi::PhysicalPosition;
+        use tray_icon::{Rect, TrayIconId};
+
+        let (id, position) = (TrayIconId::new("tafla"), PhysicalPosition::new(0., 0.));
+        let left = |button_state| TrayIconEvent::Click {
+            id: id.clone(),
+            position,
+            rect: Rect::default(),
+            button: MouseButton::Left,
+            button_state,
+        };
+        let double = TrayIconEvent::DoubleClick {
+            id: id.clone(),
+            position,
+            rect: Rect::default(),
+            button: MouseButton::Left,
+        };
+        let (down, up) = (left(MouseButtonState::Down), left(MouseButtonState::Up));
+        let doubled = AtomicBool::new(false);
+        let asked = |events: &[&TrayIconEvent]| -> Vec<Event> {
+            events
+                .iter()
+                .filter_map(|event| pressed(event, &doubled))
+                .collect()
+        };
+        assert_eq!(
+            asked(&[&down, &up, &double, &up]),
+            [Event::Window, Event::Show]
+        );
+        assert_eq!(asked(&[&down, &up]), [Event::Window]);
+        assert_eq!(asked(&[&double, &down, &up]), [Event::Show, Event::Window]);
     }
 
     #[test]
