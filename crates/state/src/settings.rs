@@ -438,7 +438,11 @@ impl Frame {
         ]
         .iter()
         .all(|corner| screens.iter().any(|screen| screen.reaches(corner)));
-        let placement = match (in_sight, self.maximized) {
+        let left_so = screen.uuid.is_some()
+            && screen.uuid == self.display
+            && bounds.size.width <= screen.bounds.size.width
+            && bounds.size.height <= screen.bounds.size.height;
+        let placement = match (in_sight || left_so, self.maximized) {
             (true, _) => placement,
             (false, true) => WindowBounds::Maximized(screen.hold(bounds)),
             (false, false) => WindowBounds::Windowed(screen.hold(bounds)),
@@ -4960,6 +4964,29 @@ mod tests {
         assert_eq!(
             restored(frame(200., 100., 2100., 1250.)),
             Some(WindowBounds::Windowed(laptop[0].area))
+        );
+    }
+
+    #[test]
+    fn a_window_hung_over_the_edge_stays_so_on_the_same_display() {
+        let screens = [screen(1, 0., 0., 1920., 1080.)];
+        let hung = Frame {
+            display: screens[0].uuid,
+            ..frame(1300., 300., 920., 640.)
+        };
+        assert_eq!(
+            hung.restored(LEAST, &screens),
+            Some((hung.placement(LEAST), DisplayId::new(1)))
+        );
+        let large = Frame {
+            width: 2100.,
+            x: 200.,
+            ..hung
+        };
+        assert!(
+            large
+                .restored(LEAST, &screens)
+                .is_some_and(|(placed, _)| placed.get_bounds().right() <= px(1920.))
         );
     }
 
