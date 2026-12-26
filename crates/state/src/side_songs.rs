@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Result;
 use gpui::{App, AsyncApp, Entity};
 use music::link::{self, Linked};
-use music::{MusicApi, SignInFailure, SignInProblem, Track, trouble};
+use music::{MusicApi, SignInFailure, SignInProblem, Track, TrackId, trouble};
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
@@ -59,6 +59,14 @@ pub struct SideSet {
     pub cover: Option<String>,
     pub tracks: Vec<Track>,
     pub cut: bool,
+}
+
+impl SideSet {
+    pub fn holds(&self, id: &TrackId) -> bool {
+        self.tracks
+            .iter()
+            .any(|track| track.id.as_ref() == Some(id))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

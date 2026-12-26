@@ -274,6 +274,18 @@ const ACTIONS: &[Action] = &[
     ("playback.start_from", &[], |stage, song| {
         stage.playback(|it, cx| it.start_from(song, Duration::from_secs(9), cx))
     }),
+    ("playback.start_set", &[], |stage, song| {
+        let set = SideSet {
+            id: LIST.to_owned(),
+            slot: SLOT.into(),
+            service: "SoundCloud".to_owned(),
+            name: "Lantern list".to_owned(),
+            cover: None,
+            tracks: vec![song],
+            cut: false,
+        };
+        stage.playback(|it, cx| it.start_set(&set, cx))
+    }),
     ("playback.start_any", &[], |stage, song| {
         stage.playback(|it, cx| it.start_any(vec![song], Some(listed()), cx))
     }),

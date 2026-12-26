@@ -17,7 +17,8 @@ use crate::queue::{CLOSED, Queue, QueueKind};
 use crate::session::sides::SideStatus;
 use crate::side_songs;
 use crate::{
-    Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, Toast, Toasts,
+    Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, SideSet, Toast,
+    Toasts,
 };
 
 pub(super) const WAKE_PATIENCE: Duration = Duration::from_secs(20);
@@ -121,6 +122,7 @@ pub(super) struct Sides {
     allowed: bool,
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
+    set: Option<(Arc<str>, String)>,
 }
 
 pub(crate) struct Left {
@@ -165,6 +167,10 @@ impl Sides {
 
     pub(super) fn listen(&mut self, slot: &str, task: Option<Task<()>>) {
         self.entry(slot).task = task;
+    }
+
+    pub(super) fn leave_set(&mut self) {
+        self.set = None;
     }
 
     pub(super) fn settled(&mut self) {
@@ -234,6 +240,19 @@ impl Playback {
             true => Some(CLOSED),
             false => self.side_refusal(cx).map(SideRefusal::key),
         }
+    }
+
+    pub fn start_set(&mut self, set: &SideSet, cx: &mut Context<Self>) {
+        self.start_any(set.tracks.clone(), None, cx);
+        let current = self.track.as_ref().and_then(|track| track.id.as_ref());
+        if current.is_some_and(|id| set.holds(id)) {
+            self.sides.set = Some((set.slot.clone(), set.id.clone()));
+        }
+    }
+
+    pub fn started_set(&self, set: &SideSet) -> bool {
+        let started = self.sides.set.as_ref();
+        started.is_some_and(|(slot, id)| *slot == set.slot && *id == set.id)
     }
 
     pub fn first_to_start(&self, tracks: &[Track], cx: &App) -> usize {
@@ -2863,6 +2882,38 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(rig.queue(), ["a", S2, S1, S1]);
+    }
+
+    #[gpui::test]
+    fn a_set_counts_as_playing_only_once_it_was_started(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&[S1, "b"], SideStatus::Live, cx);
+        let set = |id: &str, songs: &[&str]| SideSet {
+            id: id.to_owned(),
+            slot: SLOT.into(),
+            service: "SoundCloud".to_owned(),
+            name: String::new(),
+            cover: None,
+            tracks: songs.iter().map(|id| song(id)).collect(),
+            cut: false,
+        };
+        let (list, other) = (set("7", &[S2, S1]), set("8", &[S1, S2]));
+        let plays = |rig: &mut Rig| {
+            let id = rig.now().unwrap();
+            let playback = rig.deck.playback.clone();
+            rig.deck.cx.read_entity(&playback, |playback, _| {
+                [&list, &other].map(|set| playback.started_set(set) && set.holds(&id))
+            })
+        };
+        assert_eq!(plays(&mut rig), [false, false]);
+        rig.deck.act(|playback, cx| playback.start_set(&list, cx));
+        assert_eq!(rig.queue(), [S2, S1]);
+        assert_eq!(plays(&mut rig), [true, false]);
+        rig.deck.act(|playback, cx| playback.next(cx));
+        assert_eq!(rig.now(), Some(S1.into()));
+        assert_eq!(plays(&mut rig), [true, false]);
+        rig.deck
+            .act(|playback, cx| playback.play_radio(&song(S1), cx));
+        assert_eq!(plays(&mut rig), [false, false]);
     }
 
     #[gpui::test]

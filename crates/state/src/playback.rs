@@ -1809,6 +1809,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) {
         self.fetch = None;
+        self.sides.leave_set();
         let origin = logic::queue::collected(&tracks, origin);
         let station = origin.as_ref().and_then(Station::lasting);
         let Some(track) = self
@@ -2735,6 +2736,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) -> bool {
         self.starts += 1;
+        self.sides.leave_set();
         let picked = tracks.get(index).and_then(|track| track.id.clone());
         let before = tracks.len();
         let mut tracks = tracks;
