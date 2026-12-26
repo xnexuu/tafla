@@ -181,6 +181,7 @@ pub(crate) struct Desk {
     /// A song Soloist plays that Sonora did not ask for, kept until Sonora's queue loads it or
     /// the time runs out.
     drift: Option<Drift>,
+    yielded: Option<Instant>,
     /// Everything Soloist plays next as it last reported it in full or was told, unknown until
     /// it reports its queue after a start. Spotify's own autoplay is left out.
     queue: Option<Vec<Queued>>,
@@ -391,6 +392,7 @@ impl Desk {
             repeat: Repeat::default(),
             options: None,
             drift: None,
+            yielded: None,
             queue: None,
             suggested: Vec::new(),
             queue_under: None,
@@ -881,16 +883,17 @@ impl Desk {
 
     pub(crate) fn order(&mut self, order: Order) {
         match order {
-            Order::Load { id, at, playing } => self.load(id, at, playing),
-            Order::Context(within) => self.within = within,
-            Order::Play => self.play(),
-            Order::Pause => self.pause(),
-            Order::GiveWay if self.want.is_some() => self.pause(),
-            Order::GiveWay => {
-                if self.drift.take().is_some() && self.ready {
-                    self.command(Sent::Other, json!({"command": "pause"}));
-                }
+            Order::Load { id, at, playing } => {
+                self.yielded = None;
+                self.load(id, at, playing);
             }
+            Order::Context(within) => self.within = within,
+            Order::Play => {
+                self.yielded = None;
+                self.play();
+            }
+            Order::Pause => self.pause(),
+            Order::GiveWay => self.give_way(),
             Order::Stop => {
                 self.probe = None;
                 self.pause();
@@ -927,6 +930,21 @@ impl Desk {
                 }
             }
         }
+    }
+
+    fn give_way(&mut self) {
+        let first = self.yielded.replace(self.now()).is_none();
+        if self.want.is_some() {
+            return self.pause();
+        }
+        let sounds = first && self.active && !self.jam && self.sounds();
+        if (self.drift.take().is_some() || sounds) && self.ready {
+            self.command(Sent::Other, json!({"command": "pause"}));
+        }
+    }
+
+    fn sounds(&self) -> bool {
+        matches!(self.status, Status::Playing | Status::Buffering)
     }
 
     /// Lets go of playback as a Jam begins. When it ends, the song it left playing plays on for
@@ -3788,6 +3806,20 @@ mod tests {
         desk.order(Order::GiveWay);
         assert_eq!(pauses(&mut desk), 1);
         assert!(desk.want.as_ref().is_some_and(|want| !want.playing));
+    }
+
+    #[test]
+    fn a_song_left_sounding_by_a_refused_one_gives_way() {
+        let (mut desk, mut received) = playing("current", &["refused"], 30_000);
+        load(&mut desk, "refused", &[]);
+        desk.refused();
+        assert!(desk.want.is_none() && desk.drift.is_none());
+        while received.try_recv().is_ok() {}
+        for pauses in [1, 0] {
+            desk.outbox.clear();
+            desk.order(Order::GiveWay);
+            assert_eq!(desk.outbox.len(), pauses);
+        }
     }
 
     #[test]
