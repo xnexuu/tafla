@@ -195,6 +195,7 @@ impl Soloist {
                             }
                         }
                     }
+                    Ok(None) if this.build.is_none() => this.look(cx),
                     Ok(None) => {}
                     Err(error) => {
                         log::warn!("soloist: cannot update the program: {error:#}");
@@ -287,14 +288,19 @@ impl Soloist {
         let io = self.io.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
             let looked = io
-                .spawn_blocking(|| (soloist::installed(), soloist::wanted()))
+                .spawn_blocking(|| {
+                    let build = soloist::installed();
+                    let outdated = build.is_none() && soloist::outdated();
+                    (build, outdated, soloist::wanted())
+                })
                 .await;
-            let (build, wanted) = looked.unwrap_or((None, false));
+            let (build, outdated, wanted) = looked.unwrap_or((None, false, false));
             this.update(cx, |this, cx| {
                 this.task = None;
                 this.build = build;
                 this.settle(cx);
-                if wanted || this.denied {
+                let renews = outdated && this.in_use;
+                if (wanted || this.denied) && !renews {
                     this.offer(cx);
                 }
             })
