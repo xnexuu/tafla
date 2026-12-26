@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use gpui::{Context, Task};
-use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId};
+use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId, challenge};
 
 use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
-use crate::{Outcome, Toasts, join, side_songs};
+use crate::{Outcome, SideTrouble, Toasts, side_songs};
 
 const LET_GO: Duration = Duration::from_secs(5);
 const QUIT_WAIT: Duration = Duration::from_secs(3);
@@ -18,6 +18,7 @@ pub(crate) struct Side {
     state: SideState,
     attempt: usize,
     retry_at: Instant,
+    quiet: bool,
     _task: Task<()>,
 }
 
@@ -90,6 +91,10 @@ impl Side {
         }
     }
 
+    fn wakes_quietly(&self) -> bool {
+        self.quiet && matches!(self.state, SideState::Waking)
+    }
+
     fn may_retry(&self, now: Instant) -> bool {
         match &self.state {
             SideState::Waking => false,
@@ -103,10 +108,19 @@ impl Side {
 
 impl Session {
     pub fn wake_side(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
+        self.rouse_side(slot, false, cx)
+    }
+
+    pub(crate) fn wake_side_quietly(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
+        self.rouse_side(slot, true, cx)
+    }
+
+    fn rouse_side(&mut self, slot: &str, quiet: bool, cx: &mut Context<Self>) -> SideStatus {
         self.follow_services(cx);
         let now = cx.background_executor().now();
         let known = self.side_at(slot);
-        if let Some(side) = known.filter(|side| !side.may_retry(now)) {
+        let settled = |side: &&Side| !side.may_retry(now) && (quiet || !side.wakes_quietly());
+        if let Some(side) = known.filter(settled) {
             return side.status();
         }
         let attempt = known.map_or(0, |side| side.attempt);
@@ -127,15 +141,27 @@ impl Session {
         let opening = self.open(index, self.patience());
         let io = self.io.clone();
         let task = cx.spawn(async move |this, cx| {
-            let opened = join(io.spawn(opening)).await;
-            this.update(cx, |this, cx| this.side_opened(index, opened, cx))
-                .ok();
+            let opening = io.spawn(async move {
+                match quiet {
+                    true => challenge::quietly(opening).await,
+                    false => (opening.await, false),
+                }
+            });
+            let (opened, checked) = opening
+                .await
+                .unwrap_or_else(|error| (Err(error.into()), false));
+            this.update(cx, |this, cx| match opened {
+                Ok(None) | Err(_) if checked => this.side_checked(index, cx),
+                opened => this.side_opened(index, opened, cx),
+            })
+            .ok();
         });
         self.sides.push(Side {
             index,
             state: SideState::Waking,
             attempt,
             retry_at: now,
+            quiet,
             _task: task,
         });
         cx.notify();
@@ -266,6 +292,7 @@ impl Session {
         let settings = self.settings.read(cx);
         self.all_services = settings.all_services() && !settings.offline_mode();
         if !self.all_services {
+            self.paces.drop_answers();
             self.release_sides(cx);
         }
     }
@@ -335,6 +362,19 @@ impl Session {
         cx.notify();
     }
 
+    fn side_checked(&mut self, index: usize, cx: &mut Context<Self>) {
+        let provider = &self.providers[index];
+        log::warn!(
+            "session: {} wants a check before it opens beside the main service",
+            provider.name()
+        );
+        let now = cx.background_executor().now();
+        self.paces
+            .refused(provider.slug(), SideTrouble::Checked, now);
+        self.release_side(index);
+        cx.notify();
+    }
+
     fn finish_restores(&self) {
         let closed = self.clients.close();
         let by = quit_within(QUIT_WAIT).into();
@@ -384,6 +424,7 @@ impl Session {
                 state,
                 attempt: 1,
                 retry_at: cx.background_executor().now() + Duration::from_secs(3600),
+                quiet: false,
                 _task: Task::ready(()),
             });
         }
@@ -477,6 +518,7 @@ mod tests {
     enum Answer {
         Nothing,
         Fault(Fault),
+        Check,
     }
 
     struct Service {
@@ -599,9 +641,23 @@ mod tests {
             self.gate.acquire().await?.forget();
             self.gate.add_permits(1);
             self.running.fetch_sub(1, Ordering::SeqCst);
-            match self.answers.lock().unwrap().pop_front() {
+            let answer = self.answers.lock().unwrap().pop_front();
+            match answer {
                 Some(Answer::Nothing) => Ok(None),
                 Some(Answer::Fault(fault)) => Err(fault.error()),
+                Some(Answer::Check) => {
+                    let check = challenge::Challenge {
+                        url: "https://check.example".to_owned(),
+                        landing: "check.example".to_owned(),
+                        domain: "check.example".to_owned(),
+                        proof: "passed".to_owned(),
+                        script: None,
+                        agent: None,
+                        provider: self.slug,
+                    };
+                    let passed = challenge::pass(check).await;
+                    Ok(passed.map(|_| self.session()))
+                }
                 None => Ok(Some(self.session())),
             }
         }
@@ -780,6 +836,36 @@ mod tests {
                 id: "123".into(),
             }))
         }
+    }
+
+    #[gpui::test]
+    fn a_side_woken_by_a_search_opens_no_check_and_can_be_woken_aloud(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let resting = |cx: &mut TestAppContext| {
+            bench.session.read_with(cx, |session, cx| {
+                let now = cx.background_executor().now();
+                session.paces.resting("soundcloud", now)
+            })
+        };
+        let hush = |cx: &mut TestAppContext| {
+            bench.act(cx, |session, cx| {
+                session.wake_side_quietly("soundcloud", cx)
+            })
+        };
+        bench.cloud.answers(Answer::Check);
+        assert_eq!(hush(cx), SideStatus::Waking);
+        bench.until(cx, |session| {
+            session.side_status("soundcloud") == SideStatus::Asleep
+        });
+        assert_eq!(resting(cx), Some(SideTrouble::Checked));
+
+        bench.cloud.shut();
+        bench.cloud.answers(Answer::Check);
+        assert_eq!(hush(cx), SideStatus::Waking);
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.cloud.let_through();
+        bench.until(cx, |session| session.side("soundcloud").is_some());
+        assert_eq!(bench.cloud.restores(), 3);
     }
 
     #[gpui::test]

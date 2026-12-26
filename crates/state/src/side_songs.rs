@@ -25,6 +25,10 @@ pub enum SideTrouble {
 }
 
 impl SideTrouble {
+    pub(crate) fn rests(self) -> bool {
+        matches!(self, Self::Checked | Self::Resting)
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::SigningIn => "side-signing-in",
@@ -35,7 +39,7 @@ impl SideTrouble {
         }
     }
 
-    fn of(error: &anyhow::Error) -> Self {
+    pub(crate) fn of(error: &anyhow::Error) -> Self {
         let reason = format!("{error:#}");
         let slowed = error.is::<Throttled>() || error.chain().any(|cause| cause.is::<Throttled>());
         if trouble::challenged(&reason) {
@@ -163,21 +167,35 @@ async fn client(
     slot: &str,
     cx: &mut AsyncApp,
 ) -> Result<Arc<dyn MusicApi>, SideTrouble> {
-    let mut status = session.update(cx, |session, cx| session.wake_side(slot, cx));
+    reach(session, slot, false, PATIENCE, cx).await
+}
+
+pub(crate) async fn reach(
+    session: &Entity<Session>,
+    slot: &str,
+    quiet: bool,
+    patience: Duration,
+    cx: &mut AsyncApp,
+) -> Result<Arc<dyn MusicApi>, SideTrouble> {
+    let mut status = session.update(cx, |session, cx| match quiet {
+        true => session.wake_side_quietly(slot, cx),
+        false => session.wake_side(slot, cx),
+    });
     let mut waited = Duration::ZERO;
     while status == SideStatus::Waking {
-        if waited >= PATIENCE {
+        if waited >= patience {
             return Err(SideTrouble::SigningIn);
         }
         cx.background_executor().timer(LOOK).await;
         waited += LOOK;
         status = session.read_with(cx, |session, _| session.side_status(slot));
     }
-    session
-        .read_with(cx, |session, _| {
-            session.side(slot).map(|live| live.api.clone())
-        })
-        .ok_or(SideTrouble::Unreachable)
+    session.read_with(cx, |session, cx| {
+        let now = cx.background_executor().now();
+        let resting = session.paces.resting(slot, now).filter(|_| quiet);
+        let live = session.side(slot).map(|live| live.api.clone());
+        live.ok_or_else(|| resting.unwrap_or(SideTrouble::Unreachable))
+    })
 }
 
 async fn read<T: Send + 'static>(
@@ -314,13 +332,17 @@ fn overflows(tracks: &[Track]) -> bool {
     enough(tracks).is_some_and(|last| tracks[last + 1..].iter().any(playable))
 }
 
-fn beside(tracks: Vec<Track>, slot: &str) -> Result<Vec<Track>, SideTrouble> {
-    let tracks: Vec<Track> = tracks
+pub(crate) fn placed(tracks: Vec<Track>, slot: &str, most: usize) -> Vec<Track> {
+    tracks
         .into_iter()
         .filter(playable)
-        .take(SIDE_SONGS)
+        .take(most)
         .map(|track| track.into_side(slot))
-        .collect();
+        .collect()
+}
+
+fn beside(tracks: Vec<Track>, slot: &str) -> Result<Vec<Track>, SideTrouble> {
+    let tracks = placed(tracks, slot, SIDE_SONGS);
     match tracks.is_empty() {
         true => Err(SideTrouble::Unplayable),
         false => Ok(tracks),

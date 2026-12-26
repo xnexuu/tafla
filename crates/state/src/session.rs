@@ -23,9 +23,11 @@ use crate::catalog::CatalogSource;
 use crate::settings::AppSettings;
 use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
 use clients::Clients;
+use pace::Paces;
 use sides::Side;
 
 mod clients;
+pub(crate) mod pace;
 pub(crate) mod sides;
 
 pub use clients::Live;
@@ -233,6 +235,7 @@ pub struct Session {
     libraries: Option<Result<Libraries, String>>,
     libraries_task: Option<Task<()>>,
     clients: Clients,
+    pub(crate) paces: Paces,
     lease: Option<Arc<Live>>,
     sides: Vec<Side>,
     all_services: bool,
@@ -323,6 +326,7 @@ impl Session {
             libraries: None,
             libraries_task: None,
             clients: Clients::default(),
+            paces: Paces::default(),
             lease: None,
             sides: Vec::new(),
             all_services: false,
@@ -746,6 +750,7 @@ impl Session {
         }
         self.release_side(index);
         self.clients.forget(&*self.providers[index]);
+        self.paces.forget(self.providers[index].slug());
         self.providers[index].sign_out();
         self.look_up_sides();
         cx.notify();
@@ -1003,6 +1008,7 @@ impl Session {
         }
         if let Some(index) = self.active {
             self.clients.forget(&*self.providers[index]);
+            self.paces.forget(self.providers[index].slug());
         }
         self.release(cx);
         self.restore(cx);
@@ -1269,6 +1275,7 @@ impl Session {
         };
         self.error = None;
         self.release_side(index);
+        self.paces.forget(self.providers[index].slug());
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
         cx.notify();
@@ -1531,6 +1538,7 @@ impl Session {
         }
         if let Some(index) = target {
             self.clients.forget(&*self.providers[index]);
+            self.paces.forget(self.providers[index].slug());
             self.providers[index].sign_out();
             self.look_up_sides();
         }

@@ -5,12 +5,14 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
+use music::challenge::{self, Challenge};
 use music::features::{IsrcLookup, PlaylistVisibility};
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Isrc, ItemId,
     MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled, Track, TrackId,
     UserProfile,
 };
+use tokio::sync::Semaphore;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fault {
@@ -20,6 +22,7 @@ pub enum Fault {
     Refused,
     LostAnswer,
     Silence,
+    Challenged,
 }
 
 impl Fault {
@@ -31,6 +34,7 @@ impl Fault {
                 anyhow::Error::new(music::SignInFailure(music::SignInProblem::Credentials))
             }
             Self::Refused => anyhow!("the shop does not take that"),
+            Self::Challenged => anyhow!("the shop's anti-bot check wants a captcha solved"),
         }
     }
 }
@@ -53,6 +57,7 @@ pub struct Shop {
     pub busy_now: AtomicUsize,
     pub busiest: AtomicUsize,
     pub stale: AtomicBool,
+    pub gate: Option<Semaphore>,
 }
 
 impl Shop {
@@ -108,8 +113,12 @@ impl Shop {
                 .flatten()
         };
         self.busy_now.fetch_sub(1, Ordering::SeqCst);
+        if let Some(gate) = &self.gate {
+            gate.acquire().await?.forget();
+        }
         match fault {
             None => Ok(None),
+            Some(Fault::Challenged) if challenge::pass(check()).await.is_some() => Ok(None),
             Some(Fault::LostAnswer | Fault::Silence) => Ok(fault),
             Some(fault) => Err(fault.error()),
         }
@@ -121,6 +130,18 @@ impl Shop {
             Some(Fault::Silence) => std::future::pending().await,
             Some(fault) => Err(fault.error()),
         }
+    }
+}
+
+fn check() -> Challenge {
+    Challenge {
+        url: "https://check.example".to_owned(),
+        landing: "check.example".to_owned(),
+        domain: "check.example".to_owned(),
+        proof: "passed".to_owned(),
+        script: None,
+        agent: None,
+        provider: "Shop",
     }
 }
 

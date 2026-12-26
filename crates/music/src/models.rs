@@ -992,6 +992,7 @@ pub struct GenreSection {
 }
 
 /// One completed category from a provider search.
+#[derive(Clone)]
 pub enum SearchPart {
     Tracks(Vec<Track>),
     Albums(Vec<Album>),

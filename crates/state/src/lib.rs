@@ -154,7 +154,10 @@ pub use reposts::Reposts;
 pub use requirements::{Requirement, Requirements};
 pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
-pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search, SideNote};
+pub use search::{
+    AlbumHit, ArtistHit, Asked, Caps, Hit, HitSource, Kind, PlaylistHit, Search, SideAnswer,
+    SideNote,
+};
 pub use session::{
     Failure, Live, Owner, ProviderInfo, Session, SessionEvent, SessionState, SideSeat, SideStatus,
     Source, Together, quit_within,

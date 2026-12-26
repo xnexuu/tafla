@@ -15,12 +15,17 @@ use music::{
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
+use self::beside::Beside;
 use crate::session::sides::SideStatus;
 use crate::side_songs::{self, Miss, SideFound};
 use crate::{
     Io, Library, Network, Peek, RadioStations, Session, SessionEvent, Shelf, SideSet, SideTrouble,
     Sonora, join,
 };
+
+mod beside;
+
+pub use beside::{Asked, Caps, HitSource, SideAnswer};
 
 const DEBOUNCE: Duration = Duration::from_millis(250);
 /// How many artists' portraits are remembered between searches.
@@ -39,7 +44,7 @@ const TAIL: u32 = 35;
 const DERIVED: u32 = 80;
 const MINE: u32 = 60;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Song,
     Artist,
@@ -428,6 +433,8 @@ pub struct Search {
     /// The resolved item kept ahead of ordinary matches for the same name.
     linked: Option<Hit>,
     side: Option<SideNote>,
+    beside: Beside,
+    moves: usize,
     catalog: Catalog,
     portraits: Portraits,
     hits: Vec<Hit>,
@@ -473,6 +480,8 @@ impl Search {
         })
         .detach();
 
+        cx.observe(&session, |this, _, cx| this.keep_sides(cx))
+            .detach();
         cx.observe(&library, |this, _, cx| this.rank(cx)).detach();
         cx.observe(&stations, |this, _, cx| this.rank(cx)).detach();
 
@@ -482,6 +491,8 @@ impl Search {
             matching: String::new(),
             linked: None,
             side: None,
+            beside: Beside::default(),
+            moves: 0,
             catalog: Catalog::default(),
             portraits: Portraits::default(),
             hits: Vec::new(),
@@ -538,13 +549,17 @@ impl Search {
 
     /// Gives wide-layout columns their early results, excluding a leading hit already shown above.
     pub fn column_hits(&self) -> &[Hit] {
-        let hits = self.preview_hits.as_deref().unwrap_or(&self.hits);
+        let hits = self.drawn_hits();
         if let Some((first, rest)) = hits.split_first()
             && self.best().is_some_and(|best| same_hit(first, best))
         {
             return rest;
         }
         hits
+    }
+
+    pub fn drawn_hits(&self) -> &[Hit] {
+        self.preview_hits.as_deref().unwrap_or(&self.hits)
     }
 
     pub fn of(&self, kind: Kind) -> impl Iterator<Item = &Hit> {
@@ -571,6 +586,8 @@ impl Search {
         self.matching.clear();
         self.linked = None;
         self.side = None;
+        self.beside = Beside::default();
+        self.moves += 1;
         self.catalog.clear();
         self.portraits.clear();
         self.hits.clear();
@@ -585,20 +602,34 @@ impl Search {
     pub fn ask_after(&mut self, query: &str, suggested: &Entity<Search>, cx: &mut Context<Self>) {
         let query = query.trim();
         let them = suggested.read(cx);
-        if self.query != query && them.served.as_deref() == Some(query) && them.linked.is_none() {
+        let known =
+            self.query != query && them.served.as_deref() == Some(query) && them.linked.is_none();
+        if known {
             self.catalog = them.catalog.clone();
         }
-        self.ask(query, cx);
+        self.ask_knowing(query, known, cx);
     }
 
     /// Debounces text searches and resolves active-provider links into metadata and name searches.
     /// Changing the query cancels pending work and signing out clears the results.
     pub fn ask(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.ask_knowing(query, false, cx);
+    }
+
+    fn ask_knowing(&mut self, query: &str, known: bool, cx: &mut Context<Self>) {
         let query = query.trim().to_owned();
         let answered = self.loading || self.served.as_deref() == Some(query.as_str());
         if query == self.query && answered {
+            if !self.loading {
+                self.ask_sides(true, cx);
+            }
             return;
         }
+        let again = query == self.query;
+        if !again {
+            self.beside = Beside::default();
+        }
+        self.moves += 1;
         self.query = query.clone();
         self.preview_hits = None;
         self.matching = query.clone();
@@ -649,6 +680,7 @@ impl Search {
             return;
         }
         self.loading = true;
+        self.ask_sides(known || again, cx);
         cx.notify();
 
         let io = self.io.clone();
@@ -718,8 +750,11 @@ impl Search {
                     if this.query != query {
                         return false;
                     }
+                    if let Some(early) = &mut this.beside.early {
+                        early.put(part.clone());
+                    }
                     // suggestions show a quick kind at once rather than wait on the slowest
-                    if this.suggesting {
+                    if this.suggesting || this.beside.landed {
                         this.catalog.put(part);
                         this.rank(cx);
                         return true;
@@ -732,6 +767,7 @@ impl Search {
                         hits.insert(0, linked.clone());
                     }
                     this.preview_hits = Some(hits);
+                    this.moves += 1;
                     cx.notify();
                     true
                 });
@@ -749,6 +785,7 @@ impl Search {
                 }
                 this.loading = false;
                 this.preview_hits = None;
+                this.beside.early = None;
 
                 // a part that failed keeps what it showed before, so a refused request
                 // never blanks the page; the query counts as served only once every part
@@ -783,6 +820,7 @@ impl Search {
                 this.error =
                     (!trouble.is_empty() && this.catalog.is_empty()).then(|| trouble.join(" · "));
                 this.rank(cx);
+                this.let_in(cx);
             })
             .ok();
         }));
@@ -930,7 +968,14 @@ impl Search {
             return;
         }
 
-        self.hits = self.ranked(&self.catalog, cx);
+        let ranked = self.ranked(&self.catalog, cx);
+        self.hits = match self.beside.landed {
+            true => self.in_place(ranked),
+            false => {
+                self.moves += 1;
+                ranked
+            }
+        };
         if let Some(linked) = &self.linked {
             self.hits.retain(|hit| !same_hit(hit, linked));
             self.hits.insert(0, linked.clone());

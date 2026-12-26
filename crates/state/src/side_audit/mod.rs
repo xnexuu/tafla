@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use cli::commands::{PlaybackCommand, PlaylistCommand, QueueCommand, Request, Switch};
 use cli::wire::{Failure, Reply};
 use gpui::{App, AppContext as _, Context, Entity, TestAppContext};
+use logic::transfer::shop::Shop;
 use music::{
     ArtistRef, ItemId, LyricsHit, LyricsProvider, LyricsQuery, MediaKind, PlaybackEvent,
     PlaybackFactory, Track, TrackId, UserProfile,
@@ -27,8 +28,8 @@ use crate::sponsorblock::SponsorBlock;
 use crate::statistics::{Look, Period};
 use crate::{
     AiFilter, Comments, Control, Cover, Devices, DiscordBadge, Hit, Io, Links, Lyrics, Network,
-    Origin, Playback, Portraits, QueuePlacement, QueuePosition, Repeat, Reposts, Scrobbling, Shelf,
-    SideSet, SideStatus, Statistics,
+    Origin, Playback, Portraits, QueuePlacement, QueuePosition, RadioStations, Repeat, Reposts,
+    Scrobbling, Search, Shelf, SideSet, SideStatus, Statistics,
 };
 use main_service::{MAIN, Main, MainLyrics, Service};
 
@@ -549,6 +550,7 @@ const WATCHED: &[(&str, &str)] = &[
     ("playback", include_str!("../playback/sides.rs")),
     ("control", include_str!("../control.rs")),
     ("search", include_str!("../search.rs")),
+    ("search", include_str!("../search/beside.rs")),
     ("links", include_str!("../links.rs")),
     ("phone", include_str!("../phone/mod.rs")),
     ("phone", include_str!("../phone/library.rs")),
@@ -613,6 +615,8 @@ const TAKES_NO_SONG: &[&str] = &[
     "control.watch",
     "search.ask",
     "search.ask_after",
+    "search.ask_side_again",
+    "search.admits",
     "links.open",
     "links.supersede_copy",
     "links.prefetch_universal",
@@ -1490,6 +1494,64 @@ fn the_command_line_says_no_to_a_side_song(cx: &mut TestAppContext) {
             Some("local")
         );
     });
+}
+
+#[gpui::test]
+fn a_search_hands_no_id_from_one_service_to_another(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let shop = Shop::new(vec![Track {
+        name: "Night".to_owned(),
+        ..song(NATIVE)
+    }]);
+    let (session, _) = stage.deck.owners();
+    session.update(stage.deck.cx, |session, _| {
+        session.serve_side(SLOT, shop.clone())
+    });
+    let (library, database) = (stage.library.clone(), stage.database.clone());
+    let cx = &mut *stage.deck.cx;
+    let io = cx.update(|cx| Io::global(cx));
+    let stations = cx.new(|cx| RadioStations::new(session.clone(), database, io.clone(), cx));
+    let search =
+        cx.new(|cx| Search::new(session.clone(), library, stations, io, cx).with_column_previews());
+    stage.settle();
+    stage.forget();
+    stage.act(|_, cx| search.update(cx, |search, cx| search.ask("night", cx)));
+    stage.until(|stage| {
+        let search = search.clone();
+        let cx = &mut *stage.deck.cx;
+        cx.read_entity(&search, |search, _| {
+            !search.is_loading() && !search.side_pending()
+        })
+    });
+
+    let mut found = Vec::new();
+    stage.act(|_, cx| found = search.read(cx).hits().to_vec());
+    let [Hit::Song(found)] = found.as_slice() else {
+        panic!("{found:?}");
+    };
+    assert_eq!(id(found), id(&side()));
+    for name in [
+        "search",
+        "search_albums",
+        "search_playlists",
+        "search_artists",
+    ] {
+        let told = stage.told_as(name);
+        assert_eq!(told, [format!("{name}: \"night\"")]);
+    }
+    let told = stage.told_the_main_account();
+    assert_eq!(told.len(), 4, "{told:#?}");
+    assert_eq!(shop.shelves.lock().unwrap().calls, ["search night"]);
+
+    let found = found.as_ref().clone();
+    for (name, _, act) in ACTIONS {
+        stage.forget();
+        act(&mut stage, found.clone());
+        stage.idles();
+        let told = stage.told_the_main_account();
+        assert!(told.is_empty(), "{name} told the main account {told:#?}");
+    }
 }
 
 #[gpui::test]
