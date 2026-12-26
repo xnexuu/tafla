@@ -1900,7 +1900,7 @@ mod tests {
         crypto();
         let mock = Mock::start(|_| (401, String::new())).await;
         let client = mock.client();
-        let held = client.clone();
+        let held: Arc<dyn MusicApi> = Arc::new(client.clone());
         assert!(held.alive());
 
         let error = client.all_albums().await.unwrap_err();
