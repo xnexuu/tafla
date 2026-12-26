@@ -63,6 +63,7 @@ const QUIT_PATIENCE: Duration = Duration::from_secs(3);
 /// and unchecked reads would spend the provider's request budget before the liked songs load.
 static READS: Semaphore = Semaphore::const_new(4);
 static SAVES: Semaphore = Semaphore::const_new(4);
+static PINS: Semaphore = Semaphore::const_new(1);
 
 /// Which provider a library page, an id or a playlist belongs to. The streaming shelf follows
 /// the signed-in provider; the local shelf follows the imported folder.
@@ -2266,10 +2267,10 @@ impl Library {
     }
 
     /// Changes the provider's own pin for the item of `kind` and `id` and calls `done` with
-    /// whether it stuck. A second
-    /// change replaces the one in flight, so the last one wins and only its `done` runs. A pin
-    /// the provider turns away for being past its limit or outside the library counts as stuck
-    /// too, since Sonora keeps the pin itself and the sidebar has no limit of its own.
+    /// whether it stuck. A second change is written once the one in flight has been answered, so
+    /// the last one wins and only its `done` runs. A pin the provider turns away for being past
+    /// its limit or outside the library counts as stuck too, since Sonora keeps the pin itself
+    /// and the sidebar has no limit of its own.
     pub fn set_pinned(
         &mut self,
         kind: PinTargetKind,
@@ -2279,6 +2280,7 @@ impl Library {
         cx: &mut Context<Self>,
     ) {
         if pinned
+            && !self.pin_pending()
             && self
                 .pin_targets
                 .as_ref()
@@ -2299,6 +2301,7 @@ impl Library {
         let io = self.io.clone();
         self.pin_task = Some(cx.spawn(async move |this, cx| {
             let result = join(io.spawn(async move {
+                let _turn = PINS.acquire().await;
                 let result = pins.set_pinned(kind, id.as_str(), pinned).await?;
                 if result != music::PinOutcome::Updated {
                     return Ok((result, None));
