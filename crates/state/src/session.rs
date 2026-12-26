@@ -1570,6 +1570,11 @@ impl Session {
             return;
         }
         log::info!("session: offline mode is on, letting go of the account");
+        if matches!(self.state, SessionState::Restoring)
+            && let Some(index) = self.active
+        {
+            self.clients.give_up(&*self.providers[index]);
+        }
         self.task = None;
         self.watch = None;
         self.reconnect = None;

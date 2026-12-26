@@ -150,6 +150,12 @@ impl Clients {
         }
     }
 
+    pub fn give_up(&self, provider: &dyn MusicProvider) {
+        if let Some(berth) = self.berth(provider) {
+            berth.give_up();
+        }
+    }
+
     pub fn close(&self) -> impl Future<Output = ()> + Send + use<> {
         let berths: Vec<Arc<Berth>> = self
             .berths

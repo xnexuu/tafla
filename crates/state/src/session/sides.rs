@@ -1190,6 +1190,28 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_restore_left_behind_by_offline_mode_holds_up_no_other(cx: &mut TestAppContext) {
+        let bench = Bench::off(cx);
+        bench.cloud.shut();
+        bench.act(cx, |session, cx| session.switch("soundcloud", cx));
+        bench.until(cx, |_| bench.cloud.running() == 1);
+        let offline = |on: bool, cx: &mut TestAppContext| {
+            bench
+                .settings
+                .update(cx, |settings, cx| settings.set_offline_mode(on, cx));
+        };
+        offline(true, cx);
+        bench.act(cx, |session, cx| session.go_offline(cx));
+        offline(false, cx);
+        bench.act(cx, |session, cx| session.restore_if_offline(cx));
+        bench.until(cx, |_| bench.cloud.restores() == 2);
+        bench.cloud.let_through();
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.living().len(), 1);
+        assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
+    }
+
+    #[gpui::test]
     fn switching_to_a_waking_side_takes_its_restore_over(cx: &mut TestAppContext) {
         let bench = Bench::waking(cx);
         bench.act(cx, |session, cx| {
