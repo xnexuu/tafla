@@ -347,7 +347,7 @@ async fn songs_of(
         true => CHECK_PATIENCE,
         false => PATIENCE,
     };
-    let api = side_songs::reach(session, slot, !loud, patience, cx).await?;
+    let reader = side_songs::reach(session, slot, !loud, patience, cx).await?;
     search
         .update(cx, |search, cx| search.told(slot, SideAnswer::Asking, cx))
         .ok();
@@ -367,7 +367,7 @@ async fn songs_of(
         Io::global(cx)
     });
     let asked = query.to_owned();
-    let work = async move { api.search(&asked).await };
+    let work = async move { reader.search(&asked).await };
     let request = io.spawn(async move {
         match loud {
             true => (work.await, false),

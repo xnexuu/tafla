@@ -46,6 +46,9 @@ available from the upstream repositories linked below and from <https://crates.i
 GPUI's Direct3D 11 renderer (Apache-2.0) is built from `third-party/gpui_renderer_d3d11`, modified
 to redraw only the part of a window that changed.
 
+The YouTube Music client `ytmusic` (GPL-3.0-or-later) is built from `third-party/ytmusic`, modified
+to keep a failed answer for less time and to share the stored cookies between clients.
+
 Where a dependency offers a choice of licenses, Sonora relies on the permissive
 option: Apache-2.0 for `self_cell`, MPL-2.0 for `priority-queue`.
 

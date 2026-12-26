@@ -8,8 +8,8 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, NewReleases, PlaylistCovers, PlaylistOrder, PlaylistVisibility,
-    Radio, SkipSegments, SongPages,
+    CollectionRadio, Comments, NewReleases, PlainLists, PlaylistCovers, PlaylistOrder,
+    PlaylistVisibility, Radio, SkipSegments, SongPages,
 };
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Feed,
@@ -635,6 +635,28 @@ impl SongPages for YouTubeClient {
             Err(_) => log::debug!("youtube: the watch panel of a song took too long"),
         }
         Ok(track)
+    }
+}
+
+#[async_trait]
+impl PlainLists for YouTubeClient {
+    fn liked(&self) -> &'static str {
+        LIKED_SONGS
+    }
+
+    async fn plain_playlist(&self, playlist_id: &str) -> Result<PlaylistDetail> {
+        let mut detail = self.api.playlist_page(playlist_id).await?;
+        if playlist_id == LIKED_SONGS {
+            detail.tracks = dedup::collapse(detail.tracks);
+        }
+        let mut detail = wire::playlist_detail(detail);
+        name_owned_playlist(&mut detail.playlist, &self.account);
+        Ok(detail)
+    }
+
+    async fn plain_continuation(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)> {
+        let page = self.api.playlist_continuation(continuation).await?;
+        Ok(wire::playlist_page(page))
     }
 }
 

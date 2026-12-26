@@ -280,6 +280,9 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = [
 [patch."https://github.com/sonorahq/gpui"]
 gpui_renderer_d3d11 = { path = "third-party/gpui_renderer_d3d11" }
 
+[patch."https://github.com/sonorahq/ytmusic-rs"]
+ytmusic = { path = "third-party/ytmusic" }
+
 [patch.crates-io]
 # Symphonia 0.6.1 plus a fix that decodes the 33-bit side channel of 32-bit stereo FLAC. Every
 # Symphonia crate comes from the fork, so the codec traits rodio and Sonora share stay one type.

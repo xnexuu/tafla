@@ -7,7 +7,7 @@
 //! from a [`ranged::Reach`] download of its own, started at the segment's first byte. The
 //! threads, the queue, the preload, the gapless join and the loudness gain are the engine's.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -38,6 +38,12 @@ const REFERENCE_LUFS: f32 = -14.0;
 /// download. The download asks for a mebibyte at a time at full speed, so a quarter of one
 /// arrives about as soon as a new request would be answered.
 const NEARBY: u64 = 256 * 1024;
+const OF_ONE_SONG: [&str; 4] = [
+    "confirm your age",
+    "age-restricted",
+    "inappropriate",
+    "private video",
+];
 /// The levels YouTube Music serves, best first. High is the best AAC stream there is, 256 kbps
 /// for a Premium account and 128 kbps otherwise, normal is the 128 kbps one and low the 48 kbps
 /// HE-AAC one.
@@ -84,6 +90,7 @@ pub fn factory(api: Arc<YtMusic>) -> Arc<dyn PlaybackFactory> {
         api: api.clone(),
         media: ranged::media("youtube", reqwest::Client::new),
         shelf: config.vault.as_ref().map(|vault| vault.shelf("youtube")),
+        refusals: Refusals::default(),
     })
 }
 
@@ -93,6 +100,44 @@ struct YouTube {
     media: reqwest::Client,
     /// Where played tracks are kept, so playing one again asks YouTube for nothing.
     shelf: Option<Shelf>,
+    refusals: Refusals,
+}
+
+#[derive(Default)]
+struct Refusals(Mutex<Option<String>>);
+
+#[derive(Debug)]
+struct GuestsTurnedAway;
+
+impl std::fmt::Display for GuestsTurnedAway {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("youtube turns one song after another away without a sign-in")
+    }
+}
+
+impl Refusals {
+    fn judge(&self, id: &str, error: anyhow::Error) -> anyhow::Error {
+        if !error.is::<ytmusic::SignInRequired>() {
+            return error;
+        }
+        let reason = format!("{error:#}").to_lowercase();
+        if OF_ONE_SONG.iter().any(|mark| reason.contains(mark)) {
+            return error;
+        }
+        let before = self.last().replace(id.to_owned());
+        match before.is_some_and(|before| before != id) {
+            true => error.context(GuestsTurnedAway),
+            false => error,
+        }
+    }
+
+    fn played(&self) {
+        *self.last() = None;
+    }
+
+    fn last(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// What the stream host said about a track, kept beside it in the vault so a kept track plays
@@ -156,7 +201,12 @@ impl Fetch for YouTube {
                     log::warn!("playback: {id} stalled, trying again: {error:#}");
                     attempt += 1;
                 }
-                result => return result,
+                Ok(loaded) => {
+                    self.refusals.played();
+                    return Ok(loaded);
+                }
+                Err(error) if self.api.is_authenticated() => return Err(error),
+                Err(error) => return Err(self.refusals.judge(id, error)),
             }
         }
     }
@@ -177,7 +227,7 @@ impl Fetch for YouTube {
     }
 
     fn gated(&self, error: &anyhow::Error) -> bool {
-        error.downcast_ref::<ytmusic::SignInRequired>().is_some()
+        error.is::<GuestsTurnedAway>()
     }
 
     fn blocked(&self, error: &anyhow::Error) -> bool {
@@ -387,4 +437,48 @@ fn served(codec: &str, kbps: u32) -> Option<Encoding> {
         codec if codec.starts_with("mp4a") => Encoding::Aac { kbps },
         _ => Encoding::Other,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use ytmusic::SignInRequired;
+
+    use super::*;
+
+    fn refused(reason: &str) -> anyhow::Error {
+        anyhow::Error::new(SignInRequired)
+            .context(format!("a is not playable: LOGIN_REQUIRED ({reason})"))
+            .context("the tokenless streams failed too (no direct audio stream)")
+    }
+
+    fn turned_away(error: &anyhow::Error) -> bool {
+        error.is::<GuestsTurnedAway>()
+    }
+
+    #[test]
+    fn a_guest_is_asked_to_sign_in_only_once_different_songs_are_refused() {
+        let refusals = Refusals::default();
+        let robot = || refused("Sign in to confirm you\u{2019}re not a bot");
+        assert!(!turned_away(&refusals.judge("a", robot())));
+        assert!(!turned_away(&refusals.judge("a", robot())));
+        assert!(turned_away(&refusals.judge("b", robot())));
+        assert!(turned_away(&refusals.judge("c", robot())));
+        refusals.played();
+        assert!(!turned_away(&refusals.judge("d", robot())));
+        let other = refusals.judge("e", anyhow::anyhow!("e offers no audio stream"));
+        assert!(!turned_away(&other));
+    }
+
+    #[test]
+    fn restricted_songs_never_silence_a_guest() {
+        let refusals = Refusals::default();
+        for (id, reason) in [
+            ("a", "Sign in to confirm your age"),
+            ("b", "This video may be inappropriate for some users."),
+            ("c", "This is a private video. Please sign in to verify"),
+            ("d", "This video is age-restricted"),
+        ] {
+            assert!(!turned_away(&refusals.judge(id, refused(reason))), "{id}");
+        }
+    }
 }

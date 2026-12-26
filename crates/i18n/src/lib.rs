@@ -392,6 +392,37 @@ mod tests {
     }
 
     #[test]
+    fn several_services_are_listed_undeclined() {
+        let names = "YouTube Music, SoundCloud";
+        for (language, key, text) in [
+            (
+                Language::English,
+                "account-all-services-note",
+                "Works with: YouTube Music, SoundCloud",
+            ),
+            (
+                Language::Polish,
+                "account-all-services-note",
+                "Działa z serwisami: YouTube Music, SoundCloud",
+            ),
+            (
+                Language::English,
+                "all-services-sign-in",
+                "Sign in to one of these as well: YouTube Music, SoundCloud",
+            ),
+            (
+                Language::Polish,
+                "all-services-sign-in",
+                "Zaloguj się też do jednego z tych serwisów: YouTube Music, SoundCloud",
+            ),
+        ] {
+            let mut args = FluentArgs::new();
+            args.set("names", names);
+            assert_eq!(format(language, key, Some(&args)).unwrap(), text);
+        }
+    }
+
+    #[test]
     fn translate_resolves_known_key_or_preserves_literal() {
         assert_eq!(translate("home-quick-picks"), "Quick picks");
         assert_eq!(translate("home-recently-added"), "Recently added");

@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use gpui::{App, AsyncApp, Entity};
+use music::features::{PlainLists, SongPages};
 use music::link::{self, Linked};
-use music::{MusicApi, SignInFailure, Throttled, Track, trouble};
+use music::{Features, MusicApi, PlaylistDetail, SignInFailure, Throttled, Track, trouble};
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
@@ -134,11 +135,11 @@ pub(crate) async fn find(
     if !takes(&linked) {
         return Err(Miss::Elsewhere);
     }
-    let api = client(&session, slot, cx).await.map_err(Miss::Trouble)?;
+    let reader = reader(&session, slot, cx).await.map_err(Miss::Trouble)?;
     let service = session.read_with(cx, |session, _| {
         session.account(slot).map_or(slot, |(name, _)| name)
     });
-    read(cx, async move { read_linked(&*api, linked).await })
+    read(cx, async move { reader.linked(linked).await })
         .await
         .and_then(|found| found.placed(slot, service))
         .map_err(Miss::Trouble)
@@ -149,8 +150,8 @@ pub(crate) async fn likes(
     slot: &str,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<Track>, bool), SideTrouble> {
-    let api = client(&session, slot, cx).await?;
-    let tracks = read(cx, async move { liked(&*api).await }).await?;
+    let reader = reader(&session, slot, cx).await?;
+    let tracks = read(cx, async move { reader.liked().await }).await?;
     let cut = overflows(&tracks);
     Ok((beside(tracks, slot)?, cut))
 }
@@ -162,11 +163,16 @@ pub(crate) fn tell_cut(service: &str, cx: &mut App) {
     Toasts::post(toast, cx);
 }
 
-async fn client(
+pub(crate) struct Reader {
+    api: Arc<dyn MusicApi>,
+    features: Features,
+}
+
+async fn reader(
     session: &Entity<Session>,
     slot: &str,
     cx: &mut AsyncApp,
-) -> Result<Arc<dyn MusicApi>, SideTrouble> {
+) -> Result<Reader, SideTrouble> {
     reach(session, slot, false, PATIENCE, cx).await
 }
 
@@ -176,7 +182,7 @@ pub(crate) async fn reach(
     quiet: bool,
     patience: Duration,
     cx: &mut AsyncApp,
-) -> Result<Arc<dyn MusicApi>, SideTrouble> {
+) -> Result<Reader, SideTrouble> {
     let mut status = session.update(cx, |session, cx| match quiet {
         true => session.wake_side_quietly(slot, cx),
         false => session.wake_side(slot, cx),
@@ -193,7 +199,10 @@ pub(crate) async fn reach(
     session.read_with(cx, |session, cx| {
         let now = cx.background_executor().now();
         let resting = session.paces.resting(slot, now).filter(|_| quiet);
-        let live = session.side(slot).map(|live| live.api.clone());
+        let live = session.side(slot).map(|live| Reader {
+            api: live.api.clone(),
+            features: live.features.clone(),
+        });
         live.ok_or_else(|| resting.unwrap_or(SideTrouble::Unreachable))
     })
 }
@@ -248,70 +257,100 @@ impl Listed {
     }
 }
 
-async fn read_linked(api: &dyn MusicApi, linked: Linked) -> Result<Listed> {
-    match linked {
-        Linked::Track(id) => {
-            let track = api.track(&id).await?;
-            Ok(Listed {
-                id,
-                name: track.name.clone(),
-                cover: None,
-                tracks: vec![track],
-                alone: true,
-            })
-        }
-        Linked::Album(id) => {
-            let found = api.album(&id).await?;
-            Ok(Listed {
-                id,
-                name: found.album.name,
-                cover: found.album.cover,
-                tracks: found.tracks,
-                alone: false,
-            })
-        }
-        Linked::Playlist(id) => {
-            let found = api.playlist(&id).await?;
-            let mut tracks = found.tracks;
-            let mut next = found.continuation;
-            while let Some(from) = next.take().filter(|_| !overflows(&tracks)) {
-                let (more, after) = api.playlist_continuation(&from).await?;
-                next = after.filter(|after| *after != from && !more.is_empty());
-                tracks.extend(more);
-            }
-            Ok(Listed {
-                id,
-                name: found.playlist.name,
-                cover: found.playlist.cover,
-                tracks,
-                alone: false,
-            })
-        }
-        Linked::Artist(_)
-        | Linked::Station(_)
-        | Linked::User(_)
-        | Linked::Jam(_)
-        | Linked::Short => anyhow::bail!("the link names no songs"),
+impl Reader {
+    pub(crate) async fn search(&self, query: &str) -> Result<Vec<Track>> {
+        self.api.search(query).await
     }
-}
 
-async fn liked(api: &dyn MusicApi) -> Result<Vec<Track>> {
-    let mut pages = api.saved_tracks_paged().await?;
-    let mut tracks = Vec::new();
-    while let Some(page) = pages.recv().await {
-        match page {
-            Ok(page) => tracks.extend(page.items),
-            Err(error) if tracks.is_empty() => return Err(error),
-            Err(error) => {
+    async fn linked(&self, linked: Linked) -> Result<Listed> {
+        match linked {
+            Linked::Track(id) => {
+                let track = match self.features.get::<dyn SongPages>() {
+                    Some(pages) => pages.song_track(&id).await?,
+                    None => self.api.track(&id).await?,
+                };
+                Ok(Listed {
+                    id,
+                    name: track.name.clone(),
+                    cover: None,
+                    tracks: vec![track],
+                    alone: true,
+                })
+            }
+            Linked::Album(id) => {
+                let found = self.api.album(&id).await?;
+                Ok(Listed {
+                    id,
+                    name: found.album.name,
+                    cover: found.album.cover,
+                    tracks: found.tracks,
+                    alone: false,
+                })
+            }
+            Linked::Playlist(id) => {
+                let plain = self.features.get::<dyn PlainLists>();
+                let mut found = match &plain {
+                    Some(plain) => plain.plain_playlist(&id).await?,
+                    None => self.api.playlist(&id).await?,
+                };
+                self.rest(&mut found, plain.as_deref()).await?;
+                Ok(Listed {
+                    id,
+                    name: found.playlist.name,
+                    cover: found.playlist.cover,
+                    tracks: found.tracks,
+                    alone: false,
+                })
+            }
+            Linked::Artist(_)
+            | Linked::Station(_)
+            | Linked::User(_)
+            | Linked::Jam(_)
+            | Linked::Short => anyhow::bail!("the link names no songs"),
+        }
+    }
+
+    async fn rest(&self, found: &mut PlaylistDetail, plain: Option<&dyn PlainLists>) -> Result<()> {
+        let mut next = found.continuation.take();
+        while let Some(from) = next.take().filter(|_| !overflows(&found.tracks)) {
+            let (more, after) = match plain {
+                Some(plain) => plain.plain_continuation(&from).await?,
+                None => self.api.playlist_continuation(&from).await?,
+            };
+            next = after.filter(|after| *after != from && !more.is_empty());
+            found.tracks.extend(more);
+        }
+        Ok(())
+    }
+
+    async fn liked(&self) -> Result<Vec<Track>> {
+        if let Some(plain) = self.features.get::<dyn PlainLists>() {
+            let mut found = plain.plain_playlist(plain.liked()).await?;
+            if let Err(error) = self.rest(&mut found, Some(&*plain)).await {
+                if found.tracks.is_empty() {
+                    return Err(error);
+                }
                 log::warn!("side songs: the likes stopped part way: {error:#}");
+            }
+            return Ok(found.tracks);
+        }
+        let mut pages = self.api.saved_tracks_paged().await?;
+        let mut tracks = Vec::new();
+        while let Some(page) = pages.recv().await {
+            match page {
+                Ok(page) => tracks.extend(page.items),
+                Err(error) if tracks.is_empty() => return Err(error),
+                Err(error) => {
+                    log::warn!("side songs: the likes stopped part way: {error:#}");
+                    break;
+                }
+            }
+            if overflows(&tracks) {
                 break;
             }
         }
-        if overflows(&tracks) {
-            break;
-        }
+        Ok(tracks)
     }
-    Ok(tracks)
 }
 
 fn playable(track: &Track) -> bool {
@@ -706,6 +745,74 @@ mod tests {
             });
             assert_eq!(told(&mut desk), cut);
         }
+    }
+
+    #[derive(Default)]
+    struct Plain(std::sync::Mutex<Vec<String>>);
+
+    impl Plain {
+        fn page(&self, at: usize) -> (Vec<Track>, Option<String>) {
+            let songs = (at * 100 + 1..=(at + 1) * 100).map(|id| song(&id.to_string()));
+            (songs.collect(), Some((at + 1).to_string()))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl PlainLists for Plain {
+        fn liked(&self) -> &'static str {
+            "likes"
+        }
+
+        async fn plain_playlist(&self, id: &str) -> Result<PlaylistDetail> {
+            self.0.lock().unwrap().push(id.to_owned());
+            let (tracks, continuation) = self.page(0);
+            Ok(PlaylistDetail {
+                tracks,
+                continuation,
+                ..PlaylistDetail::default()
+            })
+        }
+
+        async fn plain_continuation(&self, from: &str) -> Result<(Vec<Track>, Option<String>)> {
+            self.0.lock().unwrap().push(from.to_owned());
+            Ok(self.page(from.parse()?))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl SongPages for Plain {
+        async fn song_track(&self, id: &str) -> Result<Track> {
+            self.0.lock().unwrap().push(format!("song {id}"));
+            Ok(song(id))
+        }
+    }
+
+    #[gpui::test]
+    fn a_service_that_lists_plainly_is_never_asked_for_more(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(400, SideStatus::Live, cx);
+        let plain = Arc::new(Plain::default());
+        let features = Features::default()
+            .with::<dyn PlainLists>(plain.clone())
+            .with::<dyn SongPages>(plain.clone());
+        let (session, _) = desk.rig.deck.owners();
+        let cloud = desk.cloud.clone();
+        session.update(desk.rig.deck.cx, |session, _| {
+            session.serve_side_with(SLOT, cloud, features)
+        });
+        let asked = || std::mem::take(&mut *plain.0.lock().unwrap());
+
+        assert_eq!(desk.add("cloud:track:7"), Reply::Done);
+        assert_eq!(asked(), ["song 7"]);
+        assert_eq!(desk.add("cloud:playlist:9"), Reply::Done);
+        assert_eq!(asked(), ["9", "1", "2"]);
+        desk.likes();
+        desk.until(|desk| {
+            let told = desk.rig.toasts();
+            told.contains(&"side-likes-queued".to_owned()).then_some(())
+        });
+        assert_eq!(asked(), ["likes", "1", "2"]);
+        assert_eq!(desk.cloud.count(""), 0);
+        assert_eq!(desk.main_calls(), 0);
     }
 
     #[gpui::test]
