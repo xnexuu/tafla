@@ -50,9 +50,9 @@ Playback → Lyrics providers. With it enabled it answers only for local tracks,
 these that has lyrics:
 
 1. A `Song.lrc` (or `Song.LRC`) beside `Song.flac`, read as UTF-8, as UTF-16 with a BOM, or in the
-   system's older code page. It wins over the tags, since someone put it there for this track. A
-   file that cannot be read or holds no timed line is logged and skipped, so the tags still get
-   their turn.
+   first older code page its text makes sense in: the system's, Windows-1250 or Windows-1251. It
+   wins over the tags, since someone put it there for this track. A file that cannot be read or
+   holds no text is logged or skipped, so the tags still get their turn.
 2. An ID3v2 `SYLT` frame (MP3 only), with millisecond stamps. A frame typed as chords, events or
    trivia is skipped. A newline at either end of an entry breaks the line, so a frame timed by
    syllable keeps its words for karaoke.
