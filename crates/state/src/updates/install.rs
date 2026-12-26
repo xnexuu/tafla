@@ -457,6 +457,16 @@ fn swap_image(staged: &Path, image: &Path) -> Result<()> {
 /// never runs beside the old one.
 #[cfg(unix)]
 fn relaunch(command: &mut Command) -> Result<()> {
+    waiter(command)
+        .spawn()
+        .context("cannot schedule the restart")?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn waiter(command: &Command) -> Command {
+    use std::os::unix::process::CommandExt as _;
+
     let mut waiter = Command::new("/bin/sh");
     waiter
         .arg("-c")
@@ -464,15 +474,15 @@ fn relaunch(command: &mut Command) -> Result<()> {
         .arg("sh")
         .arg(std::process::id().to_string())
         .arg(command.get_program())
-        .args(command.get_args());
+        .args(command.get_args())
+        .process_group(0);
     for (variable, value) in command.get_envs() {
         match value {
             Some(value) => waiter.env(variable, value),
             None => waiter.env_remove(variable),
         };
     }
-    waiter.spawn().context("cannot schedule the restart")?;
-    Ok(())
+    waiter
 }
 
 #[cfg(target_os = "macos")]
@@ -495,6 +505,21 @@ fn remove(path: &Path) -> Result<()> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error).with_context(|| format!("cannot delete {}", path.display())),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_restart_outlives_the_process_group_it_was_asked_from() {
+        let mut waiting = waiter(&Command::new("true")).spawn().unwrap();
+        let process = waiting.id() as libc::pid_t;
+        let group = unsafe { libc::getpgid(process) };
+        waiting.kill().unwrap();
+        waiting.wait().unwrap();
+        assert_eq!(group, process);
     }
 }
 
