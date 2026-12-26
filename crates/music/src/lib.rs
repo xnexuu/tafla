@@ -1648,6 +1648,9 @@ pub trait MusicProvider: Send + Sync {
     fn stored_guest(&self) -> bool {
         false
     }
+    fn kept_songs(&self) -> Option<bool> {
+        None
+    }
     /// A short name that tells this account apart from the provider's other accounts without
     /// giving away where its server is: the server's own name, or the username where the server
     /// has none. `None` while nothing is stored.

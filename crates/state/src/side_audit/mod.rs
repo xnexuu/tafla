@@ -32,6 +32,7 @@ use crate::{
 };
 use main_service::{MAIN, Main, MainLyrics, Service};
 
+pub(crate) mod drawer;
 pub(crate) mod main_service;
 
 const SLOT: &str = "soundcloud";

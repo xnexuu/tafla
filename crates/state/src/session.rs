@@ -10,6 +10,7 @@ use futures::future::BoxFuture;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use i18n::t;
 use music::features::{AccountPages, Downloads, Qualities};
+use music::kept::{Seat, Seats};
 use music::link::Linked;
 use music::{
     Catalog, Features, ItemId, Libraries, Library, MusicApi, MusicProvider, Offer, PlaybackFactory,
@@ -26,9 +27,12 @@ use clients::Clients;
 use sides::Side;
 
 mod clients;
+mod seats;
 pub(crate) mod sides;
 
 pub use clients::Live;
+pub use seats::Unkept;
+pub(crate) use seats::{Claim, Reader};
 pub use sides::{Owner, SideStatus, Together, quit_within};
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
@@ -238,6 +242,9 @@ pub struct Session {
     all_services: bool,
     side_accounts: Vec<&'static str>,
     other_accounts: bool,
+    accounts: Vec<Seat>,
+    seats: Seats,
+    bare_files: bool,
     quit: Option<Subscription>,
     #[cfg(test)]
     wakes: Vec<usize>,
@@ -328,6 +335,9 @@ impl Session {
             all_services: false,
             side_accounts: Vec::new(),
             other_accounts: false,
+            accounts: Vec::new(),
+            seats: Seats::default(),
+            bare_files: false,
             quit: None,
             #[cfg(test)]
             wakes: Vec::new(),
@@ -335,8 +345,13 @@ impl Session {
         session.look_up_sides();
         session.follow_services(cx);
         let settings = session.settings.clone();
-        cx.observe(&settings, |this, _, cx| this.follow_services(cx))
-            .detach();
+        cx.observe(&settings, |this, _, cx| {
+            this.follow_services(cx);
+            this.follow_files(cx);
+            this.tell_seats(cx);
+        })
+        .detach();
+        cx.observe_self(|this, cx| this.tell_seats(cx)).detach();
         session.keep_spares();
         session.restore_local(cx);
         session
@@ -1220,6 +1235,8 @@ impl Session {
         self.catalog = None;
         self.playback = None;
         self.features = Features::default();
+        self.state = SessionState::SignedOut;
+        self.tell_seats(cx);
         cx.emit(SessionEvent::SignedOut);
 
         if let Some(index) = next {
@@ -1676,6 +1693,7 @@ impl Session {
         self.reconnect = None;
         self.reconnecting = false;
         self.attempt = 0;
+        self.tell_seats(cx);
         cx.emit(SessionEvent::SignedOut);
     }
 
@@ -1826,7 +1844,7 @@ impl Session {
     }
 
     fn restore_local(&mut self, cx: &mut Context<Self>) {
-        if self.local_folders.is_empty() {
+        if self.local_folders.is_empty() && !self.keeps_files(cx) {
             return;
         }
         self.rescan_local(ScanDepth::Quick, cx);
@@ -1963,7 +1981,9 @@ impl Session {
             settings.set_local_folders(folders.clone(), cx)
         });
         self.scan_depth = self.scan_depth.max(depth);
-        if folders.is_empty() {
+        let bare = folders.is_empty();
+        self.bare_files = bare && self.keeps_files(cx);
+        if bare && !self.bare_files {
             self.scanning = false;
             self.scan_depth = ScanDepth::Quick;
             self.local_provider.sign_out();
@@ -1985,7 +2005,7 @@ impl Session {
         let provider = self.local_provider.clone();
         let io = self.io.clone();
         let depth = self.scan_depth;
-        self.scanning = true;
+        self.scanning = !bare;
         cx.notify();
         self.local_task = Some(cx.spawn(async move |this, cx| {
             let signed_in = join(io.spawn(async move {
@@ -2040,7 +2060,7 @@ impl Session {
                                 trim.trim_heap_after_burst();
                             }));
                         });
-                        if asked && this.local_report.issues.is_empty() {
+                        if asked && !bare && this.local_report.issues.is_empty() {
                             Scan::global(cx).update(cx, |scan, cx| scan.finished(songs, cx));
                         }
                     }
@@ -2074,6 +2094,7 @@ impl Session {
             self.local_playback = Some(session.playback);
         }
         self.local_features = session.features;
+        self.seat_files(cx);
         cx.notify();
         cx.emit(SessionEvent::LocalChanged);
     }
