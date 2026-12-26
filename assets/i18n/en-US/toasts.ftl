@@ -65,7 +65,7 @@ side-unplayable = { $name } has nothing here that can be played
 side-refused-steered = Songs from another service play only on this computer, so they cannot be added while another device is playing
 side-refused-jam = Songs from another service cannot be added during a Jam
 side-refused-session = Songs from another service cannot be added during a Session
-side-refused-closed = To play this song, turn on All services in one in the account menu and sign in to its service
+side-refused-closed = To play this song, sign in to its service and turn on All services in one in Settings
 side-not-pinned = Songs from another service cannot be pinned or added to playlists
 side-left-out = { $count ->
     [one] { $count } song from another service was left out

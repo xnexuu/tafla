@@ -77,7 +77,7 @@ side-unplayable = { $name } nie ma tu nic, co da się odtworzyć
 side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, więc nie można ich dodać, gdy odtwarza inne urządzenie
 side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
 side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu
-side-refused-closed = Aby odtworzyć ten utwór, włącz w menu konta „Wszystkie serwisy w jednym” i zaloguj się do jego serwisu
+side-refused-closed = Aby odtworzyć ten utwór, zaloguj się do jego serwisu i włącz w ustawieniach „Wszystkie serwisy w jednym”
 side-not-pinned = Utworów z innego serwisu nie można przypinać ani dodawać do playlist
 side-left-out = { $count ->
     [one] Pominięto { $count } utwór z innego serwisu
