@@ -26,9 +26,9 @@ use crate::sheets::Sheets;
 use crate::sponsorblock::SponsorBlock;
 use crate::statistics::{Look, Period};
 use crate::{
-    AiFilter, Comments, Control, Cover, Devices, DiscordBadge, Hit, Io, Links, Lyrics, Network,
-    Origin, Playback, Portraits, QueuePlacement, QueuePosition, Repeat, Reposts, Scrobbling, Shelf,
-    SideSet, SideStatus, Statistics,
+    AiFilter, Comments, Control, Cover, Devices, DiscordBadge, DiscordName, Hit, Io, Links, Lyrics,
+    Network, Origin, Playback, Portraits, QueuePlacement, QueuePosition, Repeat, Reposts,
+    Scrobbling, Shelf, SideSet, SideStatus, Statistics,
 };
 use main_service::{MAIN, Main, MainLyrics, Service};
 
@@ -1205,6 +1205,24 @@ fn nothing_about_a_side_song_reaches_the_main_account(cx: &mut TestAppContext) {
     stage.settle();
     let told = stage.told_the_main_account();
     assert!(told.is_empty(), "the main account was told late {told:#?}");
+}
+
+#[gpui::test]
+fn hidden_details_say_nothing_of_a_side_song_either(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.listening(|it, cx| it.leave(cx));
+    let (_, settings) = stage.deck.owners();
+    for name in DiscordName::ALL {
+        settings.update(stage.deck.cx, |settings, cx| {
+            settings.set_discord_without_details(true, cx);
+            settings.set_discord_name(name, cx);
+        });
+        stage.starts(vec![side()]);
+        stage.plays();
+        let shown = stage.shows();
+        assert!(shown.starts_with("On("), "{shown}");
+        assert!(!names_the_side_song(&shown), "{}: {shown}", name.id());
+    }
 }
 
 #[gpui::test]
