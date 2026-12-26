@@ -424,6 +424,9 @@ impl Lyrics {
                 hits.append(&mut found);
             }
             let answered = join(worker).await;
+            let reached = answered
+                .as_ref()
+                .is_ok_and(|answered| came_online(&hits, answered));
             let (ranked, instrumental) = cx
                 .background_executor()
                 .spawn(async move {
@@ -442,7 +445,9 @@ impl Lyrics {
                     this.state = LyricsState::Failed(crate::blamed(&error, cx));
                     return cx.notify();
                 }
-                crate::Network::reached(cx);
+                if reached {
+                    crate::Network::reached(cx);
+                }
                 this.settled = true;
                 this.pin(ranked, None);
                 this.state = state_for(&this.hits, instrumental);
@@ -974,7 +979,9 @@ impl Lyrics {
                 let current = this.finished(&id);
                 match answered {
                     Ok(answered) => {
-                        crate::Network::reached(cx);
+                        if came_online(&hits, &answered) {
+                            crate::Network::reached(cx);
+                        }
                         // Failed requests can leave old sheets in the cache that this ranking
                         // did not see.
                         let reusable = !this.reads_file(&id, cx)
@@ -1384,13 +1391,19 @@ fn query_for(track: &Track, key: Option<TrackKey>) -> LyricsQuery {
     }
 }
 
+fn came_online(hits: &[LyricsHit], answered: &[&str]) -> bool {
+    hits.iter()
+        .any(|hit| hit.source != LOCAL && answered.contains(&hit.source))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
+    use lyrics::LOCAL;
     use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord, TrackId};
 
-    use super::{keep_displayed_first, worth_asking_ahead};
+    use super::{came_online, keep_displayed_first, worth_asking_ahead};
 
     fn hit(source: &'static str, lyrics: Sheet) -> LyricsHit {
         LyricsHit {
@@ -1426,6 +1439,17 @@ mod tests {
         keep_displayed_first(&mut final_ranking, Some(&displayed));
 
         assert_eq!(final_ranking.first(), Some(&displayed));
+    }
+
+    #[test]
+    fn only_lyrics_just_fetched_say_the_network_is_there() {
+        let hits = [
+            hit("kept", lyrics::plain("line")),
+            hit(LOCAL, lyrics::plain("line")),
+        ];
+        assert!(!came_online(&hits, &[LOCAL, "server"]));
+        assert!(came_online(&hits, &[LOCAL, "kept"]));
+        assert!(!came_online(&[], &["server"]));
     }
 
     #[test]
