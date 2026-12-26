@@ -435,7 +435,10 @@ impl EqualizerPage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BesideKind {
     Artist,
+    Album,
+    Playlist,
     ArtistOf(usize),
+    AlbumOf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -72,7 +72,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "All services in one" in Settings or the account menu. Paste a SoundCloud link into search or
   add your SoundCloud likes to the queue. There is a short silence at each change of service. With
   crossfade or DJ mix on, a Spotify song before a SoundCloud song ends where its fade would begin.
-- Open the artist of a song from another service, on a page of that service's own.
+- Open the artist or album of a song from another service, and the playlists found there.
 
 ### Changed
 

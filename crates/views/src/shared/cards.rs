@@ -11,6 +11,7 @@ use ui::{ActiveTheme as _, Card, InlineLinks, Pin, PinKind, Pinnable, Text, Them
 
 use crate::shared::ahead::CardAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside::listing_page;
 use crate::shared::menus::{CardMenu, Item};
 use crate::shared::pins::{Pinned as _, drag_of};
 use crate::shared::tracks::track_playback;
@@ -125,6 +126,7 @@ pub(crate) fn listing_card(id: impl Into<ElementId>, listing: &SideListing) -> C
         }
     };
     let caption = spoken_caption(caption);
+    let page = listing_page(listing);
 
     Card::new(id, SharedString::from(listing.name.clone()))
         .aria_description(caption.clone())
@@ -133,7 +135,9 @@ pub(crate) fn listing_card(id: impl Into<ElementId>, listing: &SideListing) -> C
             card.circle().fallback(PinKind::Artist.icon())
         })
         .weight(FontWeight::SEMIBOLD)
+        .underline()
         .meta(ui::ClippedText::new("meta", caption))
+        .press(move |_, _, cx| navigate(page.clone(), cx))
 }
 
 /// A station of the provider's own. It has no page, as in the provider's own app, so a press
