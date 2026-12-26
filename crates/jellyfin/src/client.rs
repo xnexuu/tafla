@@ -1675,7 +1675,7 @@ pub(crate) fn lost(error: reqwest::Error) -> anyhow::Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
@@ -1686,9 +1686,9 @@ mod tests {
 
     /// One request the mock server saw.
     #[derive(Clone, Debug)]
-    struct Seen {
+    pub(crate) struct Seen {
         method: String,
-        path: String,
+        pub(crate) path: String,
         query: HashMap<String, String>,
         authorization: String,
         body: String,
@@ -1697,13 +1697,15 @@ mod tests {
     type Route = dyn Fn(&Seen) -> (u16, String) + Send + Sync;
 
     /// A local HTTP server that answers every request through `route` and remembers it.
-    struct Mock {
-        base: String,
-        seen: Arc<Mutex<Vec<Seen>>>,
+    pub(crate) struct Mock {
+        pub(crate) base: String,
+        pub(crate) seen: Arc<Mutex<Vec<Seen>>>,
     }
 
     impl Mock {
-        async fn start(route: impl Fn(&Seen) -> (u16, String) + Send + Sync + 'static) -> Self {
+        pub(crate) async fn start(
+            route: impl Fn(&Seen) -> (u16, String) + Send + Sync + 'static,
+        ) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             let seen = Arc::new(Mutex::new(Vec::new()));
@@ -1732,11 +1734,11 @@ mod tests {
             Self { base, seen }
         }
 
-        fn seen(&self) -> Vec<Seen> {
+        pub(crate) fn seen(&self) -> Vec<Seen> {
             self.seen.lock().unwrap().clone()
         }
 
-        fn client(&self) -> JellyfinClient {
+        pub(crate) fn client(&self) -> JellyfinClient {
             JellyfinClient::new(&Credentials {
                 server: self.base.clone(),
                 user_id: "user-1".to_owned(),
@@ -1749,7 +1751,7 @@ mod tests {
         }
     }
 
-    async fn read(socket: &mut tokio::net::TcpStream) -> Option<Seen> {
+    pub(crate) async fn read(socket: &mut tokio::net::TcpStream) -> Option<Seen> {
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 4096];
         let end = loop {
@@ -1803,7 +1805,7 @@ mod tests {
     }
 
     /// reqwest wants a rustls provider chosen before it builds a client.
-    fn crypto() {
+    pub(crate) fn crypto() {
         rustls::crypto::ring::default_provider()
             .install_default()
             .ok();

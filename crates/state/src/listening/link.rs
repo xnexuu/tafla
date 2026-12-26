@@ -47,6 +47,11 @@ impl Link {
         (Self { requests }, incoming)
     }
 
+    #[cfg(test)]
+    pub fn over(requests: UnboundedSender<Request>) -> Self {
+        Self { requests }
+    }
+
     pub fn send(&self, request: Request) {
         self.requests.send(request).ok();
     }

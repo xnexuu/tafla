@@ -169,6 +169,8 @@ pub struct Listening {
     /// `Playback::fails` then, so a track that failed to load here is told apart from the
     /// listener moving on.
     fails: u64,
+    stops: u64,
+    resting: Option<u64>,
     /// Whether a track this app moved the session to is loading. The session hears it as paused
     /// until it plays here, and then where it is heard from.
     starting: bool,
@@ -252,6 +254,8 @@ impl Listening {
             seeks: 0,
             ends: 0,
             fails: 0,
+            stops: 0,
+            resting: None,
             starting: false,
             loading: false,
             deferred: None,
@@ -573,6 +577,9 @@ impl Listening {
                 state,
             } => {
                 let first = self.room.is_none();
+                if first {
+                    self.resting = None;
+                }
                 self.asking = false;
                 self.retries = 0;
                 self.retry = None;
@@ -740,6 +747,7 @@ impl Listening {
         self.shared = None;
         self.waiting = None;
         self.baseline = None;
+        self.resting = None;
         self.checking = None;
         self.starting = false;
         self.deferred = None;
@@ -761,6 +769,7 @@ impl Listening {
     fn on_playback(&mut self, cx: &mut Context<Self>) {
         let loading = self.playback.read(cx).is_loading();
         let loaded = std::mem::replace(&mut self.loading, loading) && !loading;
+        self.watch_rest(cx);
         if self.waiting.is_some() {
             self.catch_up(cx);
         }
@@ -768,6 +777,41 @@ impl Listening {
         if loaded {
             self.realign(NUDGE, cx);
         }
+    }
+
+    fn watch_rest(&mut self, cx: &mut Context<Self>) {
+        let playback = self.playback.read(cx);
+        let (stops, starts) = (playback.stops(), playback.starts());
+        let (playing, failed) = (playback.wants_playing(), playback.fails() != self.fails);
+        let stopped = std::mem::replace(&mut self.stops, stops) != stops;
+        if self.room.is_none() {
+            return;
+        }
+        if !playing {
+            if self.resting.is_some() || stopped && !failed {
+                self.resting = Some(starts);
+            }
+            return;
+        }
+        let Some(rested) = self.resting.take() else {
+            return;
+        };
+        if starts != rested && self.hold.is_none() {
+            self.waiting = None;
+            self.baseline = None;
+            return;
+        }
+        let Some(shared) = self.shared.clone().filter(|shared| shared.track.is_some()) else {
+            return;
+        };
+        if !shared.playing {
+            let resumed = Shared {
+                playing: true,
+                ..shared
+            };
+            self.share(resumed, "play or pause", cx);
+        }
+        self.waiting = self.shared.clone();
     }
 
     /// Leaves the session when the listener signs out or moves to a provider the session cannot
@@ -792,6 +836,9 @@ impl Listening {
                 self.told = None;
                 self.cleaned = None;
                 self.unplayable.clear();
+                if self.playback.read(cx).track().is_none() {
+                    self.resting = None;
+                }
                 // what plays here is another provider's now, so the session is played anew and
                 // the others see where this app listens
                 if mixed {
@@ -979,6 +1026,9 @@ impl Listening {
         if !self.ready(cx) {
             return;
         }
+        if self.resting.is_some() && self.playback.read(cx).track().is_none() {
+            return;
+        }
         let Some((session, here)) = self.providers(cx) else {
             return;
         };
@@ -1055,7 +1105,18 @@ impl Listening {
         }
         let private = !self.session.read(cx).public_art();
         let state = self.with_own(state, private);
-        self.apply(state, cx);
+        match self.resting.is_some() {
+            true if self.past_end(&state) => {}
+            true => {
+                let paused = Shared {
+                    position: self.expected(&state).as_millis() as u64,
+                    playing: false,
+                    ..state
+                };
+                self.apply(paused, cx);
+            }
+            false => self.apply(state, cx),
+        }
     }
 
     /// Whether the listener hosting the session asked for another song here while the session's
@@ -1440,6 +1501,7 @@ impl Listening {
     /// Tells the session what plays here when the listener changed it: another track, play or
     /// pause, a seek, or the queue.
     fn publish(&mut self, cx: &mut Context<Self>) {
+        self.watch_rest(cx);
         // a state still waiting covers a track not found here, which must not go back as ours
         if self.room.is_none() || self.asking || self.waiting.is_some() || !self.ready(cx) {
             return;
@@ -1464,10 +1526,13 @@ impl Listening {
         if ends != self.ends {
             match hosting {
                 // the session has a next track of its own, which the queue here may lack
-                true => self.advance_session(cx),
+                true => self.advance_session(Duration::ZERO, cx),
                 false if !loading => self.settle(cx),
                 false => {}
             }
+            return;
+        }
+        if self.resting.is_some() {
             return;
         }
         let started = self.starting && !loading;
@@ -1580,17 +1645,17 @@ impl Listening {
     /// have, so that track may be one this app cannot play, and the host then follows the
     /// session as any other member does. What plays on here carries the session on once its own
     /// queue runs out.
-    fn advance_session(&mut self, cx: &mut Context<Self>) {
+    fn advance_session(&mut self, at: Duration, cx: &mut Context<Self>) {
         let Some((session, here)) = self.providers(cx) else {
             return;
         };
         // the session has nothing of its own to move on to, so what plays here is what it plays
         let Some(shared) = self.shared.clone() else {
-            return self.share_here("end", cx);
+            return self.share_next(cx);
         };
         let mut upcoming = shared.upcoming;
         let Some(track) = (!upcoming.is_empty()).then(|| upcoming.remove(0)) else {
-            return self.share_here("end", cx);
+            return self.share_next(cx);
         };
         let queued = shared
             .queued
@@ -1602,7 +1667,7 @@ impl Listening {
             upcoming,
             queued,
             playing: true,
-            position: 0,
+            position: at.as_millis() as u64,
             at: 0,
         };
         // the collection here reaches past what the session knows of it, and those songs play
@@ -1621,6 +1686,27 @@ impl Listening {
         self.catch_up(cx);
     }
 
+    fn share_next(&mut self, cx: &mut Context<Self>) {
+        if self.resting.is_none() {
+            return self.share_here("end", cx);
+        }
+        let over = self
+            .shared
+            .as_ref()
+            .and_then(|shared| shared.track.as_ref());
+        if self.stands_at(over, cx) {
+            self.playback
+                .update(cx, |playback, cx| playback.hold_next(cx));
+        }
+        let state = Shared {
+            playing: self.playback.read(cx).track().is_some(),
+            position: 0,
+            ..self.snapshot(cx)
+        };
+        self.starting = false;
+        self.share(state, "end", cx);
+    }
+
     /// Moves the session on when its track is over and nothing here will announce it: a host
     /// whose song is not on this provider, or whose copy of it already played out, hears no end
     /// of its own, and the members never announce one, so the session would otherwise stand
@@ -1633,31 +1719,37 @@ impl Listening {
         let Some(shared) = self.shared.as_ref() else {
             return;
         };
-        if !shared.playing || !self.past_end(shared) || self.playing_along(cx) {
+        if !shared.playing || !self.past_end(shared) || self.plays(shared.track.as_ref(), cx) {
             return;
         }
+        let at = match self.plays(shared.upcoming.first(), cx) {
+            true => self.playback.read(cx).live_position(),
+            false => self.past_by(shared).unwrap_or_default(),
+        };
         log::info!(
             "listening {}: the session's song is over here, moving it on",
             self.tag()
         );
-        self.advance_session(cx);
+        self.advance_session(at, cx);
     }
 
-    /// Whether the session's song is the one playing here, so its end is heard here too.
-    fn playing_along(&self, cx: &App) -> bool {
-        let (Some(state), Some((session, here))) = (&self.shared, self.providers(cx)) else {
+    /// Whether `carried`, a song of the session, is the one playing here, so its end is heard here
+    /// too.
+    fn plays(&self, carried: Option<&Carried>, cx: &App) -> bool {
+        self.stands_at(carried, cx) && self.playback.read(cx).wants_playing()
+    }
+
+    fn stands_at(&self, carried: Option<&Carried>, cx: &App) -> bool {
+        let Some((session, here)) = self.providers(cx) else {
             return false;
         };
-        let playing = state
-            .track
-            .as_ref()
-            .and_then(|carried| self.matches.here_id(carried, &session, here));
+        let playing = carried.and_then(|carried| self.matches.here_id(carried, &session, here));
         let current = self
             .queue
             .read(cx)
             .current()
             .and_then(|track| track.id.clone());
-        playing.is_some() && playing == current && self.playback.read(cx).wants_playing()
+        playing.is_some() && playing == current
     }
 
     fn mark(&self, cx: &App) -> Mark {
@@ -1824,6 +1916,12 @@ impl Listening {
             .is_some_and(|total| !total.is_zero() && self.unclamped(state) >= total)
     }
 
+    fn past_by(&self, state: &Shared) -> Option<Duration> {
+        let total = state.track.as_ref()?.duration;
+        let past = self.unclamped(state).checked_sub(total)?;
+        (past < LATE).then_some(past)
+    }
+
     /// Half the round trip of the clock reading that is trusted: how long a message takes to
     /// reach the server, in milliseconds.
     fn one_way(&self) -> u64 {
@@ -1954,4 +2052,251 @@ fn ids(tracks: &[(Track, bool)]) -> Vec<(TrackId, bool)> {
 
 fn apart(a: Duration, b: Duration) -> Duration {
     a.abs_diff(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gpui::{AppContext as _, TestAppContext};
+    use music::{Features, PlaybackEvent as BackendEvent, UserProfile};
+
+    use super::*;
+    use crate::Sleep;
+    use crate::playback::tests::{Deck, Spotify};
+
+    const SONGS: [&str; 4] = ["one", "two", "three", "four"];
+
+    struct Table<'a> {
+        deck: Deck<'a>,
+        listening: Entity<Listening>,
+        sent: UnboundedReceiver<Request>,
+    }
+
+    fn song(name: &str) -> Track {
+        Track {
+            id: Some(TrackId::Provider(name.to_owned())),
+            name: name.to_owned(),
+            duration: Duration::from_secs(180),
+            playable: true,
+            ..Track::default()
+        }
+    }
+
+    fn playing(at: usize, position: u64) -> Shared {
+        let carried = |name: &&str| Carried::new(song(name), "spotify");
+        Shared {
+            track: SONGS.get(at).map(carried),
+            upcoming: SONGS[at + 1..].iter().map(carried).collect(),
+            queued: Vec::new(),
+            playing: true,
+            position,
+            at: link::now(),
+        }
+    }
+
+    fn members(host: &str) -> Vec<Member> {
+        ["me", "friend"]
+            .into_iter()
+            .map(|id| {
+                let member = serde_json::json!({ "id": id, "name": id, "host": id == host });
+                serde_json::from_value(member).unwrap()
+            })
+            .collect()
+    }
+
+    impl<'a> Table<'a> {
+        fn new(host: &str, cx: &'a mut TestAppContext) -> Self {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            let (session, settings) = deck.owners();
+            session.update(deck.cx, |session, _| {
+                let profile = UserProfile {
+                    id: "me".to_owned(),
+                    display_name: "Me".to_owned(),
+                    avatar: None,
+                };
+                session.use_provider(Arc::new(Spotify));
+                session.sign_in_as(Some(profile), Features::default());
+            });
+            let (playback, queue) = (deck.playback.clone(), deck.queue());
+            let listening = deck.cx.update(|cx| {
+                let io = Io::global(cx);
+                cx.new(|cx| Listening::new(playback, queue, session, settings, io, cx))
+            });
+            deck.plays(10);
+            let (requests, sent) = tokio::sync::mpsc::unbounded_channel();
+            let mut table = Self {
+                deck,
+                listening,
+                sent,
+            };
+            let joined = Reply::Joined {
+                code: "123456".to_owned(),
+                provider: "spotify".to_owned(),
+                needs: Vec::new(),
+                you: "me".to_owned(),
+                members: members(host),
+                state: Some(playing(0, 10_000)),
+            };
+            table.act(|listening, cx| {
+                for name in SONGS {
+                    listening
+                        .own
+                        .insert(TrackId::Provider(name.to_owned()), None);
+                }
+                listening.link = Some(Link::over(requests));
+                listening.on_reply(joined, cx);
+            });
+            assert!(table.shared().is_empty());
+            table
+        }
+
+        fn act(&mut self, act: impl FnOnce(&mut Listening, &mut Context<Listening>)) {
+            self.listening.update(self.deck.cx, act);
+            self.deck.wait(Duration::from_secs(1));
+        }
+
+        fn says(&mut self, by: &str, state: Shared) {
+            let reply = Reply::State {
+                state,
+                by: by.to_owned(),
+                seq: 1,
+            };
+            self.act(|listening, cx| listening.on_reply(reply, cx));
+        }
+
+        fn wants(&mut self) -> bool {
+            self.deck
+                .cx
+                .read_entity(&self.deck.playback, |playback, _| playback.wants_playing())
+        }
+
+        fn stands_at(&mut self) -> String {
+            let queue = self.deck.queue();
+            self.deck.cx.read_entity(&queue, |queue, _| {
+                queue
+                    .current()
+                    .map_or_else(String::new, |track| track.name.clone())
+            })
+        }
+
+        fn shared(&mut self) -> Vec<(String, bool, u64)> {
+            std::iter::from_fn(|| self.sent.try_recv().ok())
+                .filter_map(|request| match request {
+                    Request::State { state, .. } => {
+                        let song = state.track.as_ref()?.name.clone();
+                        Some((song, state.playing, state.position))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    #[gpui::test]
+    fn music_that_stops_by_itself_stops_only_here(cx: &mut TestAppContext) {
+        type Stop = fn(&mut Deck);
+        let stops: [(bool, Stop); 3] = [
+            (true, |deck| deck.hear(|_| BackendEvent::Blocked)),
+            (true, |deck| {
+                deck.act(|playback, cx| playback.let_go(cx));
+            }),
+            (false, |deck| {
+                deck.hear(|_| BackendEvent::Unsubscribed { upgrade: "" });
+            }),
+        ];
+        for (comes_back, stop) in stops {
+            let mut table = Table::new("friend", cx);
+            stop(&mut table.deck);
+            table.says("friend", playing(1, 0));
+            assert!(!table.wants());
+            table.deck.act(|playback, cx| playback.resume(cx));
+            table.deck.wait(Duration::from_secs(1));
+            assert_eq!(table.wants(), comes_back);
+            if comes_back {
+                assert_eq!(table.stands_at(), "two");
+            }
+            assert!(table.shared().is_empty());
+        }
+    }
+
+    #[gpui::test]
+    fn a_pause_and_a_song_picked_after_a_stop_reach_everyone(cx: &mut TestAppContext) {
+        let mut table = Table::new("friend", cx);
+        table.deck.act(|playback, cx| playback.pause(cx));
+        let shared = table.shared();
+        assert!(
+            matches!(&shared[..], [(song, false, _)] if song == "one"),
+            "{shared:?}"
+        );
+        table.deck.act(|playback, cx| playback.resume(cx));
+        table.shared();
+
+        table.deck.act(|playback, cx| playback.let_go(cx));
+        assert!(table.shared().is_empty());
+        table
+            .deck
+            .act(|playback, cx| playback.start_from(song("four"), Duration::ZERO, cx));
+        table.deck.wait(Duration::from_secs(1));
+        table.deck.plays(0);
+        let shared = table.shared();
+        assert!(
+            matches!(shared.last(), Some((song, true, _)) if song == "four"),
+            "{shared:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn everyone_plays_on_while_the_host_sleeps(cx: &mut TestAppContext) {
+        let mut table = Table::new("me", cx);
+        table
+            .deck
+            .act(|playback, cx| playback.set_sleep(Some(Sleep::EndOfTrack), cx));
+        table.deck.hear(|id| BackendEvent::Ended { id });
+        assert_eq!(table.shared(), [("two".to_owned(), true, 0)]);
+        assert!(!table.wants());
+
+        for (next, late, from) in [("three", 1_500, 1_500), ("four", 60_000, 0)] {
+            table.act(|listening, cx| {
+                if let Some(shared) = &mut listening.shared {
+                    shared.position = 180_000 + late;
+                }
+                listening.carry_on(cx);
+            });
+            let shared = table.shared();
+            let [(song, true, position)] = &shared[..] else {
+                panic!("{shared:?}");
+            };
+            assert_eq!(song, next);
+            assert!((from..from + 1_000).contains(position), "{position}");
+            assert!(!table.wants());
+        }
+
+        table.deck.act(|playback, cx| playback.resume(cx));
+        assert!(table.wants());
+        assert_eq!(table.stands_at(), "four");
+        assert!(table.shared().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_new_host_goes_on_where_everyone_already_is(cx: &mut TestAppContext) {
+        let mut table = Table::new("friend", cx);
+        table.deck.hear(|id| BackendEvent::Ended { id });
+        table.deck.wait(Duration::from_secs(1));
+        table.deck.plays(30);
+        assert!(table.shared().is_empty());
+
+        table.act(|listening, cx| {
+            listening.shared = Some(playing(0, 180_000));
+            listening.note_members(members("me"), Vec::new());
+            listening.carry_on(cx);
+        });
+
+        let shared = table.shared();
+        let [(song, true, position)] = &shared[..] else {
+            panic!("{shared:?}");
+        };
+        assert_eq!(song, "two");
+        assert!((30_000..40_000).contains(position), "{position}");
+    }
 }

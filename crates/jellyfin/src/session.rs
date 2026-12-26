@@ -58,8 +58,8 @@ pub type Sender = Arc<
 
 impl Session {
     /// Reports `track` at `position`. The first report of a track starts its session on the
-    /// server, a stop ends it, and the beat runs in between. `Report::Progress` is ignored,
-    /// since the beat already keeps the position moving.
+    /// server, a stop ends it, and the beat runs in between. `Report::Progress` sends nothing,
+    /// since the beat already keeps the position moving, and only sets where it goes on from.
     pub async fn report(
         &self,
         send: Sender,
@@ -68,6 +68,11 @@ impl Session {
         position: Duration,
     ) -> Result<()> {
         if report == Report::Progress {
+            let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(now) = now.as_mut().filter(|now| now.track == track) {
+                now.position = position;
+                now.since = Instant::now();
+            }
             return Ok(());
         }
         let paused = report == Report::Paused;
@@ -178,4 +183,35 @@ fn body(track: &str, position: Duration, paused: bool) -> serde_json::Value {
         "CanSeek": true,
         "PlayMethod": "DirectPlay",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_beat_goes_on_from_the_last_position_heard() {
+        let sent = Arc::new(Mutex::new(0));
+        let counted = sent.clone();
+        let send: Sender = Arc::new(move |_, _, _| {
+            *counted.lock().unwrap() += 1;
+            Box::pin(async { anyhow::Ok(()) })
+        });
+        let session = Session::default();
+        let at = Duration::from_secs(90);
+        for (track, report, position) in [
+            ("one", Report::Playing, Duration::ZERO),
+            ("one", Report::Progress, at),
+            ("two", Report::Progress, Duration::ZERO),
+        ] {
+            session
+                .report(send.clone(), track, report, position)
+                .await
+                .unwrap();
+        }
+        let now = session.now.lock().unwrap().take().unwrap();
+        now.beat.abort();
+        assert!(now.position() >= at);
+        assert_eq!(*sent.lock().unwrap(), 2);
+    }
 }
