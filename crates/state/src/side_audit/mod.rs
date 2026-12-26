@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use cli::commands::{PlaybackCommand, PlaylistCommand, QueueCommand, Request, Switch};
+use cli::commands::{Item, PlaybackCommand, PlaylistCommand, QueueCommand, Request, Switch};
 use cli::wire::{Failure, Reply};
 use gpui::{App, AppContext as _, Context, Entity, TestAppContext};
 use logic::transfer::shop::Shop;
@@ -684,6 +684,7 @@ struct Stage<'a> {
     near: Arc<Main>,
     deck: Deck<'a>,
     voice: Voice,
+    other_voice: Voice,
     main: Arc<Main>,
     outside: Arc<Outside>,
     database: Database,
@@ -739,13 +740,17 @@ impl<'a> Stage<'a> {
             settings.set_sponsorblock(true, cx);
             settings.set_skip_ai_music(true, cx);
         });
-        let voice = Voice::default();
+        let (voice, other_voice) = (Voice::default(), Voice::default());
         let near = Main::new();
         for (name, slug) in [("YouTube Music", TUBE), ("SoundCloud", SLOT)] {
             let ours = slug == slot;
             let maker: Arc<dyn PlaybackFactory> = Arc::new(Maker {
                 named: if ours { "side " } else { "near " },
-                voice: ours.then(|| voice.clone()),
+                voice: Some(if ours {
+                    voice.clone()
+                } else {
+                    other_voice.clone()
+                }),
                 joins: deck.joins.clone(),
                 gains: Default::default(),
                 calls: deck.log.clone(),
@@ -892,6 +897,7 @@ impl<'a> Stage<'a> {
             near,
             deck,
             voice,
+            other_voice,
             main,
             outside,
             database,
@@ -1001,7 +1007,9 @@ impl<'a> Stage<'a> {
         match now.as_ref().and_then(TrackId::side) {
             Some(side) => {
                 let event = event(Some(TrackId::Provider(side.id.clone())));
-                let voice = self.voice.lock().unwrap();
+                let ours = *side.slot == *self.slot;
+                let voice = if ours { &self.voice } else { &self.other_voice };
+                let voice = voice.lock().unwrap();
                 let voice = voice.as_ref().expect("the side engine is up");
                 voice.unbounded_send(event).unwrap();
             }
@@ -1535,16 +1543,24 @@ fn the_command_line_says_no_to_a_side_song(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_search_hands_no_id_from_one_service_to_another(cx: &mut TestAppContext) {
-    let mut stage = Stage::new(cx);
-    stage.leaves();
-    let shop = Shop::new(vec![Track {
-        name: "Night".to_owned(),
-        ..song(NATIVE)
-    }]);
+    searches(SLOT, cx);
+}
+
+#[gpui::test]
+fn a_search_hands_no_id_of_the_second_side_to_another_service(cx: &mut TestAppContext) {
+    searches(TUBE, cx);
+}
+
+fn serves(stage: &mut Stage, songs: Vec<Track>) -> Arc<Shop> {
+    let shop = Shop::new(songs);
     let (session, _) = stage.deck.owners();
-    session.update(stage.deck.cx, |session, _| {
-        session.serve_side(SLOT, shop.clone())
-    });
+    let (slot, api) = (stage.slot, shop.clone());
+    session.update(stage.deck.cx, |session, _| session.serve_side(slot, api));
+    shop
+}
+
+fn search_page(stage: &mut Stage) -> Entity<Search> {
+    let (session, _) = stage.deck.owners();
     let (library, database) = (stage.library.clone(), stage.database.clone());
     let cx = &mut *stage.deck.cx;
     let io = cx.update(|cx| Io::global(cx));
@@ -1553,21 +1569,37 @@ fn a_search_hands_no_id_from_one_service_to_another(cx: &mut TestAppContext) {
         cx.new(|cx| Search::new(session.clone(), library, stations, io, cx).with_column_previews());
     stage.settle();
     stage.forget();
-    stage.act(|_, cx| search.update(cx, |search, cx| search.ask("night", cx)));
+    search
+}
+
+fn finds(stage: &mut Stage, search: &Entity<Search>, query: &str) -> Vec<Hit> {
+    let query = query.to_owned();
+    stage.act(|_, cx| search.update(cx, |search, cx| search.ask(&query, cx)));
     stage.until(|stage| {
-        let search = search.clone();
         let cx = &mut *stage.deck.cx;
-        cx.read_entity(&search, |search, _| {
+        cx.read_entity(search, |search, _| {
             !search.is_loading() && !search.side_pending()
         })
     });
-
     let mut found = Vec::new();
     stage.act(|_, cx| found = search.read(cx).hits().to_vec());
+    found
+}
+
+fn searches(slot: &'static str, cx: &mut TestAppContext) {
+    let mut stage = Stage::beside(slot, cx);
+    stage.leaves();
+    let night = Track {
+        name: "Night".to_owned(),
+        ..song(NATIVE)
+    };
+    let shop = serves(&mut stage, vec![night]);
+    let search = search_page(&mut stage);
+    let found = finds(&mut stage, &search, "night");
     let [Hit::Song(found)] = found.as_slice() else {
         panic!("{found:?}");
     };
-    assert_eq!(id(found), id(&side()));
+    assert_eq!(id(found), id(&song(NATIVE).into_side(slot)));
     for name in [
         "search",
         "search_albums",
@@ -1580,6 +1612,7 @@ fn a_search_hands_no_id_from_one_service_to_another(cx: &mut TestAppContext) {
     let told = stage.told_the_main_account();
     assert_eq!(told.len(), 4, "{told:#?}");
     assert_eq!(shop.shelves.lock().unwrap().calls, ["search night"]);
+    assert_eq!(stage.told_the_other_side(), [r#"plain_search: "night""#]);
 
     let found = found.as_ref().clone();
     for (name, _, act) in ACTIONS {
@@ -1588,7 +1621,108 @@ fn a_search_hands_no_id_from_one_service_to_another(cx: &mut TestAppContext) {
         stage.idles();
         let told = stage.told_the_main_account();
         assert!(told.is_empty(), "{name} told the main account {told:#?}");
+        let near = stage.told_the_other_side();
+        assert!(near.is_empty(), "{name} told the other side {near:#?}");
     }
+}
+
+#[gpui::test]
+fn a_link_is_read_by_the_service_it_belongs_to_alone(cx: &mut TestAppContext) {
+    for slot in [SLOT, TUBE] {
+        let mut stage = Stage::beside(slot, cx);
+        stage.leaves();
+        let shop = serves(&mut stage, vec![song(NATIVE)]);
+        let search = search_page(&mut stage);
+        stage.starts(vec![other("before")]);
+        stage.forget();
+        let link = format!("{slot}:track:{NATIVE}");
+        let tagged = id(&song(NATIVE).into_side(slot));
+
+        let query = link.clone();
+        stage.act(|_, cx| search.update(cx, |search, cx| search.ask(&query, cx)));
+        stage.until(|stage| {
+            let cx = &mut *stage.deck.cx;
+            cx.read_entity(&search, |search, _| !search.hits().is_empty())
+        });
+        let mut found = Vec::new();
+        stage.act(|_, cx| found = search.read(cx).hits().to_vec());
+        let [Hit::Song(found)] = found.as_slice() else {
+            panic!("{slot}: {found:?}");
+        };
+        assert_eq!(id(found), tagged);
+        let items = vec![Item::Link(link)];
+        let said = stage.asks(Request::Queue(QueueCommand::Add(items)));
+        assert_eq!(said, Reply::Done, "{slot}");
+        assert_eq!(stage.queued(), ["before", &tagged.to_string()]);
+
+        let asked = format!("track {NATIVE}");
+        let calls = shop.shelves.lock().unwrap().calls.clone();
+        assert_eq!(calls, [asked.clone(), asked], "{slot}");
+        let told = stage.told_the_main_account();
+        assert!(!names_the_side_song(&told.concat()), "{slot}: {told:#?}");
+        let near = stage.told_the_other_side();
+        assert!(near.is_empty(), "{slot} told the other side {near:#?}");
+    }
+}
+
+#[gpui::test]
+fn a_queue_of_three_services_tells_each_only_of_its_own_songs(cx: &mut TestAppContext) {
+    const THEIRS: &str = "5550001112";
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let theirs = Track {
+        id: Some(TrackId::from(THEIRS)),
+        ..other(THEIRS)
+    };
+    let queue = vec![
+        other("before"),
+        side(),
+        theirs.into_side(TUBE),
+        other("after"),
+    ];
+    stage.starts(queue);
+    let mut loads = Vec::new();
+    for _ in 0..4 {
+        stage.plays();
+        stage.hears_out();
+        stage.says(|id| PlaybackEvent::Ended { id });
+        stage.deck.wait(Duration::from_secs(1));
+        let calls = stage.deck.log.lock().unwrap().clone();
+        loads.extend(calls.into_iter().filter(|call| call.contains("load ")));
+    }
+    for (engine, song) in [("side ", NATIVE), ("near ", THEIRS)] {
+        let heard = |call: &&String| call.contains(song);
+        assert!(loads.iter().any(|call| heard(&call)), "{loads:#?}");
+        let own = loads.iter().filter(heard);
+        assert!(own.into_iter().all(|call| call.starts_with(engine)));
+    }
+    let missed = stage.unheard(&["publish", "streamed", "report_play"]);
+    assert!(missed.is_empty(), "{missed:?}");
+    let told = stage.told_the_main_account().concat();
+    assert!(told.contains("before") && told.contains("after"), "{told}");
+    assert!(!told.contains(THEIRS), "{told}");
+    assert!(!names_the_side_song(&told), "{told}");
+    let near = stage.told_the_other_side().concat();
+    assert!(!names_the_side_song(&near), "{near}");
+    assert!(!near.contains("before") && !near.contains("after"));
+}
+
+#[gpui::test]
+fn a_playlist_of_the_main_account_takes_songs_of_neither_side(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let sides = [SLOT, TUBE].map(|slot| id(&song(NATIVE).into_side(slot)));
+    let [one, two] = sides;
+    let songs = || Addition::Tracks(vec![one.clone(), "a".into(), two.clone(), "b".into()]);
+    stage.library(|it, cx| it.create_playlist("Road".to_owned(), songs(), Shelf::Streaming, cx));
+    stage.idles();
+    stage.library(|it, cx| it.add_tracks_to_playlist(mix(), songs(), cx));
+    stage.idles();
+    let told = stage.told_as("add_tracks_to_playlist");
+    assert_eq!(told.len(), 2, "{told:#?}");
+    assert!(told.iter().all(|call| call.ends_with(r#"["a", "b"]"#)));
+    let near = stage.told_the_other_side();
+    assert!(near.is_empty(), "{near:#?}");
 }
 
 #[gpui::test]
