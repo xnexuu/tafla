@@ -373,6 +373,13 @@ impl Plot {
             .map(|(node, _)| node)
     }
 
+    fn widened(&self, position: Point<Pixels>) -> Option<u64> {
+        let hovered = self.state.hovered.get();
+        self.hit(position)
+            .filter(|node| node.selected && hovered == Some(node.id))
+            .map(|node| node.id)
+    }
+
     /// Selects the node under the pointer, capturing the offset before selection can rerender
     /// the caller's node data. A double click on empty plot adds a node while reshaping is on,
     /// and any other press off a node deselects.
@@ -558,13 +565,9 @@ impl RenderOnce for ResponseGraph {
                 })
                 .when(reshape, |this| {
                     this.on_scroll(move |event, window, cx| {
-                        let hovered = plot.state.hovered.get();
-                        if let Some(node) = plot
-                            .hit(event.position)
-                            .filter(|node| hovered == Some(node.id))
-                        {
+                        if let Some(id) = plot.widened(event.position) {
                             let steps = event.notches(theme.metrics.control);
-                            plot.emit(GraphEdit::Width { id: node.id, steps }, window, cx);
+                            plot.emit(GraphEdit::Width { id, steps }, window, cx);
                             cx.stop_propagation();
                         }
                     })
@@ -1107,4 +1110,51 @@ fn unit_normal(a: Point<Pixels>, b: Point<Pixels>) -> Option<(f32, f32)> {
     let (dx, dy) = ((b.x - a.x) / px(1.), (b.y - a.y) / px(1.));
     let length = dx.hypot(dy);
     (length > 0.).then(|| (-dy / length, dx / length))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::px;
+
+    use super::*;
+
+    #[test]
+    fn the_wheel_widens_only_the_selected_node_under_the_pointer() {
+        let axes = ResponseAxes::new(20. ..=20_000., -12. ..=12.).unwrap();
+        let state = ResponseGraphState::new("graph");
+        let bounds = Bounds::new(point(px(0.), px(0.)), size(px(600.), px(200.)));
+        state.bounds.set(bounds);
+        let node = |id, frequency_hz, selected| ResponseNode {
+            id,
+            position: ResponsePoint {
+                frequency_hz,
+                gain_db: 3.,
+            },
+            readout_db: 3.,
+            gain_adjustable: true,
+            selected,
+            enabled: true,
+        };
+        let nodes = vec![node(1, 100., true), node(2, 5_000., false)];
+        let at = |index: usize| axes.project(nodes[index].position, bounds);
+        let (first, second) = (at(0), at(1));
+        let plot = Plot {
+            state: state.clone(),
+            axes,
+            nodes,
+            reference: None,
+            bypassed: false,
+            reshape: true,
+            grid: true,
+            radius: px(8.),
+            on_edit: None,
+        };
+
+        assert_eq!(plot.widened(first), None);
+        state.hovered.set(Some(1));
+        assert_eq!(plot.widened(first), Some(1));
+        assert_eq!(plot.widened(point(px(300.), px(150.))), None);
+        state.hovered.set(Some(2));
+        assert_eq!(plot.widened(second), None);
+    }
 }
