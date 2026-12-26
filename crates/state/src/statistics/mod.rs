@@ -82,9 +82,13 @@ impl Statistics {
                     this.former.clear();
                     this.forget(cx);
                 }
-                SessionEvent::Reconnected | SessionEvent::LocalChanged => {
+                SessionEvent::Reconnected => {
                     this.failed = false;
                     cx.notify();
+                }
+                SessionEvent::LocalChanged => {
+                    this.failed = false;
+                    this.outdate(cx);
                 }
                 SessionEvent::WentOffline => {}
             }
