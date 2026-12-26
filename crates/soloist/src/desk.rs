@@ -209,6 +209,7 @@ pub(crate) struct Desk {
     /// Set when Soloist stopped as soon as Spotify started a song through Connect, which an
     /// earlier build may not do. The caller takes it.
     pub(crate) stalled: bool,
+    pub(crate) eager: bool,
     watch: Watch,
     tally: Tally,
     declared: bool,
@@ -402,6 +403,7 @@ impl Desk {
             suspect: None,
             stops: Vec::new(),
             stalled: false,
+            eager: false,
             watch: Watch::new(),
             tally: Tally::default(),
             declared: false,
@@ -1632,6 +1634,7 @@ impl Desk {
                 want.hold();
             }
         }
+        self.eager = !self.ready;
         self.emit(PlaybackEvent::Loading { id: Some(id), at });
     }
 
@@ -3047,7 +3050,9 @@ mod tests {
         ask(&mut desk, false);
         desk.unstartable("denied".to_owned());
         assert!(desk.want.is_some(), "nobody asked it to play");
+        assert!(!desk.eager);
         ask(&mut desk, true);
+        assert!(desk.eager, "soloist was not asked to start sooner");
         while received.try_recv().is_ok() {}
         desk.unstartable("denied".to_owned());
         assert!(matches!(
@@ -3061,6 +3066,8 @@ mod tests {
                 .all(|command| command["command"] != "play"),
             "the song started by itself"
         );
+        ask(&mut desk, true);
+        assert!(!desk.eager);
     }
 
     #[test]
