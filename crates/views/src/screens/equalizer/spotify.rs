@@ -1,8 +1,8 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, div};
 use i18n::t;
-use music::Quality;
 use music::takeover::{self, Standing};
+use music::{Quality, TrackId};
 use state::Sonora;
 use ui::{ActiveTheme as _, Button, Notice, Switch};
 
@@ -52,6 +52,40 @@ impl EqualizerView {
                 .gap_3()
                 .child(notice.failed())
                 .children(self.leave_button(reach, cx))
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn past_spotify(&self, cx: &App) -> bool {
+        let playback = Sonora::global(cx).playback.read(cx);
+        let elsewhere = playback.jamming(cx).is_none() && playback.steered(cx).is_some();
+        let song = playback.track().and_then(|track| track.id.as_ref());
+        past(self.reach(cx), song, elsewhere)
+    }
+
+    pub(super) fn past_notice(
+        &self,
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.past_spotify(cx) {
+            return None;
+        }
+        let turn_on = Button::new("equalizer-spotify-turn-on")
+            .small()
+            .outline()
+            .label(t!("equalizer-spotify-turn-on"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.equalizer
+                    .update(cx, |equalizer, cx| equalizer.set_spotify(true, cx))
+            }));
+        Some(
+            Notice::new(i18n::lookup(title, None), t!("equalizer-spotify-past"))
+                .icon("icons/info.svg")
+                .spoken("equalizer-spotify-past")
+                .action(turn_on)
+                .w_full()
+                .max_w_full()
                 .into_any_element(),
         )
     }
@@ -126,5 +160,33 @@ impl EqualizerView {
             .update(cx, |soloist, cx| soloist.set_used(false, cx));
         let playback = Sonora::global(cx).playback.clone();
         playback.update(cx, |playback, cx| playback.set_quality(Quality::High, cx));
+    }
+}
+
+fn past(reach: Option<Reach>, song: Option<&TrackId>, elsewhere: bool) -> bool {
+    reach == Some(Reach::Off) && !elsewhere && song.is_some_and(|song| !song.plays_locally())
+}
+
+#[cfg(test)]
+mod tests {
+    use music::TrackId;
+
+    use super::{Reach, past};
+
+    #[test]
+    fn the_notice_shows_only_for_a_spotify_song_here_with_the_switch_off() {
+        let song = TrackId::Provider("song".to_owned());
+        let file = TrackId::Local("song.flac".into());
+        let station = TrackId::Station("http://radio".to_owned());
+
+        assert!(past(Some(Reach::Off), Some(&song), false));
+        assert!(!past(Some(Reach::Off), Some(&song), true));
+        for other in [Some(&file), Some(&station), None] {
+            assert!(!past(Some(Reach::Off), other, false));
+        }
+        for reach in [Reach::EqualizerOff, Reach::Waiting, Reach::Active] {
+            assert!(!past(Some(reach), Some(&song), false));
+        }
+        assert!(!past(None, Some(&song), false));
     }
 }

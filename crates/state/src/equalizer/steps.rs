@@ -70,6 +70,7 @@ impl Equalizer {
     pub fn roll(&mut self, cx: &mut Context<Self>) {
         self.store_glided(cx);
         self.history.record(self.step(cx));
+        self.picks += 1;
         self.keep_edited(cx);
         let curve = self.dice.roll(self.writer.curve());
         self.settings.update(cx, |settings, cx| {
@@ -127,13 +128,16 @@ impl Equalizer {
 
     fn restore(&mut self, step: Step, cx: &mut Context<Self>) {
         let name = i18n::lookup("settings-equalizer-custom", None);
+        if step.place != self.settings.read(cx).equalizer_place() {
+            self.picks += 1;
+        }
         self.settings.update(cx, |settings, cx| {
             settings.restore_equalizer(&step.place, &step.curve, step.unsaved.as_ref(), &name, cx)
         });
         self.hear(step.curve, cx);
     }
 
-    fn hear(&mut self, curve: Curve, cx: &mut Context<Self>) {
+    pub(super) fn hear(&mut self, curve: Curve, cx: &mut Context<Self>) {
         self.glide_store = None;
         self.writer.set_curve(curve, Edit::Replace);
         self.overload.settle(std::time::Instant::now());
