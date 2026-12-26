@@ -136,11 +136,9 @@ impl Controls {
         #[cfg(not(target_os = "windows"))]
         let _ = repeat;
     }
-}
 
-#[cfg(target_os = "windows")]
-impl Drop for Controls {
-    fn drop(&mut self) {
+    #[cfg(target_os = "windows")]
+    pub fn leave(&mut self) {
         if let Err(error) = self.controls.detach() {
             log::warn!("remote: cannot leave the system media controls: {error:?}");
         }

@@ -73,6 +73,11 @@ pub fn attach(hwnd: Option<*mut c_void>, cx: &mut App) {
             return;
         }
         // The old controls hang off a window that is closing, so new ones replace them.
+        #[cfg(target_os = "windows")]
+        attached
+            ._remote
+            .clone()
+            .update(cx, |remote, _| remote.controls.leave());
         cx.remove_global::<Attached>();
     }
     let (sender, receiver) = mpsc::unbounded_channel();
