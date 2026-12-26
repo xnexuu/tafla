@@ -368,6 +368,7 @@ impl SidePages {
         let Some(slot) = known.into_iter().find(|slot| **slot == *place.at.slot) else {
             return;
         };
+        let mut loud = loud;
         held.task = Some(cx.spawn(async move |this, cx| {
             while let Ok(Some((at, next))) = this.update(cx, |this, _| this.step(&place)) {
                 let patience = match loud {
@@ -378,6 +379,7 @@ impl SidePages {
                 let work = |reader| read(reader, kind, song, at, next);
                 let read = side_songs::gently(&session, slot, loud, patience, |_| {}, work, cx);
                 let found = read.await;
+                loud = false;
                 this.update(cx, |this, cx| this.land(&place, found, cx))
                     .ok();
             }
@@ -1150,6 +1152,22 @@ mod tests {
         bench.settle();
         assert_eq!(bench.read(|pages, _| pages.trouble()), None);
         assert_eq!(bench.one.made(), ["artist 1", "releases 1", "releases 1"]);
+    }
+
+    #[gpui::test]
+    fn a_press_opens_a_check_for_one_request_only(cx: &mut TestAppContext) {
+        challenge::serve();
+        let mut bench = Bench::new(cx);
+        let check = Some(Fault::Challenged);
+        bench.one.fails([check, None, check]);
+        bench.open(MediaKind::Artist, "side:one:1");
+        bench.settle();
+        bench.act(|pages, cx| pages.retry(cx));
+        bench.settle();
+        assert_eq!(bench.name(), Some("one artist".to_owned()));
+        let trouble = bench.read(|pages, _| pages.trouble());
+        assert_eq!(trouble, Some(SideTrouble::Checked));
+        assert!(challenge::wanted().is_none());
     }
 
     #[gpui::test]
