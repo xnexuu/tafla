@@ -68,6 +68,8 @@ side-unreachable = Nie można teraz połączyć się z { $name ->
    *[other] { $name }
 }
 side-unplayable = { $name } nie ma tu nic, co da się odtworzyć
+side-checked = { $name } chce sprawdzić, czy jesteś człowiekiem
+side-resting = { $name } prosi o przerwę. Spróbuj ponownie za kilka minut
 side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, więc nie można ich dodać, gdy odtwarza inne urządzenie
 side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
 side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu

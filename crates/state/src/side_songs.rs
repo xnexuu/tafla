@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Result;
 use gpui::{App, AsyncApp, Entity};
 use music::link::{self, Linked};
-use music::{MusicApi, SignInFailure, Track, trouble};
+use music::{MusicApi, SignInFailure, Throttled, Track, trouble};
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
@@ -20,6 +20,8 @@ pub enum SideTrouble {
     SigningIn,
     Unreachable,
     Unplayable,
+    Checked,
+    Resting,
 }
 
 impl SideTrouble {
@@ -28,18 +30,26 @@ impl SideTrouble {
             Self::SigningIn => "side-signing-in",
             Self::Unreachable => "side-unreachable",
             Self::Unplayable => "side-unplayable",
+            Self::Checked => "side-checked",
+            Self::Resting => "side-resting",
         }
     }
 
     fn of(error: &anyhow::Error) -> Self {
         let reason = format!("{error:#}");
-        let unreachable = error.downcast_ref::<SignInFailure>().is_some()
-            || trouble::offline(&reason)
+        let slowed = error.is::<Throttled>() || error.chain().any(|cause| cause.is::<Throttled>());
+        if trouble::challenged(&reason) {
+            Self::Checked
+        } else if slowed
             || trouble::busy(&reason)
-            || trouble::blocked(&reason);
-        match unreachable {
-            true => Self::Unreachable,
-            false => Self::Unplayable,
+            || trouble::blocked(&reason)
+            || trouble::turned_away(&reason)
+        {
+            Self::Resting
+        } else if error.downcast_ref::<SignInFailure>().is_some() || trouble::offline(&reason) {
+            Self::Unreachable
+        } else {
+            Self::Unplayable
         }
     }
 }
@@ -694,6 +704,31 @@ mod tests {
         assert!(offered(&mut desk, "cloud:artist:1"));
         desk.allow(false);
         assert!(offered(&mut desk, song));
+    }
+
+    #[test]
+    fn a_failure_is_told_by_what_can_be_done_about_it() {
+        let cases = [
+            (
+                anyhow::anyhow!("its anti-bot check wants a captcha").context("cannot search"),
+                SideTrouble::Checked,
+            ),
+            (
+                anyhow::anyhow!("its anti-bot check refused search outright"),
+                SideTrouble::Resting,
+            ),
+            (Fault::Busy.error(), SideTrouble::Resting),
+            (
+                anyhow::Error::new(Throttled).context("slowing down"),
+                SideTrouble::Resting,
+            ),
+            (Fault::Offline.error(), SideTrouble::Unreachable),
+            (Fault::SignedOut.error(), SideTrouble::Unreachable),
+            (Fault::Refused.error(), SideTrouble::Unplayable),
+        ];
+        for (error, trouble) in cases {
+            assert_eq!(SideTrouble::of(&error), trouble, "{error:#}");
+        }
     }
 
     #[test]
