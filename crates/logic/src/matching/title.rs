@@ -293,7 +293,16 @@ impl Reading {
             || (self.stem == other.stem
                 && self.extras == other.extras
                 && self.told_against(other) == other.told_against(self))
-            || censored_match(&self.masked, &other.masked)
+            || (self.extras == other.extras && censored_match(&self.masked, &other.masked))
+    }
+
+    pub fn with(&self, extras: impl IntoIterator<Item = String>) -> Self {
+        let mut reading = self.clone();
+        for extra in extras {
+            reading.full.push_str(&extra);
+            reading.extras.insert(extra);
+        }
+        reading
     }
 
     pub fn told_against(&self, other: &Self) -> BTreeSet<&'static str> {
