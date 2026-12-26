@@ -4655,9 +4655,12 @@ impl Playback {
     }
 
     /// Removes the download of a streaming track.
-    pub fn discard(&self, id: &str) {
+    pub fn discard(&self, id: &str, cx: &App) {
         if let Some(engine) = self.engine.as_deref() {
             engine.discard(&TrackId::Provider(id.to_owned()));
+        } else if let Some(slug) = self.session.read(cx).provider_slug() {
+            let shelf = self.vault.shelf(music::credentials::kind(slug));
+            shelf.discard(id);
         }
     }
 

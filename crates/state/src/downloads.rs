@@ -1232,7 +1232,7 @@ impl Downloads {
     fn finished(&mut self, id: String, serial: u64, fetched: Result<()>, cx: &mut Context<Self>) {
         if self.abandoned.remove(&serial).is_some() {
             if fetched.is_ok() && !self.tracks.contains_key(&id) {
-                self.playback.read(cx).discard(&id);
+                self.playback.read(cx).discard(&id, cx);
             }
             self.pump(cx);
             return;
@@ -1398,7 +1398,7 @@ impl Downloads {
             }
             self.failed.remove(id);
             self.stalled.remove(id);
-            playback.discard(id);
+            playback.discard(id, cx);
         }
         self.queue.retain(|id| !ids.contains(id));
         let ids = ids.to_vec();
