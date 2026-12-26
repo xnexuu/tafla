@@ -42,8 +42,8 @@ WizardSmallImageFile=setup-mark.png
 ChangesAssociations=yes
 
 [Languages]
-Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 
 [Messages]
 pl.WelcomeLabel1=Witaj w Tafli
