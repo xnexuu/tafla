@@ -73,6 +73,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The equalizer page is calmer: one card shows the sound as Simple, Bands or Advanced.
 - Headphones, effects and device rules open on pages of their own.
+- Edits of a built-in equalizer sound go to one unsaved sound, which joins yours once you save it.
 - The account button shows your profile picture, or the first letter of your name without one.
 - Every language and connected service now calls it Tafla.
 - The log file is now named tafla.log.
