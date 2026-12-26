@@ -212,9 +212,10 @@ Run `cargo fmt` and `cargo clippy` inside `vendor/gpui` too. Once the fork's cha
 drop the `[patch]`, move both `rev`s to the merge commit and let `Cargo.lock` follow. A `[patch]`
 is never committed.
 
-One agreed exception is committed: `gpui_renderer_d3d11` is patched to
-`third-party/gpui_renderer_d3d11` so that Windows redraws only what changed. Its `README.md` says
-how to carry it to a new gpui `rev`.
+Two agreed exceptions are committed: `gpui_renderer_d3d11` is patched to
+`third-party/gpui_renderer_d3d11` so that Windows redraws only what changed, and
+`gpui_platform_apple` to `third-party/gpui_platform_apple` so that macOS gives back the memory of
+glyphs no longer used. The `README.md` of each says how to carry it to a new gpui `rev`.
 
 ## Code style
 

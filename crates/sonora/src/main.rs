@@ -11,7 +11,7 @@ mod covered;
 mod dock;
 #[cfg(target_os = "macos")]
 mod gestures;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod glyphs;
 #[cfg(windows)]
 mod hotkey;
@@ -267,7 +267,7 @@ fn main() -> ExitCode {
         #[cfg(target_os = "macos")]
         gestures::install(cx);
         memory::watch(cx);
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         glyphs::watch(cx);
 
         let tucked = lingers && {
