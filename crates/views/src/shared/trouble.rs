@@ -1,10 +1,10 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ClickEvent, ElementId, SharedString, Window, div};
+use gpui::{AnyElement, App, ClickEvent, Div, ElementId, SharedString, Window, div};
 use i18n::t;
 use music::SignInProblem;
 use state::{Failure, Network, Shelf};
-use ui::{ActiveTheme as _, Button, Notice, Text, Vacancy};
+use ui::{ActiveTheme as _, Button, Label, Notice, Text, Vacancy};
 
 /// Shows a sign-in failure with recovery guidance for known account problems.
 /// Connection failures keep their own title and icon because signing in again will not help.
@@ -86,28 +86,94 @@ pub(crate) fn lost(
         return offline();
     }
     let id: ElementId = id.into();
-    let vacancy = match reason.filter(|reason| !music::trouble::offline(reason)) {
-        None => Vacancy::new(t!("trouble-offline"))
-            .detail(t!("trouble-offline-detail"))
-            .icon("icons/wifi-off.svg"),
-        Some(reason) if music::trouble::busy(reason) => Vacancy::new(t!("trouble-busy"))
-            .detail(t!("trouble-busy-detail"))
-            .icon("icons/gauge.svg"),
-        Some(reason) if music::trouble::blocked(reason) => Vacancy::new(t!("trouble-blocked"))
-            .detail(t!("trouble-blocked-detail"))
-            .icon("icons/circle-alert.svg"),
-        Some(_) => Vacancy::new(label)
-            .detail(t!("trouble-failed-detail"))
-            .icon("icons/circle-alert.svg"),
+    let (title, detail, icon) = told(label, reason);
+
+    Vacancy::new(title)
+        .detail(detail)
+        .icon(icon)
+        .spoken((id.clone(), "caption"))
+        .action(retry_button(id, retry))
+}
+
+pub(crate) fn partial(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    reason: Option<&str>,
+    retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    let id: ElementId = id.into();
+    let (title, detail, icon, action) = match Network::offline(cx) {
+        true => (
+            t!("offline-title"),
+            None,
+            "icons/wifi-off.svg",
+            online_button(),
+        ),
+        false => {
+            let (title, detail, icon) = told(label, reason);
+            let action = retry_button(id.clone(), retry);
+            (title, Some(detail), icon, action)
+        }
     };
 
-    vacancy.spoken((id.clone(), "caption")).action(
-        Button::new(id)
-            .label(t!("trouble-retry"))
-            .icon("icons/refresh-cw.svg")
-            .outline()
-            .on_click(retry),
-    )
+    div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .items_center()
+        .gap_3()
+        .child(Label::new(title).icon(icon).status((id.clone(), "caption")))
+        .children(detail.map(|detail| {
+            Label::new(detail)
+                .spoken((id, "detail"))
+                .text_size(theme.text(Text::Small))
+                .text_color(theme.muted_foreground)
+        }))
+        .child(action.small())
+}
+
+fn told(label: SharedString, reason: Option<&str>) -> (SharedString, SharedString, &'static str) {
+    match reason.filter(|reason| !music::trouble::offline(reason)) {
+        None => (
+            t!("trouble-offline"),
+            t!("trouble-offline-detail"),
+            "icons/wifi-off.svg",
+        ),
+        Some(reason) if music::trouble::busy(reason) => (
+            t!("trouble-busy"),
+            t!("trouble-busy-detail"),
+            "icons/gauge.svg",
+        ),
+        Some(reason) if music::trouble::blocked(reason) => (
+            t!("trouble-blocked"),
+            t!("trouble-blocked-detail"),
+            "icons/circle-alert.svg",
+        ),
+        Some(_) => (label, t!("trouble-failed-detail"), "icons/circle-alert.svg"),
+    }
+}
+
+fn retry_button(
+    id: ElementId,
+    retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    Button::new(id)
+        .label(t!("trouble-retry"))
+        .icon("icons/refresh-cw.svg")
+        .outline()
+        .on_click(retry)
+}
+
+fn online_button() -> Button {
+    Button::new("go-online")
+        .label(t!("offline-go-online"))
+        .outline()
+        .on_click(|_, _, cx| {
+            let network = Network::global(cx);
+            network.update(cx, |network, cx| network.set_offline(false, cx));
+        })
 }
 
 /// The page-filling state for offline mode, with a button that turns it off.
@@ -115,15 +181,7 @@ pub(crate) fn offline() -> Vacancy {
     Vacancy::new(t!("offline-title"))
         .spoken("offline-caption")
         .icon("icons/wifi-off.svg")
-        .action(
-            Button::new("go-online")
-                .label(t!("offline-go-online"))
-                .outline()
-                .on_click(|_, _, cx| {
-                    let network = Network::global(cx);
-                    network.update(cx, |network, cx| network.set_offline(false, cx));
-                }),
-        )
+        .action(online_button())
 }
 
 /// The failure's message alone, for the places that only have room for one line.

@@ -617,6 +617,12 @@ impl Search {
         self.seek(query, None, cx);
     }
 
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let query = self.query.clone();
+        self.served = None;
+        self.seek(&query, None, cx);
+    }
+
     fn seek(&mut self, query: &str, carried: Option<Catalog>, cx: &mut Context<Self>) {
         let query = query.trim().to_owned();
         let answered = self.loading || self.served.as_deref() == Some(query.as_str());

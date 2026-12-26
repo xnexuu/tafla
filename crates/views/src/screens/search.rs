@@ -1097,12 +1097,16 @@ impl SearchView {
         )
     }
 
-    /// The page search shows in place of its results. Nothing here works without the network,
-    /// so the No connection state covers the whole screen the moment it is gone, and a failed
-    /// search or a failed browse shows its own reason otherwise. Asking again is the retry,
-    /// since neither loader counts a failure as served.
+    /// The page search shows in place of its results when it has none to show. The No connection
+    /// state covers it while the network is gone, and a failed search or a failed browse shows
+    /// its own reason otherwise. Matches from the library and the local files need no network,
+    /// so they stay up under [`Self::shortfall`]. Asking again is the retry, since neither loader
+    /// counts a failure as served.
     fn failure(&self, asked: bool, gutter: Sides, cx: &Context<Self>) -> Option<AnyElement> {
         if Sonora::global(cx).session.read(cx).local_only() {
+            return None;
+        }
+        if asked && !self.search.read(cx).hits().is_empty() {
             return None;
         }
         let offline = Network::lost(cx);
@@ -1113,9 +1117,8 @@ impl SearchView {
                     false => Some(self.search.read(cx).error()?.to_owned()),
                 };
                 let search = self.search.clone();
-                let query = search.read(cx).query().to_owned();
                 let retry: Box<dyn Fn(&mut App)> = Box::new(move |cx| {
-                    search.update(cx, |search, cx| search.ask(&query, cx));
+                    search.update(cx, |search, cx| search.retry(cx));
                 });
                 ("search-lost", reason, retry)
             }
@@ -1142,6 +1145,31 @@ impl SearchView {
             )
             .flex_1()
             .min_h_0()
+            .map(|this| gutter.pad(this))
+            .into_any_element(),
+        )
+    }
+
+    fn shortfall(&self, asked: bool, gutter: Sides, cx: &Context<Self>) -> Option<AnyElement> {
+        let search = self.search.read(cx);
+        let local = Sonora::global(cx).session.read(cx).local_only();
+        if !asked || local || search.hits().is_empty() {
+            return None;
+        }
+        let reason = match Network::lost(cx) {
+            true => None,
+            false => Some(search.error()?.to_owned()),
+        };
+        let search = self.search.clone();
+
+        Some(
+            trouble::partial(
+                "search-partial",
+                t!("trouble-not-loaded"),
+                reason.as_deref(),
+                move |_, _, cx| search.update(cx, |search, cx| search.retry(cx)),
+                cx,
+            )
             .map(|this| gutter.pad(this))
             .into_any_element(),
         )
@@ -1612,6 +1640,7 @@ impl Render for SearchView {
         };
         let settings = Sonora::global(cx).settings.read(cx);
         let in_title_bar = search_in_bar(settings);
+        let shortfall = self.shortfall(asked, gutter, cx);
         let results = match self.failure(asked, gutter, cx) {
             Some(failure) => failure,
             None => match (asked, stacked) {
@@ -1642,6 +1671,7 @@ impl Render for SearchView {
                 this.child(self.field(Some(lane), window, cx))
                     .children(self.hit_menu(cx))
             })
+            .children(shortfall)
             .when(!stacked, |this| {
                 this.children(
                     self.best(cx)
