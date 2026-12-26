@@ -92,8 +92,8 @@ fn catalog(link: &str) -> Option<String> {
     valid.then(|| format!("{HOME}{path}"))
 }
 
-fn rest(missed: u32) -> Duration {
-    match missed < AWAY_AFTER {
+fn rest(missed: u32, playing: bool) -> Duration {
+    match playing || missed < AWAY_AFTER {
         true => INTERVAL,
         false => AWAY_INTERVAL,
     }
@@ -274,23 +274,21 @@ impl Playback {
                     true => 0,
                     false => missed.saturating_add(1),
                 };
-                if this
-                    .update(cx, |this, cx| {
-                        let started =
-                            now.playing && !this.apple_now().is_some_and(|before| before.playing);
-                        if started && this.wants_playing() && this.steered(cx).is_none() {
-                            this.pause(cx);
-                        }
-                        if this.apple.now.as_ref() != Some(&now) {
-                            this.apple.now = Some(now);
-                            cx.notify();
-                        }
-                    })
-                    .is_err()
-                {
+                let Ok(playing) = this.update(cx, |this, cx| {
+                    let started =
+                        now.playing && !this.apple_now().is_some_and(|before| before.playing);
+                    if started && this.wants_playing() && this.steered(cx).is_none() {
+                        this.pause(cx);
+                    }
+                    if this.apple.now.as_ref() != Some(&now) {
+                        this.apple.now = Some(now);
+                        cx.notify();
+                    }
+                    this.wants_playing()
+                }) else {
                     break;
-                }
-                cx.background_executor().timer(rest(missed)).await;
+                };
+                cx.background_executor().timer(rest(missed, playing)).await;
             }
         }));
     }
@@ -356,6 +354,13 @@ mod tests {
         ] {
             assert!(!is_apple(id));
         }
+    }
+
+    #[test]
+    fn a_closed_app_is_looked_for_less_often_only_while_nothing_plays_here() {
+        assert_eq!(rest(AWAY_AFTER - 1, false), INTERVAL);
+        assert_eq!(rest(AWAY_AFTER, false), AWAY_INTERVAL);
+        assert_eq!(rest(AWAY_AFTER, true), INTERVAL);
     }
 
     #[test]
