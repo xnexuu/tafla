@@ -34,8 +34,8 @@ use input::{OpenSearch, Refresh, ToggleSidebar};
 use music::{Contributor, Identity};
 use router::{Destination, LibraryTab, Navigation, Screen, SettingsPage, navigate, open_settings};
 use state::{
-    AppSettings, Item, ProviderInfo, Session, SessionState, Shelf, SideTab, Slot, Sonora, Source,
-    Variant,
+    AppSettings, AppStyle, Item, Panels, ProviderInfo, Session, SessionState, Shelf, SideTab, Slot,
+    Sonora, Source, Variant,
 };
 
 const ACCOUNT: &str = "account";
@@ -331,9 +331,22 @@ impl TitleBar {
     }
 
     fn placed(item: Item, cx: &App) -> bool {
-        [Slot::TitleStart, Slot::TitleCenter, Slot::TitleEnd]
-            .into_iter()
-            .any(|slot| panels::items(slot, cx).contains(&item))
+        stands(item, &Sonora::global(cx).settings.read(cx).panels())
+    }
+
+    pub(crate) fn keeps(item: Item, window: &Window, cx: &App) -> bool {
+        let sonora = Sonora::global(cx);
+        let wide = Chrome::window_room(window).fits(Room::Wide);
+        let kept = match item {
+            Item::Home => true,
+            Item::Releases | Item::Friends | Item::Phone => wide,
+            Item::Members => {
+                let panelled = sonora.settings.read(cx).style() == AppStyle::Panels;
+                wide && (panelled || sonora.listening.read(cx).room().is_some())
+            }
+            _ => false,
+        };
+        kept && panels::present(item, window, cx)
     }
 
     fn back(window: &Window, cx: &App) -> AnyElement {
@@ -1123,6 +1136,10 @@ impl Render for TitleBar {
     }
 }
 
+fn stands(item: Item, panels: &Panels) -> bool {
+    panels.find(item).is_some_and(|(slot, _)| !slot.stacks())
+}
+
 struct Fold {
     back_only: bool,
     home: bool,
@@ -1437,6 +1454,19 @@ mod tests {
         assert!(person(&signed_in(Some("guest")), false).is_none());
         assert!(person(&SessionState::Restoring, true).is_none());
         assert!(person(&SessionState::SignedOut, true).is_none());
+    }
+
+    #[test]
+    fn a_button_moved_to_the_player_bar_leaves_the_title_bar() {
+        let mut panels = Panels::default();
+        assert!(!stands(Item::Home, &panels), "a sidebar row is no button");
+        assert!(!stands(Item::Phone, &panels));
+        for slot in [Slot::TitleEnd, Slot::Player, Slot::PlayerEnd] {
+            assert!(panels.place(Item::Phone, None, slot, 0));
+            assert!(stands(Item::Phone, &panels), "{slot:?}");
+        }
+        assert!(panels.place(Item::Phone, None, Slot::Sidebar, 0));
+        assert!(!stands(Item::Phone, &panels));
     }
 
     #[test]

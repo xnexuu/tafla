@@ -10,6 +10,7 @@ use ui::{ActiveTheme as _, Label};
 
 use super::places::{Group, Zone};
 use super::{CustomizeView, Said, section};
+use crate::chrome::TitleBar;
 use crate::chrome::panels::{self, Shape, entry, entry_height, landing, landing_spot, offered};
 
 const COLUMN: f32 = 1.45;
@@ -103,6 +104,9 @@ impl CustomizeView {
                 "icons/check.svg",
             ),
             (Some(_), false) => (bar, "icons/check.svg"),
+            (None, _) if TitleBar::keeps(item, window, cx) => {
+                (t!("panels-always-title"), "icons/plus.svg")
+            }
             (None, _) => (t!("panels-goes-to", slot = bar.as_ref()), "icons/plus.svg"),
         };
         let said = match standing {
