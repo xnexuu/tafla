@@ -281,6 +281,7 @@ fn naming(title: &Reading, names: &Names, theirs: &Reading, their_names: &Names)
         let (mine, other) = (&mine.bare, &other.bare);
         whole
             || mine.names_exactly(other)
+            || mine.censors(other)
             || mine.stem == other.stem && !mine.stem.is_empty()
             || mine.base == other.base && !mine.base.is_empty()
             || alike(&mine.full, &other.full)
@@ -292,10 +293,11 @@ fn naming(title: &Reading, names: &Names, theirs: &Reading, their_names: &Names)
 }
 
 fn spellings(title: &Reading, names: &Names, others: &Names) -> Vec<Spelling> {
-    let named = |text: &str| {
+    let held = |text: &str| {
         let name = plain_name(text);
         !name.is_empty() && (names.holds(&name) || others.holds(&name))
     };
+    let named = |text: &str| held(text) || split_people(text).iter().all(|part| held(part));
     let told = |spelled: Option<usize>| {
         title
             .asides
@@ -861,6 +863,16 @@ mod tests {
                 ("Bohemian Rhapsody | Queen", "Queen", 354),
                 ("Bohemian Rhapsody", "Queen", 354),
                 Sure,
+            ),
+            (
+                ("Shallow | Lady Gaga & Bradley Cooper", "Lady Gaga", 216),
+                ("Shallow", "Lady Gaga / Bradley Cooper", 216),
+                Sure,
+            ),
+            (
+                ("F**k It", "Eamon", 225),
+                ("Fuck It (I Don't Want You Back)", "Eamon", 225),
+                Unsure,
             ),
             (("她", "歌手", 200), ("他", "歌手", 200), Unsure),
             (("…", "Artist", 200), ("…", "Artist", 200), Sure),

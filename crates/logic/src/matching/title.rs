@@ -293,7 +293,11 @@ impl Reading {
             || (self.stem == other.stem
                 && self.extras == other.extras
                 && self.told_against(other) == other.told_against(self))
-            || (self.extras == other.extras && censored_match(&self.masked, &other.masked))
+            || (self.extras == other.extras && self.censors(other))
+    }
+
+    pub fn censors(&self, other: &Self) -> bool {
+        censored_match(&self.masked, &other.masked)
     }
 
     pub fn with(&self, extras: impl IntoIterator<Item = String>) -> Self {
