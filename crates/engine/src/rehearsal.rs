@@ -23,7 +23,7 @@ struct Reel {
 }
 
 #[derive(Clone, Default)]
-struct Shelf(Arc<Mutex<HashMap<TrackId, Reel>>>);
+struct Shelf(Arc<Mutex<HashMap<TrackId, Reel>>>, Arc<Mutex<()>>);
 
 #[async_trait]
 impl Fetch for Shelf {
@@ -52,6 +52,7 @@ impl Fetch for Shelf {
     }
 
     fn open(&self, _: &TrackId, reel: &Reel, at: Duration) -> Option<Decoded> {
+        let _shut = self.1.lock().unwrap();
         Some(decoder(&reel.wav, at))
     }
 
@@ -477,6 +478,30 @@ fn a_pause_in_the_fade_holds_both_songs() {
     );
     let sounding = |samples: &[f32]| samples.iter().filter(|s| **s != 0.).count();
     assert_eq!(sounding(&rig.heard), sounding(&meant));
+}
+
+#[test]
+fn a_seek_before_the_first_sound_still_announces_the_start() {
+    let songs = two(9., 1.);
+    let mut rig = Rehearsal::new(Transition::Off, &songs[..1]);
+    let door = rig.shelf.1.clone();
+    let shut = door.lock().unwrap();
+    rig.start();
+    std::thread::sleep(Duration::from_millis(200));
+    rig.player.seek(Duration::from_secs(3));
+    rig.player.seek(Duration::from_secs(5));
+    std::thread::sleep(Duration::from_millis(200));
+    drop(shut);
+    rig.listen(1.);
+    let started: Vec<Duration> = rig
+        .seen
+        .iter()
+        .filter_map(|event| match event {
+            PlaybackEvent::Playing { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, [Duration::from_secs(5)]);
 }
 
 #[test]
