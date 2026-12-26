@@ -5,14 +5,18 @@ use gpui::{
     AtlasTextureList, AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
 };
 use parking_lot::Mutex;
-use std::{borrow::Cow, ops, sync::Arc};
+use std::{borrow::Cow, mem, ops, sync::Arc};
 #[cfg(not(target_family = "wasm"))]
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
+use web_time::Instant;
 
-use crate::WgpuContext;
+use crate::{
+    WgpuContext,
+    glyphs::{Glyphs, renewals, report_crowded},
+};
 
 const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
     width: DevicePixels(1024),
@@ -48,6 +52,7 @@ struct ReclaimPollState {
 pub struct WgpuAtlas {
     state: Mutex<AtlasState<WgpuAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
+    glyphs: Mutex<Glyphs>,
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -66,6 +71,8 @@ struct WgpuAtlasTextures {
     next_texture_generation: u64,
     dropped_textures: bool,
     dropped_texture_count: u64,
+    retiring: bool,
+    retired: Vec<AtlasTile>,
     #[cfg(not(target_family = "wasm"))]
     reclaim_poll: Arc<Mutex<ReclaimPollState>>,
 }
@@ -92,6 +99,8 @@ impl WgpuAtlas {
             next_texture_generation: 0,
             dropped_textures: false,
             dropped_texture_count: 0,
+            retiring: false,
+            retired: Vec::new(),
             #[cfg(not(target_family = "wasm"))]
             reclaim_poll: Arc::new(Mutex::new(ReclaimPollState::default())),
         });
@@ -99,6 +108,7 @@ impl WgpuAtlas {
         WgpuAtlas {
             state: Mutex::new(state),
             glyphs_invalidated,
+            glyphs: Mutex::new(Glyphs::new()),
         }
     }
 
@@ -112,6 +122,36 @@ impl WgpuAtlas {
 
     pub fn take_dropped_textures(&self) -> bool {
         std::mem::take(&mut self.state.lock().backend.dropped_textures)
+    }
+
+    pub(crate) fn drop_retired_glyphs(&self, now: Instant) {
+        let mut glyphs = self.glyphs.lock();
+        if !glyphs.settle(now) {
+            return;
+        }
+        let bytes = {
+            let textures = &mut self.state.lock().backend;
+            textures.drop_retired();
+            textures.glyph_bytes()
+        };
+        glyphs.dropped_to(bytes);
+        #[cfg(not(target_family = "wasm"))]
+        self.schedule_reclaim_poll();
+    }
+
+    fn retire_glyphs(&self) {
+        let mut state = self.state.lock();
+        state.backend.retiring = true;
+        state.remove_where(|key| matches!(key, AtlasKey::Glyph(_)));
+        state.backend.retiring = false;
+        for texture in state.backend.shared_textures_mut() {
+            texture.retired = true;
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn glyph_bytes(&self) -> usize {
+        self.state.lock().backend.glyph_bytes()
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -236,7 +276,9 @@ impl WgpuAtlas {
         self.state.lock().clear(|textures| {
             textures.dropped_textures |= textures.storage.has_live_textures();
             textures.storage = WgpuAtlasStorage::default();
+            textures.retired.clear();
         });
+        self.glyphs.lock().reset();
     }
 
     /// Handles device lost by clearing all textures and cached tiles.
@@ -247,6 +289,7 @@ impl WgpuAtlas {
             textures.queue = context.queue.clone();
             textures.color_texture_format = context.color_texture_format();
             textures.storage = WgpuAtlasStorage::default();
+            textures.retired.clear();
             textures.dropped_textures = false;
             #[cfg(not(target_family = "wasm"))]
             {
@@ -254,6 +297,7 @@ impl WgpuAtlas {
                 textures.reclaim_poll = Arc::new(Mutex::new(ReclaimPollState::default()));
             }
         });
+        self.glyphs.lock().reset();
     }
 }
 
@@ -263,7 +307,16 @@ impl PlatformAtlas for WgpuAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
-        self.state.lock().get_or_insert_with(key, build)
+        if !matches!(key, AtlasKey::Glyph(_)) {
+            return self.state.lock().get_or_insert_with(key, build);
+        }
+        let mut glyphs = self.glyphs.lock();
+        let mut state = self.state.lock();
+        let tile = state.get_or_insert_with(key, build);
+        if glyphs.weigh(state.backend.glyph_bytes()) {
+            report_crowded();
+        }
+        tile
     }
 
     fn remove(&self, key: &AtlasKey) {
@@ -323,6 +376,9 @@ impl PlatformAtlas for WgpuAtlas {
     }
 
     fn take_glyphs_invalidated(&self) -> bool {
+        if self.glyphs.lock().start_frame(renewals(), Instant::now()) {
+            self.retire_glyphs();
+        }
         self.glyphs_invalidated.take()
     }
 }
@@ -343,6 +399,10 @@ impl AtlasBackend for WgpuAtlasTextures {
     }
 
     fn remove(&mut self, tile: AtlasTile) {
+        if self.retiring {
+            self.retired.push(tile);
+            return;
+        }
         let id = tile.texture_id;
         let Some(texture_slot) = self.storage[id.kind].textures.get_mut(id.index as usize) else {
             return;
@@ -392,7 +452,9 @@ impl WgpuAtlasTextures {
             if let Some(tile) = textures
                 .iter_mut()
                 .rev()
-                .filter(|texture| !texture.dedicated && texture.is_image == is_image)
+                .filter(|texture| {
+                    !texture.dedicated && !texture.retired && texture.is_image == is_image
+                })
                 .find_map(|texture| texture.allocate(size))
             {
                 return Some(tile);
@@ -470,6 +532,7 @@ impl WgpuAtlasTextures {
             texture,
             view,
             live_atlas_keys: 0,
+            retired: false,
         };
 
         if let Some(ix) = index {
@@ -486,6 +549,29 @@ impl WgpuAtlasTextures {
                 .last_mut()
                 .and_then(|t| t.as_mut())
                 .expect("texture must exist")
+        }
+    }
+
+    fn glyph_bytes(&self) -> usize {
+        self.storage
+            .textures()
+            .filter(|texture| !texture.is_image)
+            .map(|texture| texture.byte_size)
+            .sum()
+    }
+
+    fn shared_textures_mut(&mut self) -> impl Iterator<Item = &mut WgpuAtlasTexture> {
+        self.storage
+            .textures_mut()
+            .filter(|texture| !texture.is_image)
+    }
+
+    fn drop_retired(&mut self) {
+        for tile in mem::take(&mut self.retired) {
+            self.remove(tile);
+        }
+        for texture in self.shared_textures_mut() {
+            texture.retired = false;
         }
     }
 
@@ -560,6 +646,26 @@ impl WgpuAtlasStorage {
             .and_then(|t| t.as_ref())
     }
 
+    fn textures(&self) -> impl Iterator<Item = &WgpuAtlasTexture> {
+        [
+            &self.monochrome_textures,
+            &self.subpixel_textures,
+            &self.polychrome_textures,
+        ]
+        .into_iter()
+        .flat_map(|list| list.textures.iter().flatten())
+    }
+
+    fn textures_mut(&mut self) -> impl Iterator<Item = &mut WgpuAtlasTexture> {
+        [
+            &mut self.monochrome_textures,
+            &mut self.subpixel_textures,
+            &mut self.polychrome_textures,
+        ]
+        .into_iter()
+        .flat_map(|list| list.textures.iter_mut().flatten())
+    }
+
     fn has_live_textures(&self) -> bool {
         self.monochrome_textures
             .textures
@@ -585,6 +691,7 @@ struct WgpuAtlasTexture {
     view: wgpu::TextureView,
     format: wgpu::TextureFormat,
     live_atlas_keys: u32,
+    retired: bool,
 }
 
 impl WgpuAtlasTexture {

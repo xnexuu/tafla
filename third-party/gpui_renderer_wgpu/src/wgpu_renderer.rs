@@ -2679,6 +2679,7 @@ impl WgpuRenderer {
         let wait_start = gpui::frame_stats::start();
         self.finish_present();
         gpui::frame_stats::record(gpui::frame_stats::Phase::PresentWaitInPresent, wait_start);
+        self.atlas.drop_retired_glyphs(Instant::now());
 
         #[cfg(target_family = "wasm")]
         if self.device_lost() {
@@ -5604,6 +5605,7 @@ impl WgpuRenderer {
         resources.release_targets_idle_at(Instant::now());
         resources.layer_cache.clear();
         resources.backdrop_cache.clear();
+        core.atlas.drop_retired_glyphs(Instant::now());
         // A dropped texture is only freed when the device is next maintained, which a frame
         // does on submit. With no frame coming, the device is polled here instead, which also
         // frees whatever the last frame released.
@@ -6013,6 +6015,11 @@ impl WgpuHeadlessRenderer {
             #[cfg(feature = "bench-support")]
             gpu_frame_profiler,
         })
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn atlas(&self) -> Arc<WgpuAtlas> {
+        self.core.atlas.clone()
     }
 
     fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {

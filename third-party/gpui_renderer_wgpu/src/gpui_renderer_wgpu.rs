@@ -1,6 +1,9 @@
 mod backdrop_cache;
 mod colr;
 mod cosmic_text_system;
+#[cfg(all(test, target_os = "linux"))]
+mod glyph_tests;
+mod glyphs;
 mod layer_cache;
 #[cfg(not(target_family = "wasm"))]
 mod present_thread;
@@ -10,6 +13,7 @@ mod wgpu_context;
 mod wgpu_renderer;
 
 pub use cosmic_text_system::*;
+pub use glyphs::{on_crowded_glyphs, renew_glyphs};
 pub use wgpu;
 pub use wgpu_atlas::*;
 pub use wgpu_context::*;
