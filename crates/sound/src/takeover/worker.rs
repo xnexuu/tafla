@@ -506,6 +506,14 @@ mod tests {
         assert!(!guard.passes(&[1.]));
     }
 
+    #[test]
+    fn a_level_raised_elsewhere_passes_once_it_is_known() {
+        let mut guard = Guard::new(0.125);
+        assert!(!guard.passes(&[0.42]));
+        guard.follow(0.42);
+        assert!(guard.passes(&[0.42]));
+    }
+
     fn level_of(devices: &IMMDeviceEnumerator, process: u32) -> Vec<f32> {
         sessions_of(devices, process)
             .unwrap()

@@ -18,6 +18,7 @@ use music::takeover::Takeover;
 use music::{Outlet, PlaybackEvent, Quality, Sound, TrackId, Transition, Unplayable};
 
 use super::hush::{self, ASLEEP, Hush, LAG, PROBE_LIMIT, Probe, RESUME_LIMIT, SETTLED, SUSPICIOUS};
+use super::player::gain;
 use super::still::{Tally, Watch, Word, console};
 
 /// How close to its end a song counts as played out rather than left by someone.
@@ -1061,12 +1062,15 @@ impl Desk {
             "options_changed" => self.options(&message["options"]),
             "queue_changed" => self.queued(&message["previous"], &message["upcoming"]),
             "volume_changed" => {
-                self.faint = message["volume"].as_u64() == Some(0);
+                let volume = message["volume"].as_u64();
+                self.faint = volume == Some(0);
                 let reset = self
                     .asked_at
                     .is_some_and(|at| self.since(at) < VOLUME_RESET);
-                if reset && message["volume"].as_u64() != Some(u64::from(self.volume)) {
+                if reset && volume != Some(u64::from(self.volume)) {
                     self.show_volume();
+                } else if let Some(volume) = volume {
+                    self.expect_volume(volume.min(100) as u8);
                 }
             }
             "command_result" => {
@@ -2538,8 +2542,15 @@ impl Desk {
         );
     }
 
+    fn expect_volume(&self, volume: u8) {
+        if let Some(takeover) = &self.takeover {
+            takeover.set_gain(gain(volume));
+        }
+    }
+
     fn show_volume(&mut self) {
         self.faint &= self.volume == 0;
+        self.expect_volume(self.volume);
         self.command(
             Sent::Other,
             json!({"command": "set_volume", "volume": self.volume}),

@@ -473,6 +473,10 @@ fn level(gain: f32) -> u8 {
     (gain.clamp(0.0, 1.0).cbrt() * 100.0).round() as u8
 }
 
+pub(super) fn gain(level: u8) -> f32 {
+    (f32::from(level) / 100.0).powi(3)
+}
+
 /// The player Sonora drives. Each call becomes an order for the Soloist thread, and dropping it
 /// stops the daemon.
 struct Remote {
@@ -591,5 +595,18 @@ struct Events(mpsc::UnboundedReceiver<PlaybackEvent>);
 impl PlaybackEvents for Events {
     async fn next(&mut self) -> Option<PlaybackEvent> {
         self.0.recv().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_soloist_reports_reads_as_the_gain_behind_it() {
+        for shown in 0..=100 {
+            assert_eq!(level(gain(shown)), shown);
+        }
+        assert_eq!((gain(0), gain(100)), (0.0, 1.0));
     }
 }
