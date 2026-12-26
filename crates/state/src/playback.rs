@@ -4324,8 +4324,12 @@ impl Playback {
             }
         }
         let hopeless = plan.step == Step::GiveUp || plan.wait >= Duration::from_secs(60);
-        let elsewhere = online || self.main_out(cx);
-        if hopeless && elsewhere && self.leave_service(cx) {
+        let left = hopeless
+            && match online {
+                true => self.leave_service(cx),
+                false => self.main_out(cx) && self.step_aside(cx),
+            };
+        if left {
             return;
         }
         if plan.step == Step::GiveUp {

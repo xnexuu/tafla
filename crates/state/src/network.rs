@@ -221,18 +221,15 @@ impl Network {
             let waits = std::iter::once(first).chain(PROBE[1..].iter().copied());
             for wait in waits.chain(std::iter::repeat(PROBE[PROBE.len() - 1])) {
                 cx.background_executor().timer(wait).await;
-                let Ok((main, sides)) = this.update(cx, |this, cx| {
+                let Ok((main, sides, lost)) = this.update(cx, |this, cx| {
                     let session = this.session.read(cx);
-                    let main = match this.lost {
-                        true => None,
-                        false => session.network_probe(),
-                    };
+                    let main = session.network_probe();
                     let probe = |slot: &&'static str| Some((*slot, session.side_probe(slot)?));
                     let sides: Vec<_> = this.sought.iter().filter_map(probe).collect();
                     let eligible = session.eligible_sides();
                     this.beside.retain(|slot, _| eligible.contains(slot));
                     this.sought.retain(|slot| eligible.contains(slot));
-                    (main, sides)
+                    (main, sides, this.lost)
                 }) else {
                     return;
                 };
@@ -245,7 +242,7 @@ impl Network {
                 let main = async move {
                     match main {
                         Some(probe) => answers(probe).await,
-                        None => true,
+                        None => !lost,
                     }
                 };
                 let Ok((main, sides)) = io.spawn(join(main, join_all(sides))).await else {
@@ -265,8 +262,14 @@ impl Network {
         sides: Vec<(&'static str, bool)>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !main {
-            self.lose("the main service does not answer either", cx);
+        match (main, self.lost) {
+            (true, true) => {
+                self.found_at = Some(Instant::now());
+                self.found(cx);
+                return true;
+            }
+            (false, false) => self.lose("the main service does not answer either", cx),
+            _ => {}
         }
         for (slot, reached) in sides {
             self.beside.insert(slot, reached);

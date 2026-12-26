@@ -813,17 +813,22 @@ impl Playback {
         let leaves = waited
             && self.awaits_network()
             && self.service() == Some(Service::Main)
-            && self.main_out(cx)
-            && self.may_leave(&Service::Main, cx);
-        if !leaves {
-            return;
+            && self.main_out(cx);
+        if leaves {
+            self.step_aside(cx);
+        }
+    }
+
+    pub(super) fn step_aside(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.may_leave(&Service::Main, cx) {
+            return false;
         }
         let name = self.service_name(cx);
         log::info!("playback: {name} stays out of reach, moving on to another service");
         Toasts::about(Outcome::Info, "side-unreachable", name, cx);
         let id = self.track.as_ref().and_then(|track| track.id.clone());
         self.postpone(id.as_ref(), cx);
-        self.leave_service(cx);
+        self.leave_service(cx)
     }
 
     pub(super) fn raise_side(&mut self, slot: &str, cx: &mut Context<Self>) -> bool {
@@ -1509,6 +1514,8 @@ pub(crate) mod tests {
     use crate::playback::Sleep;
     use crate::playback::tests::{Deck, Gains, Maker, Voice};
     use crate::transition::TransitionKind;
+
+    mod losses;
 
     pub(crate) const SLOT: &str = "soundcloud";
     const SECOND: Duration = Duration::from_secs(1);
