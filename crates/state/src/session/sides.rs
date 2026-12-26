@@ -101,9 +101,7 @@ impl Side {
         match &self.state {
             SideState::Waking => false,
             SideState::Live(live) => !live.api.alive(),
-            SideState::Failed(failure) => {
-                failure.problem != Some(SignInProblem::Credentials) && now >= self.retry_at
-            }
+            SideState::Failed(_) => now >= self.retry_at,
         }
     }
 }
@@ -394,10 +392,14 @@ impl Session {
                 log::warn!("session: cannot open {name} beside the main service: {error:#}");
                 let first = side.attempt == 0;
                 side.attempt += 1;
-                let wait = BACKOFF[side.attempt.min(BACKOFF.len() - 1)];
-                side.retry_at = cx.background_executor().now() + wait;
                 let failure = Failure::new(&error);
                 let lapsed = failure.problem == Some(SignInProblem::Credentials);
+                let longest = BACKOFF.len() - 1;
+                let wait = match lapsed {
+                    true => BACKOFF[longest],
+                    false => BACKOFF[side.attempt.min(longest)],
+                };
+                side.retry_at = cx.background_executor().now() + wait;
                 side.state = SideState::Failed(failure);
                 if first && lapsed {
                     let toast = Toast::new(Outcome::Failed, "side-lapsed")
@@ -933,11 +935,17 @@ mod tests {
         bench.wake(cx);
         bench.turns(SideStatus::Failed, cx);
         bench.main_untouched(cx);
-        cx.executor().advance_clock(Duration::from_secs(600));
+        cx.executor().advance_clock(Duration::from_secs(299));
         assert_eq!(bench.wake(cx), SideStatus::Failed);
         assert_eq!(bench.cloud.restores(), 1);
         assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
         assert!(bench.cloud.stored());
+
+        cx.executor().advance_clock(Duration::from_secs(1));
+        assert_eq!(bench.wake(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        bench.main_untouched(cx);
     }
 
     #[gpui::test]
