@@ -1695,6 +1695,7 @@ impl Playback {
         self.seek_target = None;
         self.settling = None;
         self.unsent = Some(at);
+        self.awaiting_reconnect = false;
         self.awaiting_network = false;
         self.recovery.paused();
         self.outage.paused();
@@ -3763,7 +3764,8 @@ impl Playback {
         self.take_over(cx);
         self.intent = Intent::Pause;
         self.pressed = Some(Instant::now());
-        let waiting = self.awaiting_network;
+        let waiting = self.awaiting_network || self.awaiting_reconnect;
+        self.awaiting_reconnect = false;
         if let Some(engine) = self.active_engine() {
             engine.pause();
             cx.notify();
@@ -6870,6 +6872,22 @@ pub(crate) mod tests {
             deck.wait(Duration::ZERO);
             assert_eq!(deck.calls(), ["load a 0"]);
         }
+    }
+
+    #[gpui::test]
+    fn a_pause_during_a_reconnect_holds(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let (session, _) = deck.owners();
+        deck.act(|playback, cx| {
+            playback.state = PlaybackState::Loading;
+            playback.awaiting_reconnect = true;
+            playback.pause(cx);
+        });
+        assert_eq!(deck.state().0, PlaybackState::Paused);
+        deck.calls();
+        session.update(deck.cx, |_, cx| cx.emit(SessionEvent::Reconnected));
+        deck.wait(Duration::ZERO);
+        assert_eq!(deck.calls(), ["start", "hold a 0"]);
     }
 
     #[gpui::test]
