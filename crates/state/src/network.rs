@@ -57,10 +57,7 @@ impl Network {
     /// rather than waiting for its own load to fail.
     pub fn lost(cx: &App) -> bool {
         match cx.try_global::<Sonora>() {
-            Some(sonora) => {
-                let network = sonora.network.read(cx);
-                network.lost || network.offline
-            }
+            Some(sonora) => sonora.network.read(cx).gone(),
             None => false,
         }
     }
@@ -69,7 +66,7 @@ impl Network {
     /// connection by offering to go online rather than to try again.
     pub fn offline(cx: &App) -> bool {
         cx.try_global::<Sonora>()
-            .is_some_and(|sonora| sonora.network.read(cx).offline)
+            .is_some_and(|sonora| sonora.network.read(cx).switched_off())
     }
 
     /// Whether offline mode keeps the lists of `shelf` to what was downloaded. Local files need
@@ -118,16 +115,26 @@ impl Network {
         else {
             return;
         };
-        network.update(cx, |this, cx| {
-            if this.lost {
-                return;
-            }
-            log::warn!("network: the connection is gone: {reason}");
-            this.lost = true;
-            this.watch(cx);
-            cx.notify();
-            cx.refresh_windows();
-        });
+        network.update(cx, |this, cx| this.lose(reason, cx));
+    }
+
+    pub(crate) fn lose(&mut self, reason: &str, cx: &mut Context<Self>) {
+        if self.lost {
+            return;
+        }
+        log::warn!("network: the connection is gone: {reason}");
+        self.lost = true;
+        self.watch(cx);
+        cx.notify();
+        cx.refresh_windows();
+    }
+
+    pub(crate) fn gone(&self) -> bool {
+        self.lost || self.offline
+    }
+
+    pub(crate) fn switched_off(&self) -> bool {
+        self.offline
     }
 
     /// Notes that something reached the network, which is the quickest way back online.
@@ -141,7 +148,7 @@ impl Network {
         network.update(cx, |this, cx| this.found(cx));
     }
 
-    fn found(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn found(&mut self, cx: &mut Context<Self>) {
         if !self.lost {
             return;
         }

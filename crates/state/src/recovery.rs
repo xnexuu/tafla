@@ -21,6 +21,9 @@ const PAUSES: [Duration; 6] = [
 ];
 pub(crate) const PROVEN: Duration = Duration::from_secs(45);
 const SPELL: Duration = Duration::from_secs(600);
+pub(crate) const NETWORK_AGAIN: Duration = Duration::from_secs(60);
+const NETWORK_PATIENCE: Duration = Duration::from_secs(30 * 60);
+const NETWORK_MISSES: u8 = 3;
 
 #[derive(Default)]
 pub(crate) struct Gather {
@@ -37,6 +40,47 @@ impl Gather {
             true => SETTLE,
             false => Duration::ZERO,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    Wait { first: bool },
+    Pause,
+    Blame,
+}
+
+#[derive(Default)]
+pub(crate) struct NetworkWait {
+    since: Option<Instant>,
+    misses: u8,
+}
+
+impl NetworkWait {
+    pub(crate) fn begun(now: Instant) -> Self {
+        Self {
+            since: Some(now),
+            misses: 0,
+        }
+    }
+
+    pub(crate) fn failed(&mut self, lost: bool, now: Instant) -> Verdict {
+        if !lost {
+            self.misses = self.misses.saturating_add(1);
+        }
+        if self.misses > NETWORK_MISSES {
+            return Verdict::Blame;
+        }
+        let first = self.since.is_none();
+        let since = *self.since.get_or_insert(now);
+        match now.saturating_duration_since(since) < NETWORK_PATIENCE {
+            true => Verdict::Wait { first },
+            false => Verdict::Pause,
+        }
+    }
+
+    pub(crate) fn waited(&self) -> bool {
+        self.since.is_some()
     }
 }
 
@@ -83,11 +127,13 @@ pub(crate) struct Recovery {
     playing: Option<Instant>,
     stuck: Option<(TrackId, Instant)>,
     row: u8,
+    unplugged: bool,
 }
 
 impl Recovery {
     pub(crate) fn stalled(&mut self, now: Instant, room: bool, online: bool) -> Plan {
         self.playing = None;
+        self.unplugged = !online;
         let plan = |step, wait| Plan { step, wait };
         let first = self.songs == 0;
         let tried = self.tries;
@@ -113,6 +159,10 @@ impl Recovery {
             }
             None => plan(Step::GiveUp, Duration::ZERO),
         }
+    }
+
+    pub(crate) fn unplugged(&self) -> bool {
+        self.unplugged
     }
 
     pub(crate) fn passed_over(&mut self, now: Instant) {
@@ -362,6 +412,34 @@ mod tests {
             assert_eq!(seen.contains(&Step::Next), skips);
             assert_eq!(seen.contains(&Step::Restart), online);
         }
+    }
+
+    #[test]
+    fn a_song_out_of_reach_is_blamed_only_once_the_network_is_there() {
+        let mut wait = NetworkWait::default();
+        let mut now = Instant::now();
+        assert!(!wait.waited());
+        assert_eq!(wait.failed(false, now), Verdict::Wait { first: true });
+        for _ in 0..20 {
+            now += NETWORK_AGAIN;
+            assert_eq!(wait.failed(true, now), Verdict::Wait { first: false });
+        }
+        for _ in 0..2 {
+            assert_eq!(wait.failed(false, now), Verdict::Wait { first: false });
+        }
+        assert_eq!(wait.failed(false, now), Verdict::Blame);
+        assert_eq!(wait.failed(true, now), Verdict::Blame);
+        assert!(wait.waited());
+    }
+
+    #[test]
+    fn a_network_gone_for_half_an_hour_ends_the_wait() {
+        let mut wait = NetworkWait::default();
+        let now = Instant::now();
+        assert_eq!(wait.failed(true, now), Verdict::Wait { first: true });
+        let nearly = now + NETWORK_PATIENCE - Duration::from_secs(1);
+        assert_eq!(wait.failed(true, nearly), Verdict::Wait { first: false });
+        assert_eq!(wait.failed(true, now + NETWORK_PATIENCE), Verdict::Pause);
     }
 
     #[test]
