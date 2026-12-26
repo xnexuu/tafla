@@ -4,8 +4,9 @@ use std::time::Duration;
 use anyhow::Result;
 use async_trait::async_trait;
 use cli::commands::{PlaybackCommand, PlaylistCommand, QueueCommand, Request, Switch};
-use cli::wire::{Failure, Reply};
+use cli::wire::{Failure, Reply, SongRefusal};
 use gpui::{App, AppContext as _, Context, Entity, TestAppContext};
+use logic::transfer::shop::Shop;
 use music::{
     ArtistRef, ItemId, LyricsHit, LyricsProvider, LyricsQuery, MediaKind, PlaybackEvent,
     PlaybackFactory, Track, TrackId, UserProfile,
@@ -1656,6 +1657,61 @@ fn the_command_line_says_no_to_a_side_song(cx: &mut TestAppContext) {
             Some("local")
         );
     });
+}
+
+#[gpui::test]
+fn the_command_line_keeps_a_song_of_any_service_here(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    stage.opens_the_drawer();
+    let (session, settings) = stage.deck.owners();
+    let shop = Shop::new(vec![song(NATIVE)]);
+    session.update(stage.deck.cx, |session, _| session.serve_side(SLOT, shop));
+    let theirs = format!("side:{SLOT}:{NATIVE}");
+    let create = |tracks: &[&str]| {
+        Request::Playlists(PlaylistCommand::Create {
+            name: "Road".to_owned(),
+            tracks: tracks.iter().map(|id| (*id).to_owned()).collect(),
+            local: true,
+        })
+    };
+    let add = |tracks: &[&str]| {
+        Request::Playlists(PlaylistCommand::AddTracks {
+            id: here().to_string(),
+            tracks: tracks.iter().map(|id| (*id).to_owned()).collect(),
+        })
+    };
+    let refused = |song: &str, why| {
+        Reply::Failed(Failure::SongRefused {
+            song: song.to_owned(),
+            why,
+        })
+    };
+    let file = "local:/b.mp3";
+    assert_eq!(stage.asks(create(&[&theirs, file])), Reply::Done);
+    stage.idles();
+    assert_eq!(stage.asks(add(&[&theirs])), Reply::Done);
+    stage.idles();
+    let kept = [vec![theirs.clone(), file.to_owned()], vec![theirs]];
+    assert_eq!(stage.drawer.rows(), kept);
+    assert!(stage.told_as("track").is_empty());
+    let nowhere = "side:nowhere:7";
+    assert_eq!(
+        stage.asks(add(&["a", nowhere])),
+        refused(nowhere, SongRefusal::UnknownService)
+    );
+
+    settings.update(stage.deck.cx, |settings, cx| {
+        settings.set_all_services(false, cx)
+    });
+    stage.settle();
+    assert_eq!(
+        stage.asks(add(&["a"])),
+        refused("a", SongRefusal::SwitchOff)
+    );
+    assert_eq!(stage.drawer.rows(), kept);
+    let told = stage.told_the_main_account().concat();
+    assert!(!names_the_side_song(&told), "{told}");
 }
 
 #[gpui::test]
