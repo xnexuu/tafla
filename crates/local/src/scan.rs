@@ -1382,6 +1382,31 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_song_leaves_even_when_its_folder_keeps_its_time() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(&dir).unwrap();
+        flac(&dir.join("kept.flac"), &["TITLE=Kept"]);
+        let roots = std::slice::from_ref(&dir);
+        scan(roots, root.path(), &index);
+
+        let deleted = dir.join("deleted.flac");
+        rusqlite::Connection::open(root.path().join("index.sqlite"))
+            .unwrap()
+            .execute(
+                "INSERT INTO local_files (path, parent, mtime, size, track)
+                 SELECT ?, parent, mtime, size, track FROM local_files",
+                rusqlite::params![deleted.to_string_lossy()],
+            )
+            .unwrap();
+        assert_eq!(scan(roots, root.path(), &index).tracks.len(), 2);
+
+        index.retry(std::slice::from_ref(&deleted));
+        assert_eq!(scan(roots, root.path(), &index).tracks.len(), 1);
+        assert!(!index.load().files.contains_key(&deleted));
+    }
+
+    #[test]
     fn one_missed_path_stands_for_its_whole_folder() {
         let paths = ["a/1.mp3", "a/2.mp3", "b/1.mp3", "a"].map(PathBuf::from);
         assert_eq!(

@@ -1120,6 +1120,7 @@ impl FileDeletion for LocalClient {
 
         // a file that cannot be found may sit on an unplugged drive, so its references stay
         std::fs::remove_file(path).with_context(|| format!("cannot delete {}", path.display()))?;
+        self.index.retry(&[path.to_path_buf()]);
         self.store.forget_track(&self.aliases(&track_id, false))
     }
 }
