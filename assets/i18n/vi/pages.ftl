@@ -198,6 +198,19 @@ search-results = Kết quả
 search-artists = Nghệ sĩ
 search-albums-playlists = Album và danh sách phát
 search-songs-stations = Bài hát và đài phát thanh
+search-services = Dịch vụ trong các kết quả này
+search-also-on = Cũng có trên { $name }
+search-plays-from = Phát từ { $name }
+search-services-all = Tất cả
+search-service-count = { $name } · { $count }
+search-service-asking = Đang tìm trên { $name }…
+search-service-waiting = Vẫn đang tìm…
+search-service-found = { $name }: { $count ->
+    [0] không tìm thấy gì
+   *[other] { $count } kết quả
+}
+search-service-lost = Hiện không thể kết nối tới { $name }. Nhấn để thử lại
+search-service-checked = { $name } muốn chắc rằng bạn là người thật. Nhấn để xác minh
 search-tag = { $kind } ·
 search-saved =
     { $count ->

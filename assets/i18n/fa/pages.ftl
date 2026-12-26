@@ -222,6 +222,20 @@ search-results = نتایج
 search-artists = هنرمندان
 search-albums-playlists = آلبوم‌ها و لیست‌های پخش
 search-songs-stations = آهنگ‌ها و ایستگاه‌های رادیویی
+search-services = سرویس‌های این نتایج
+search-also-on = در { $name } هم هست
+search-plays-from = از { $name } پخش می‌شود
+search-services-all = همه
+search-service-count = { $name } · { $count }
+search-service-asking = در حال جستجو در { $name }…
+search-service-waiting = جستجو هنوز ادامه دارد…
+search-service-found = { $name }: { $count ->
+    [0] چیزی پیدا نشد
+    [one] { $count } نتیجه
+   *[other] { $count } نتیجه
+}
+search-service-lost = در حال حاضر دسترسی به { $name } ممکن نیست. برای تلاش دوباره کلیک کنید
+search-service-checked = { $name } می‌خواهد مطمئن شود که انسان هستید. برای انجام بررسی کلیک کنید
 search-tag = { $kind } ·
 search-saved =
     { $count ->

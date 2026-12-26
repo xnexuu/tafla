@@ -64,16 +64,76 @@ side-signed-in-note = Aby byla hlavní službou, přepni na ni. Tím se fronta v
 side-lapsed = Služba { $name } už uložené přihlášení nepřijímá. Přihlas se k ní znovu v nastavení
 side-unreachable = Službu { $name } teď nelze kontaktovat
 side-unplayable = Služba { $name } tu nemá nic, co by šlo přehrát
+side-checked = Služba { $name } si chce ověřit, že jsi člověk
+side-resting = Služba { $name } si vyžádala přestávku. Zkus to znovu za pár minut
+side-page-signed-out = Tato stránka je ze služby { $name }. Pro zobrazení se k ní přihlas
+side-page-switched-off = Tato stránka je ze služby { $name }. Pro zobrazení zapni v nastavení „Všechny služby v jedné“
+side-page-leads = Služba { $name } je teď tvoje hlavní služba
+side-page-leads-open = Otevřít stránku tam
+side-page-changed = Účet služby { $name } se změnil, zatímco byla tato stránka otevřená
+side-page-lost = Službě { $name } se nepodařilo tuto stránku otevřít
+side-page-empty = Zatím tu není co přehrát
+side-page-more = Zobrazit další skladby
 side-refused-steered = Skladby z jiné služby se přehrávají jen na tomto počítači, takže je nelze přidat, když hraje jiné zařízení
 side-refused-jam = Během Jamu nelze přidávat skladby z jiné služby
 side-refused-session = Během Relace nelze přidávat skladby z jiné služby
 side-refused-closed = Pro přehrání této skladby se přihlas k její službě a zapni v nastavení „Všechny služby v jedné“
 side-stays-here = Skladby z jiné služby se přehrávají jen na tomto počítači a ve frontě není nic jiného, co by šlo přesunout na jiné zařízení
-side-not-pinned = Skladby z jiné služby nelze připnout ani přidat do playlistů
+side-not-pinned = Skladby z jiné služby nelze připnout. Přetáhni je na playlist Tafly, ať ti zůstanou
 side-left-out = { $count ->
     [one] { $count } skladba z jiné služby byla vynechána
     [few] { $count } skladby z jiné služby byly vynechány
    *[other] { $count } skladeb z jiné služby bylo vynecháno
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } skladba byla vynechána. Zapni „Všechny služby v jedné“ a přidávej skladby ze služeb do playlistu Tafly
+    [few] { $count } skladby byly vynechány. Zapni „Všechny služby v jedné“ a přidávej skladby ze služeb do playlistu Tafly
+   *[other] { $count } skladeb bylo vynecháno. Zapni „Všechny služby v jedné“ a přidávej skladby ze služeb do playlistu Tafly
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } skladba byla vynechána. Pro její přidání se přihlas ke službě { $name }
+    [few] { $count } skladby byly vynechány. Pro jejich přidání se přihlas ke službě { $name }
+   *[other] { $count } skladeb bylo vynecháno. Pro jejich přidání se přihlas ke službě { $name }
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } skladba byla vynechána. Službu { $name } tu lze číst jen jako hlavní službu
+    [few] { $count } skladby byly vynechány. Službu { $name } tu lze číst jen jako hlavní službu
+   *[other] { $count } skladeb bylo vynecháno. Službu { $name } tu lze číst jen jako hlavní službu
+}
+kept-refused-offline = { $count ->
+    [one] { $count } skladba byla vynechána. K přidání je potřeba připojení
+    [few] { $count } skladby byly vynechány. K přidání je potřeba připojení
+   *[other] { $count } skladeb bylo vynecháno. K přidání je potřeba připojení
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } skladba byla vynechána. Je na serveru, který už nepoužíváš
+    [few] { $count } skladby byly vynechány. Jsou na serveru, který už nepoužíváš
+   *[other] { $count } skladeb bylo vynecháno. Jsou na serveru, který už nepoužíváš
+}
+kept-refused-gone = { $count ->
+    [one] { $count } skladba byla vynechána. Její služba ji už nemá
+    [few] { $count } skladby byly vynechány. Jejich služba je už nemá
+   *[other] { $count } skladeb bylo vynecháno. Jejich služba je už nemá
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } skladba byla vynechána. Tato verze Tafly nezná její službu
+    [few] { $count } skladby byly vynechány. Tato verze Tafly nezná jejich službu
+   *[other] { $count } skladeb bylo vynecháno. Tato verze Tafly nezná jejich službu
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } položka byla vynechána. Playlist bere jen skladby
+    [few] { $count } položky byly vynechány. Playlist bere jen skladby
+   *[other] { $count } položek bylo vynecháno. Playlist bere jen skladby
+}
+kept-refused-unread = { $count ->
+    [one] { $count } skladba byla vynechána. Její služba neodpověděla
+    [few] { $count } skladby byly vynechány. Jejich služba neodpověděla
+   *[other] { $count } skladeb bylo vynecháno. Jejich služba neodpověděla
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } skladba byla vynechána. Tento playlist bere jen skladby ze služby { $name }
+    [few] { $count } skladby byly vynechány. Tento playlist bere jen skladby ze služby { $name }
+   *[other] { $count } skladeb bylo vynecháno. Tento playlist bere jen skladby ze služby { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } skladba z jiné služby čeká na konec Relace
@@ -107,6 +167,17 @@ side-link-switch = Přepnout
 side-from = Ze služby { $name }
 side-likes-reading = Načítání oblíbených ze služby { $name }…
 side-likes-queued = Oblíbené ze služby { $name } už jsou ve frontě
+side-liked = Přidáno do oblíbených na službě { $name }
+side-liked-note = Skladbu najdeš mezi oblíbenými na té službě. Do Oblíbených v Tafle se nepřidá
+side-unliked = Odebráno z oblíbených: { $name }
+side-unliked-songs = { $count ->
+    [one] Byla odebrána { $count } skladba
+    [few] Byly odebrány { $count } skladby
+   *[other] Bylo odebráno { $count } skladeb
+} z oblíbených
+side-like-failed = Služba { $name } oblíbenou skladbu nepřijala
+side-unlike-failed = Služba { $name } skladbu z oblíbených neodebrala
+side-like-check = Projít ověřením
 side-cut = Tento seznam ze služby { $name } má víc než { $count } skladeb, takže se načetlo jen prvních { $count }
 side-set-cut = { $name } · jen prvních { $count } skladeb
 side-set = { $name } · { $count ->
@@ -171,6 +242,13 @@ toast-session-invalidated = Tvoje relace { $name } byla zneplatněna
 toast-sign-in = Přihlásit se
 toast-track-unplayable = { $name } se nepodařilo přehrát
 toast-track-unavailable = { $name } nelze streamovat
+copy-look = Najít jinde
+copy-looking = Hledání skladby { $name } na jiných službách…
+copy-found = Služba { $name } má stejnou skladbu
+copy-queue = Přidat do fronty
+copy-none = Stejnou nahrávku skladby { $name } se jinde najít nepodařilo
+copy-none-note = Covery, živé verze a remixy se nepočítají
+copy-unanswered = Skladbu { $name } se nepodařilo vyhledat jinde
 toast-nothing-available = Žádnou z těchto skladeb nelze streamovat
 toast-playback-stopped = Přehrávání se zastavilo, protože několik skladeb za sebou nešlo přehrát
 toast-track-timed-out = Vypršel časový limit pro { $name }. Zkontroluj připojení

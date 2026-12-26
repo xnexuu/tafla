@@ -190,6 +190,19 @@ search-results = 検索結果
 search-artists = アーティスト
 search-albums-playlists = アルバムとプレイリスト
 search-songs-stations = 曲とラジオ局
+search-services = この結果に含まれるサービス
+search-also-on = { $name } にもあります
+search-plays-from = { $name } から再生
+search-services-all = すべて
+search-service-count = { $name } · { $count }
+search-service-asking = { $name } を検索しています…
+search-service-waiting = まだ検索しています…
+search-service-found = { $name }：{ $count ->
+    [0] 見つかりませんでした
+   *[other] { $count }件
+}
+search-service-lost = 現在 { $name } に接続できません。クリックして再試行
+search-service-checked = { $name } が人間であることの確認を求めています。クリックして確認する
 search-tag = { $kind } ·
 search-saved =
     { $count ->

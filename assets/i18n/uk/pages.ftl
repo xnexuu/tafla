@@ -246,6 +246,22 @@ search-results = Результати
 search-artists = Виконавці
 search-albums-playlists = Альбоми та плейлисти
 search-songs-stations = Треки й радіостанції
+search-services = Сервіси в цих результатах
+search-also-on = Є також у сервісі { $name }
+search-plays-from = Грає з сервісу { $name }
+search-services-all = Усі
+search-service-count = { $name } · { $count }
+search-service-asking = Пошук у сервісі { $name }…
+search-service-waiting = Пошук ще триває…
+search-service-found = { $name }: { $count ->
+    [0] нічого не знайдено
+    [one] { $count } результат
+    [few] { $count } результати
+    [many] { $count } результатів
+   *[other] { $count } результатів
+}
+search-service-lost = Сервіс { $name } зараз недоступний. Натисніть, щоб спробувати ще
+search-service-checked = Сервіс { $name } хоче переконатися, що ви людина. Натисніть, щоб пройти перевірку
 search-tag = { $kind } ·
 search-saved =
     { $count ->

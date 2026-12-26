@@ -64,15 +64,65 @@ side-signed-in-note = Para o tornar o serviço principal, mude para ele. Isso es
 side-lapsed = O { $name } já não aceita o início de sessão guardado. Inicie sessão novamente nas definições
 side-unreachable = Não é possível aceder ao { $name } neste momento
 side-unplayable = O { $name } não tem aqui nada que possa ser tocado
+side-checked = O { $name } quer confirmar que é uma pessoa
+side-resting = O { $name } pediu uma pausa. Tente novamente daqui a alguns minutos
+side-page-signed-out = Esta página é do { $name }. Inicie sessão nesse serviço para a ver
+side-page-switched-off = Esta página é do { $name }. Para a ver, ative “Todos os serviços num só” nas definições
+side-page-leads = O { $name } é agora o seu serviço principal
+side-page-leads-open = Abrir esta página lá
+side-page-changed = A conta do { $name } mudou enquanto esta página estava aberta
+side-page-lost = O { $name } não conseguiu abrir esta página
+side-page-empty = Ainda não há nada para tocar aqui
+side-page-more = Mostrar mais músicas
 side-refused-steered = As músicas de outro serviço só tocam neste computador, por isso não podem ser adicionadas enquanto outro dispositivo está a tocar
 side-refused-jam = Não é possível adicionar músicas de outro serviço durante uma Jam
 side-refused-session = Não é possível adicionar músicas de outro serviço durante uma Sessão
 side-refused-closed = Para tocar esta música, inicie sessão no respetivo serviço e ative “Todos os serviços num só” nas definições
 side-stays-here = As músicas de outro serviço só tocam neste computador, e a fila não tem mais nada para passar para outro dispositivo
-side-not-pinned = As músicas de outro serviço não podem ser fixadas nem adicionadas a playlists
+side-not-pinned = As músicas de outro serviço não podem ser fixadas. Largue-as numa playlist do Tafla para as guardar
 side-left-out = { $count ->
     [one] { $count } música de outro serviço ficou de fora
    *[other] { $count } músicas de outro serviço ficaram de fora
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } música ficou de fora. Ative “Todos os serviços num só” para adicionar músicas de um serviço a uma playlist do Tafla
+   *[other] { $count } músicas ficaram de fora. Ative “Todos os serviços num só” para adicionar músicas de um serviço a uma playlist do Tafla
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } música ficou de fora. Inicie sessão no { $name } para a adicionar
+   *[other] { $count } músicas ficaram de fora. Inicie sessão no { $name } para as adicionar
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } música ficou de fora. Aqui o { $name } só pode ser lido como serviço principal
+   *[other] { $count } músicas ficaram de fora. Aqui o { $name } só pode ser lido como serviço principal
+}
+kept-refused-offline = { $count ->
+    [one] { $count } música ficou de fora. É preciso ligação para a adicionar
+   *[other] { $count } músicas ficaram de fora. É preciso ligação para as adicionar
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } música ficou de fora. Está num servidor que já não utiliza
+   *[other] { $count } músicas ficaram de fora. Estão num servidor que já não utiliza
+}
+kept-refused-gone = { $count ->
+    [one] { $count } música ficou de fora. O respetivo serviço já não a tem
+   *[other] { $count } músicas ficaram de fora. O respetivo serviço já não as tem
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } música ficou de fora. Esta versão do Tafla não conhece o respetivo serviço
+   *[other] { $count } músicas ficaram de fora. Esta versão do Tafla não conhece o respetivo serviço
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } item ficou de fora. Uma playlist aceita apenas músicas
+   *[other] { $count } itens ficaram de fora. Uma playlist aceita apenas músicas
+}
+kept-refused-unread = { $count ->
+    [one] { $count } música ficou de fora. O respetivo serviço não respondeu
+   *[other] { $count } músicas ficaram de fora. O respetivo serviço não respondeu
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } música ficou de fora. Esta playlist aceita apenas músicas do { $name }
+   *[other] { $count } músicas ficaram de fora. Esta playlist aceita apenas músicas do { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } música de outro serviço aguarda o fim da Sessão
@@ -101,6 +151,16 @@ side-link-switch = Mudar
 side-from = Do { $name }
 side-likes-reading = A ler as suas favoritas do { $name }…
 side-likes-queued = As suas favoritas do { $name } já estão na fila
+side-liked = Adicionada às favoritas no { $name }
+side-liked-note = Procure a música nas suas favoritas nesse serviço. Não entra nas Favoritas do Tafla
+side-unliked = { $name } saiu das suas favoritas
+side-unliked-songs = { $count ->
+    [one] { $count } música saiu
+   *[other] { $count } músicas saíram
+} das suas favoritas
+side-like-failed = O { $name } não aceitou a favorita
+side-unlike-failed = O { $name } não removeu a música das suas favoritas
+side-like-check = Fazer a verificação
 side-cut = Esta lista do { $name } tem mais de { $count } músicas, por isso só foram incluídas as primeiras { $count }
 side-set-cut = { $name } · apenas as primeiras { $count } músicas
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = A sua sessão do { $name } foi invalidada
 toast-sign-in = Iniciar sessão
 toast-track-unplayable = { $name } não pôde ser reproduzida
 toast-track-unavailable = { $name } não está disponível para streaming
+copy-look = Procurar noutro sítio
+copy-looking = A procurar { $name } noutros serviços…
+copy-found = O { $name } tem a mesma música
+copy-queue = Adicionar à fila
+copy-none = Não foi possível encontrar a mesma gravação de { $name } noutro sítio
+copy-none-note = Versões de outros artistas, ao vivo e remisturas não contam
+copy-unanswered = Não foi possível procurar { $name } noutro sítio
 toast-nothing-available = Nenhuma destas músicas está disponível para streaming
 toast-playback-stopped = A reprodução parou porque várias faixas seguidas não puderam ser tocadas
 toast-track-timed-out = { $name } excedeu o tempo limite. Verifique a sua ligação

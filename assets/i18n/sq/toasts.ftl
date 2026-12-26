@@ -64,15 +64,65 @@ side-signed-in-note = Për ta bërë shërbimin kryesor, kalo tek ai. Kjo e zbra
 side-lapsed = { $name } nuk e pranon më hyrjen e ruajtur. Hyr përsëri te cilësimet
 side-unreachable = { $name } nuk mund të arrihet tani
 side-unplayable = { $name } nuk ka këtu asgjë që mund të luhet
+side-checked = { $name } do të sigurohet që je njeri
+side-resting = { $name } kërkoi një pushim. Provo sërish pas pak minutash
+side-page-signed-out = Kjo faqe është nga { $name }. Hyr atje për ta parë
+side-page-switched-off = Kjo faqe është nga { $name }. Për ta parë, aktivizo “Të gjitha shërbimet në një” te cilësimet
+side-page-leads = { $name } tani është shërbimi yt kryesor
+side-page-leads-open = Hape këtë faqe atje
+side-page-changed = Llogaria në { $name } ndryshoi ndërsa kjo faqe ishte e hapur
+side-page-lost = { $name } nuk arriti ta hapte këtë faqe
+side-page-empty = Këtu ende nuk ka asgjë për të luajtur
+side-page-more = Shfaq më shumë këngë
 side-refused-steered = Këngët nga një shërbim tjetër luhen vetëm në këtë kompjuter, ndaj nuk mund të shtohen ndërsa po luan një pajisje tjetër
 side-refused-jam = Këngë nga një shërbim tjetër nuk mund të shtohen gjatë një Jam-i
 side-refused-session = Këngë nga një shërbim tjetër nuk mund të shtohen gjatë një Seance
 side-refused-closed = Për ta luajtur këtë këngë, hyr në shërbimin e saj dhe aktivizo “Të gjitha shërbimet në një” te cilësimet
 side-stays-here = Këngët nga një shërbim tjetër luhen vetëm në këtë kompjuter dhe radha nuk ka asgjë tjetër për të kaluar në një pajisje tjetër
-side-not-pinned = Këngët nga një shërbim tjetër nuk mund të fiksohen ose të shtohen në playlista
+side-not-pinned = Këngët nga një shërbim tjetër nuk mund të fiksohen. Lëshoji mbi një listë të Tafla-s për t'i ruajtur
 side-left-out = { $count ->
     [one] { $count } këngë nga një shërbim tjetër u la jashtë
    *[other] { $count } këngë nga një shërbim tjetër u lanë jashtë
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } këngë u la jashtë. Aktivizo “Të gjitha shërbimet në një” që të shtosh këngë nga një shërbim në një listë të Tafla-s
+   *[other] { $count } këngë u lanë jashtë. Aktivizo “Të gjitha shërbimet në një” që të shtosh këngë nga një shërbim në një listë të Tafla-s
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } këngë u la jashtë. Hyr në { $name } për ta shtuar
+   *[other] { $count } këngë u lanë jashtë. Hyr në { $name } për t'i shtuar
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } këngë u la jashtë. Këtu { $name } mund të lexohet vetëm si shërbimi kryesor
+   *[other] { $count } këngë u lanë jashtë. Këtu { $name } mund të lexohet vetëm si shërbimi kryesor
+}
+kept-refused-offline = { $count ->
+    [one] { $count } këngë u la jashtë. Për ta shtuar duhet lidhje
+   *[other] { $count } këngë u lanë jashtë. Për t'i shtuar duhet lidhje
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } këngë u la jashtë. Ajo është në një server që nuk e përdor më
+   *[other] { $count } këngë u lanë jashtë. Ato janë në një server që nuk e përdor më
+}
+kept-refused-gone = { $count ->
+    [one] { $count } këngë u la jashtë. Shërbimi i saj nuk e ka më
+   *[other] { $count } këngë u lanë jashtë. Shërbimi i tyre nuk i ka më
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } këngë u la jashtë. Ky version i Tafla-s nuk e njeh shërbimin e saj
+   *[other] { $count } këngë u lanë jashtë. Ky version i Tafla-s nuk e njeh shërbimin e tyre
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } element u la jashtë. Një listë luajtjeje pranon vetëm këngë
+   *[other] { $count } elemente u lanë jashtë. Një listë luajtjeje pranon vetëm këngë
+}
+kept-refused-unread = { $count ->
+    [one] { $count } këngë u la jashtë. Shërbimi i saj nuk u përgjigj
+   *[other] { $count } këngë u lanë jashtë. Shërbimi i tyre nuk u përgjigj
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } këngë u la jashtë. Kjo listë pranon vetëm këngë nga { $name }
+   *[other] { $count } këngë u lanë jashtë. Kjo listë pranon vetëm këngë nga { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } këngë nga një shërbim tjetër pret derisa të përfundojë Seanca
@@ -101,6 +151,16 @@ side-link-switch = Kalo
 side-from = Nga { $name }
 side-likes-reading = Po lexohen të preferuarat e tua në { $name }…
 side-likes-queued = Të preferuarat e tua nga { $name } janë tashmë në radhë
+side-liked = U shtua te të preferuarat në { $name }
+side-liked-note = Kërkoje këngën te të preferuarat e tua në atë shërbim. Ajo nuk shtohet te Të preferuarat e Tafla-s
+side-unliked = { $name } u hoq nga të preferuarat e tua
+side-unliked-songs = { $count ->
+    [one] U hoq { $count } këngë
+   *[other] U hoqën { $count } këngë
+} nga të preferuarat e tua
+side-like-failed = { $name } nuk e shtoi këngën te të preferuarat
+side-unlike-failed = { $name } nuk e hoqi këngën nga të preferuarat e tua
+side-like-check = Bëj verifikimin
 side-cut = Kjo listë nga { $name } ka më shumë se { $count } këngë, ndaj u morën vetëm { $count } të parat
 side-set-cut = { $name } · vetëm { $count } këngët e para
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = Seanca jote e { $name } u zhvlerësua
 toast-sign-in = Hyr
 toast-track-unplayable = { $name } nuk mund të luhej
 toast-track-unavailable = { $name } nuk është e disponueshme për transmetim
+copy-look = Gjeje gjetkë
+copy-looking = Po kërkohet { $name } në shërbime të tjera…
+copy-found = { $name } e ka të njëjtën këngë
+copy-queue = Shto në radhë
+copy-none = Nuk u gjet gjetkë i njëjti regjistrim i këngës { $name }
+copy-none-note = Coverat, versionet live dhe remikset nuk llogariten
+copy-unanswered = Nuk u arrit të kërkohej { $name } gjetkë
 toast-nothing-available = Asnjë nga këto këngë nuk është e disponueshme për transmetim
 toast-playback-stopped = Luajtja u ndal pasi disa këngë radhazi nuk mund të luheshin
 toast-track-timed-out = Koha mbaroi për { $name }. Kontrollo lidhjen

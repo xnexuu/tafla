@@ -221,6 +221,20 @@ search-results = Résultats
 search-artists = Artistes
 search-albums-playlists = Albums et playlists
 search-songs-stations = Titres et stations de radio
+search-services = Services dans ces résultats
+search-also-on = Aussi sur { $name }
+search-plays-from = Lu depuis { $name }
+search-services-all = Tous
+search-service-count = { $name } · { $count }
+search-service-asking = Recherche sur { $name }…
+search-service-waiting = Recherche toujours en cours…
+search-service-found = { $name } : { $count ->
+    [0] aucun résultat
+    [one] { $count } résultat
+   *[other] { $count } résultats
+}
+search-service-lost = { $name } est injoignable pour le moment. Cliquez pour réessayer
+search-service-checked = { $name } veut s'assurer que vous êtes humain. Cliquez pour faire la vérification
 search-tag = { $kind } ·
 search-saved =
     { $count ->

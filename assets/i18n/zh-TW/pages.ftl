@@ -290,6 +290,19 @@ album-disc-work = 第 { $number } 張 · { $work }
 album-other-tracks = 其他曲目
 powerbar-queue = 新增到播放佇列
 search-songs-stations = 歌曲與電台
+search-services = 結果中的服務
+search-also-on = { $name } 上也有
+search-plays-from = 從 { $name } 播放
+search-services-all = 全部
+search-service-count = { $name } · { $count }
+search-service-asking = 正在搜尋 { $name }…
+search-service-waiting = 仍在搜尋…
+search-service-found = { $name }：{ $count ->
+    [0] 找不到任何內容
+   *[other] { $count } 筆結果
+}
+search-service-lost = 目前無法連線到 { $name }。按一下重試
+search-service-checked = { $name } 想確認你是真人。按一下進行驗證
 tags-album-artists = 專輯藝人
 releases-eyebrow = 來自你追蹤的藝人
 releases-checking = 正在檢查藝人…{ $done } / { $total }

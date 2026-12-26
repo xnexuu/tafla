@@ -13,6 +13,8 @@ menu-search-folders = جست‌وجوی پوشه
 menu-save-library = کتابخانه
 menu-add-to-library = افزودن به علاقه‌مندی‌ها
 menu-remove-from-library = حذف از علاقه‌مندی‌ها
+menu-side-like = افزودن به علاقه‌مندی‌ها در { $name }
+menu-side-unlike = حذف از علاقه‌مندی‌هایتان در { $name }
 menu-remove-tracks-from-playlist = { $count ->
     [one] حذف { $count } آهنگ از لیست پخش
    *[other] حذف { $count } آهنگ از لیست پخش
@@ -51,6 +53,8 @@ menu-make-playlist-private = خصوصی کردن
 menu-play-artist = پخش هنرمند
 menu-play-album = پخش آلبوم
 menu-play-playlist = پخش لیست پخش
+menu-play-from = پخش از
+menu-find-copy = یافتن در سرویس دیگر
 menu-play-station = پخش ایستگاه
 
 # playlist editor

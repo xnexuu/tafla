@@ -14,6 +14,8 @@ menu-search-folders = Hledat složku
 menu-save-library = Knihovna
 menu-add-to-library = Přidat do oblíbených
 menu-remove-from-library = Odebrat z oblíbených
+menu-side-like = Přidat do oblíbených na službě { $name }
+menu-side-unlike = Odebrat z oblíbených na službě { $name }
 menu-remove-tracks-from-playlist = { $count ->
     [one] Odebrat { $count } skladbu z playlistu
     [few] Odebrat { $count } skladby z playlistu
@@ -54,6 +56,8 @@ menu-make-playlist-private = Nastavit jako soukromý
 menu-play-artist = Přehrát interpreta
 menu-play-album = Přehrát album
 menu-play-playlist = Přehrát playlist
+menu-play-from = Přehrát ze služby
+menu-find-copy = Najít na jiné službě
 menu-play-station = Přehrát stanici
 
 # playlist editor

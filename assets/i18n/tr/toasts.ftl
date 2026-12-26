@@ -64,13 +64,63 @@ side-signed-in-note = Onu ana servis yapmak için ona geç. Bu, sırayı boşalt
 side-lapsed = { $name } kayıtlı oturumu artık kabul etmiyor. Ayarlardan yeniden oturum aç
 side-unreachable = { $name } servisine şu anda ulaşılamıyor
 side-unplayable = { $name } servisinde burada çalınabilecek bir şey yok
+side-checked = { $name } servisi insan olduğundan emin olmak istiyor
+side-resting = { $name } servisi mola istedi. Birkaç dakika sonra yeniden dene
+side-page-signed-out = Bu sayfa { $name } servisinden. Sayfayı görmek için o serviste oturum aç
+side-page-switched-off = Bu sayfa { $name } servisinden. Görmek için ayarlarda “Tüm servisler bir arada” seçeneğini aç
+side-page-leads = Ana servisin artık { $name }
+side-page-leads-open = Bu sayfayı orada aç
+side-page-changed = Bu sayfa açıkken { $name } hesabı değişti
+side-page-lost = { $name } servisi bu sayfayı açamadı
+side-page-empty = Burada henüz çalınacak bir şey yok
+side-page-more = Daha fazla parça göster
 side-refused-steered = Başka bir servisin parçaları yalnızca bu bilgisayarda çalar, bu yüzden başka bir cihaz çalarken eklenemez
 side-refused-jam = Jam sırasında başka bir servisten parça eklenemez
 side-refused-session = Oturum sırasında başka bir servisten parça eklenemez
 side-refused-closed = Bu parçayı çalmak için servisinde oturum aç ve ayarlarda “Tüm servisler bir arada” seçeneğini aç
 side-stays-here = Başka bir servisin parçaları yalnızca bu bilgisayarda çalar ve sırada başka bir cihaza aktarılacak başka bir şey yok
-side-not-pinned = Başka bir servisin parçaları sabitlenemez veya çalma listelerine eklenemez
+side-not-pinned = Başka bir servisin parçaları sabitlenemez. Saklamak için onları bir Tafla çalma listesine bırak
 side-left-out = Başka bir servisten { $count } parça dışarıda bırakıldı
+kept-refused-switch-off = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Bir servisin parçalarını Tafla çalma listesine eklemek için “Tüm servisler bir arada” seçeneğini aç
+   *[other] { $count } parça dışarıda bırakıldı. Bir servisin parçalarını Tafla çalma listesine eklemek için “Tüm servisler bir arada” seçeneğini aç
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Eklemek için { $name } servisinde oturum aç
+   *[other] { $count } parça dışarıda bırakıldı. Eklemek için { $name } servisinde oturum aç
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. { $name } burada yalnızca ana servisin olduğunda okunabilir
+   *[other] { $count } parça dışarıda bırakıldı. { $name } burada yalnızca ana servisin olduğunda okunabilir
+}
+kept-refused-offline = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Eklemek için bağlantı gerekiyor
+   *[other] { $count } parça dışarıda bırakıldı. Eklemek için bağlantı gerekiyor
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Artık kullanmadığın bir sunucuda
+   *[other] { $count } parça dışarıda bırakıldı. Artık kullanmadığın bir sunucudalar
+}
+kept-refused-gone = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Servisinde artık yok
+   *[other] { $count } parça dışarıda bırakıldı. Servislerinde artık yoklar
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Tafla'nın bu sürümü servisini tanımıyor
+   *[other] { $count } parça dışarıda bırakıldı. Tafla'nın bu sürümü servislerini tanımıyor
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } öğe dışarıda bırakıldı. Çalma listeleri yalnızca parça alır
+   *[other] { $count } öğe dışarıda bırakıldı. Çalma listeleri yalnızca parça alır
+}
+kept-refused-unread = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Servisi yanıt vermedi
+   *[other] { $count } parça dışarıda bırakıldı. Servisleri yanıt vermedi
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } parça dışarıda bırakıldı. Bu çalma listesi yalnızca { $name } parçalarını alır
+   *[other] { $count } parça dışarıda bırakıldı. Bu çalma listesi yalnızca { $name } parçalarını alır
+}
 side-waits-session = Başka bir servisten { $count } parça Oturum bitene kadar bekliyor
 side-waits-jam = Başka bir servisten { $count } parça Jam bitene kadar bekliyor
 side-back-session = Oturum bitti. Başka bir servisten { $count } parça sıraya geri döndü
@@ -83,6 +133,16 @@ side-link-switch = Geç
 side-from = Kaynak: { $name }
 side-likes-reading = { $name } servisindeki favorilerin okunuyor…
 side-likes-queued = { $name } favorilerin zaten sırada
+side-liked = { $name } favorilerine eklendi
+side-liked-note = Parçayı o servisteki favorilerinde ara. Tafla'daki Favoriler'e eklenmez
+side-unliked = { $name } favorilerinden çıkarıldı
+side-unliked-songs = { $count ->
+    [one] { $count } parça
+   *[other] { $count } parça
+} favorilerinden çıkarıldı
+side-like-failed = { $name } parçayı favorilere eklemedi
+side-unlike-failed = { $name } parçayı favorilerinden çıkarmadı
+side-like-check = Doğrulamayı yap
 side-cut = Bu { $name } listesinde { $count } parçadan fazlası var, bu yüzden yalnızca ilk { $count } parça alındı
 side-set-cut = { $name } · yalnızca ilk { $count } parça
 side-set = { $name } · { $count } parça
@@ -123,6 +183,13 @@ toast-session-invalidated = { $name } oturumun artık geçerli değil
 toast-sign-in = Oturum aç
 toast-track-unplayable = { $name } çalınamadı
 toast-track-unavailable = { $name } çevrimiçi dinlenemiyor
+copy-look = Başka yerde bul
+copy-looking = { $name } başka servislerde aranıyor…
+copy-found = { $name } servisinde aynı parça var
+copy-queue = Sıraya ekle
+copy-none = { $name } için aynı kayıt başka yerde bulunamadı
+copy-none-note = Cover, canlı kayıt ve remiksler sayılmaz
+copy-unanswered = { $name } başka yerde aranamadı
 toast-nothing-available = Bu şarkıların hiçbiri çevrimiçi dinlenemiyor
 toast-playback-stopped = Arka arkaya birkaç parça çalınamadığı için çalma durdu
 toast-track-timed-out = { $name } zaman aşımına uğradı. Bağlantını denetle

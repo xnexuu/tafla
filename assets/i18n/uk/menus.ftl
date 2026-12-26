@@ -16,6 +16,8 @@ menu-search-folders = Пошук папки
 menu-save-library = Медіатека
 menu-add-to-library = До улюбленого
 menu-remove-from-library = Прибрати з улюбленого
+menu-side-like = Додати в улюблене в сервісі { $name }
+menu-side-unlike = Прибрати з улюбленого в сервісі { $name }
 menu-remove-tracks-from-playlist = { $count ->
     [one] Вилучити { $count } трек з плейлиста
     [few] Вилучити { $count } треки з плейлиста
@@ -56,6 +58,8 @@ menu-make-playlist-private = Зробити приватним
 menu-play-artist = Відтворити виконавця
 menu-play-album = Відтворити альбом
 menu-play-playlist = Відтворити плейлист
+menu-play-from = Відтворити з
+menu-find-copy = Знайти в іншому сервісі
 menu-play-station = Відтворити станцію
 
 # playlist editor

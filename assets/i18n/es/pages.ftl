@@ -218,6 +218,20 @@ search-results = Resultados
 search-artists = Artistas
 search-albums-playlists = Álbumes y listas
 search-songs-stations = Canciones y estaciones de radio
+search-services = Servicios en estos resultados
+search-also-on = También en { $name }
+search-plays-from = Suena desde { $name }
+search-services-all = Todos
+search-service-count = { $name } · { $count }
+search-service-asking = Buscando en { $name }…
+search-service-waiting = Todavía buscando…
+search-service-found = { $name }: { $count ->
+    [0] no se encontró nada
+    [one] { $count } resultado
+   *[other] { $count } resultados
+}
+search-service-lost = Ahora mismo no se puede conectar con { $name }. Pulsa para reintentar
+search-service-checked = { $name } quiere comprobar que eres una persona. Pulsa para hacer la comprobación
 search-tag = { $kind } ·
 search-saved =
     { $count ->

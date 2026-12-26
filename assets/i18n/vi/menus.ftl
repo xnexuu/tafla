@@ -12,6 +12,8 @@ menu-search-folders = Tìm thư mục
 menu-save-library = Thư viện
 menu-add-to-library = Thêm vào Yêu thích
 menu-remove-from-library = Xóa khỏi Yêu thích
+menu-side-like = Thêm vào mục yêu thích trên { $name }
+menu-side-unlike = Xóa khỏi mục yêu thích trên { $name }
 menu-remove-tracks-from-playlist = { $count ->
    *[other] Xóa { $count } bài hát khỏi danh sách phát
 }
@@ -48,6 +50,8 @@ menu-make-playlist-private = Đặt thành riêng tư
 menu-play-artist = Phát nghệ sĩ
 menu-play-album = Phát album
 menu-play-playlist = Phát danh sách phát
+menu-play-from = Phát từ
+menu-find-copy = Tìm trên dịch vụ khác
 menu-play-station = Phát đài
 
 # playlist editor

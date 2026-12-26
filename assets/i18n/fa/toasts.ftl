@@ -64,15 +64,65 @@ side-signed-in-note = برای اینکه سرویس اصلی شود، به آن
 side-lapsed = { $name } دیگر ورود ذخیره‌شده را نمی‌پذیرد. در تنظیمات دوباره وارد آن شوید
 side-unreachable = در حال حاضر دسترسی به { $name } ممکن نیست
 side-unplayable = { $name } اینجا چیزی برای پخش ندارد
+side-checked = { $name } می‌خواهد مطمئن شود که انسان هستید
+side-resting = { $name } درخواست وقفه کرده است. چند دقیقهٔ دیگر دوباره تلاش کنید
+side-page-signed-out = این صفحه از { $name } است. برای دیدن آن وارد همان سرویس شوید
+side-page-switched-off = این صفحه از { $name } است. برای دیدن آن، در تنظیمات «همهٔ سرویس‌ها در یکی» را روشن کنید
+side-page-leads = اکنون { $name } سرویس اصلی شماست
+side-page-leads-open = باز کردن این صفحه در آنجا
+side-page-changed = وقتی این صفحه باز بود، حساب { $name } تغییر کرد
+side-page-lost = { $name } نتوانست این صفحه را باز کند
+side-page-empty = هنوز چیزی برای پخش در اینجا نیست
+side-page-more = نمایش آهنگ‌های بیشتر
 side-refused-steered = آهنگ‌های سرویس دیگر فقط روی این رایانه پخش می‌شوند، پس هنگام پخش در دستگاه دیگر نمی‌توان آن‌ها را افزود
 side-refused-jam = هنگام Jam نمی‌توان آهنگی از سرویس دیگر افزود
 side-refused-session = هنگام نشست نمی‌توان آهنگی از سرویس دیگر افزود
 side-refused-closed = برای پخش این آهنگ، وارد سرویس آن شوید و در تنظیمات «همهٔ سرویس‌ها در یکی» را روشن کنید
 side-stays-here = آهنگ‌های سرویس دیگر فقط روی این رایانه پخش می‌شوند و در صف پخش چیز دیگری برای انتقال به دستگاه دیگر نیست
-side-not-pinned = آهنگ‌های سرویس دیگر را نمی‌توان سنجاق کرد یا به فهرست‌های پخش افزود
+side-not-pinned = آهنگ‌های سرویس دیگر را نمی‌توان سنجاق کرد. برای نگه داشتنشان، آن‌ها را روی یک لیست پخش Tafla رها کنید
 side-left-out = { $count ->
     [one] { $count } آهنگ از سرویس دیگر کنار گذاشته شد
    *[other] { $count } آهنگ از سرویس دیگر کنار گذاشته شد
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. برای افزودن آهنگ‌های یک سرویس به لیست پخش Tafla، «همهٔ سرویس‌ها در یکی» را روشن کنید
+   *[other] { $count } آهنگ کنار گذاشته شد. برای افزودن آهنگ‌های یک سرویس به لیست پخش Tafla، «همهٔ سرویس‌ها در یکی» را روشن کنید
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. برای افزودن آن وارد { $name } شوید
+   *[other] { $count } آهنگ کنار گذاشته شد. برای افزودن آن‌ها وارد { $name } شوید
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. اینجا { $name } فقط به‌عنوان سرویس اصلی خوانده می‌شود
+   *[other] { $count } آهنگ کنار گذاشته شد. اینجا { $name } فقط به‌عنوان سرویس اصلی خوانده می‌شود
+}
+kept-refused-offline = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. برای افزودن آن اتصال لازم است
+   *[other] { $count } آهنگ کنار گذاشته شد. برای افزودن آن‌ها اتصال لازم است
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. روی سروری است که دیگر استفاده نمی‌کنید
+   *[other] { $count } آهنگ کنار گذاشته شد. روی سروری هستند که دیگر استفاده نمی‌کنید
+}
+kept-refused-gone = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. سرویسش دیگر آن را ندارد
+   *[other] { $count } آهنگ کنار گذاشته شد. سرویسشان دیگر آن‌ها را ندارد
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. این نسخهٔ Tafla سرویس آن را نمی‌شناسد
+   *[other] { $count } آهنگ کنار گذاشته شد. این نسخهٔ Tafla سرویس آن‌ها را نمی‌شناسد
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } مورد کنار گذاشته شد. لیست پخش فقط آهنگ می‌پذیرد
+   *[other] { $count } مورد کنار گذاشته شد. لیست پخش فقط آهنگ می‌پذیرد
+}
+kept-refused-unread = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. سرویسش پاسخ نداد
+   *[other] { $count } آهنگ کنار گذاشته شد. سرویسشان پاسخ نداد
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } آهنگ کنار گذاشته شد. این لیست پخش فقط آهنگ‌های { $name } را می‌پذیرد
+   *[other] { $count } آهنگ کنار گذاشته شد. این لیست پخش فقط آهنگ‌های { $name } را می‌پذیرد
 }
 side-waits-session = { $count ->
     [one] { $count } آهنگ از سرویس دیگر تا پایان نشست منتظر می‌ماند
@@ -101,6 +151,16 @@ side-link-switch = تغییر سرویس
 side-from = از { $name }
 side-likes-reading = در حال خواندن علاقه‌مندی‌های { $name }…
 side-likes-queued = علاقه‌مندی‌های { $name } از قبل در صف پخش هستند
+side-liked = در { $name } به علاقه‌مندی‌ها افزوده شد
+side-liked-note = آهنگ را در علاقه‌مندی‌هایتان در آن سرویس پیدا کنید. به علاقه‌مندی‌های Tafla افزوده نمی‌شود
+side-unliked = { $name } از علاقه‌مندی‌هایتان حذف شد
+side-unliked-songs = { $count ->
+    [one] { $count } آهنگ
+   *[other] { $count } آهنگ
+} از علاقه‌مندی‌هایتان حذف شد
+side-like-failed = { $name } آهنگ را به علاقه‌مندی‌ها نیفزود
+side-unlike-failed = { $name } آهنگ را از علاقه‌مندی‌هایتان حذف نکرد
+side-like-check = انجام بررسی
 side-cut = این فهرست { $name } بیش از { $count } آهنگ دارد، پس فقط { $count } آهنگ اول برداشته شد
 side-set-cut = { $name } · فقط { $count } آهنگ اول
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = نشست { $name } شما باطل شد
 toast-sign-in = ورود
 toast-track-unplayable = { $name } قابل پخش نیست
 toast-track-unavailable = { $name } برای پخش در دسترس نیست
+copy-look = جستجو در جای دیگر
+copy-looking = در حال جستجوی { $name } در سرویس‌های دیگر…
+copy-found = { $name } همین آهنگ را دارد
+copy-queue = افزودن به صف پخش
+copy-none = همین ضبط از { $name } جای دیگری پیدا نشد
+copy-none-note = بازخوانی‌ها، اجراهای زنده و ریمیکس‌ها حساب نمی‌شوند
+copy-unanswered = جستجوی { $name } در جای دیگر ممکن نشد
 toast-nothing-available = هیچ‌کدام از این آهنگ‌ها برای پخش در دسترس نیستند
 toast-playback-stopped = پخش متوقف شد، چون چند آهنگ پشت سر هم پخش نشدند
 toast-track-timed-out = { $name } به‌موقع پاسخ نداد. اتصال خود را بررسی کنید

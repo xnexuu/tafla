@@ -189,6 +189,19 @@ search-results = 结果
 search-artists = 歌手
 search-albums-playlists = 专辑和播放列表
 search-songs-stations = 歌曲和电台
+search-services = 结果中的服务
+search-also-on = { $name } 上也有
+search-plays-from = 从 { $name } 播放
+search-services-all = 全部
+search-service-count = { $name } · { $count }
+search-service-asking = 正在搜索 { $name }…
+search-service-waiting = 仍在搜索…
+search-service-found = { $name }：{ $count ->
+    [0] 未找到任何内容
+   *[other] { $count } 条结果
+}
+search-service-lost = 暂时无法连接 { $name }。点击重试
+search-service-checked = { $name } 想确认你是真人。点击进行验证
 search-tag = { $kind } ·
 search-saved =
     { $count ->

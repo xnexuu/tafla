@@ -13,6 +13,8 @@ menu-search-folders = 搜索文件夹
 menu-save-library = 音乐库
 menu-add-to-library = 添加到收藏
 menu-remove-from-library = 从收藏中移除
+menu-side-like = 添加到 { $name } 的收藏
+menu-side-unlike = 从 { $name } 的收藏中移除
 menu-remove-tracks-from-playlist = { $count ->
    *[other] 从播放列表中移除 { $count } 首歌曲
 }
@@ -49,6 +51,8 @@ menu-make-playlist-private = 设为私密
 menu-play-artist = 播放歌手
 menu-play-album = 播放专辑
 menu-play-playlist = 播放此播放列表
+menu-play-from = 播放来源
+menu-find-copy = 在其他服务中查找
 menu-play-station = 播放电台
 
 # playlist editor

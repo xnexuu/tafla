@@ -151,6 +151,19 @@ search-results = Hasil pencarian
 search-artists = Artis
 search-albums-playlists = Album & playlist
 search-songs-stations = Lagu & stasiun radio
+search-services = Layanan dalam hasil ini
+search-also-on = Ada juga di { $name }
+search-plays-from = Diputar dari { $name }
+search-services-all = Semua
+search-service-count = { $name } · { $count }
+search-service-asking = Mencari di { $name }…
+search-service-waiting = Masih mencari…
+search-service-found = { $name }: { $count ->
+    [0] tidak ditemukan apa pun
+   *[other] { $count } hasil
+}
+search-service-lost = { $name } tidak dapat dihubungi saat ini. Tekan untuk mencoba lagi
+search-service-checked = { $name } ingin memastikan Anda manusia. Tekan untuk melakukan pemeriksaan
 search-tag = { $kind } ·
 search-saved = { $count ->
    *[other] { $count } lagu di Koleksi

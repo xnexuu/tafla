@@ -13,6 +13,8 @@ menu-search-folders = Cerca una carpeta
 menu-save-library = Biblioteca
 menu-add-to-library = Afegeix als preferits
 menu-remove-from-library = Treu dels preferits
+menu-side-like = Afegeix als preferits de { $name }
+menu-side-unlike = Treu dels teus preferits de { $name }
 menu-remove-tracks-from-playlist = { $count ->
     [one] Treu { $count } pista de la llista
    *[other] Treu { $count } pistes de la llista
@@ -51,6 +53,8 @@ menu-make-playlist-private = Fes-la privada
 menu-play-artist = Reprodueix l'artista
 menu-play-album = Reprodueix l'àlbum
 menu-play-playlist = Reprodueix la llista
+menu-play-from = Reprodueix des de
+menu-find-copy = Cerca en un altre servei
 menu-play-station = Reprodueix l'emissora
 
 # playlist editor

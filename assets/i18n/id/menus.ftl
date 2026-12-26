@@ -10,6 +10,8 @@ menu-search-playlists = Cari playlist
 menu-save-library = Koleksi
 menu-add-to-library = Tambahkan ke Favorit
 menu-remove-from-library = Hapus dari Favorit
+menu-side-like = Tambahkan ke favorit di { $name }
+menu-side-unlike = Hapus dari favorit Anda di { $name }
 menu-remove-tracks-from-playlist = { $count ->
    *[other] Hapus { $count } lagu dari playlist
 }
@@ -279,6 +281,8 @@ menu-follow-checking = Memeriksa apakah Anda mengikutinya…
 menu-play-album = Putar album
 
 menu-play-playlist = Putar playlist
+menu-play-from = Putar dari
+menu-find-copy = Cari di layanan lain
 menu-play-station = Putar stasiun
 
 confirm-delete-comment-title = Hapus komentar ini?

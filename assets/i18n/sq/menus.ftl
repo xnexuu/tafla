@@ -13,6 +13,8 @@ menu-search-folders = Kërko një dosje
 menu-save-library = Biblioteka
 menu-add-to-library = Shto te të preferuarat
 menu-remove-from-library = Hiq nga të preferuarat
+menu-side-like = Shto te të preferuarat në { $name }
+menu-side-unlike = Hiq nga të preferuarat e tua në { $name }
 menu-remove-tracks-from-playlist = { $count ->
     [one] Hiq { $count } këngë nga lista e luajtjes
    *[other] Hiq { $count } këngë nga lista e luajtjes
@@ -51,6 +53,8 @@ menu-make-playlist-private = Bëje private
 menu-play-artist = Luaj artistin
 menu-play-album = Luaj albumin
 menu-play-playlist = Luaj listën e luajtjes
+menu-play-from = Luaje nga
+menu-find-copy = Gjeje në një shërbim tjetër
 menu-play-station = Luaj stacionin
 
 # playlist editor

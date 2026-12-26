@@ -64,15 +64,65 @@ side-signed-in-note = Para torná-lo o serviço principal, mude para ele. Isso e
 side-lapsed = O { $name } não aceita mais o login salvo. Entre nele novamente nas configurações
 side-unreachable = Não é possível acessar o { $name } agora
 side-unplayable = O { $name } não tem nada aqui que possa ser tocado
+side-checked = O { $name } quer confirmar que você é humano
+side-resting = O { $name } pediu uma pausa. Tente de novo em alguns minutos
+side-page-signed-out = Esta página é do { $name }. Entre nele para ver a página
+side-page-switched-off = Esta página é do { $name }. Para vê-la, ative “Todos os serviços em um” nas configurações
+side-page-leads = O { $name } agora é o seu serviço principal
+side-page-leads-open = Abrir esta página lá
+side-page-changed = A conta do { $name } mudou enquanto esta página estava aberta
+side-page-lost = O { $name } não conseguiu abrir esta página
+side-page-empty = Ainda não há nada para tocar aqui
+side-page-more = Mostrar mais músicas
 side-refused-steered = Músicas de outro serviço só tocam neste computador, então não podem ser adicionadas enquanto outro dispositivo está tocando
 side-refused-jam = Não é possível adicionar músicas de outro serviço durante uma Jam
 side-refused-session = Não é possível adicionar músicas de outro serviço durante uma sessão
 side-refused-closed = Para tocar esta música, entre no serviço dela e ative “Todos os serviços em um” nas configurações
 side-stays-here = Músicas de outro serviço só tocam neste computador, e a fila não tem mais nada para passar a outro dispositivo
-side-not-pinned = Músicas de outro serviço não podem ser fixadas nem adicionadas a playlists
+side-not-pinned = Músicas de outro serviço não podem ser fixadas. Solte-as em uma playlist do Tafla para guardá-las
 side-left-out = { $count ->
     [one] { $count } música de outro serviço ficou de fora
    *[other] { $count } músicas de outro serviço ficaram de fora
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } música ficou de fora. Ative “Todos os serviços em um” para adicionar músicas de um serviço a uma playlist do Tafla
+   *[other] { $count } músicas ficaram de fora. Ative “Todos os serviços em um” para adicionar músicas de um serviço a uma playlist do Tafla
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } música ficou de fora. Entre no { $name } para adicioná-la
+   *[other] { $count } músicas ficaram de fora. Entre no { $name } para adicioná-las
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } música ficou de fora. Aqui o { $name } só pode ser lido como serviço principal
+   *[other] { $count } músicas ficaram de fora. Aqui o { $name } só pode ser lido como serviço principal
+}
+kept-refused-offline = { $count ->
+    [one] { $count } música ficou de fora. É preciso conexão para adicioná-la
+   *[other] { $count } músicas ficaram de fora. É preciso conexão para adicioná-las
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } música ficou de fora. Ela está em um servidor que você não usa mais
+   *[other] { $count } músicas ficaram de fora. Elas estão em um servidor que você não usa mais
+}
+kept-refused-gone = { $count ->
+    [one] { $count } música ficou de fora. O serviço dela não a tem mais
+   *[other] { $count } músicas ficaram de fora. O serviço delas não as tem mais
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } música ficou de fora. Esta versão do Tafla não conhece o serviço dela
+   *[other] { $count } músicas ficaram de fora. Esta versão do Tafla não conhece o serviço delas
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } item ficou de fora. Uma playlist aceita apenas músicas
+   *[other] { $count } itens ficaram de fora. Uma playlist aceita apenas músicas
+}
+kept-refused-unread = { $count ->
+    [one] { $count } música ficou de fora. O serviço dela não respondeu
+   *[other] { $count } músicas ficaram de fora. O serviço delas não respondeu
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } música ficou de fora. Esta playlist aceita apenas músicas do { $name }
+   *[other] { $count } músicas ficaram de fora. Esta playlist aceita apenas músicas do { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } música de outro serviço aguarda o fim da sessão
@@ -101,6 +151,16 @@ side-link-switch = Mudar
 side-from = Do { $name }
 side-likes-reading = Lendo suas favoritas do { $name }…
 side-likes-queued = Suas favoritas do { $name } já estão na fila
+side-liked = Adicionada às favoritas no { $name }
+side-liked-note = Procure a música nas suas favoritas desse serviço. Ela não entra nas Favoritas do Tafla
+side-unliked = { $name } saiu das suas favoritas
+side-unliked-songs = { $count ->
+    [one] { $count } música saiu
+   *[other] { $count } músicas saíram
+} das suas favoritas
+side-like-failed = O { $name } não aceitou a favorita
+side-unlike-failed = O { $name } não removeu a música das suas favoritas
+side-like-check = Fazer a verificação
 side-cut = Esta lista do { $name } tem mais de { $count } músicas, então só as primeiras { $count } foram incluídas
 side-set-cut = { $name } · só as primeiras { $count } músicas
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = Sua sessão no { $name } foi invalidada
 toast-sign-in = Entrar
 toast-track-unplayable = { $name } não pôde ser reproduzida
 toast-track-unavailable = { $name } não está disponível para streaming
+copy-look = Procurar em outro lugar
+copy-looking = Procurando { $name } em outros serviços…
+copy-found = O { $name } tem a mesma música
+copy-queue = Adicionar à fila
+copy-none = Não foi possível encontrar a mesma gravação de { $name } em outro lugar
+copy-none-note = Covers, versões ao vivo e remixes não contam
+copy-unanswered = Não foi possível procurar { $name } em outro lugar
 toast-nothing-available = Nenhuma destas músicas está disponível para streaming
 toast-playback-stopped = A reprodução parou porque várias faixas seguidas não puderam ser tocadas
 toast-track-timed-out = { $name } excedeu o tempo limite. Verifique sua conexão

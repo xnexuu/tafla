@@ -64,15 +64,65 @@ side-signed-in-note = Pour en faire le service principal, passez dessus. Cela vi
 side-lapsed = { $name } n'accepte plus la connexion enregistrée. Reconnectez-vous dans les paramètres
 side-unreachable = { $name } est injoignable pour le moment
 side-unplayable = { $name } n'a rien ici qui puisse être lu
+side-checked = { $name } veut s'assurer que vous êtes humain
+side-resting = { $name } demande une pause. Réessayez dans quelques minutes
+side-page-signed-out = Cette page vient de { $name }. Connectez-vous à ce service pour la voir
+side-page-switched-off = Cette page vient de { $name }. Pour la voir, activez « Tous les services en un » dans les paramètres
+side-page-leads = { $name } est maintenant votre service principal
+side-page-leads-open = Ouvrir cette page là-bas
+side-page-changed = Le compte { $name } a changé pendant que cette page était ouverte
+side-page-lost = { $name } n'a pas pu ouvrir cette page
+side-page-empty = Rien à lire ici pour l'instant
+side-page-more = Afficher plus de titres
 side-refused-steered = Les titres d'un autre service ne sont lus que sur cet ordinateur : impossible de les ajouter pendant qu'un autre appareil lit
 side-refused-jam = Impossible d'ajouter des titres d'un autre service pendant une Jam
 side-refused-session = Impossible d'ajouter des titres d'un autre service pendant une Session
 side-refused-closed = Pour lire ce titre, connectez-vous à son service et activez « Tous les services en un » dans les paramètres
 side-stays-here = Les titres d'un autre service ne sont lus que sur cet ordinateur, et la file d'attente n'a rien d'autre à transférer vers un autre appareil
-side-not-pinned = Les titres d'un autre service ne peuvent pas être épinglés ni ajoutés à des playlists
+side-not-pinned = Les titres d'un autre service ne peuvent pas être épinglés. Déposez-les sur une playlist Tafla pour les garder
 side-left-out = { $count ->
     [one] { $count } titre d'un autre service a été laissé de côté
    *[other] { $count } titres d'un autre service ont été laissés de côté
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } titre a été laissé de côté. Activez « Tous les services en un » pour ajouter des titres d'un service à une playlist Tafla
+   *[other] { $count } titres ont été laissés de côté. Activez « Tous les services en un » pour ajouter des titres d'un service à une playlist Tafla
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } titre a été laissé de côté. Connectez-vous à { $name } pour l'ajouter
+   *[other] { $count } titres ont été laissés de côté. Connectez-vous à { $name } pour les ajouter
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } titre a été laissé de côté. Ici, { $name } n'est lisible que comme service principal
+   *[other] { $count } titres ont été laissés de côté. Ici, { $name } n'est lisible que comme service principal
+}
+kept-refused-offline = { $count ->
+    [one] { $count } titre a été laissé de côté. Il faut une connexion pour l'ajouter
+   *[other] { $count } titres ont été laissés de côté. Il faut une connexion pour les ajouter
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } titre a été laissé de côté. Il se trouve sur un serveur que vous n'utilisez plus
+   *[other] { $count } titres ont été laissés de côté. Ils se trouvent sur un serveur que vous n'utilisez plus
+}
+kept-refused-gone = { $count ->
+    [one] { $count } titre a été laissé de côté. Son service ne l'a plus
+   *[other] { $count } titres ont été laissés de côté. Leur service ne les a plus
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } titre a été laissé de côté. Cette version de Tafla ne connaît pas son service
+   *[other] { $count } titres ont été laissés de côté. Cette version de Tafla ne connaît pas leur service
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } élément a été laissé de côté. Une playlist n'accepte que des titres
+   *[other] { $count } éléments ont été laissés de côté. Une playlist n'accepte que des titres
+}
+kept-refused-unread = { $count ->
+    [one] { $count } titre a été laissé de côté. Son service n'a pas répondu
+   *[other] { $count } titres ont été laissés de côté. Leur service n'a pas répondu
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } titre a été laissé de côté. Cette playlist n'accepte que les titres de { $name }
+   *[other] { $count } titres ont été laissés de côté. Cette playlist n'accepte que les titres de { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } titre d'un autre service attend la fin de la Session
@@ -101,6 +151,16 @@ side-link-switch = Changer
 side-from = De { $name }
 side-likes-reading = Chargement de vos favoris sur { $name }…
 side-likes-queued = Vos favoris de { $name } sont déjà dans la file d'attente
+side-liked = Ajouté aux favoris sur { $name }
+side-liked-note = Cherchez le titre dans vos favoris sur ce service. Il ne rejoint pas les Favoris de Tafla
+side-unliked = { $name } a été retiré de vos favoris
+side-unliked-songs = { $count ->
+    [one] { $count } titre retiré
+   *[other] { $count } titres retirés
+} de vos favoris
+side-like-failed = { $name } n'a pas pris le favori en compte
+side-unlike-failed = { $name } n'a pas retiré le titre de vos favoris
+side-like-check = Faire la vérification
 side-cut = Cette liste de { $name } compte plus de { $count } titres, seuls les { $count } premiers ont donc été repris
 side-set-cut = { $name } · seulement les { $count } premiers titres
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = Votre session { $name } a été invalidée
 toast-sign-in = Se connecter
 toast-track-unplayable = { $name } n'a pas pu être lu
 toast-track-unavailable = { $name } n'est pas disponible en streaming
+copy-look = Chercher ailleurs
+copy-looking = Recherche de { $name } sur d'autres services…
+copy-found = { $name } a le même titre
+copy-queue = Ajouter à la file d'attente
+copy-none = Impossible de trouver le même enregistrement de { $name } ailleurs
+copy-none-note = Les reprises, les versions live et les remix ne comptent pas
+copy-unanswered = Impossible de chercher { $name } ailleurs
 toast-nothing-available = Aucun de ces titres n'est disponible en streaming
 toast-playback-stopped = Lecture arrêtée : plusieurs titres d'affilée n'ont pas pu être lus
 toast-track-timed-out = Délai dépassé pour { $name }. Vérifiez votre connexion

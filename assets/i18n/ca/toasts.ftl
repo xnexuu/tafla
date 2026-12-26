@@ -64,15 +64,65 @@ side-signed-in-note = Perquè sigui el servei principal, canvia-hi. Això buida 
 side-lapsed = { $name } ja no accepta l'inici de sessió desat. Torna a iniciar-hi la sessió a Configuració
 side-unreachable = Ara mateix no es pot connectar amb { $name }
 side-unplayable = { $name } no té res aquí que es pugui reproduir
+side-checked = { $name } vol comprovar que ets una persona
+side-resting = { $name } demana una pausa. Torna-ho a provar d'aquí a uns minuts
+side-page-signed-out = Aquesta pàgina és de { $name }. Inicia-hi la sessió per veure-la
+side-page-switched-off = Aquesta pàgina és de { $name }. Per veure-la, activa «Tots els serveis en un» a Configuració
+side-page-leads = { $name } ara és el teu servei principal
+side-page-leads-open = Obre aquesta pàgina allà
+side-page-changed = El compte de { $name } ha canviat mentre aquesta pàgina estava oberta
+side-page-lost = { $name } no ha pogut obrir aquesta pàgina
+side-page-empty = Aquí encara no hi ha res per reproduir
+side-page-more = Mostra més cançons
 side-refused-steered = Les cançons d'un altre servei només sonen en aquest ordinador, així que no es poden afegir mentre reprodueix un altre dispositiu
 side-refused-jam = No es poden afegir cançons d'un altre servei durant una Jam
 side-refused-session = No es poden afegir cançons d'un altre servei durant una sessió
 side-refused-closed = Per reproduir aquesta cançó, inicia la sessió al seu servei i activa «Tots els serveis en un» a Configuració
 side-stays-here = Les cançons d'un altre servei només sonen en aquest ordinador, i la cua no té res més per passar a un altre dispositiu
-side-not-pinned = Les cançons d'un altre servei no es poden fixar ni afegir a llistes de reproducció
+side-not-pinned = Les cançons d'un altre servei no es poden fixar. Deixa-les anar sobre una llista de Tafla per desar-les
 side-left-out = { $count ->
     [one] S'ha deixat fora { $count } cançó d'un altre servei
    *[other] S'han deixat fora { $count } cançons d'un altre servei
+}
+kept-refused-switch-off = { $count ->
+    [one] S'ha deixat fora { $count } cançó. Activa «Tots els serveis en un» per afegir cançons d'un servei a una llista de Tafla
+   *[other] S'han deixat fora { $count } cançons. Activa «Tots els serveis en un» per afegir cançons d'un servei a una llista de Tafla
+}
+kept-refused-signed-out = { $count ->
+    [one] S'ha deixat fora { $count } cançó. Inicia la sessió a { $name } per afegir-la
+   *[other] S'han deixat fora { $count } cançons. Inicia la sessió a { $name } per afegir-les
+}
+kept-refused-main-only = { $count ->
+    [one] S'ha deixat fora { $count } cançó. Aquí { $name } només es pot llegir com a servei principal
+   *[other] S'han deixat fora { $count } cançons. Aquí { $name } només es pot llegir com a servei principal
+}
+kept-refused-offline = { $count ->
+    [one] S'ha deixat fora { $count } cançó. Cal connexió per afegir-la
+   *[other] S'han deixat fora { $count } cançons. Cal connexió per afegir-les
+}
+kept-refused-other-server = { $count ->
+    [one] S'ha deixat fora { $count } cançó. És en un servidor que ja no fas servir
+   *[other] S'han deixat fora { $count } cançons. Són en un servidor que ja no fas servir
+}
+kept-refused-gone = { $count ->
+    [one] S'ha deixat fora { $count } cançó. El seu servei ja no la té
+   *[other] S'han deixat fora { $count } cançons. El seu servei ja no les té
+}
+kept-refused-unknown = { $count ->
+    [one] S'ha deixat fora { $count } cançó. Aquesta versió de Tafla no coneix el seu servei
+   *[other] S'han deixat fora { $count } cançons. Aquesta versió de Tafla no coneix el seu servei
+}
+kept-refused-not-a-song = { $count ->
+    [one] S'ha deixat fora { $count } element. Una llista només admet cançons
+   *[other] S'han deixat fora { $count } elements. Una llista només admet cançons
+}
+kept-refused-unread = { $count ->
+    [one] S'ha deixat fora { $count } cançó. El seu servei no ha respost
+   *[other] S'han deixat fora { $count } cançons. El seu servei no ha respost
+}
+kept-refused-other-service = { $count ->
+    [one] S'ha deixat fora { $count } cançó. Aquesta llista només admet cançons de { $name }
+   *[other] S'han deixat fora { $count } cançons. Aquesta llista només admet cançons de { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } cançó d'un altre servei espera que s'acabi la sessió
@@ -101,6 +151,16 @@ side-link-switch = Canvia
 side-from = De { $name }
 side-likes-reading = S'estan llegint els preferits de { $name }…
 side-likes-queued = Els preferits de { $name } ja són a la cua
+side-liked = Afegida als preferits de { $name }
+side-liked-note = Busca la cançó als teus preferits d'aquell servei. No s'afegeix als Preferits de Tafla
+side-unliked = S'ha tret { $name } dels teus preferits
+side-unliked-songs = { $count ->
+    [one] S'ha tret { $count } cançó
+   *[other] S'han tret { $count } cançons
+} dels teus preferits
+side-like-failed = { $name } no ha acceptat el preferit
+side-unlike-failed = { $name } no ha tret la cançó dels teus preferits
+side-like-check = Fes la comprovació
 side-cut = Aquesta llista de { $name } té més de { $count } cançons, així que només s'han agafat les primeres { $count }
 side-set-cut = { $name } · només les primeres { $count } cançons
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = S'ha invalidat la teva sessió de { $name }
 toast-sign-in = Inicia la sessió
 toast-track-unplayable = No s'ha pogut reproduir { $name }
 toast-track-unavailable = { $name } no està disponible per a la reproducció en línia
+copy-look = Cerca-la en un altre lloc
+copy-looking = S'està cercant { $name } en altres serveis…
+copy-found = { $name } té la mateixa cançó
+copy-queue = Afegeix a la cua
+copy-none = No s'ha trobat la mateixa gravació de { $name } enlloc més
+copy-none-note = Les versions, els directes i les remescles no compten
+copy-unanswered = No s'ha pogut cercar { $name } en un altre lloc
 toast-nothing-available = Cap d'aquestes cançons està disponible per a la reproducció en línia
 toast-playback-stopped = La reproducció s'ha aturat perquè no s'han pogut reproduir diverses pistes seguides
 toast-track-timed-out = S'ha esgotat el temps d'espera de { $name }. Comprova la connexió

@@ -13,6 +13,8 @@ menu-search-folders = Klasör ara
 menu-save-library = Kitaplık
 menu-add-to-library = Favorilere ekle
 menu-remove-from-library = Favorilerden çıkar
+menu-side-like = { $name } favorilerine ekle
+menu-side-unlike = { $name } favorilerinden çıkar
 menu-remove-tracks-from-playlist = { $count } parçayı çalma listesinden çıkar
 menu-remove-tracks-from-history = { $count } parçayı geçmişten kaldır
 menu-download = İndir
@@ -45,6 +47,8 @@ menu-make-playlist-private = Gizli yap
 menu-play-artist = Sanatçıyı çal
 menu-play-album = Albümü çal
 menu-play-playlist = Çalma listesini çal
+menu-play-from = Şuradan çal
+menu-find-copy = Başka bir serviste bul
 menu-play-station = İstasyonu çal
 
 # playlist editor

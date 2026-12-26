@@ -236,6 +236,21 @@ search-results = Výsledky
 search-artists = Interpreti
 search-albums-playlists = Alba a playlisty
 search-songs-stations = Skladby a rádiové stanice
+search-services = Služby v těchto výsledcích
+search-also-on = Také na službě { $name }
+search-plays-from = Hraje ze služby { $name }
+search-services-all = Vše
+search-service-count = { $name } · { $count }
+search-service-asking = Hledání na službě { $name }…
+search-service-waiting = Stále se hledá…
+search-service-found = { $name }: { $count ->
+    [0] nic nenalezeno
+    [one] { $count } výsledek
+    [few] { $count } výsledky
+   *[other] { $count } výsledků
+}
+search-service-lost = Službu { $name } teď nelze kontaktovat. Stiskni pro další pokus
+search-service-checked = Služba { $name } si chce ověřit, že jsi člověk. Stiskni a projdi ověřením
 search-tag = { $kind } ·
 search-saved =
     { $count ->

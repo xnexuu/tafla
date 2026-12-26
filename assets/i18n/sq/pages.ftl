@@ -219,6 +219,20 @@ search-results = Rezultatet
 search-artists = Artistë
 search-albums-playlists = Albume dhe lista luajtjeje
 search-songs-stations = Këngë dhe stacione radioje
+search-services = Shërbimet në këto rezultate
+search-also-on = Edhe në { $name }
+search-plays-from = Luhet nga { $name }
+search-services-all = Të gjitha
+search-service-count = { $name } · { $count }
+search-service-asking = Po kërkohet në { $name }…
+search-service-waiting = Ende po kërkohet…
+search-service-found = { $name }: { $count ->
+    [0] nuk u gjet asgjë
+    [one] { $count } rezultat
+   *[other] { $count } rezultate
+}
+search-service-lost = { $name } nuk mund të arrihet tani. Kliko për të provuar sërish
+search-service-checked = { $name } do të sigurohet që je njeri. Kliko për të bërë verifikimin
 search-tag = { $kind } ·
 search-saved =
     { $count ->

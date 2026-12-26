@@ -198,6 +198,19 @@ search-results = 결과
 search-artists = 아티스트
 search-albums-playlists = 앨범 및 플레이리스트
 search-songs-stations = 곡 및 라디오 방송국
+search-services = 이 결과에 포함된 서비스
+search-also-on = { $name }에도 있음
+search-plays-from = { $name }에서 재생
+search-services-all = 전체
+search-service-count = { $name } · { $count }
+search-service-asking = { $name }에서 검색 중…
+search-service-waiting = 아직 검색 중…
+search-service-found = { $name }: { $count ->
+    [0] 결과 없음
+   *[other] 결과 { $count }개
+}
+search-service-lost = 지금은 { $name }에 연결할 수 없습니다. 클릭하여 다시 시도하세요.
+search-service-checked = { $name } 서비스에서 사람인지 확인하려고 합니다. 클릭하여 확인하세요.
 search-tag = { $kind } ·
 search-saved =
     { $count ->

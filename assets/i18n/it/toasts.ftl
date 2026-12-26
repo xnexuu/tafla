@@ -64,15 +64,65 @@ side-signed-in-note = Per renderlo il servizio principale, passa a quello. La co
 side-lapsed = { $name } non accetta più l'accesso salvato. Accedi di nuovo nelle impostazioni
 side-unreachable = Al momento { $name } non è raggiungibile
 side-unplayable = { $name } non ha nulla qui che si possa riprodurre
+side-checked = { $name } vuole assicurarsi che tu sia una persona
+side-resting = { $name } ha chiesto una pausa. Riprova tra qualche minuto
+side-page-signed-out = Questa pagina è di { $name }. Accedi a quel servizio per vederla
+side-page-switched-off = Questa pagina è di { $name }. Per vederla, attiva “Tutti i servizi in uno” nelle impostazioni
+side-page-leads = Ora { $name } è il tuo servizio principale
+side-page-leads-open = Apri questa pagina lì
+side-page-changed = L'account { $name } è cambiato mentre questa pagina era aperta
+side-page-lost = { $name } non è riuscito ad aprire questa pagina
+side-page-empty = Qui non c'è ancora niente da riprodurre
+side-page-more = Mostra altri brani
 side-refused-steered = I brani di un altro servizio si riproducono solo su questo computer, quindi non si possono aggiungere mentre è un altro dispositivo a riprodurre
 side-refused-jam = Durante una Jam non si possono aggiungere brani di un altro servizio
 side-refused-session = Durante una Sessione non si possono aggiungere brani di un altro servizio
 side-refused-closed = Per riprodurre questo brano, accedi al suo servizio e attiva “Tutti i servizi in uno” nelle impostazioni
 side-stays-here = I brani di un altro servizio si riproducono solo su questo computer, e la coda non ha altro da spostare su un altro dispositivo
-side-not-pinned = I brani di un altro servizio non si possono fissare né aggiungere alle playlist
+side-not-pinned = I brani di un altro servizio non si possono fissare. Trascinali su una playlist di Tafla per conservarli
 side-left-out = { $count ->
     [one] { $count } brano di un altro servizio è stato escluso
    *[other] { $count } brani di un altro servizio sono stati esclusi
+}
+kept-refused-switch-off = { $count ->
+    [one] { $count } brano è stato escluso. Attiva “Tutti i servizi in uno” per aggiungere brani di un servizio a una playlist di Tafla
+   *[other] { $count } brani sono stati esclusi. Attiva “Tutti i servizi in uno” per aggiungere brani di un servizio a una playlist di Tafla
+}
+kept-refused-signed-out = { $count ->
+    [one] { $count } brano è stato escluso. Accedi a { $name } per aggiungerlo
+   *[other] { $count } brani sono stati esclusi. Accedi a { $name } per aggiungerli
+}
+kept-refused-main-only = { $count ->
+    [one] { $count } brano è stato escluso. Qui { $name } si può leggere solo come servizio principale
+   *[other] { $count } brani sono stati esclusi. Qui { $name } si può leggere solo come servizio principale
+}
+kept-refused-offline = { $count ->
+    [one] { $count } brano è stato escluso. Per aggiungerlo serve la connessione
+   *[other] { $count } brani sono stati esclusi. Per aggiungerli serve la connessione
+}
+kept-refused-other-server = { $count ->
+    [one] { $count } brano è stato escluso. È su un server che non usi più
+   *[other] { $count } brani sono stati esclusi. Sono su un server che non usi più
+}
+kept-refused-gone = { $count ->
+    [one] { $count } brano è stato escluso. Il suo servizio non lo ha più
+   *[other] { $count } brani sono stati esclusi. Il loro servizio non li ha più
+}
+kept-refused-unknown = { $count ->
+    [one] { $count } brano è stato escluso. Questa versione di Tafla non conosce il suo servizio
+   *[other] { $count } brani sono stati esclusi. Questa versione di Tafla non conosce il loro servizio
+}
+kept-refused-not-a-song = { $count ->
+    [one] { $count } elemento è stato escluso. Una playlist accetta solo brani
+   *[other] { $count } elementi sono stati esclusi. Una playlist accetta solo brani
+}
+kept-refused-unread = { $count ->
+    [one] { $count } brano è stato escluso. Il suo servizio non ha risposto
+   *[other] { $count } brani sono stati esclusi. Il loro servizio non ha risposto
+}
+kept-refused-other-service = { $count ->
+    [one] { $count } brano è stato escluso. Questa playlist accetta solo brani di { $name }
+   *[other] { $count } brani sono stati esclusi. Questa playlist accetta solo brani di { $name }
 }
 side-waits-session = { $count ->
     [one] { $count } brano di un altro servizio aspetta la fine della Sessione
@@ -101,6 +151,16 @@ side-link-switch = Passa
 side-from = Da { $name }
 side-likes-reading = Caricamento dei tuoi preferiti su { $name }…
 side-likes-queued = I tuoi preferiti di { $name } sono già in coda
+side-liked = Aggiunto ai preferiti su { $name }
+side-liked-note = Cerca il brano nei tuoi preferiti di quel servizio. Non entra nei Preferiti di Tafla
+side-unliked = { $name } rimosso dai tuoi preferiti
+side-unliked-songs = { $count ->
+    [one] { $count } brano rimosso
+   *[other] { $count } brani rimossi
+} dai tuoi preferiti
+side-like-failed = { $name } non ha accettato il preferito
+side-unlike-failed = { $name } non ha rimosso il brano dai tuoi preferiti
+side-like-check = Fai la verifica
 side-cut = Questo elenco di { $name } ha più di { $count } brani, quindi sono stati presi solo i primi { $count }
 side-set-cut = { $name } · solo i primi { $count } brani
 side-set = { $name } · { $count ->
@@ -159,6 +219,13 @@ toast-session-invalidated = La tua sessione di { $name } è stata invalidata
 toast-sign-in = Accedi
 toast-track-unplayable = Impossibile riprodurre { $name }
 toast-track-unavailable = { $name } non è disponibile in streaming
+copy-look = Cerca altrove
+copy-looking = Ricerca di { $name } su altri servizi…
+copy-found = { $name } ha lo stesso brano
+copy-queue = Aggiungi alla coda
+copy-none = Non è stata trovata altrove la stessa registrazione di { $name }
+copy-none-note = Cover, versioni dal vivo e remix non contano
+copy-unanswered = Impossibile cercare { $name } altrove
 toast-nothing-available = Nessuno di questi brani è disponibile in streaming
 toast-playback-stopped = Riproduzione interrotta dopo diversi brani di fila non riproducibili
 toast-track-timed-out = { $name } non ha risposto in tempo. Controlla la connessione

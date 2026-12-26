@@ -220,6 +220,20 @@ search-results = Sonuçlar
 search-artists = Sanatçılar
 search-albums-playlists = Albümler ve çalma listeleri
 search-songs-stations = Şarkılar ve radyo istasyonları
+search-services = Bu sonuçlardaki servisler
+search-also-on = { $name } servisinde de var
+search-plays-from = { $name } servisinden çalınır
+search-services-all = Tümü
+search-service-count = { $name } · { $count }
+search-service-asking = { $name } servisinde aranıyor…
+search-service-waiting = Arama sürüyor…
+search-service-found = { $name }: { $count ->
+    [0] hiçbir şey bulunamadı
+    [one] { $count } sonuç
+   *[other] { $count } sonuç
+}
+search-service-lost = { $name } servisine şu anda ulaşılamıyor. Yeniden denemek için tıkla
+search-service-checked = { $name } servisi insan olduğundan emin olmak istiyor. Doğrulamayı yapmak için tıkla
 search-tag = { $kind } ·
 search-saved =
     { $count ->

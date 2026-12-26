@@ -12,6 +12,8 @@ menu-search-folders = 폴더 검색
 menu-save-library = 라이브러리
 menu-add-to-library = 즐겨찾기에 추가
 menu-remove-from-library = 즐겨찾기에서 제거
+menu-side-like = { $name } 즐겨찾기에 추가
+menu-side-unlike = { $name } 즐겨찾기에서 제거
 menu-remove-tracks-from-playlist = { $count ->
    *[other] 플레이리스트에서 { $count }트랙 제거
 }
@@ -48,6 +50,8 @@ menu-make-playlist-private = 비공개로 전환
 menu-play-artist = 아티스트 재생
 menu-play-album = 앨범 재생
 menu-play-playlist = 플레이리스트 재생
+menu-play-from = 재생 출처
+menu-find-copy = 다른 서비스에서 찾기
 menu-play-station = 방송국 재생
 
 # playlist editor

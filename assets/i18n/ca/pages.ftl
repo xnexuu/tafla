@@ -217,6 +217,20 @@ search-results = Resultats
 search-artists = Artistes
 search-albums-playlists = Àlbums i llistes de reproducció
 search-songs-stations = Cançons i emissores de ràdio
+search-services = Serveis en aquests resultats
+search-also-on = També a { $name }
+search-plays-from = Sona des de { $name }
+search-services-all = Tots
+search-service-count = { $name } · { $count }
+search-service-asking = S'està cercant a { $name }…
+search-service-waiting = Encara s'està cercant…
+search-service-found = { $name }: { $count ->
+    [0] no s'ha trobat res
+    [one] { $count } resultat
+   *[other] { $count } resultats
+}
+search-service-lost = Ara mateix no es pot connectar amb { $name }. Prem per tornar-ho a provar
+search-service-checked = { $name } vol comprovar que ets una persona. Prem per fer la comprovació
 search-tag = { $kind } ·
 search-saved =
     { $count ->

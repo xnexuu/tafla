@@ -13,6 +13,8 @@ menu-search-folders = フォルダを検索
 menu-save-library = ライブラリ
 menu-add-to-library = お気に入りに追加
 menu-remove-from-library = お気に入りから削除
+menu-side-like = { $name } のお気に入りに追加
+menu-side-unlike = { $name } のお気に入りから削除
 menu-remove-tracks-from-playlist = { $count }曲をプレイリストから削除
 menu-remove-tracks-from-history = { $count }曲を履歴から削除
 menu-download = ダウンロード
@@ -45,6 +47,8 @@ menu-make-playlist-private = 非公開にする
 menu-play-artist = アーティストを再生
 menu-play-album = アルバムを再生
 menu-play-playlist = プレイリストを再生
+menu-play-from = 再生元
+menu-find-copy = 別のサービスで探す
 menu-play-station = ステーションを再生
 
 # playlist editor
