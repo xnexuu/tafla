@@ -8,7 +8,7 @@ use ui::{ActiveTheme as _, Button, Modal, ModalFocus};
 
 use crate::shared::overlay::Overlay;
 
-const CHOICES: f32 = 4.;
+const CHOICES: f32 = 3.4;
 
 /// An action that asks first, either because it cannot be taken back or because it leaves the
 /// app for the browser. A removal that its toast can undo runs straight away and comes through
@@ -80,7 +80,7 @@ impl Kind {
 
     fn other(&self) -> Option<gpui::SharedString> {
         match self {
-            Self::OwnFilters => Some(t!("equalizer-unfit-flat")),
+            Self::OwnFilters => Some(t!("equalizer-bands-reset")),
             _ => None,
         }
     }

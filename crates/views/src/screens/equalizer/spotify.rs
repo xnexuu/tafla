@@ -71,25 +71,21 @@ impl EqualizerView {
         if !self.past_spotify(cx) {
             return None;
         }
-        let notice = Notice::new(i18n::lookup(title, None), t!("equalizer-spotify-past"))
-            .spoken("equalizer-spotify-past");
+        let turn_on = Button::new("equalizer-spotify-turn-on")
+            .small()
+            .outline()
+            .label(t!("equalizer-spotify-turn-on"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.equalizer
+                    .update(cx, |equalizer, cx| equalizer.set_spotify(true, cx))
+            }));
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap_3()
-                .child(notice.failed())
-                .child(
-                    Button::new("equalizer-spotify-turn-on")
-                        .small()
-                        .outline()
-                        .label(t!("equalizer-spotify-turn-on"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.equalizer
-                                .update(cx, |equalizer, cx| equalizer.set_spotify(true, cx))
-                        })),
-                )
+            Notice::new(i18n::lookup(title, None), t!("equalizer-spotify-past"))
+                .icon("icons/info.svg")
+                .spoken("equalizer-spotify-past")
+                .action(turn_on)
+                .w_full()
+                .max_w_full()
                 .into_any_element(),
         )
     }
