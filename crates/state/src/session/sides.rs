@@ -415,8 +415,8 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext};
     use logic::transfer::shop::{Fault, Shop, numbered};
     use music::{
-        Features, InputSource, ItemId, PlaybackConfig, PlaybackEvents, Player, PromptSink,
-        ProviderSession, Shape, SideId, SignIn, UserProfile,
+        AccountChoice, Features, Identity, InputSource, ItemId, PlaybackConfig, PlaybackEvents,
+        Player, PromptSink, ProviderSession, Shape, SideId, SignIn, UserProfile,
     };
     use storage::{Cache, Database};
     use tokio::sync::Semaphore;
@@ -474,6 +474,7 @@ mod tests {
         sign_ins: AtomicUsize,
         sign_outs: AtomicUsize,
         reads: AtomicUsize,
+        channel: Mutex<&'static str>,
         clients: Mutex<Vec<Weak<Shop>>>,
         answers: Mutex<VecDeque<Answer>>,
         gate: Semaphore,
@@ -499,6 +500,7 @@ mod tests {
                 sign_ins: AtomicUsize::new(0),
                 sign_outs: AtomicUsize::new(0),
                 reads: AtomicUsize::new(0),
+                channel: Mutex::new("a"),
                 clients: Mutex::default(),
                 answers: Mutex::default(),
                 gate: Semaphore::new(OPEN),
@@ -599,6 +601,26 @@ mod tests {
             }
             self.stored.store(true, Ordering::SeqCst);
             Ok(self.session())
+        }
+
+        fn identities(&self) -> Vec<Identity> {
+            let active = *self.channel.lock().unwrap();
+            ["a", "b"]
+                .map(|id| Identity {
+                    account: AccountChoice {
+                        id: id.to_owned(),
+                        name: id.to_owned(),
+                        detail: None,
+                    },
+                    active: id == active,
+                })
+                .to_vec()
+        }
+
+        fn choose_identity(&self, id: &str) -> Result<()> {
+            let known = ["a", "b"].into_iter().find(|known| *known == id);
+            *self.channel.lock().unwrap() = known.ok_or_else(|| anyhow!("no such channel"))?;
+            Ok(())
         }
 
         fn sign_out(&self) {
@@ -971,6 +993,30 @@ mod tests {
         assert_eq!(bench.cloud.restores(), 1);
         assert!(Arc::ptr_eq(&side, &bench.cloud.living()[0]));
         bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn another_channel_of_a_live_side_opens_with_a_client_of_its_own(cx: &mut TestAppContext) {
+        let bench = Bench::awake(cx);
+        let old = Arc::downgrade(&bench.cloud.living()[0]);
+        bench.act(cx, |session, cx| {
+            session.switch_identity("soundcloud", "b", cx).unwrap();
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 2);
+        assert!(old.upgrade().is_none());
+        bench.one_at_a_time();
+
+        bench.act(cx, |session, cx| session.switch("spotify", cx));
+        bench.main_is("spotify", cx);
+        bench.wake(cx);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(bench.cloud.restores(), 3);
+        bench.act(cx, |session, cx| {
+            session.switch_identity("soundcloud", "b", cx).unwrap();
+        });
+        bench.main_is("soundcloud", cx);
+        assert_eq!(bench.cloud.restores(), 3);
     }
 
     #[gpui::test]
