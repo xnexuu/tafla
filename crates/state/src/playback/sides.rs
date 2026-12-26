@@ -9,8 +9,8 @@ use logic::queue::{Order, Waiting, collected};
 use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
 use music::kept::Away;
 use music::{
-    PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, SideId, Track, TrackId,
-    Unplayable,
+    PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, SideId, SideListing, Track,
+    TrackId, Unplayable,
 };
 
 use super::{
@@ -20,11 +20,12 @@ use super::{
 use crate::queue::{CLOSED, Queue, QueueKind};
 use crate::recovery::Verdict;
 use crate::session::sides::SideStatus;
+use crate::side_pages::SideReading;
 use crate::side_shelves::with_side_likes;
-use crate::side_songs;
+use crate::side_songs::{self, Manner, SIDE_SONGS, Terms};
 use crate::{
-    Absent, Elsewhere, Outcome, QueuePlacement, QueuePosition, SessionState, SideSet, Sounded,
-    Target, Toast, Toasts,
+    Absent, Elsewhere, Outcome, QueuePlacement, QueuePosition, SessionState, SidePlace, SideSet,
+    SideTrouble, Sounded, Target, Toast, Toasts,
 };
 
 pub(super) const WAKE_PATIENCE: Duration = Duration::from_secs(20);
@@ -147,6 +148,10 @@ pub(super) struct Sides {
     company: Option<SideRefusal>,
     set: Option<(Arc<str>, String)>,
     liked: bool,
+    seeking: Option<SideId>,
+    listing: Option<(SideId, HashSet<TrackId>)>,
+    filling: Option<Task<()>>,
+    queueing: Option<Task<()>>,
     told_out: bool,
 }
 
@@ -197,6 +202,17 @@ impl Sides {
     pub(super) fn leave_set(&mut self) {
         self.set = None;
         self.liked = false;
+        self.seeking = None;
+        self.listing = None;
+        self.filling = None;
+    }
+
+    pub(super) fn stop_seeking(&mut self) {
+        self.seeking = None;
+    }
+
+    pub(super) fn stop_filling(&mut self) {
+        self.filling = None;
     }
 
     pub(super) fn settled(&mut self) {
@@ -289,6 +305,204 @@ impl Playback {
 
     pub(crate) fn liked_origin(&self, cx: &App) -> Option<Origin> {
         (self.sides.liked && self.origin(cx).is_none()).then(Origin::saved)
+    }
+
+    pub fn seeks_listing(&self) -> Option<&SideId> {
+        let waits = self.fetch.is_some() && self.sought.is_none();
+        self.sides.seeking.as_ref().filter(|_| waits)
+    }
+
+    fn plays_listing(&self, at: &SideId) -> Option<bool> {
+        let (_, songs) = self.sides.listing.as_ref().filter(|(it, _)| it == at)?;
+        let id = self.track.as_ref()?.id.as_ref()?;
+        songs.contains(id).then(|| self.control()).flatten()
+    }
+
+    pub fn listing_engaged(&self, at: &SideId) -> bool {
+        match self.seeks_listing() {
+            Some(sought) => sought == at,
+            None => self.sought_origin().is_none() && self.plays_listing(at) == Some(true),
+        }
+    }
+
+    pub fn listing_playing(&self, at: &SideId) -> Option<bool> {
+        self.plays_listing(at)
+    }
+
+    pub fn toggle_listing(&mut self, listing: &SideListing, cx: &mut Context<Self>) {
+        if self.seeks_listing() == Some(&listing.at) {
+            return;
+        }
+        match self.plays_listing(&listing.at) {
+            Some(_) => self.toggle_play(cx),
+            None => self.play_listing(listing, cx),
+        }
+    }
+
+    fn opens_listing(&self, listing: &SideListing, cx: &mut Context<Self>) -> bool {
+        if let Some(refusal) = self.side_refusal(cx) {
+            Toasts::show(Outcome::Info, refusal.key(), cx);
+            return false;
+        }
+        let open = self.sides.allowed && self.session.read(cx).side_eligible(&listing.at.slot);
+        if !open {
+            Toasts::show(Outcome::Info, CLOSED, cx);
+        }
+        open
+    }
+
+    pub fn play_listing(&mut self, listing: &SideListing, cx: &mut Context<Self>) {
+        if !self.opens_listing(listing, cx) {
+            return;
+        }
+        let at = listing.at.clone();
+        let session = self.session.clone();
+        let reign = session.read(cx).side_reign(&at.slot);
+        let whole = self.queue.read(cx).shuffle();
+        let mut reading = SideReading::new(SidePlace::from(listing));
+        self.sought = None;
+        self.starts += 1;
+        self.sides.seeking = Some(at.clone());
+        self.fetch = Some(cx.spawn(async move |this, cx| {
+            let mut tracks = Vec::new();
+            let mut manner = Manner::Pressed;
+            loop {
+                let step = reading.step(&session, Terms::of(manner, reign), cx).await;
+                manner = Manner::Quiet;
+                match step {
+                    Ok(songs) => tracks.extend(songs),
+                    Err(trouble) if tracks.is_empty() => {
+                        this.update(cx, |this, cx| this.listing_lost(&at, trouble, cx))
+                            .ok();
+                        return;
+                    }
+                    Err(_) => break,
+                }
+                let enough = !whole && tracks.iter().any(|track| track.playable);
+                if reading.done() || enough || tracks.len() >= SIDE_SONGS {
+                    break;
+                }
+            }
+            let mut held = tracks.len().min(SIDE_SONGS);
+            let mut cut = tracks.len() > held;
+            tracks.truncate(held);
+            let started = this.update(cx, |this, cx| this.listing_found(&at, tracks, cx));
+            if !started.unwrap_or(false) {
+                return;
+            }
+            while !reading.done() && held < SIDE_SONGS {
+                let step = reading.step(&session, Terms::of(manner, reign), cx).await;
+                let Ok(mut songs) = step else {
+                    return;
+                };
+                cut |= held + songs.len() > SIDE_SONGS;
+                songs.truncate(SIDE_SONGS - held);
+                held += songs.len();
+                let filled = this.update(cx, |this, cx| this.fill_listing(&at, songs, cx));
+                if !filled.unwrap_or(false) {
+                    return;
+                }
+            }
+            if cut || !reading.done() {
+                this.update(cx, |this, cx| this.tell_listing_cut(&at, cx))
+                    .ok();
+            }
+        }));
+        cx.notify();
+    }
+
+    fn listing_lost(&mut self, at: &SideId, trouble: SideTrouble, cx: &mut Context<Self>) {
+        let name = self.session.read(cx).service_name(&at.slot);
+        let name = name.unwrap_or_default();
+        self.sides.seeking = None;
+        Toasts::about(Outcome::Failed, trouble.key(), name, cx);
+        cx.notify();
+    }
+
+    fn tell_listing_cut(&self, at: &SideId, cx: &mut Context<Self>) {
+        let name = self.session.read(cx).service_name(&at.slot);
+        side_songs::tell_cut(name.unwrap_or_default(), cx);
+    }
+
+    fn listing_found(&mut self, at: &SideId, tracks: Vec<Track>, cx: &mut Context<Self>) -> bool {
+        let task = self.fetch.take();
+        if !tracks.iter().any(|track| track.playable) {
+            self.listing_lost(at, SideTrouble::Unplayable, cx);
+            return false;
+        }
+        let songs: HashSet<TrackId> = tracks.iter().filter_map(|it| it.id.clone()).collect();
+        self.start_any(tracks, None, cx);
+        let current = self.track.as_ref().and_then(|track| track.id.as_ref());
+        if !current.is_some_and(|id| songs.contains(id)) {
+            return false;
+        }
+        self.sides.listing = Some((at.clone(), songs));
+        self.sides.filling = task;
+        cx.notify();
+        true
+    }
+
+    fn fill_listing(&mut self, at: &SideId, tracks: Vec<Track>, cx: &mut Context<Self>) -> bool {
+        if !self.sides.allowed || self.side_refusal(cx).is_some() {
+            return false;
+        }
+        let Some((held, songs)) = &mut self.sides.listing else {
+            return false;
+        };
+        if held != at {
+            return false;
+        }
+        songs.extend(tracks.iter().filter_map(|track| track.id.clone()));
+        self.queue
+            .update(cx, |queue, cx| queue.extend_source(tracks, cx));
+        true
+    }
+
+    pub fn enqueue_listing(
+        &mut self,
+        listing: &SideListing,
+        placement: QueuePlacement,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sides.queueing.is_some() || !self.opens_listing(listing, cx) {
+            return;
+        }
+        let at = listing.at.clone();
+        let session = self.session.clone();
+        let reign = session.read(cx).side_reign(&at.slot);
+        let mut reading = SideReading::new(SidePlace::from(listing));
+        self.sides.queueing = Some(cx.spawn(async move |this, cx| {
+            let mut tracks = Vec::new();
+            let mut trouble = None;
+            let mut manner = Manner::Pressed;
+            while !reading.done() && tracks.len() < SIDE_SONGS {
+                match reading.step(&session, Terms::of(manner, reign), cx).await {
+                    Ok(songs) => tracks.extend(songs),
+                    Err(met) => {
+                        trouble = Some(met);
+                        break;
+                    }
+                }
+                manner = Manner::Quiet;
+            }
+            let cut = trouble.is_none() && (tracks.len() > SIDE_SONGS || !reading.done());
+            tracks.truncate(SIDE_SONGS);
+            this.update(cx, |this, cx| {
+                this.sides.queueing = None;
+                tracks.retain(|track| track.playable);
+                match (tracks.is_empty(), trouble) {
+                    (true, trouble) => {
+                        let trouble = trouble.unwrap_or(SideTrouble::Unplayable);
+                        this.listing_lost(&at, trouble, cx);
+                    }
+                    (false, _) => this.enqueue_tracks(tracks, None, placement, cx),
+                }
+                if cut {
+                    this.tell_listing_cut(&at, cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     pub fn start_set(&mut self, set: &SideSet, cx: &mut Context<Self>) {
@@ -1638,6 +1852,7 @@ pub(crate) mod tests {
     use crate::playback::tests::{Deck, Gains, Maker, Voice};
     use crate::transition::TransitionKind;
 
+    mod listings;
     mod losses;
 
     pub(crate) const SLOT: &str = "soundcloud";

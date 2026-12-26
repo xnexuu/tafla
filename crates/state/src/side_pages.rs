@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use gpui::{App, Context, Entity, Task};
+use gpui::{App, AsyncApp, Context, Entity, Task};
 use music::features::{AccountPages, BannerShape, PlainPages};
 use music::{
     AlbumDetail, Artist, ArtistCatalogue, MediaKind, PlaylistDetail, ReleaseType, SideId,
@@ -424,6 +424,46 @@ impl SidePages {
     }
 }
 
+pub(crate) struct SideReading {
+    place: SidePlace,
+    next: Next,
+}
+
+impl SideReading {
+    pub(crate) fn new(place: SidePlace) -> Self {
+        Self {
+            place,
+            next: Next::Page,
+        }
+    }
+
+    pub(crate) fn done(&self) -> bool {
+        matches!(self.next, Next::Done | Next::Releases)
+    }
+
+    pub(crate) async fn step(
+        &mut self,
+        session: &Entity<Session>,
+        terms: Terms,
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<Track>, SideTrouble> {
+        let slot = self.place.at.slot.clone();
+        let (asked, from) = (self.place.clone(), self.next.clone());
+        let work = |reader| read(reader, asked, from);
+        let found = side_songs::paced(session, &slot, terms, |_| {}, work, cx).await?;
+        let (tracks, next) = match found {
+            Found::Page(page, _, next) => (page.tracks, next),
+            Found::Songs(tracks, next) => (tracks, next),
+            Found::Releases(..) => (Vec::new(), Next::Done),
+        };
+        self.next = match next == self.next {
+            true => Next::Done,
+            false => next,
+        };
+        Ok(tracks)
+    }
+}
+
 async fn read(reader: Reader, place: SidePlace, next: Next) -> Result<Found> {
     let SidePlace { kind, at, of_song } = place;
     match next {
@@ -683,7 +723,7 @@ pub(crate) mod tests {
     }
 
     impl Stand {
-        fn new(name: &'static str) -> Arc<Self> {
+        pub(crate) fn new(name: &'static str) -> Arc<Self> {
             Arc::new(Self {
                 name,
                 calls: Mutex::default(),

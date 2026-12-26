@@ -464,6 +464,10 @@ impl Queue {
         self.edit(cx, |order| order.extend_context(tracks, origin));
     }
 
+    pub(crate) fn extend_source(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
+        self.edit(cx, |order| order.extend_source(tracks));
+    }
+
     /// Moves a song to `gap`. Landing inside or right after the hand-queued run joins it and
     /// leaving that run leaves it, and a suggestion dragged ahead of the queue's end becomes part
     /// of the queue, so the next radio refill keeps it.

@@ -2113,6 +2113,7 @@ impl Playback {
         if self.steered(cx).is_some() {
             return;
         }
+        self.sides.stop_filling();
         let waiting = self.topping.is_some() && self.track.is_none();
         let regain = self.leave_supply(cx).map(|supply| -> Regain {
             let playback = cx.entity().downgrade();
@@ -2893,6 +2894,7 @@ impl Playback {
             Some(running) => running,
             None => self.collect(origin.clone(), client, Duration::ZERO, cx),
         });
+        self.sides.stop_seeking();
         self.sought = Some((origin, shuffled));
         cx.notify();
     }
@@ -3463,7 +3465,8 @@ impl Playback {
             }
             _ if self.radio
                 && !self.queue.read(cx).has_next()
-                && self.sought_origin().is_none() =>
+                && self.sought_origin().is_none()
+                && self.seeks_listing().is_none() =>
             {
                 let seed = ended
                     .or_else(|| self.track.clone())
@@ -3501,7 +3504,7 @@ impl Playback {
     }
 
     fn drop_fetch(&mut self) {
-        if self.sought_origin().is_none() {
+        if self.sought_origin().is_none() && self.seeks_listing().is_none() {
             self.fetch = None;
         }
     }
@@ -3522,6 +3525,7 @@ impl Playback {
         let heard = self.queue.read(cx).ids();
         let marks = self.ai_marks(shelf, cx);
         self.sought = None;
+        self.sides.stop_seeking();
         self.fetch = Some(Io::global(cx).load(
             async move {
                 let seed = id.to_string();
