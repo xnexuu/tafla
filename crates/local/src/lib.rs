@@ -19,8 +19,8 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 use music::features::{
-    FileDeletion, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistFiles, PlaylistOrder,
-    SingleCopies, TagEditing,
+    FileDeletion, MixedPlaylists, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistFiles,
+    PlaylistOrder, SingleCopies, TagEditing,
 };
 use music::{
     Arrival, Catalog, Features, InputSource, MusicProvider, PlaybackFactory, PromptSink,
@@ -111,6 +111,7 @@ impl LocalProvider {
             features: Features::default()
                 .with::<dyn PlaylistCovers>(client.clone())
                 .with::<dyn PlaylistOrder>(client.clone())
+                .with::<dyn MixedPlaylists>(client.clone())
                 .with::<dyn TagEditing>(client.clone())
                 .with::<dyn FileDeletion>(client.clone())
                 .with::<dyn PlaylistFiles>(client.clone())
