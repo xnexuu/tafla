@@ -1,0 +1,66 @@
+name: publish
+on:
+  push:
+    branches: [publish-1.16.2]
+permissions:
+  contents: write
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: v1.16.2
+  COMMIT: 1636dfe317a87b13f931d2a6a19bacbba5812ae2
+  PACKAGE_RUN: "51965847802"
+  MAC_RUN: "51965857589"
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: wait for windows and linux
+        run: |
+          for _ in $(seq 240); do
+            jobs="$(gh run view "$PACKAGE_RUN" --json jobs --jq '.jobs[]|select(.name|test("AppImage|Windows"))|.status+"/"+.conclusion' || true)"
+            if grep -qE '/(failure|cancelled|timed_out)' <<< "$jobs"; then echo "$jobs"; exit 1; fi
+            if [ "$(grep -c 'completed/success' <<< "$jobs")" = 3 ]; then exit 0; fi
+            sleep 20
+          done
+          exit 1
+      - name: publish the release
+        run: |
+          test "$(gh run view "$PACKAGE_RUN" --json headSha --jq .headSha)" = "$COMMIT"
+          mkdir dist
+          for name in tafla-windows tafla-linux-x86_64 tafla-linux-aarch64; do
+            gh run download "$PACKAGE_RUN" -n "$name" -D dist
+          done
+          cd dist
+          for file in Tafla-Setup.exe Tafla-x86_64.AppImage Tafla-aarch64.AppImage; do
+            test "$(stat -c %s "$file")" -gt 25000000
+          done
+          sha256sum --text Tafla-Setup.exe Tafla-x86_64.AppImage Tafla-aarch64.AppImage > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$TAG" --draft --target "$COMMIT" --title "Tafla 1.16.2" --notes-file ../.github/notes.md
+          gh release upload "$TAG" ./*
+          gh release edit "$TAG" --draft=false --latest
+      - name: add the mac version
+        run: |
+          for _ in $(seq 600); do
+            for source in "$MAC_RUN" "$PACKAGE_RUN"; do
+              name="$(gh api "repos/$GH_REPO/actions/runs/$source/artifacts" --jq '[.artifacts[].name|select(test("macos"))][0] // empty' || true)"
+              if [ -n "$name" ]; then
+                gh run download "$source" -n "$name" -D mac
+                test "$(stat -c %s mac/Tafla-macos.dmg)" -gt 30000000
+                mv mac/Tafla-macos.dmg dist/
+                cd dist
+                sha256sum --text Tafla-Setup.exe Tafla-macos.dmg Tafla-x86_64.AppImage Tafla-aarch64.AppImage > SHA256SUMS
+                gh release upload "$TAG" Tafla-macos.dmg
+                gh release upload "$TAG" --clobber SHA256SUMS
+                exit 0
+              fi
+            done
+            sleep 30
+          done
+          exit 1
