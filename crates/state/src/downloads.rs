@@ -1267,7 +1267,7 @@ impl Downloads {
                     cx.emit(DownloadsChanged);
                 }
             }
-            Err(error) if error.downcast_ref::<music::Throttled>().is_some() => {
+            Err(error) if music::Throttled::told(&error) => {
                 self.refusals = self.refusals.saturating_add(1);
                 let wait = rest(self.refusals);
                 self.successes = 0;

@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, SharedString, div};
 use i18n::t;
-use router::{Destination, navigate};
+use router::{Destination, EqualizerPage, navigate};
 use ui::{ActiveTheme as _, Button, Label, Switch, Text};
 
 use super::rows::Stepper;
@@ -264,7 +264,7 @@ impl SettingsView {
                 None => sound,
             })
             .drill(cx)
-            .on_click(|_, _, cx| navigate(Destination::Equalizer, cx))
+            .on_click(|_, _, cx| navigate(Destination::Equalizer(EqualizerPage::Sound), cx))
             .into_any_element()
     }
 }

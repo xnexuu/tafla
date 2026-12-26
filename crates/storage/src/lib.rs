@@ -426,6 +426,24 @@ mod tests {
     }
 
     #[test]
+    fn trimming_drops_the_oldest_and_spares_what_is_named() {
+        let folder = Folder::new("trim");
+        let cache = Cache::at(folder.0.join("cache.sqlite"));
+        for key in [
+            "a/x/1", "a/x/2", "b/x/1", "a/x/3", "a/songs", "a/x/4", "a/x/5",
+        ] {
+            cache.write(key, "kept", 1).unwrap();
+        }
+        let spared = ["a/x/1".to_owned()].into();
+        cache.trim("a/x/", &spared, 2).unwrap();
+        let left = |key: &str| cache.read(key, |_| ()).unwrap().is_some();
+        for key in ["a/x/1", "b/x/1", "a/songs", "a/x/4", "a/x/5"] {
+            assert!(left(key), "{key}");
+        }
+        assert!(!left("a/x/2") && !left("a/x/3"));
+    }
+
+    #[test]
     fn a_damaged_state_is_never_thrown_away() {
         let folder = Folder::new("state");
         let path = folder.0.join("state.sqlite");

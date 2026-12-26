@@ -10,7 +10,17 @@ toast-playlist-deleted = Lista e luajtjes u fshi
 toast-local-delete-failed = Disa skedarë këngësh nuk mund të fshiheshin
 toast-playlist-added = Lista e luajtjes u shtua te biblioteka
 toast-playlist-removed = Lista e luajtjes u hoq nga biblioteka
+toast-playlist-left = U largove nga { $name }
+toast-playlist-invite-copied = U kopjua. Për 7 ditë, kushdo me këtë lidhje mund të shtojë këngë
+toast-playlist-invite-failed = Ftesa nuk mund të krijohej. Asgjë nuk ndryshoi
+toast-playlist-leave-unconfirmed = Nuk mund të konfirmohej nëse u largove nga { $name }. Kontrolloje para se të provosh përsëri
+toast-playlist-leave-refused = Shërbimi nuk të lejon të largohesh nga { $name }
+toast-playlist-leave-failed = Nuk u largove dot nga { $name }. Asgjë nuk ndryshoi
 toast-playlist-visibility = Dukshmëria e listës së luajtjes u ndryshua
+toast-folder-created = Dosja u krijua
+toast-folder-renamed = Dosja u riemërtua
+toast-folder-deleted = Dosja u fshi
+toast-folder-left = U zhvendos jashtë dosjes
 toast-track-added = U shtua te { $name }
 toast-track-removed = U hoq nga { $name }
 toast-track-moved = U zhvendos te { $name }
@@ -26,20 +36,22 @@ toast-playlist-imported-partly = U importua { $name }, pa { $count ->
        *[other] { $count } këngë që nuk janë
     } në bibliotekën tënde
 toast-playlist-import-empty = Asnjë këngë nga { $name } nuk është në bibliotekën tënde
+toast-playlist-folder-unscanned = { $name } nuk është një nga dosjet e tua të muzikës
 toast-playlist-exported = Lista e luajtjes u eksportua
 toast-file-dialog-failed = Dritarja e skedarëve nuk mund të hapej
+toast-background-image-failed = Kjo figurë nuk mund të shfaqej si sfond
 toast-queued-track = { $name } u shtua në radhë
-toast-next-track = { $name } luhet e radhës
-toast-last-track = { $name } luhet e fundit
+toast-next-track = { $name } do të luhet më pas
+toast-last-track = { $name } do të luhet në fund
 toast-queued-album = Albumi u shtua në radhë
-toast-next-album = Albumi luhet i radhës
-toast-last-album = Albumi luhet i fundit
+toast-next-album = Albumi do të luhet më pas
+toast-last-album = Albumi do të luhet në fund
 toast-queued-playlist = Lista e luajtjes u shtua në radhë
-toast-next-playlist = Lista e luajtjes luhet e radhës
-toast-last-playlist = Lista e luajtjes luhet e fundit
+toast-next-playlist = Lista e luajtjes do të luhet më pas
+toast-last-playlist = Lista e luajtjes do të luhet në fund
 toast-queued-artist = Artisti u shtua në radhë
-toast-next-artist = Artisti luhet i radhës
-toast-last-artist = Artisti luhet i fundit
+toast-next-artist = Artisti do të luhet më pas
+toast-last-artist = Artisti do të luhet në fund
 toast-queue-failed = Nuk mund të shtohej në radhë
 toast-transfer-failed = Nuk mund të luhej në atë pajisje
 toast-queue-local-elsewhere = Skedarët lokalë nuk mund të shtohen në radhë në një pajisje tjetër
@@ -48,12 +60,12 @@ toast-queued-tracks = { $count ->
    *[other] { $count } këngë u shtuan në radhë
 }
 toast-next-tracks = { $count ->
-    [one] { $count } këngë luhet e radhës
-   *[other] { $count } këngë luhen të radhës
+    [one] { $count } këngë do të luhet më pas
+   *[other] { $count } këngë do të luhen më pas
 }
 toast-last-tracks = { $count ->
-    [one] { $count } këngë luhet e fundit
-   *[other] { $count } këngë luhen të fundit
+    [one] { $count } këngë do të luhet në fund
+   *[other] { $count } këngë do të luhen në fund
 }
 toast-queue-cleared = Radha u pastrua
 toast-queue-removed-track = { $name } u hoq nga radha
@@ -63,6 +75,14 @@ toast-queue-removed-tracks = { $count ->
 }
 toast-sleep-ended = Kohëmatësi i gjumit përfundoi
 toast-radio-failed = Radio për { $name } nuk mund të nisej
+toast-reposted = U ripostua për ndjekësit e tu
+toast-repost-removed = Ripostimi u hoq
+toast-repost-failed = Ripostimi nuk mund të ndryshohej
+toast-follow-failed = { $name } nuk mund të ndiqej
+toast-unfollow-failed = Ndjekja e { $name } nuk mund të hiqej
+toast-follow-unsure = Nuk mund të konfirmohej nëse e ndjek { $name }
+toast-follow-elsewhere = Hap në Spotify
+toast-comment-delete-failed = Komenti nuk mund të fshihej
 toast-similar-failed = Nuk u gjetën këngë të ngjashme me { $name }
 toast-open-failed = { $name } nuk mund të hapej
 toast-open-unsupported = { $name } nuk është skedar audio që Tafla mund ta luajë
@@ -72,22 +92,32 @@ toast-open-all-failed = { $count ->
 }
 toast-open-some-failed = Disa skedarë nuk mund të hapeshin
 toast-keys-error = Gabim në çelësin e luajtjes
-toast-keys-refused = Spotify mund të mos punojë
+toast-keys-refused = Spotify mund të mos funksionojë këtu
+toast-keys-soloist = Spotify nuk i jep luajtësit të integruar çelësa për këngë të plota. Soloist mund t'i luajë
 toast-why = Pse?
 toast-soloist-refused = Soloist nuk mund të hyjë më
 toast-soloist-remove-failed = Soloist nuk mund të hiqej
-toast-sign-in-to-play = { $name } transmeton vetëm për një dëgjues të lidhur
+toast-sign-in-to-play = { $name } transmeton vetëm pasi të hysh në llogari
+toast-plan-refused = { $name } luan muzikë vetëm me një plan me pagesë
+toast-plan-upgrade = Shiko planet
 toast-restore-failed = { $name } nuk mundi të rihynte, kështu që Tafla vazhdoi pa të
 toast-session-invalidated = Seanca jote e { $name } u zhvlerësua
 toast-sign-in = Hyr
 toast-track-unplayable = { $name } nuk mund të luhej
+toast-track-unavailable = { $name } nuk është e disponueshme për transmetim
+toast-nothing-available = Asnjë nga këto këngë nuk është e disponueshme për transmetim
 toast-playback-stopped = Luajtja u ndal pasi disa këngë radhazi nuk mund të luheshin
 toast-track-timed-out = Koha mbaroi për { $name }. Kontrollo lidhjen
 toast-playback-timed-out = Luajtja u ndal pasi disa këngë radhazi nuk mund të luheshin. Koha mbaroi për të fundit, ndaj kontrollo lidhjen
+toast-track-unverified = SoundCloud nuk e lejon Tafla të luajë { $name } në Windows ose macOS
+toast-playback-unverified = Luajtja u ndal. SoundCloud nuk e lejon Tafla t'i luajë këto këngë në Windows ose macOS
 toast-widevine-failed = Luajtja dështoi
 toast-widevine-borrowed = Provo të përditësosh Widevine
 toast-throttled = { $name } po e kufizon luajtjen për momentin. Do të provohet përsëri pas pak
-toast-still-throttled = { $name } ende po e kufizon luajtjen. Shtyp luaj për të provuar përsëri
+toast-still-throttled = { $name } ende po e kufizon luajtjen. Shtyp “Luaj” për të provuar përsëri
+toast-song-stuck = Spotify nuk po e dërgon pjesën tjetër të kësaj kënge. Tafla vazhdon të provojë
+toast-songs-stuck = Spotify nuk po e dërgon tani pjesën tjetër të këngëve. Mund të jetë një ndërprerje nga ana e tyre. Tafla vazhdon të provojë
+toast-songs-still-stuck = Spotify ende nuk po dërgon këngë të plota, ndaj Tafla bëri pauzë. Shtyp “Luaj” për të provuar përsëri
 toast-network-blocked = { $name } po refuzon lidhjet nga rrjeti yt. Nëse përdor VPN, provo një server tjetër ose fike
 toast-subsonic-library-failed = Zgjedhja e bibliotekës nuk mund të ruhej
 toast-library-add-failed = { $name } nuk mund të shtohej te biblioteka
@@ -137,18 +167,24 @@ toast-output-rate-failed = Frekuenca e mostrimit e pajisjes nuk mund të ndrysho
 toast-library-pin-failed = Nuk mund të përditësohej fiksimi.
 toast-jam-unreadable = Kjo lidhje nuk të çon te një Jam ku mund të bashkohesh.
 toast-jam-needs-connect = Aktivizo “Shfaq si pajisje Spotify” te cilësimet për t'u bashkuar në një Jam
-toast-jam-failed = Jam-i nuk mund të nisej dhe as nuk u bashkove dot.
+toast-jam-failed = Nisja e Jam-it ose bashkimi në të dështoi.
 toast-jam-ended = Jam-i përfundoi
 toast-jam-left = U largove nga Jam-i
-toast-jam-leave-failed = Jam-i nuk mund të përfundohej dhe as nuk u largove dot.
+toast-jam-leave-failed = Përfundimi i Jam-it ose largimi nga ai dështoi.
 toast-session-needs-provider = Hyr në një shërbim transmetimi për të nisur një Seancë.
+toast-session-join-needs-provider = Hyr në një shërbim transmetimi për t'u bashkuar në një Seancë.
 toast-session-not-found = Asnjë Seancë nuk ka atë kod.
 toast-session-provider = Kjo Seancë luan nga { $name }. Hyr te { $name } për t'u bashkuar.
+toast-session-not-here = { $name } nuk është në këtë shërbim. Luajtja bën pauzë këtu derisa Seanca të kalojë më tej.
+toast-session-lookup-failed = { $name } nuk mund të kërkohej në këtë shërbim. Luajtja bën pauzë këtu derisa Seanca të kalojë më tej.
+toast-session-clean-only = Në këtë shërbim ka vetëm një version të pastër të { $name }, ndaj këtu po luhet ai.
+toast-session-track-failed = { $name } nuk luhet këtu. Seanca vazhdon me të, dhe luajtja rifillon me këngën tjetër.
+toast-session-unsupported = Anëtarët e kësaj Seance dëgjojnë në shërbime të ndryshme. Përditëso Tafla për t'u bashkuar.
 toast-session-full = Ajo Seancë është plot.
 toast-session-rate-limited = Shumë kode të gabuara. Provo përsëri pas disa minutash.
-toast-session-too-many = Rrjeti yt pret tashmë aq Seanca sa lejohet. Përfundo një për të nisur një tjetër.
+toast-session-too-many = Rrjeti yt mban tashmë aq Seanca sa lejohet. Përfundo një për të nisur një tjetër.
 toast-session-unreachable = Tafla Sessions nuk u arrit. Provo përsëri më vonë.
-toast-session-failed = Seanca nuk mund të nisej dhe as nuk u bashkove dot.
+toast-session-failed = Nisja e Seancës ose bashkimi në të dështoi.
 toast-session-lost = Lidhja me Seancën u humb
 toast-session-ended = Seanca përfundoi
 toast-session-left = U largove nga Seanca
@@ -157,6 +193,8 @@ toast-sessions-server-saved = Serveri i Seancave u ruajt
 toast-sessions-server-empty = Shkruaj së pari adresën e serverit tënd
 toast-sessions-server-malformed = Kjo nuk duket si adresë serveri
 toast-sessions-server-silent = Asnjë server Tafla Sessions nuk përgjigjet në këtë adresë, ndaj nuk u ruajt
+toast-cover-server-saved = Serveri i kopertinave u ruajt
+toast-cover-server-empty = Shkruaj së pari adresën e serverit tënd të kopertinave
 
 # trouble
 trouble-offline = Pa lidhje
@@ -185,15 +223,26 @@ toast-downloads-cancelled = { $count ->
    *[other] Shkarkimi i { $count } këngëve u anulua
 }
 toast-settings-broken = Rregullo rreshtin { $name } të settings.toml për të ruajtur ndryshimet
+toast-settings-unmoved = Rregullo { $name } dhe rinis Tafla për t'i ruajtur cilësimet
 toast-tray-unavailable = Nuk ka shirit sistemi ku të vendoset ikona
+toast-autostart-failed = Hapja e Tafla pas hyrjes në sistem nuk mund të ndryshohej
 toast-link-copied = Lidhja u kopjua
+toast-path-copied = Shtegu u kopjua
+toast-share-failed = Serveri nuk mundi të krijonte një lidhje për ndarje
+toast-universal-link-failed = sono.rs nuk mundi ta gjente
 toast-lyrics-copied = Tekstet u kopjuan
 toast-link-sign-in = Hyr te { $name } për ta hapur këtë lidhje
+toast-downloads-locked = Shkarkimet e tua janë të kyçura. Rinis Tafla dhe lejoje të përdorë depon e çelësave të sistemit.
 toast-keybind-taken = { $name } nuk e ka më atë shkurtore
+toast-keybind-needs-modifier = Mbaj shtypur edhe Ctrl, Alt ose tastin Windows
+toast-keybind-types = Ctrl+Alt me një shkronjë shkruan karaktere të veçanta në disa tastiera. Zgjidh një shkurtore tjetër.
+toast-system-key-taken = Një aplikacion tjetër e përdor tashmë shkurtoren për kërkimin e shpejtë. Zgjidh një tjetër te Cilësimet.
+toast-system-key-refused = Windows nuk mund ta përdorë shkurtoren e zgjedhur për kërkimin e shpejtë. Zgjidh një tjetër te Cilësimet.
 toast-link-unreadable = Kjo lidhje nuk të çon diku që Tafla mund ta hapë
 toast-theme-link-unreadable = Ajo lidhje teme është e dëmtuar ose përmban diçka tjetër nga një temë
 toast-theme-install-failed = { $name } nuk mund të instalohet
 toast-theme-delete-failed = { $name } nuk mund të fshihet
+toast-theme-save-failed = { $name } nuk mund të ruhet
 toast-code-copied = Kodi u kopjua
 toast-settings-save-failed = Cilësimet nuk mund të ruheshin
 toast-settings-overwritten = settings.toml ndryshoi në disk, kështu që ndryshimi yt i fundit nuk u ruajt
@@ -211,6 +260,16 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = U hoq { $name }
 toast-folder-missing = { $name } nuk është më në disk
+toast-station-not-saved = Stacioni i radios nuk mund të ruhej
+toast-station-not-removed = Stacioni i radios nuk mund të hiqej
+toast-stations-imported = { $count ->
+    [one] U importua një stacion radioje
+   *[other] U importuan { $count } stacione radioje
+}
+toast-stations-none-found = Në këtë skedar nuk u gjet asnjë stacion radioje
+toast-stations-not-imported = Stacionet e radios nuk mund të importoheshin
+toast-stations-exported = Stacionet e radios u eksportuan
+toast-stations-not-exported = Stacionet e radios nuk mund të eksportoheshin
 toast-history-removed = { $count ->
     [one] U hoq nga historiku
    *[other] U hoqën { $count } këngë nga historiku
@@ -239,4 +298,16 @@ toast-sample-save-failed = { $name } nuk mund të ruhej
 toast-sample-save-failed-detail = Serveri u përgjigj 503 Service Unavailable
 toast-sample-lasting = Ky qëndron derisa ta mbyllësh
 toast-sample-burst = Njoftimi numër { $name }
-toast-scrobble-key-refused = { $name } refuzoi çelësin tënd API
+toast-scrobble-key-refused = { $name } refuzoi çelësin API
+toast-scrobble-key-refused-note = Rilidhu te Cilësimet, ose përdor një çelës API tëndin.
+toast-apple-open-failed = Apple Music nuk mund të hapej. Kontrollo që aplikacioni është i instaluar.
+toast-apple-command-failed = Apple Music nuk e pranoi komandën
+
+toast-playlist-copy-looking = Duke kërkuar këngët e { $name }
+toast-playlist-copy-copying = Duke kopjuar { $name }
+toast-playlist-copy-review = { $name } pret kontrollin tënd
+toast-playlist-copy-paused = Kopjimi i { $name } u ndal
+toast-playlist-copy-done = U kopjua { $name }
+toast-playlist-copy-show = Shfaq
+toast-playlist-copy-search-failed = Nuk mund të kërkohej një përputhje tjetër
+toast-phone-remote-unsaved = Kodi i ri nuk mund të ruhej. Pasi të riniset Tafla, shkëputi edhe një herë të gjithë telefonat dhe skanoje kodin përsëri.

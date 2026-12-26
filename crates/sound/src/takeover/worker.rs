@@ -21,6 +21,7 @@ const RAISE: f32 = 1. / HUSHED;
 const SLACK: f32 = 1.001;
 const REST: Duration = Duration::from_millis(250);
 const TURN: Duration = Duration::from_millis(12);
+const DOZE: Duration = Duration::from_millis(30);
 const PASSAGE: Duration = Duration::from_millis(40);
 const HUSH: Duration = Duration::from_millis(40);
 const SETTLE: Duration = Duration::from_millis(120);
@@ -227,6 +228,9 @@ impl Engaged {
     }
 
     fn turn(&mut self, devices: &IMMDeviceEnumerator, gain: f32) -> Result<bool> {
+        if self.sounded.elapsed() >= QUIET {
+            std::thread::sleep(DOZE);
+        }
         self.capture.wait(TURN);
         self.guard.follow(gain);
         let settling = Instant::now() < self.settled;
@@ -504,6 +508,14 @@ mod tests {
             guard.follow(0.1);
         }
         assert!(!guard.passes(&[1.]));
+    }
+
+    #[test]
+    fn a_level_raised_elsewhere_passes_once_it_is_known() {
+        let mut guard = Guard::new(0.125);
+        assert!(!guard.passes(&[0.42]));
+        guard.follow(0.42);
+        assert!(guard.passes(&[0.42]));
     }
 
     fn level_of(devices: &IMMDeviceEnumerator, process: u32) -> Vec<f32> {

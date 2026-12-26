@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Context, Task};
 use music::{ItemId, Playlist, Track, TrackId};
+use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
-use super::token::{hex, random};
+use super::token::{Token, hex};
 use super::wire::{self, Browse, Entry, Kind, Listed, Page};
 use super::{Phone, Work};
 use crate::library::LibraryEvent;
@@ -36,6 +37,15 @@ impl List {
             Self::Liked { local } => *local,
             Self::Playlist(id) => id.is_local(),
         }
+    }
+
+    fn handle(&self, token: &Token) -> String {
+        let name = match self {
+            Self::Liked { local } => format!("liked {local}"),
+            Self::Playlist(id) => format!("playlist {} {id}", id.is_local()),
+        };
+        let digest = Sha256::digest(format!("{} {name}", token.text()));
+        hex(&digest[..HANDLE])
     }
 
     fn played(origin: &Origin) -> Option<Self> {
@@ -157,14 +167,14 @@ impl Books {
         }
     }
 
-    fn handle(&mut self, list: &List) -> Result<String> {
+    fn handle(&mut self, list: &List, token: &Token) -> String {
         if let Some(handle) = self.handles.get(list) {
-            return Ok(handle.clone());
+            return handle.clone();
         }
-        let handle = hex(&random::<HANDLE>()?);
+        let handle = list.handle(token);
         self.handles.insert(list.clone(), handle.clone());
         self.lists.insert(handle.clone(), list.clone());
-        Ok(handle)
+        handle
     }
 
     fn drop_lists(&mut self, gone: impl Fn(&List) -> bool) {
@@ -267,10 +277,12 @@ impl Phone {
                 if std::mem::replace(&mut visitor.browses, true) {
                     self.retry_library(cx);
                 }
-                self.read_library(cx);
-                let told = self.books.told.clone();
-                self.books.tell(phone, told);
-                self.refresh(false, cx);
+                let before = self.books.told.clone();
+                self.tell_library(cx);
+                if self.books.told == before {
+                    self.books.tell(phone, before);
+                    self.refresh(false, cx);
+                }
             }
             Browse::Open { id, offset } => self.open(phone, id, offset, cx),
             Browse::PlayList { id, shuffle } => {
@@ -338,6 +350,9 @@ impl Phone {
     }
 
     fn read_library(&mut self, cx: &mut Context<Self>) {
+        let Some(token) = &self.token else {
+            return;
+        };
         let library = self.sources.library.read(cx);
         let streams = self
             .sources
@@ -377,11 +392,9 @@ impl Phone {
         let mut shown = HashSet::new();
         let mut kept = HashSet::new();
         let mut items = Vec::new();
-        if let Some((list, count)) = liked
-            && let Ok(id) = self.books.handle(&list)
-        {
+        if let Some((list, count)) = liked {
             items.push(Listed {
-                id,
+                id: self.books.handle(&list, token),
                 kind: Kind::Liked,
                 title: i18n::lookup("library-liked-songs", None).to_string(),
                 count,
@@ -391,15 +404,12 @@ impl Phone {
         }
         for playlist in playlists().take(room) {
             let list = List::Playlist(playlist.id.clone());
-            let Ok(id) = self.books.handle(&list) else {
-                continue;
-            };
             let cover = playlist.cover.as_deref().and_then(|source| {
                 kept.insert(source);
                 covers.as_mut()?.promise(source)
             });
             items.push(Listed {
-                id,
+                id: self.books.handle(&list, token),
                 kind: Kind::Playlist,
                 title: wire::clipped(&playlist.name),
                 count: counted(playlist),
@@ -796,6 +806,25 @@ mod tests {
         let favorites = Origin::local().named("Favorites");
         assert_eq!(List::played(&favorites), Some(List::Liked { local: true }));
         assert_eq!(List::played(&Origin::local()), None);
+    }
+
+    #[test]
+    fn a_list_keeps_its_handle_for_as_long_as_the_pairing_lasts() {
+        let (token, newer) = (Token::fresh().unwrap(), Token::fresh().unwrap());
+        let list = |id: &str| List::Playlist(ItemId::provider(id));
+        let handle = list("mix").handle(&token);
+
+        assert_eq!(handle.len(), HANDLE * 2);
+        assert_eq!(list("mix").handle(&token), handle);
+        for other in [
+            list("mix").handle(&newer),
+            list("other").handle(&token),
+            List::Playlist(ItemId::local("mix")).handle(&token),
+            List::Liked { local: false }.handle(&token),
+            List::Liked { local: true }.handle(&token),
+        ] {
+            assert_ne!(other, handle);
+        }
     }
 
     fn songs(ids: &[&str]) -> Vec<Track> {

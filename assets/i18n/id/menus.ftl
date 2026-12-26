@@ -1,9 +1,13 @@
 # track menu
 menu-new-playlist = Playlist baru
+menu-remove-copies-from-playlist = { $count ->
+    [1] Hapus { $count } salinan dari playlist
+   *[other] Hapus semua { $count } salinan dari playlist
+}
 menu-import-playlist = Impor playlist…
 menu-no-playlists = Tidak ada playlist
 menu-search-playlists = Cari playlist
-menu-save-library = Perpustakaan
+menu-save-library = Koleksi
 menu-add-to-library = Tambahkan ke Favorit
 menu-remove-from-library = Hapus dari Favorit
 menu-remove-tracks-from-playlist = { $count ->
@@ -19,7 +23,11 @@ menu-start-radio = Mulai radio
 menu-go-to-album = Buka album
 menu-go-to-artist = Buka artis
 menu-view-details = Lihat detail
+menu-open-in-apple-music = Buka di Apple Music
 menu-copy-link = Salin tautan
+menu-copy-link-universal = Tafla
+menu-copy-link-universal-hint = Terbuka di layanan apa pun melalui sono.rs
+menu-copy-local-path = Lokasi file
 menu-select-all = Pilih semua
 menu-remove-from-queue = Hapus dari antrean
 menu-export-playlist = Ekspor playlist…
@@ -34,7 +42,7 @@ menu-copy-link-none = Item ini tidak memiliki tautan untuk dibagikan
 menu-copy-link-local = Artis dan playlist lokal tidak memiliki tautan
 menu-play-next = { $count ->
     [1] Putar berikutnya
-   *[other] Putar { $count } lagu berikutnya
+   *[other] Putar { $count } lagu ini berikutnya
 }
 menu-add-to-queue = { $count ->
     [1] Tambahkan ke antrean
@@ -42,19 +50,19 @@ menu-add-to-queue = { $count ->
 }
 menu-play-last = { $count ->
     [1] Putar terakhir
-   *[other] Putar { $count } lagu terakhir
+   *[other] Putar { $count } lagu ini paling akhir
 }
 menu-delete-track-files = { $count ->
     [1] Hapus file lagu
    *[other] Hapus { $count } file lagu
 }
 menu-add-to-playlist = { $count ->
-    [1] Tambahkan ke daftar putar
-   *[other] Tambahkan { $count } trek ke daftar putar
+    [1] Tambahkan ke playlist
+   *[other] Tambahkan { $count } lagu ke playlist
 }
 
 # smart rules
-smart-rules-create-title = Daftar putar pintar baru
+smart-rules-create-title = Playlist pintar baru
 smart-rules-edit-title = Aturan pintar
 smart-rules-loading = Membaca aturan dari server…
 smart-rules-saving = Menyimpan…
@@ -75,12 +83,12 @@ smart-rules-range-and = dan
 smart-rules-true = Ya
 smart-rules-false = Tidak
 smart-rules-unknown-note = Tetap seperti yang dikirim server
-smart-rules-synced-title = Daftar putar ini disinkronkan dari sebuah file
+smart-rules-synced-title = Playlist ini disinkronkan dari sebuah file
 smart-rules-synced-message = Pemindaian berikutnya dapat menimpa pengeditan yang dilakukan di sini.
 smart-rules-sort-label = Urutkan berdasarkan
-smart-rules-sort-placeholder = judul, tanggal disukai, acak…
+smart-rules-sort-placeholder = title, dateloved, random…
 smart-rules-order-none = Tanpa arah
-smart-rules-order-asc = Menanjak
+smart-rules-order-asc = Menaik
 smart-rules-order-desc = Menurun
 smart-rules-order-toggle = Arah penyortiran
 smart-rules-limit-label = Batas
@@ -89,7 +97,7 @@ smart-rules-problem-empty-group = Grup ini tidak berisi aturan apa pun
 smart-rules-problem-missing-field = Kondisi ini tidak menyebutkan bidang apa pun
 smart-rules-problem-range = Rentang memerlukan batas bawah dan batas atas
 smart-rules-problem-days = Jumlah hari memerlukan angka
-smart-rules-problem-playlist = Aturan daftar putar memerlukan daftar putar
+smart-rules-problem-playlist = Aturan playlist memerlukan sebuah playlist
 smart-rules-problem-truth = Aturan memerlukan nilai kebenaran
 smart-rules-problem-compared = Nilai tidak sesuai dengan aturan
 smart-rules-problem-boolean = Bidang boolean memerlukan nilai kebenaran
@@ -99,7 +107,7 @@ smart-rules-problem-bad-order = Urutannya adalah asc atau desc
 playlist-name-placeholder = Nama playlist
 playlist-create-title = Buat playlist
 playlist-create-shelf = Simpan ke
-playlist-edit-title = Ubah playlist
+playlist-edit-title = Edit playlist
 playlist-cover-choose = Pilih gambar
 playlist-cover-remove = Hapus sampul
 playlist-cover-unopenable = Tafla tidak bisa membuka file ini
@@ -126,15 +134,90 @@ confirm-delete-track-files = { $count ->
    *[other] { $count } file akan dihapus permanen dari disk. Tindakan ini tidak dapat dibatalkan.
     }
 confirm-uninstall-widevine-title = Copot modul Widevine?
-confirm-uninstall-widevine = Tafla akan menghapus salinan yang diunduhnya dari Google. Lagu Apple Music tidak dapat diputar sampai modul diunduh lagi.
+confirm-uninstall-widevine = Tafla akan menghapus salinan yang diunduhnya dari Google. { -protected-tracks } tidak dapat diputar sampai modul diunduh lagi.
 confirm-remove-soloist-title = Hapus Soloist?
 confirm-remove-soloist = Tafla akan menghapus program Soloist, kunci API Anda, dan data masuknya. Spotify akan kembali ke pemutar bawaan.
 confirm-remove-downloads-title = Hapus semua unduhan?
 confirm-remove-downloads = Semua lagu yang Anda unduh dari semua layanan akan dihapus dari komputer ini. Lagu-lagu itu akan di-stream lagi sampai Anda mengunduhnya kembali.
 confirm-delete-named = Hapus “{ $name }”? Tindakan ini tidak dapat dibatalkan.
 confirm-open-website-title = Buka situs web?
-confirm-open-website = { $url } akan dibuka di browser Anda.
+confirm-open-website = { $url } akan dibuka di peramban Anda.
 confirm-continue = Lanjutkan
+confirm-leave-playlist-title = Keluar dari playlist ini?
+confirm-leave-playlist = Anda tidak lagi berpartisipasi di “{ $name }”. Anda hanya bisa kembali jika ada yang mengundang Anda lagi.
+
+# copying a playlist to another service
+menu-copy-to-service = Salin ke layanan lain
+transfer-title = Salin ke layanan lain
+transfer-choose = Ke mana “{ $name }” akan disalin? Tafla mencari setiap lagu di sana dan menampilkan hasilnya sebelum membuat apa pun.
+transfer-no-targets = Masuk ke layanan lain terlebih dahulu, atau tambahkan folder musik. Menyalin ke Deezer belum bisa dilakukan.
+transfer-accounts = Kelola akun
+transfer-opening = Menyiapkan…
+transfer-looking = Mencari lagu dari “{ $name }” ({ $service })
+transfer-copying = Menambahkan lagu ke “{ $name }” ({ $service })
+transfer-progress = { $done } dari { $all }
+transfer-slowed = { $service } meminta jeda, jadi Tafla menunggu sebentar.
+transfer-all = Semua { $count }
+transfer-found = Ditemukan { $count }
+transfer-unsure = Meragukan { $count }
+transfer-missing = Tidak ditemukan { $count }
+transfer-left-out = Dilewati { $count }
+transfer-filter = Lagu yang ditampilkan
+transfer-name = Nama playlist baru
+transfer-review = Periksa lagu-lagunya sebelum “{ $name }” disalin ({ $service }). Playlist Anda tidak berubah.
+transfer-private = Playlist baru akan bersifat privat.
+transfer-visibility = Tafla tidak dapat mengatur siapa yang dapat melihat playlist di { $service }, jadi periksalah di sana setelahnya.
+transfer-single = Lagu yang berulang hanya dimasukkan sekali di sana.
+transfer-unsure-note = { $count ->
+   *[other] { $count } lagu yang meragukan tidak ikut disalin kecuali Anda menerimanya.
+}
+transfer-accept-unsure = Terima semua yang meragukan
+transfer-create = { $count ->
+   *[other] Buat playlist berisi { $count } lagu
+}
+transfer-accept = Gunakan lagu ini
+transfer-other = Pilih padanan lain
+transfer-leave-out = Lewati
+transfer-bring-back = Kembalikan
+transfer-nothing = Tidak ditemukan
+transfer-unchecked = Tidak dapat diperiksa
+transfer-skipped = Dilewati
+transfer-doubt-title = judul berbeda?
+transfer-doubt-artist = artis berbeda?
+transfer-doubt-guest = artis tamu berbeda?
+transfer-doubt-version = versi berbeda?
+transfer-doubt-length = durasi berbeda
+transfer-doubt-explicit = bersih atau eksplisit?
+transfer-picker = Pilih padanan untuk “{ $name }”
+transfer-search-placeholder = Cari berdasarkan artis dan judul
+transfer-search = Cari
+transfer-search-empty = Tidak ada yang ditemukan. Coba kata lain.
+transfer-choices = Lagu yang ditemukan
+transfer-choose-this = Pilih
+transfer-chosen = Dipilih
+transfer-back = Kembali ke daftar
+transfer-hide = Lanjutkan di latar belakang
+transfer-stop = Hentikan
+transfer-continue = Lanjutkan
+transfer-end = Akhiri di sini
+transfer-paused-busy = { $service } tidak menerima permintaan lagi untuk saat ini. Tunggu beberapa menit, lalu lanjutkan.
+transfer-paused-offline = { $service } tidak dapat dijangkau. Periksa koneksi Anda, lalu lanjutkan.
+transfer-paused-signed-out = { $service } meminta Anda masuk kembali. Lakukan di pengaturan, lalu lanjutkan.
+transfer-paused-refused = { $service } menolak permintaan terakhir, jadi Tafla berhenti.
+transfer-paused-empty = Tidak ada lagu untuk disalin di sini.
+transfer-paused-stopped = Anda menghentikan penyalinan.
+transfer-paused-interrupted = Tafla ditutup sebelum penyalinan selesai.
+transfer-kept = { $done } dari { $all } lagu sudah ada di “{ $name }”. Jika dilanjutkan, hanya sisanya yang ditambahkan, tanpa ada yang ganda.
+transfer-done = { $count ->
+   *[other] { $count } lagu disalin ke “{ $name }” ({ $service }).
+}
+transfer-refused = { $service } tidak menerima: { $songs }
+transfer-refused-more = { $service } tidak menerima { $songs } dan { $count } lainnya
+transfer-short = { $count ->
+   *[other] { $service } menampilkan { $count } lagu lebih sedikit daripada yang ditambahkan Tafla. Periksa playlist di sana.
+}
+transfer-exposed = Tafla tidak dapat menjadikan playlist ini privat. Periksa siapa yang dapat melihatnya di { $service }.
+transfer-open = Buka playlist
 
 menu-playlist-from-folder = Playlist dari folder…
 station-create = Stasiun baru
@@ -174,16 +257,20 @@ folder-name-placeholder = Nama folder
 folder-create-title = Buat folder
 folder-rename-title = Ubah nama folder
 folder-delete-title = Hapus folder
-folder-delete-confirm = Hapus “{ $name }”? Daftar putar di dalamnya tetap berada di koleksi Anda.
+folder-delete-confirm = Hapus “{ $name }”? Playlist di dalamnya tetap berada di koleksi Anda.
 cover-copy-address = Salin alamat gambar
 
 menu-repost = Repost
 
 menu-unrepost = Hapus repost
+menu-follow-person = Ikuti orang ini
+menu-unfollow-person = Berhenti mengikuti orang ini
+menu-follow-checking = Memeriksa apakah Anda mengikutinya…
 
 menu-play-album = Putar album
 
-menu-play-playlist = Putar daftar putar
+menu-play-playlist = Putar playlist
+menu-play-station = Putar stasiun
 
 confirm-delete-comment-title = Hapus komentar ini?
 

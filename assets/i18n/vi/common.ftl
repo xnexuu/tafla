@@ -8,9 +8,10 @@ common-not-available = Không khả dụng
 common-unavailable = { $name } (không khả dụng)
 common-cancel = Hủy
 common-save = Lưu
+common-required = Bắt buộc
 common-delete = Xóa
 common-play = Phát
-common-more = Thêm
+common-more = Tùy chọn khác
 common-previous = Trước
 common-next = Tiếp
 common-dismiss = Bỏ qua
@@ -22,6 +23,8 @@ common-copy = Sao chép
 common-paste = Dán
 common-show-all = Hiện tất cả
 common-show-less = Ẩn bớt
+common-open-named = Mở { $name }
+shelf-earlier = Trước đó
 common-local-files = Tệp cục bộ
 common-server-address = Địa chỉ máy chủ
 common-api-key = Khóa API
@@ -45,26 +48,44 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } giây
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Bộ chọn màu
+color-hue = Tông màu
+color-saturation = Độ bão hòa
+color-lightness = Độ sáng
+color-hex = Mã màu
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } giây
 runtime-minutes = { $minutes } phút { $seconds } giây
 runtime-hours = { $hours } giờ { $minutes } phút
 
 # navigation
+capsule-title = Điều hướng
+capsule-home = Trang chủ
+capsule-now-playing = Đang phát
+capsule-library = Thư viện
 nav-history = Gần đây
+nav-statistics = Thống kê
+nav-releases = Bản phát hành mới
 nav-home = Trang chủ
+nav-new = Ban biên tập chọn
 nav-search = Tìm kiếm
 nav-library = Thư viện
 sidebar-library = Thư viện
 nav-settings = Cài đặt
+account-view = Xem tài khoản
 account-manage = Quản lý tài khoản
+account-spotify-web = Quản lý tài khoản Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Bài hát
 nav-albums = Album
 nav-playlists = Danh sách phát
 nav-artists = Nghệ sĩ
+nav-radio = Radio
 nav-local = Nhạc cục bộ
 nav-back = Quay lại
 nav-forward = Tiến tới
@@ -74,6 +95,67 @@ nav-sidebar-right = Hiện hoặc ẩn lời bài hát và hàng đợi
 nav-pinned = Đã ghim
 nav-unpin = Bỏ ghim
 nav-pin-hint = Thả vào đây để ghim
+
+# customizing the bars
+panels-customize = Tùy chỉnh các thanh
+panels-title = Tùy chỉnh các thanh
+panels-hint = Kéo các mục vào thanh hoặc nhấp vào chúng ở đây.
+panels-layouts = Bố cục
+panels-bars = Trên các thanh
+panels-offers = Các mục
+panels-add = Thêm { $name }
+panels-goes-to = Thêm vào: { $slot }
+panels-placed-unseen = { $slot }, hiện đang ẩn
+panels-unseen = Hiện đang ẩn
+panels-empty = Trống
+panels-added = Đã thêm { $name } vào: { $slot }
+panels-moved = Đã chuyển { $name } đến: { $slot }
+panels-removed = Đã xóa { $name }
+panels-applied = Đã áp dụng bố cục “{ $name }”
+panels-saved = Đã lưu bố cục “{ $name }”
+panels-undone = Đã hoàn tác
+panels-redone = Đã làm lại
+panels-remove = Xóa { $name }
+panels-move-back = Chuyển lên trước
+panels-move-on = Chuyển ra sau
+panels-move-to = Chuyển đến: { $slot }
+panels-take-out = Xóa khỏi thanh
+panels-redo = Làm lại
+panels-restore = Đặt lại
+panels-done = Xong
+panels-group-pages = Trang
+panels-group-playback = Phát lại
+panels-group-side = Bảng bên phải
+panels-group-tools = Công cụ
+panels-layout-standard = Mặc định
+panels-layout-minimal = Tối giản
+panels-layout-listening = Nghe nhạc
+panels-layout-everything = Mọi thứ trong tầm tay
+panels-layout-save = Lưu bố cục này
+panels-layout-new = Bố cục của tôi { $number }
+panels-layout-name = Tên bố cục
+panels-layout-options = Tùy chọn cho bố cục { $name }
+panels-layout-update = Lưu bố cục hiện tại vào đây
+panels-layout-rename = Đổi tên
+panels-layout-delete = Xóa bố cục
+panels-layout-taken = Bạn đã có bố cục mang tên này
+panels-layout-replaces = Thay thế bố cục cùng tên của bạn
+panels-separator = Dấu phân cách
+panels-like = Thích bài hát
+panels-dark-theme = Giao diện tối
+panels-transitions-off = Chuyển tiếp giữa các bài hát: tắt
+panels-transitions-crossfade = Chuyển tiếp giữa các bài hát: chuyển mượt
+panels-transitions-dj-mix = Chuyển tiếp giữa các bài hát: mix kiểu DJ
+toolbar-menu = Thanh công cụ
+toolbar-sidebar = Thanh bên
+toolbar-sidebar-right = Lời bài hát và hàng đợi
+panels-slot-title-start = Thanh tiêu đề, bên trái
+panels-slot-title-center = Thanh tiêu đề, ở giữa
+panels-slot-title-end = Thanh tiêu đề, bên phải
+panels-slot-sidebar = Thanh bên
+panels-slot-library = Thư viện trên thanh bên
+panels-slot-player = Thanh phát nhạc
+panels-slot-player-end = Thanh phát nhạc, phần cuối
 library-liked-songs = Yêu thích
 library-no-songs = Chưa có bài hát yêu thích nào
 library-no-albums = Chưa có album đã lưu nào
@@ -139,6 +221,7 @@ column-random = Ngẫu nhiên
 column-added-by = Người thêm
 column-modified = Đã sửa đổi
 column-length = Thời lượng
+column-own-plays = Lượt phát của tôi
 column-plays = Lượt phát
 column-name = Tên
 column-owner = Chủ sở hữu
@@ -149,6 +232,9 @@ column-tracks = Bài hát
 filter-history = Lọc lịch sử nghe
 history-empty = Các bài hát bạn phát sẽ xuất hiện ở đây.
 history-not-loaded = Không tải được lịch sử nghe.
+filter-stations = Lọc đài phát thanh
+stations-empty = Thêm đài bằng địa chỉ luồng phát, hoặc nhập một danh sách đài.
+stations-not-loaded = Không tải được đài phát thanh.
 history-clear = Xóa lịch sử
 history-clear-title = Xóa lịch sử nghe
 history-clear-confirm = Mọi lượt phát sẽ bị xóa khỏi thiết bị này. Không thể hoàn tác thao tác này.
@@ -161,6 +247,7 @@ filter-tracks = Bài hát
 filter-hide-explicit = Ẩn nội dung tục tĩu
 filter-favorites = Chỉ yêu thích
 filter-downloaded = Đã tải xuống
+filter-repeated = Trùng lặp
 filter-owned = Do bạn tạo
 filter-local-only = Chỉ cục bộ
 filter-streaming-only = Chỉ phát trực tuyến
@@ -173,6 +260,11 @@ view-cards = Lưới
 tool-sort = Sắp xếp
 tool-filters = Bộ lọc
 tool-account = Tài khoản
+sort-list-order = Thứ tự danh sách
+list-search = Tìm trong danh sách này
+list-person-only = Chỉ hiện bài hát do { $name } thêm
+list-person-clear = Đang hiện bài hát do { $name } thêm. Hiện bài hát của mọi người
+list-person-everyone = Hiện bài hát của mọi người
 
 # release kinds
 release-album = Album
@@ -185,6 +277,9 @@ kind-song = Bài hát
 kind-artist = Nghệ sĩ
 kind-album = Album
 kind-playlist = Danh sách phát
+kind-folder = Thư mục
+kind-station = Đài phát thanh
+kind-provider-station = Đài
 
 # song languages
 language-ar = Tiếng Ả Rập
@@ -208,9 +303,33 @@ count-songs =
     { $count ->
        *[other] { $count } bài hát
     }
+count-releases =
+    { $count ->
+       *[other] { $count } bản phát hành
+    }
 count-tracks =
     { $count ->
        *[other] { $count } bài hát
+    }
+count-stations =
+    { $count ->
+       *[other] { $count } đài
+    }
+count-themes =
+    { $count ->
+       *[other] { $count } giao diện
+    }
+count-playlists =
+    { $count ->
+       *[other] { $count } danh sách phát
+    }
+count-folders =
+    { $count ->
+       *[other] { $count } thư mục
+    }
+count-plays =
+    { $count ->
+       *[other] { $count } lượt phát
     }
 
 # dates
@@ -234,6 +353,15 @@ month-9 = thg 9
 month-10 = thg 10
 month-11 = thg 11
 month-12 = thg 12
+weekday-short = { $day ->
+    [1] T2
+    [2] T3
+    [3] T4
+    [4] T5
+    [5] T6
+    [6] T7
+   *[7] CN
+}
 
 nav-pin = Ghim
 nav-nothing-pinned = Chưa có gì ở đây
@@ -244,3 +372,17 @@ nav-return-top = Lên đầu trang
 
 # power
 wake-reason = Đang phát nhạc
+autostart-reason = Mở Tafla khi bạn đăng nhập máy tính
+usage-title = Bạn giúp Tafla phát triển nhé?
+usage-detail = Tafla có thể đếm ẩn danh số người dùng. Ứng dụng không gửi thông tin bạn là ai hay bạn nghe gì.
+usage-yes = Đồng ý, tôi sẽ giúp
+usage-no = Không, cảm ơn
+usage-what = Chính xác thì Tafla gửi những gì?
+usage-sent-id = Một số ngẫu nhiên cho bản cài đặt này, chỉ được tạo sau khi bạn đồng ý
+usage-sent-version = Phiên bản Tafla và bạn dùng Windows 10 hay 11
+usage-sent-version-only = Phiên bản Tafla
+usage-sent-playing = Hiện có đang phát nhạc hay không
+usage-sent-style = Kiểu đã chọn: Bảng hoặc Viên nang
+usage-sent-language = Ngôn ngữ của ứng dụng
+usage-sent-trouble = Loại sự cố khi không phát được nhạc, chẳng hạn như không có mạng. Nếu bài hát trên Spotify không phát được, thông tin này cũng cho biết bạn dùng Spotify
+usage-rhythm = Khoảng 5 phút một lần khi Tafla đang mở. Bạn có thể đổi ý trong cài đặt, ở mục Chung.

@@ -5,15 +5,18 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Error, Result};
 use music::{
-    Features, MusicApi, MusicProvider, PlaybackFactory, ProviderSession, Shape, UserProfile,
+    Features, MusicApi, MusicProvider, PlaybackFactory, ProviderSession, Shape, SignInFailure,
+    SignInProblem, UserProfile,
 };
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::sides;
 
+const RESTORE_PATIENCE: Duration = Duration::from_secs(60);
+const RESTORE_LIMIT: Duration = Duration::from_secs(300);
 const LOOK: Duration = Duration::from_millis(20);
 const TURN_WAIT: Duration = match cfg!(test) {
     true => Duration::from_secs(1),
@@ -57,6 +60,28 @@ impl Live {
             shape: Shape::Saved,
             authenticated: true,
         }
+    }
+}
+
+async fn reopen(provider: Arc<dyn MusicProvider>) -> Result<Option<Arc<Live>>> {
+    let work = async move { provider.restore().await };
+    let work = tokio::spawn(tokio::time::timeout(RESTORE_LIMIT, work));
+    let session = match tokio::time::timeout(RESTORE_PATIENCE, work).await {
+        Ok(answer) => answer???,
+        Err(_) => return Err(too_slow()),
+    };
+    Ok(session.map(|session| Arc::new(session.into())))
+}
+
+fn too_slow() -> Error {
+    anyhow::anyhow!("opening the stored account timed out")
+}
+
+pub(super) fn held_up(error: Error) -> Error {
+    let unnamed = error.downcast_ref::<SignInFailure>().is_none();
+    match unnamed && music::trouble::passing(&format!("{error:#}")) {
+        true => error.context(SignInFailure(SignInProblem::Network)),
+        false => error,
     }
 }
 
@@ -108,10 +133,15 @@ impl Clients {
     ) -> impl Future<Output = Result<Option<Arc<Live>>>> + Send + use<> {
         let ask = self.berth(&*provider).map(Ask::new);
         async move {
-            match ask {
-                Some(ask) => ask.answer(&*provider, patience).await,
-                None => Ok(provider.restore().await?.map(|it| Arc::new(it.into()))),
-            }
+            let opened = match ask {
+                Some(ask) => {
+                    let answer = ask.answer(&*provider, patience);
+                    let answer = tokio::time::timeout(RESTORE_PATIENCE, answer).await;
+                    answer.unwrap_or_else(|_| Err(too_slow()))
+                }
+                None => reopen(provider).await,
+            };
+            opened.map_err(held_up)
         }
     }
 

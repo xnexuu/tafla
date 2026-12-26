@@ -107,15 +107,6 @@ impl EqualizerView {
             .update(cx, |audition, cx| audition.answer(chosen, cx));
     }
 
-    pub(super) fn match_button(&self, cx: &mut Context<Self>) -> Button {
-        Button::new("equalizer-match")
-            .small()
-            .outline()
-            .icon("icons/sparkles.svg")
-            .label(t!("equalizer-match"))
-            .on_click(cx.listener(|this, _, _, cx| this.open_match(cx)))
-    }
-
     pub(super) fn match_dialog(
         &mut self,
         window: &mut Window,

@@ -10,6 +10,12 @@ toast-playlist-deleted = Плейлист удалён
 toast-local-delete-failed = Не удалось удалить часть файлов треков
 toast-playlist-added = Плейлист добавлен в медиатеку
 toast-playlist-removed = Плейлист удалён из медиатеки
+toast-playlist-left = Вы покинули плейлист { $name }
+toast-playlist-invite-copied = Скопировано. В течение 7 дней любой, у кого есть эта ссылка, сможет добавлять треки
+toast-playlist-invite-failed = Не удалось создать приглашение. Ничего не изменилось
+toast-playlist-leave-unconfirmed = Не удалось проверить, покинули ли вы плейлист { $name }. Проверьте это, прежде чем пробовать снова
+toast-playlist-leave-refused = Сервис не позволяет покинуть плейлист { $name }
+toast-playlist-leave-failed = Не удалось покинуть плейлист { $name }. Ничего не изменилось
 toast-playlist-visibility = Видимость плейлиста изменена
 toast-folder-created = Папка создана
 toast-folder-renamed = Папка переименована
@@ -33,6 +39,7 @@ toast-playlist-import-empty = Ни одного трека из { $name } нет
 toast-playlist-folder-unscanned = Папка { $name } не входит в ваши музыкальные папки
 toast-playlist-exported = Плейлист экспортирован
 toast-file-dialog-failed = Не удалось открыть окно выбора файла
+toast-background-image-failed = Не удалось сделать эту картинку фоном
 toast-queued-track = { $name } добавлен в очередь
 toast-next-track = { $name } прозвучит следующим
 toast-last-track = { $name } прозвучит в конце
@@ -72,6 +79,14 @@ toast-queue-removed-tracks = { $count ->
 }
 toast-sleep-ended = Таймер сна сработал
 toast-radio-failed = Не удалось запустить радио по { $name }
+toast-reposted = Репост отправлен вашим подписчикам
+toast-repost-removed = Репост удалён
+toast-repost-failed = Не удалось изменить репост
+toast-follow-failed = Не удалось подписаться на { $name }
+toast-unfollow-failed = Не удалось отписаться от { $name }
+toast-follow-unsure = Не удалось проверить, подписаны ли вы на { $name }
+toast-follow-elsewhere = Открыть в Spotify
+toast-comment-delete-failed = Не удалось удалить комментарий
 toast-similar-failed = Не удалось найти треки, похожие на { $name }
 toast-open-failed = Не удалось открыть { $name }
 toast-open-unsupported = Tafla не может включить { $name }
@@ -83,23 +98,31 @@ toast-open-all-failed = { $count ->
 toast-open-some-failed = Не удалось открыть часть файлов
 toast-keys-error = Ошибка ключа
 toast-keys-refused = Spotify может не играть
+toast-keys-soloist = Spotify не даёт встроенному плееру ключей к полным трекам. Их может играть Soloist
 toast-why = Почему?
 toast-soloist-refused = Soloist больше не может войти
 toast-soloist-remove-failed = Не удалось удалить Soloist
 toast-sign-in-to-play = { $name } отдаёт музыку только тем, кто вошёл в аккаунт
+toast-plan-refused = { $name } играет музыку только на платном тарифе
+toast-plan-upgrade = Тарифы
 toast-restore-failed = Не удалось снова войти в { $name }, Tafla продолжила работу без него
 toast-session-invalidated = Сессия { $name } стала недействительной
 toast-sign-in = Войти
 toast-track-unplayable = Не удалось включить { $name }
-toast-track-unavailable = Песню { $name } нельзя послушать
-toast-nothing-available = Ни одну из этих песен нельзя послушать
+toast-track-unavailable = Трек { $name } нельзя послушать
+toast-nothing-available = Ни один из этих треков нельзя послушать
 toast-playback-stopped = Воспроизведение остановлено: несколько треков подряд не удалось включить
 toast-track-timed-out = { $name }: превышено время ожидания. Проверьте подключение
 toast-playback-timed-out = Воспроизведение остановлено: несколько треков подряд не удалось включить. Время ожидания последнего истекло, проверьте подключение
+toast-track-unverified = SoundCloud не позволяет Tafla играть { $name } в Windows и macOS
+toast-playback-unverified = Воспроизведение остановлено. SoundCloud не позволяет Tafla играть эти треки в Windows и macOS
 toast-widevine-failed = Ошибка воспроизведения
 toast-widevine-borrowed = Попробуйте обновить Widevine
 toast-throttled = { $name } пока ограничивает воспроизведение. Скоро попробуем снова
 toast-still-throttled = { $name } всё ещё ограничивает воспроизведение. Включите трек, чтобы попробовать снова
+toast-song-stuck = Spotify не присылает остаток этого трека. Tafla продолжает пробовать
+toast-songs-stuck = Spotify сейчас не присылает треки целиком. Возможно, это сбой на их стороне. Tafla продолжает пробовать
+toast-songs-still-stuck = Spotify по-прежнему не присылает треки целиком, поэтому Tafla поставила паузу. Включите трек, чтобы попробовать снова
 toast-network-blocked = { $name } отклоняет подключения из вашей сети. Если вы пользуетесь VPN, попробуйте другой сервер или выключите его
 toast-subsonic-library-failed = Не удалось сохранить выбор библиотеки
 toast-library-add-failed = Не удалось добавить { $name } в медиатеку
@@ -178,11 +201,13 @@ toast-session-failed = Не удалось начать сессию или пр
 toast-session-lost = Связь с сессией потеряна
 toast-session-ended = Сессия завершена
 toast-session-left = Вы покинули сессию
-toast-session-kicked = Хост удалил вас из сессии
+toast-session-kicked = Организатор удалил вас из сессии
 toast-sessions-server-saved = Сервер сессий сохранён
 toast-sessions-server-empty = Сначала введите адрес вашего сервера
 toast-sessions-server-malformed = Это не похоже на адрес сервера
 toast-sessions-server-silent = По этому адресу не отвечает сервер Tafla Sessions, поэтому он не сохранён
+toast-cover-server-saved = Сервер обложек сохранён
+toast-cover-server-empty = Сначала введите адрес вашего сервера обложек
 
 # trouble
 trouble-offline = Нет соединения
@@ -196,7 +221,7 @@ trouble-blocked-detail = Сервис отклоняет подключения 
 trouble-failed-detail = Что-то пошло не так на стороне сервиса. Попробуйте ещё раз чуть позже.
 toast-offline = Нет соединения. Ничего не будет играть, пока оно не вернётся.
 toast-offline-unsupported = { $name } играет скачанное только онлайн.
-toast-offline-mode = Вы офлайн. Перейдите в онлайн, чтобы слушать эту песню.
+toast-offline-mode = Вы офлайн. Перейдите в онлайн, чтобы слушать этот трек.
 offline-title = Вы офлайн.
 offline-go-online = Перейти в онлайн
 toast-download-failed = Не удалось получить список треков для скачивания.
@@ -213,17 +238,26 @@ toast-downloads-cancelled = { $count ->
    *[other] Отменено скачивание { $count } треков
 }
 toast-settings-broken = Исправьте строку { $name } в settings.toml, чтобы сохранять изменения
+toast-settings-unmoved = Исправьте { $name } и перезапустите Tafla, чтобы сохранить настройки
 toast-tray-unavailable = Системного трея нет, значок некуда поместить
+toast-autostart-failed = Не удалось изменить запуск Tafla при входе в систему
 toast-link-copied = Ссылка скопирована
 toast-path-copied = Путь скопирован
+toast-share-failed = Сервер не смог создать ссылку
 toast-universal-link-failed = sono.rs ничего не нашёл
 toast-lyrics-copied = Текст скопирован
 toast-link-sign-in = Войдите в { $name }, чтобы открыть эту ссылку
+toast-downloads-locked = Загрузки заблокированы. Перезапустите Tafla и разрешите ей доступ к системной связке ключей.
 toast-keybind-taken = Сочетание снято с действия «{ $name }»
+toast-keybind-needs-modifier = Добавьте Ctrl, Alt или клавишу Windows
+toast-keybind-types = Ctrl+Alt с буквой на некоторых клавиатурах вводит спецсимволы. Выберите другое сочетание.
+toast-system-key-taken = Сочетание для быстрого поиска уже занято другим приложением. Выберите другое в настройках.
+toast-system-key-refused = Windows не поддерживает сочетание, выбранное для быстрого поиска. Выберите другое в настройках.
 toast-link-unreadable = Tafla не может открыть эту ссылку
 toast-theme-link-unreadable = Ссылка на тему повреждена или ведёт не на тему
 toast-theme-install-failed = Не удалось установить { $name }
 toast-theme-delete-failed = Не удалось удалить { $name }
+toast-theme-save-failed = Не удалось сохранить { $name }
 toast-code-copied = Код скопирован
 toast-settings-save-failed = Не удалось сохранить настройки
 toast-settings-overwritten = settings.toml изменён на диске, поэтому последнее изменение не сохранено
@@ -244,6 +278,18 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Папка { $name } удалена
 toast-folder-missing = Папки { $name } больше нет на диске
+toast-station-not-saved = Не удалось сохранить радиостанцию
+toast-station-not-removed = Не удалось удалить радиостанцию
+toast-stations-imported = { $count ->
+    [one] Импортирована { $count } радиостанция
+    [few] Импортировано { $count } радиостанции
+    [many] Импортировано { $count } радиостанций
+   *[other] Импортировано { $count } радиостанции
+}
+toast-stations-none-found = В этом файле нет радиостанций
+toast-stations-not-imported = Не удалось импортировать радиостанции
+toast-stations-exported = Радиостанции экспортированы
+toast-stations-not-exported = Не удалось экспортировать радиостанции
 toast-history-removed = { $count ->
     [one] Из истории удалён { $count } трек
     [few] Из истории удалено { $count } трека
@@ -274,3 +320,16 @@ toast-sample-save-failed-detail = Сервер ответил 503 Service Unavai
 toast-sample-lasting = Это уведомление не исчезнет, пока вы его не закроете
 toast-sample-burst = Уведомление номер { $name }
 toast-scrobble-key-refused = { $name } отклонил ваш API-ключ
+toast-scrobble-key-refused-note = Подключитесь заново в настройках или используйте собственный API-ключ.
+toast-apple-open-failed = Не удалось открыть Apple Music. Проверьте, что приложение установлено.
+toast-apple-command-failed = Apple Music не приняла команду
+
+# copying a playlist to another service
+toast-playlist-copy-looking = Ищем треки из { $name }
+toast-playlist-copy-copying = Копируем { $name }
+toast-playlist-copy-review = { $name }: можно проверять
+toast-playlist-copy-paused = Копирование { $name } остановлено
+toast-playlist-copy-done = Скопировано: { $name }
+toast-playlist-copy-show = Показать
+toast-playlist-copy-search-failed = Не удалось найти другой вариант
+toast-phone-remote-unsaved = Не удалось сохранить новый код. После перезапуска Tafla ещё раз отключите все телефоны и отсканируйте код заново.

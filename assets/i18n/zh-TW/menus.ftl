@@ -1,5 +1,8 @@
 # track menu
 menu-new-playlist = 新增播放清單
+menu-remove-copies-from-playlist = { $count ->
+   *[other] 從播放清單中移除全部 { $count } 份
+}
 menu-new-folder = 新增資料夾
 menu-import-playlist = 匯入播放清單…
 menu-no-playlists = 沒有播放清單
@@ -9,11 +12,9 @@ menu-save-library = 音樂資料庫
 menu-add-to-library = 新增到收藏
 menu-remove-from-library = 從收藏中移除
 menu-remove-tracks-from-playlist = { $count ->
-    [one] 從播放清單中移除 { $count } 首歌曲
    *[other] 從播放清單中移除 { $count } 首歌曲
 }
 menu-remove-tracks-from-history = { $count ->
-    [one] 從歷史紀錄中移除 { $count } 首歌曲
    *[other] 從歷史紀錄中移除 { $count } 首歌曲
 }
 menu-download = 下載
@@ -22,13 +23,20 @@ menu-downloading = 正在下載。點選停止
 menu-start-radio = 開啟電台
 menu-repost = 轉發
 menu-unrepost = 取消轉發
+menu-follow-person = 追蹤此人
+menu-unfollow-person = 取消追蹤此人
+menu-follow-checking = 正在確認你是否已追蹤…
 menu-go-to-album = 前往專輯
 menu-go-to-artist = 前往藝人
 menu-go-to-folder = 前往資料夾
 menu-move-to-folder = 移至資料夾
 menu-folder-top = 不放入資料夾
 menu-view-details = 檢視詳情
+menu-open-in-apple-music = 在 Apple Music 中開啟
 menu-copy-link = 複製連結
+menu-copy-link-universal = Tafla
+menu-copy-link-universal-hint = 透過 sono.rs 在任何服務上開啟
+menu-copy-local-path = 本機路徑
 menu-select-all = 全選
 menu-remove-from-queue = 從播放佇列中移除
 menu-export-playlist = 匯出播放清單…
@@ -39,23 +47,21 @@ menu-make-playlist-private = 設為私密
 menu-play-artist = 播放藝人
 menu-play-album = 播放專輯
 menu-play-playlist = 播放播放清單
+menu-play-station = 播放電台
 
 # playlist editor
 menu-copy-link-none = 此項沒有可分享的連結
 menu-copy-link-local = 本機藝人和播放清單沒有連結
 menu-play-next = { $count ->
     [1] 下一首播放
-    [one] 下一首播放 { $count } 首歌曲
    *[other] 下一首播放 { $count } 首歌曲
 }
 menu-add-to-queue = { $count ->
     [1] 新增到播放佇列
-    [one] 將 { $count } 首歌曲新增到播放佇列
    *[other] 將 { $count } 首歌曲新增到播放佇列
 }
 menu-play-last = { $count ->
     [1] 最後播放
-    [one] 最後播放 { $count } 首歌曲
    *[other] 最後播放 { $count } 首歌曲
 }
 menu-delete-track-files = { $count ->
@@ -129,7 +135,7 @@ folder-name-placeholder = 資料夾名稱
 folder-create-title = 建立資料夾
 folder-rename-title = 重新命名資料夾
 folder-delete-title = 刪除資料夾
-folder-delete-confirm = 要刪除「{ $name }」嗎？其中的播放清單會保留在你的音樂庫中。
+folder-delete-confirm = 要刪除「{ $name }」嗎？其中的播放清單會保留在你的音樂資料庫中。
 playlist-again-title = 再次新增？
 playlist-again-confirm = 這首歌曲已在「{ $name }」中。要再新增一份嗎？
 playlist-again-add = 再次新增
@@ -141,16 +147,16 @@ cover-view = 檢視封面
 cover-zoom-in = 放大
 cover-zoom-out = 縮小
 cover-zoom-fit = 適應視窗
-cover-copy-address = 複製圖片位址
+cover-copy-address = 複製圖片網址
 
 # confirm
 confirm-delete-track-files-title = 刪除歌曲檔案？
 confirm-delete-track-files = { $count ->
-    [one] 檔案將從磁碟上永久刪除。此操作無法復原。
+    [1] 檔案將從磁碟上永久刪除。此操作無法復原。
    *[other] 這 { $count } 個檔案將從磁碟上永久刪除。此操作無法復原。
     }
 confirm-uninstall-widevine-title = 解除安裝 Widevine 模組？
-confirm-uninstall-widevine = Tafla 將刪除從 Google 下載的副本。在重新下載之前，Apple Music 的歌曲將無法播放。
+confirm-uninstall-widevine = Tafla 將刪除從 Google 下載的副本。在重新下載之前，{ -protected-tracks }將無法播放。
 confirm-remove-soloist-title = 移除 Soloist？
 confirm-remove-soloist = Tafla 將刪除 Soloist 程式、你的 API 金鑰及其登入資訊。Spotify 將改回使用內建播放器。
 confirm-remove-downloads-title = 移除所有下載？
@@ -161,6 +167,81 @@ confirm-delete-comment = 所有人都將無法在這首歌底下看到它，且�
 confirm-open-website-title = 開啟網站？
 confirm-open-website = 將在瀏覽器中開啟 { $url }。
 confirm-continue = 繼續
+confirm-leave-playlist-title = 要退出此播放清單嗎？
+confirm-leave-playlist = 你將不再參與「{ $name }」。只有再次受邀才能重新加入。
+
+# copying a playlist to another service
+menu-copy-to-service = 複製到其他服務
+transfer-title = 複製到其他服務
+transfer-choose = 要將「{ $name }」複製到哪裡？Tafla 會在該服務上尋找每首歌曲，並在建立任何內容前先讓你查看結果。
+transfer-no-targets = 請先登入其他服務，或新增音樂資料夾。目前還無法複製到 Deezer。
+transfer-accounts = 開啟帳號
+transfer-opening = 正在準備…
+transfer-looking = 正在尋找「{ $name }」的歌曲（{ $service }）
+transfer-copying = 正在將歌曲新增到「{ $name }」（{ $service }）
+transfer-progress = { $done } / { $all }
+transfer-slowed = { $service } 要求暫緩，因此 Tafla 會稍等片刻。
+transfer-all = 全部 { $count }
+transfer-found = 已找到 { $count }
+transfer-unsure = 不確定 { $count }
+transfer-missing = 未找到 { $count }
+transfer-left-out = 已略過 { $count }
+transfer-filter = 要顯示的歌曲
+transfer-name = 新播放清單的名稱
+transfer-review = 複製「{ $name }」（{ $service }）前，請先檢查歌曲。你原本的播放清單不會變動。
+transfer-private = 新的播放清單將設為私密。
+transfer-visibility = Tafla 無法設定誰能看到 { $service } 上的播放清單，請在複製後到該服務確認。
+transfer-single = 重複的歌曲在那裡只會新增一次。
+transfer-unsure-note = { $count ->
+   *[other] 有 { $count } 首歌曲 Tafla 不確定是否相符，除非你接受，否則不會加入。
+}
+transfer-accept-unsure = 接受所有不確定的歌曲
+transfer-create = { $count ->
+   *[other] 建立含 { $count } 首歌曲的播放清單
+}
+transfer-accept = 使用這首歌曲
+transfer-other = 選擇其他相符歌曲
+transfer-leave-out = 略過
+transfer-bring-back = 加回
+transfer-nothing = 未找到
+transfer-unchecked = 無法檢查
+transfer-skipped = 已略過
+transfer-doubt-title = 標題不同？
+transfer-doubt-artist = 藝人不同？
+transfer-doubt-guest = 客座藝人不同？
+transfer-doubt-version = 版本不同？
+transfer-doubt-length = 長度不同
+transfer-doubt-explicit = 乾淨版或露骨版？
+transfer-picker = 為「{ $name }」選擇相符歌曲
+transfer-search-placeholder = 以藝人和標題搜尋
+transfer-search = 搜尋
+transfer-search-empty = 未找到任何結果。請試試其他關鍵字。
+transfer-choices = 找到的歌曲
+transfer-choose-this = 選擇
+transfer-chosen = 已選擇
+transfer-back = 返回清單
+transfer-hide = 在背景繼續
+transfer-stop = 停止
+transfer-continue = 繼續
+transfer-end = 到此結束
+transfer-paused-busy = { $service } 暫時不接受更多請求。請等幾分鐘後再繼續。
+transfer-paused-offline = 無法連線到 { $service }。請檢查網路連線後再繼續。
+transfer-paused-signed-out = { $service } 需要你重新登入。請在設定中登入後再繼續。
+transfer-paused-refused = { $service } 拒絕了上一個請求，因此 Tafla 已停止。
+transfer-paused-empty = 這裡沒有可複製的歌曲。
+transfer-paused-stopped = 你已停止複製。
+transfer-paused-interrupted = 複製完成前 Tafla 就關閉了。
+transfer-kept = { $all } 首歌曲中已有 { $done } 首在「{ $name }」中。繼續時只會新增其餘歌曲，不會重複。
+transfer-done = { $count ->
+   *[other] 已將 { $count } 首歌曲複製到「{ $name }」（{ $service }）。
+}
+transfer-refused = { $service } 未接受：{ $songs }
+transfer-refused-more = { $service } 未接受 { $songs } 及另外 { $count } 首
+transfer-short = { $count ->
+   *[other] { $service } 上顯示的歌曲比 Tafla 新增的少 { $count } 首。請到該服務檢查播放清單。
+}
+transfer-exposed = Tafla 無法將播放清單設為私密。請到 { $service } 確認誰能看到它。
+transfer-open = 開啟播放清單
 
 menu-playlist-from-folder = 從資料夾建立播放清單…
 

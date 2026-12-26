@@ -8,6 +8,7 @@ common-not-available = Nedostupné
 common-unavailable = { $name } (nedostupné)
 common-cancel = Zrušit
 common-save = Uložit
+common-required = Povinné
 common-delete = Smazat
 common-play = Přehrát
 common-more = Více
@@ -22,6 +23,8 @@ common-copy = Kopírovat
 common-paste = Vložit
 common-show-all = Zobrazit vše
 common-show-less = Zobrazit méně
+common-open-named = Otevřít { $name }
+shelf-earlier = Starší
 common-local-files = Místní soubory
 common-server-address = Adresa serveru
 common-api-key = API klíč
@@ -45,22 +48,38 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kb/s
+unit-seconds = { $value } s
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Výběr barvy
+color-hue = Odstín
+color-saturation = Sytost
+color-lightness = Světlost
+color-hex = Kód barvy
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } s
 runtime-minutes = { $minutes } min { $seconds } s
 runtime-hours = { $hours } h { $minutes } min
 
 # navigation
+capsule-title = Navigace
+capsule-home = Domů
+capsule-now-playing = Teď se hraje
+capsule-library = Knihovna
 nav-history = Nedávné
+nav-statistics = Statistiky
 nav-releases = Nová vydání
 nav-home = Domů
+nav-new = Výběr redakce
 nav-search = Hledat
 nav-library = Tvoje knihovna
 sidebar-library = Knihovna
 nav-settings = Nastavení
+account-view = Zobrazit účet
 account-manage = Spravovat účty
+account-spotify-web = Spravovat účet Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Skladby
 nav-albums = Alba
@@ -76,17 +95,76 @@ nav-sidebar-right = Zobrazit nebo skrýt texty a frontu
 nav-pinned = Připnuté
 nav-unpin = Odepnout
 nav-pin-hint = Přetažením sem připneš
+panels-customize = Přizpůsobit panely
+panels-title = Přizpůsobit panely
+panels-hint = Přetáhni položky na panely nebo na ně tady klikni.
+panels-layouts = Rozložení
+panels-bars = Na panelech
+panels-offers = Položky
+panels-add = Přidat: { $name }
+panels-goes-to = Přidat do: { $slot }
+panels-placed-unseen = { $slot }, teď skryté
+panels-unseen = Teď skryté
+panels-empty = Prázdné
+panels-added = Přidáno: { $name } ({ $slot })
+panels-moved = Přesunuto: { $name } ({ $slot })
+panels-removed = Odebráno: { $name }
+panels-applied = Použito rozložení „{ $name }“
+panels-saved = Uloženo rozložení „{ $name }“
+panels-undone = Vráceno zpět
+panels-redone = Provedeno znovu
+panels-remove = Odebrat: { $name }
+panels-move-back = Posunout dopředu
+panels-move-on = Posunout dozadu
+panels-move-to = Přesunout do: { $slot }
+panels-take-out = Odebrat z panelu
+panels-redo = Znovu
+panels-restore = Obnovit výchozí
+panels-done = Hotovo
+panels-group-pages = Stránky
+panels-group-playback = Přehrávání
+panels-group-side = Pravý panel
+panels-group-tools = Nástroje
+panels-layout-standard = Výchozí
+panels-layout-minimal = Minimální
+panels-layout-listening = Poslech
+panels-layout-everything = Vše po ruce
+panels-layout-save = Uložit toto rozložení
+panels-layout-new = Moje rozložení { $number }
+panels-layout-name = Název rozložení
+panels-layout-options = Možnosti rozložení { $name }
+panels-layout-update = Uložit sem aktuální rozložení
+panels-layout-rename = Přejmenovat
+panels-layout-delete = Smazat rozložení
+panels-layout-taken = Rozložení s tímto názvem už máš
+panels-layout-replaces = Nahradí tvoje rozložení s tímto názvem
+panels-separator = Oddělovač
+panels-like = Přidat do oblíbených
+panels-dark-theme = Tmavý motiv
+panels-transitions-off = Přechody mezi skladbami: vypnuto
+panels-transitions-crossfade = Přechody mezi skladbami: prolínání
+panels-transitions-dj-mix = Přechody mezi skladbami: DJ mix
+toolbar-menu = Panel nástrojů
+toolbar-sidebar = Postranní panel
+toolbar-sidebar-right = Texty a fronta
+panels-slot-title-start = Titulní pruh, vlevo
+panels-slot-title-center = Titulní pruh, uprostřed
+panels-slot-title-end = Titulní pruh, vpravo
+panels-slot-sidebar = Postranní panel
+panels-slot-library = Knihovna v postranním panelu
+panels-slot-player = Panel přehrávače
+panels-slot-player-end = Panel přehrávače, konec
 library-liked-songs = Oblíbené
 library-no-songs = Zatím nemáš žádné oblíbené
-library-no-albums = Zatím nemáš žádné uložené albumy
+library-no-albums = Zatím nemáš žádná uložená alba
 library-no-playlists = Zatím žádné playlisty
 library-no-artists = Zatím nemáš žádné oblíbené interprety
 library-no-local-songs = Nenalezeny žádné importované skladby
-library-no-local-albums = Nenalezeny žádné importované albumy
+library-no-local-albums = Nenalezena žádná importovaná alba
 library-no-local-artists = Nenalezeni žádní importovaní interpreti
 library-no-local-playlists = Zatím žádné místní playlisty
 library-no-catalog-songs = Nenalezeny žádné skladby
-library-no-catalog-albums = Nenalezeny žádné albumy
+library-no-catalog-albums = Nenalezena žádná alba
 library-no-catalog-artists = Nenalezeni žádní interpreti
 library-no-matches = Žádné výsledky
 library-not-loaded = Tvoje knihovna se nenačetla
@@ -144,6 +222,7 @@ column-random = Náhodně
 column-added-by = Přidal
 column-modified = Změněno
 column-length = Délka
+column-own-plays = Moje přehrání
 column-plays = Přehrání
 column-name = Název
 column-owner = Vlastník
@@ -160,7 +239,7 @@ stations-not-loaded = Rádiové stanice se nepodařilo načíst.
 history-clear = Vymazat historii
 history-clear-title = Vymazat historii poslouchání
 history-clear-confirm = Z tohoto zařízení se odstraní všechna přehrání. Tuto akci nelze vzít zpět.
-filter-library = Filtrovat tvoji knihovnu
+filter-library = Filtrovat knihovnu
 filter-album = Filtrovat skladby alba
 filter-reset = Resetovat filtry
 filter-duration = Délka
@@ -169,6 +248,7 @@ filter-tracks = Skladby
 filter-hide-explicit = Skrýt explicitní
 filter-favorites = Jen oblíbené
 filter-downloaded = Stažené
+filter-repeated = Opakované
 filter-owned = Vytvořené tebou
 filter-local-only = Jen místní
 filter-streaming-only = Jen streamované
@@ -181,6 +261,12 @@ view-cards = Mřížka
 tool-sort = Řazení
 tool-filters = Filtry
 tool-account = Účet
+sort-list-order = Pořadí v seznamu
+
+list-search = Hledat v tomto seznamu
+list-person-only = Zobrazit jen skladby přidané uživatelem { $name }
+list-person-clear = Zobrazují se skladby přidané uživatelem { $name }. Zobrazit skladby od všech
+list-person-everyone = Zobrazit skladby od všech
 
 # release kinds
 release-album = Album
@@ -193,7 +279,9 @@ kind-song = Skladba
 kind-artist = Interpret
 kind-album = Album
 kind-playlist = Playlist
+kind-folder = Složka
 kind-station = Rádiová stanice
+kind-provider-station = Stanice
 
 # song languages
 language-ar = Arabština
@@ -239,6 +327,30 @@ count-stations =
         [many] { $count } stanice
        *[other] { $count } stanic
     }
+count-themes =
+    { $count ->
+        [one] { $count } motiv
+        [few] { $count } motivy
+       *[other] { $count } motivů
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } playlist
+        [few] { $count } playlisty
+       *[other] { $count } playlistů
+    }
+count-folders =
+    { $count ->
+        [one] { $count } složka
+        [few] { $count } složky
+       *[other] { $count } složek
+    }
+count-plays =
+    { $count ->
+        [one] { $count } přehrání
+        [few] { $count } přehrání
+       *[other] { $count } přehrání
+    }
 
 # dates
 date-just-now = Právě teď
@@ -261,6 +373,15 @@ month-9 = zář
 month-10 = říj
 month-11 = lis
 month-12 = pro
+weekday-short = { $day ->
+    [1] po
+    [2] út
+    [3] st
+    [4] čt
+    [5] pá
+    [6] so
+   *[7] ne
+}
 
 nav-pin = Připnout
 nav-nothing-pinned = Tady nic není
@@ -272,3 +393,16 @@ nav-return-top = Zpět nahoru
 # power
 wake-reason = Hraje hudba
 autostart-reason = Otevřít Taflu po přihlášení
+usage-title = Pomůžeš Tafle růst?
+usage-detail = Tafla může anonymně počítat, kolik lidí ji používá. Neodesílá, kdo jsi ani co posloucháš.
+usage-yes = Jasně, pomůžu
+usage-no = Ne, díky
+usage-what = Co přesně odesílá?
+usage-sent-id = Náhodné číslo této instalace, vytvořené až po tvém souhlasu
+usage-sent-version = Verzi Tafly a to, jestli máš Windows 10, nebo 11
+usage-sent-version-only = Verzi Tafly
+usage-sent-playing = Jestli právě hraje hudba
+usage-sent-style = Zvolený styl: Panely, nebo Kapsle
+usage-sent-language = Jazyk aplikace
+usage-sent-trouble = Druh problému, když hudba nejde přehrát, například chybějící připojení. Když nehrají skladby ze Spotify, prozradí to i to, že používáš Spotify
+usage-rhythm = Zhruba každých 5 minut, dokud je Tafla otevřená. Svou volbu můžeš změnit v nastavení v části Obecné.

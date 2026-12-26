@@ -3,10 +3,10 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Entity, Window, div, svg};
 use i18n::t;
 use music::takeover::{self, Standing};
+use router::EqualizerPage;
 use state::Sonora;
 use ui::{ActiveTheme as _, Label, Room, Text};
 
-use super::category::Category;
 use super::matching::Hearing;
 use super::turntable::{Touch, Turntable};
 use super::{EqualizerView, Reach, surface};
@@ -14,7 +14,7 @@ use crate::shared::part::Part;
 
 impl EqualizerView {
     pub(super) fn scratching(&self) -> bool {
-        self.watch.is_some() && self.category == Category::Effects
+        self.watch.is_some() && self.page == EqualizerPage::Effects
     }
 
     pub(super) fn record_hearing(&self, cx: &App) -> Hearing {

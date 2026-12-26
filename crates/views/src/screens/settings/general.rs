@@ -244,6 +244,8 @@ impl SettingsView {
                         .update(cx, |settings, cx| settings.set_start_in_tray(!on, cx));
                 })),
         )
+        .detail(t!("settings-start-in-tray-detail"))
+        .disabled(!possible)
         .into_any_element()
     }
 

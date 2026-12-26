@@ -1,5 +1,8 @@
 # track menu
 menu-new-playlist = 새 플레이리스트
+menu-remove-copies-from-playlist = { $count ->
+   *[other] 플레이리스트에서 중복 포함 { $count }개 모두 제거
+}
 menu-new-folder = 새 폴더
 menu-import-playlist = 플레이리스트 가져오기…
 menu-playlist-from-folder = 폴더에서 플레이리스트 만들기…
@@ -10,11 +13,9 @@ menu-save-library = 라이브러리
 menu-add-to-library = 즐겨찾기에 추가
 menu-remove-from-library = 즐겨찾기에서 제거
 menu-remove-tracks-from-playlist = { $count ->
-    [one] 플레이리스트에서 { $count }트랙 제거
    *[other] 플레이리스트에서 { $count }트랙 제거
 }
 menu-remove-tracks-from-history = { $count ->
-    [one] 재생 기록에서 { $count }트랙 제거
    *[other] 재생 기록에서 { $count }트랙 제거
 }
 menu-download = 다운로드
@@ -23,12 +24,16 @@ menu-downloading = 다운로드 중입니다. 중지하려면 클릭
 menu-start-radio = 라디오 시작
 menu-repost = 재게시
 menu-unrepost = 재게시 취소
+menu-follow-person = 이 사용자 팔로우
+menu-unfollow-person = 이 사용자 팔로우 취소
+menu-follow-checking = 팔로우 여부 확인 중…
 menu-go-to-album = 앨범으로 이동
 menu-go-to-artist = 아티스트로 이동
 menu-go-to-folder = 폴더로 이동
 menu-move-to-folder = 폴더로 이동
 menu-folder-top = 폴더 없음
 menu-view-details = 상세 정보 보기
+menu-open-in-apple-music = Apple Music에서 열기
 menu-copy-link = 링크 복사
 menu-copy-link-universal = Tafla
 menu-copy-link-universal-hint = sono.rs를 통해 모든 서비스에서 열기
@@ -50,17 +55,14 @@ menu-copy-link-none = 공유할 링크가 없습니다.
 menu-copy-link-local = 로컬 아티스트와 플레이리스트에는 링크가 없습니다.
 menu-play-next = { $count ->
     [1] 바로 다음에 재생
-    [one] { $count }트랙을 바로 다음에 재생
    *[other] { $count }트랙을 바로 다음에 재생
 }
 menu-add-to-queue = { $count ->
     [1] 재생 목록에 추가
-    [one] 재생 목록에 { $count }트랙 추가
    *[other] 재생 목록에 { $count }트랙 추가
 }
 menu-play-last = { $count ->
     [1] 맨 마지막에 재생
-    [one] { $count }트랙을 맨 마지막에 재생
    *[other] { $count }트랙을 맨 마지막에 재생
 }
 menu-delete-track-files = { $count ->
@@ -69,7 +71,6 @@ menu-delete-track-files = { $count ->
 }
 menu-add-to-playlist = { $count ->
     [1] 플레이리스트에 추가
-    [one] 플레이리스트에 { $count }트랙 추가
    *[other] 플레이리스트에 { $count }트랙 추가
 }
 
@@ -177,16 +178,94 @@ cover-copy-address = 이미지 주소 복사
 
 # confirm
 confirm-delete-track-files-title = 트랙 파일을 삭제하시겠습니까?
-confirm-delete-track-files = 파일이 디스크에서 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.
+confirm-delete-track-files = { $count ->
+    [1] 파일이 디스크에서 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.
+   *[other] 파일 { $count }개가 디스크에서 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.
+}
 confirm-uninstall-widevine-title = Widevine 모듈을 제거하시겠습니까?
-confirm-uninstall-widevine = Tafla가 Google에서 다운로드한 복사본을 삭제합니다. 다시 다운로드할 때까지 Apple Music 트랙을 재생할 수 없습니다.
+confirm-uninstall-widevine = Tafla가 Google에서 다운로드한 복사본을 삭제합니다. 다시 다운로드할 때까지 { -protected-tracks }을 재생할 수 없습니다.
 confirm-remove-soloist-title = Soloist를 제거하시겠습니까?
 confirm-remove-soloist = Tafla가 Soloist 프로그램, API 키 및 로그인 정보를 삭제합니다. Spotify는 다시 내장 플레이어를 사용하게 됩니다.
 confirm-remove-downloads-title = 모든 다운로드 항목을 제거하시겠습니까?
 confirm-remove-downloads = 모든 서비스에서 다운로드한 모든 곡이 이 컴퓨터에서 삭제됩니다. 다시 다운로드하기 전까지는 스트리밍으로 재생됩니다.
 confirm-delete-named = “{ $name }”을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
 confirm-delete-comment-title = 이 댓글을 삭제하시겠습니까?
-confirm-delete-comment = 모든 사용자에게 이 곡의 댓글이 삭제되며, 이 작업은 되돌릴 수 없습니다.
+confirm-delete-comment = 모든 사용자에게 이 댓글이 더 이상 표시되지 않으며, 이 작업은 되돌릴 수 없습니다.
 confirm-open-website-title = 웹사이트를 여시겠습니까?
 confirm-open-website = 브라우저에서 { $url }을(를) 엽니다.
 confirm-continue = 계속
+confirm-leave-playlist-title = 이 플레이리스트에서 나가시겠습니까?
+confirm-leave-playlist = “{ $name }”에 더 이상 참여하지 않게 됩니다. 다시 초대받아야만 돌아올 수 있습니다.
+
+# copying a playlist to another service
+menu-copy-to-service = 다른 서비스로 복사
+transfer-title = 다른 서비스로 복사
+transfer-choose = “{ $name }”을(를) 복사할 곳을 선택하세요. Tafla가 그곳에서 모든 곡을 찾아본 다음, 플레이리스트를 만들기 전에 결과를 먼저 보여 줍니다.
+transfer-no-targets = 먼저 다른 서비스에 로그인하거나 음악 폴더를 추가하세요. Deezer로는 아직 복사할 수 없습니다.
+transfer-accounts = 계정 열기
+transfer-opening = 준비 중…
+transfer-looking = “{ $name }”의 곡 찾는 중 ({ $service })
+transfer-copying = “{ $name }”에 곡 추가 중 ({ $service })
+transfer-progress = { $all }곡 중 { $done }곡
+transfer-slowed = { $service }에서 잠시 멈추도록 요청하여 Tafla가 기다리는 중입니다.
+transfer-all = 전체 { $count }
+transfer-found = 찾음 { $count }
+transfer-unsure = 불확실 { $count }
+transfer-missing = 없음 { $count }
+transfer-left-out = 제외 { $count }
+transfer-filter = 표시할 곡
+transfer-name = 새 플레이리스트 이름
+transfer-review = “{ $name }”을(를) 복사하기 전에 곡을 확인하세요 ({ $service }). 기존 플레이리스트는 그대로 유지됩니다.
+transfer-private = 새 플레이리스트는 비공개로 만들어집니다.
+transfer-visibility = Tafla에서는 { $service } 플레이리스트의 공개 설정을 변경할 수 없습니다. 복사한 후 해당 서비스에서 확인하세요.
+transfer-single = 중복된 곡은 한 번만 추가됩니다.
+transfer-unsure-note = { $count ->
+   *[other] Tafla가 확신하지 못하는 { $count }곡은 직접 수락하지 않으면 제외됩니다.
+}
+transfer-accept-unsure = 불확실한 곡 모두 수락
+transfer-create = { $count ->
+   *[other] { $count }곡으로 플레이리스트 만들기
+}
+transfer-accept = 이 곡 사용
+transfer-other = 다른 곡 선택
+transfer-leave-out = 제외
+transfer-bring-back = 다시 포함
+transfer-nothing = 찾을 수 없음
+transfer-unchecked = 확인하지 못함
+transfer-skipped = 제외됨
+transfer-doubt-title = 제목 불일치?
+transfer-doubt-artist = 아티스트 불일치?
+transfer-doubt-guest = 피처링 불일치?
+transfer-doubt-version = 버전 불일치?
+transfer-doubt-length = 길이 불일치
+transfer-doubt-explicit = 성인용 여부 불일치?
+transfer-picker = “{ $name }”에 맞는 곡 선택
+transfer-search-placeholder = 아티스트와 제목으로 검색
+transfer-search = 검색
+transfer-search-empty = 검색 결과가 없습니다. 다른 검색어를 입력해 보세요.
+transfer-choices = 찾은 곡
+transfer-choose-this = 선택
+transfer-chosen = 선택됨
+transfer-back = 목록으로 돌아가기
+transfer-hide = 백그라운드에서 계속
+transfer-stop = 중지
+transfer-continue = 계속
+transfer-end = 여기서 끝내기
+transfer-paused-busy = 현재 { $service }에서 요청을 더 받지 않습니다. 몇 분 후에 계속하세요.
+transfer-paused-offline = { $service }에 연결할 수 없습니다. 인터넷 연결을 확인한 후 계속하세요.
+transfer-paused-signed-out = { $service }에 다시 로그인해야 합니다. 설정에서 로그인한 후 계속하세요.
+transfer-paused-refused = { $service }에서 마지막 요청을 거부하여 Tafla가 복사를 중지했습니다.
+transfer-paused-empty = 여기에는 복사할 곡이 없습니다.
+transfer-paused-stopped = 복사를 중지했습니다.
+transfer-paused-interrupted = 복사가 끝나기 전에 Tafla가 종료되었습니다.
+transfer-kept = “{ $name }”에 { $all }곡 중 { $done }곡이 들어 있습니다. 계속하면 나머지 곡만 중복 없이 추가됩니다.
+transfer-done = { $count ->
+   *[other] “{ $name }”에 { $count }곡을 복사했습니다 ({ $service }).
+}
+transfer-refused = { $service }에서 받지 않은 곡: { $songs }
+transfer-refused-more = { $service }에서 받지 않은 곡: { $songs } 외 { $count }곡
+transfer-short = { $count ->
+   *[other] { $service }에 표시되는 곡이 Tafla가 추가한 것보다 { $count }곡 적습니다. 해당 서비스에서 플레이리스트를 확인하세요.
+}
+transfer-exposed = 플레이리스트를 비공개로 설정하지 못했습니다. { $service }에서 공개 설정을 확인하세요.
+transfer-open = 플레이리스트 열기

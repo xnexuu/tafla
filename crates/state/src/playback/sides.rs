@@ -7,17 +7,20 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::{App, Context, Task};
 use logic::queue::{Order, Waiting, collected};
 use music::connect::{self, Command, QueuedTrack, Repeat, Snapshot};
-use music::{PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId};
+use music::{
+    PlaybackEvent as BackendEvent, PlaybackFactory, Player, Route, Track, TrackId, Unplayable,
+};
 
 use super::{
-    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Refusal, Start, Station, retire,
-    song_target,
+    Intent, Origin, Playback, PlaybackEvent, PlaybackState, Refusal, Start, Station, Unreachable,
+    retire, song_target,
 };
 use crate::queue::{CLOSED, Queue, QueueKind};
+use crate::recovery::Verdict;
 use crate::session::sides::SideStatus;
 use crate::side_songs;
 use crate::{
-    Elsewhere, Network, Outcome, QueuePlacement, QueuePosition, SessionState, SideSet, Toast,
+    Elsewhere, Outcome, QueuePlacement, QueuePosition, SessionState, SideSet, Sounded, Toast,
     Toasts,
 };
 
@@ -27,6 +30,7 @@ pub(super) const COMMAND_GRACE: Duration = Duration::from_secs(5);
 pub(super) const QUIET_PATIENCE: Duration = Duration::from_millis(1500);
 const QUIET_GLANCE: Duration = Duration::from_millis(20);
 const LEAPS: u8 = 2;
+const DOUBT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideRefusal {
@@ -82,7 +86,14 @@ impl Service {
 pub(super) enum Reach {
     Ready,
     Waking,
+    Unreached,
     Out,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Passes {
+    main: bool,
+    out: bool,
 }
 
 enum Bar {
@@ -123,6 +134,7 @@ pub(super) struct Sides {
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
     set: Option<(Arc<str>, String)>,
+    told_out: bool,
 }
 
 pub(crate) struct Left {
@@ -175,6 +187,7 @@ impl Sides {
 
     pub(super) fn settled(&mut self) {
         self.leaps = 0;
+        self.told_out = false;
     }
 
     pub(super) fn main_replaced(&mut self) {
@@ -664,11 +677,153 @@ impl Playback {
                 self.sides.entry(slot).drop_player();
                 Reach::Waking
             }
+            SideStatus::Failed if self.session.read(cx).side_unreached(slot) => Reach::Unreached,
             SideStatus::Live | SideStatus::Asleep | SideStatus::Failed => {
                 self.bar_side(slot, cx);
                 Reach::Out
             }
         }
+    }
+
+    pub(super) fn gone_to(&self, service: &Service, cx: &App) -> bool {
+        let Some(network) = &self.network else {
+            return false;
+        };
+        let network = network.read(cx);
+        match service {
+            Service::Side(slot) => network.gone_to(slot),
+            Service::Main | Service::Local => network.gone(),
+        }
+    }
+
+    pub(super) fn main_out(&self, cx: &App) -> bool {
+        self.lost(cx)
+            && !self.switched_off(cx)
+            && self
+                .queue
+                .read(cx)
+                .side_slots()
+                .into_iter()
+                .any(|slot| !self.gone_to(&Service::Side(slot), cx))
+    }
+
+    pub(super) fn side_waits(&self, slot: &str, cx: &App) -> bool {
+        self.sides.player(slot).is_none()
+            && (self.gone_to(&Service::Side(slot.into()), cx)
+                || matches!(
+                    self.session.read(cx).state(),
+                    SessionState::Offline(_) | SessionState::Restoring
+                ))
+    }
+
+    pub(super) fn awaited_network(&self, id: &TrackId) -> bool {
+        self.network_wait.waited()
+            && self.track.as_ref().and_then(|track| track.id.as_ref()) == Some(id)
+    }
+
+    pub(super) fn pick_side(&mut self, track: &Track) {
+        if let Some(side) = track.id.as_ref().and_then(TrackId::side) {
+            self.sides.entry(&side.slot).bar = None;
+        }
+    }
+
+    pub(super) fn side_unreached(&mut self, id: TrackId, cx: &mut Context<Self>) {
+        if self.wait_for_network(Unplayable::Unreachable, cx) {
+            return;
+        }
+        if let Some(side) = id.side() {
+            self.bar_side(&side.slot, cx);
+        }
+        self.postpone(Some(&id), cx);
+        self.pass_side(Some(id), cx);
+    }
+
+    pub(super) fn wait_for_side(
+        &mut self,
+        slot: &str,
+        at: Duration,
+        lost: bool,
+        verdict: Verdict,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if verdict == Verdict::Pause || self.intent == Intent::Pause {
+            self.hold(at, cx);
+            return true;
+        }
+        self.await_network(at, cx);
+        match (lost, self.network.clone()) {
+            (false, Some(network)) => {
+                let wait = DOUBT * u32::from(self.network_wait.misses().max(1));
+                network.update(cx, |network, cx| network.doubt(slot, wait, cx));
+            }
+            _ => self.tell_out(cx),
+        }
+        true
+    }
+
+    fn tell_out(&mut self, cx: &mut Context<Self>) {
+        if mem::replace(&mut self.sides.told_out, true) {
+            return;
+        }
+        match self.lost(cx) {
+            true => Unreachable::Offline.toast(cx),
+            false => {
+                let name = self.service_name(cx);
+                Toasts::about(Outcome::Info, "side-unreachable", name, cx);
+            }
+        }
+    }
+
+    pub(super) fn sounded(&mut self, sounded: &Sounded, cx: &mut Context<Self>) {
+        if !self.awaits_network() {
+            return;
+        }
+        match self.service() {
+            Some(Service::Side(slot)) if *slot == *sounded.slot => match sounded.reached {
+                true => self.ask_again(cx),
+                false => {
+                    self.tell_out(cx);
+                    let id = self.track.as_ref().and_then(|track| track.id.clone());
+                    if !self.lost(cx) && self.other_ahead(Some(&Service::Side(slot)), cx) {
+                        log::info!("playback: only this service is out of reach, moving on");
+                        self.postpone(id.as_ref(), cx);
+                        self.pass_side(id, cx);
+                    }
+                }
+            },
+            Some(Service::Main) if sounded.reached => self.look_aside(cx),
+            _ => {}
+        }
+    }
+
+    pub(super) fn watch_aside(&mut self, cx: &mut Context<Self>) {
+        if self.service() != Some(Service::Main) || !self.queue.read(cx).holds_sides() {
+            return;
+        }
+        let lasted = self.network_wait.lasted(cx.background_executor().now());
+        let left = WAKE_PATIENCE.saturating_sub(lasted);
+        self.load = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
+            this.update(cx, |this, cx| this.look_aside(cx)).ok();
+        }));
+    }
+
+    fn look_aside(&mut self, cx: &mut Context<Self>) {
+        let waited = self.network_wait.lasted(cx.background_executor().now()) >= WAKE_PATIENCE;
+        let leaves = waited
+            && self.awaits_network()
+            && self.service() == Some(Service::Main)
+            && self.main_out(cx)
+            && self.may_leave(&Service::Main, cx);
+        if !leaves {
+            return;
+        }
+        let name = self.service_name(cx);
+        log::info!("playback: {name} stays out of reach, moving on to another service");
+        Toasts::about(Outcome::Info, "side-unreachable", name, cx);
+        let id = self.track.as_ref().and_then(|track| track.id.clone());
+        self.postpone(id.as_ref(), cx);
+        self.leave_service(cx);
     }
 
     pub(super) fn raise_side(&mut self, slot: &str, cx: &mut Context<Self>) -> bool {
@@ -746,9 +901,17 @@ impl Playback {
         let Some(id) = self.sides.awaited.take() else {
             return;
         };
-        if let Some(side) = id.side() {
-            self.bar_side(&side.slot, cx);
+        let Some(side) = id.side() else {
+            return;
+        };
+        let unreached =
+            self.session.read(cx).side_unreached(&side.slot) || self.gone_to(&Service::of(&id), cx);
+        if unreached {
+            self.load = None;
+            self.position = self.unsent.take().unwrap_or(self.position);
+            return self.side_unreached(id, cx);
         }
+        self.bar_side(&side.slot, cx);
         self.postpone(Some(&id), cx);
         self.pass_side(Some(id), cx);
     }
@@ -760,8 +923,11 @@ impl Playback {
             return;
         };
         let at = self.unsent.take().unwrap_or(self.position);
-        if self.unreachable_reason(&track, cx).is_some() {
+        if self.switched_off(cx) {
             return self.hold(at, cx);
+        }
+        if let (Some(Service::Side(slot)), Some(network)) = (self.service(), self.network.clone()) {
+            network.update(cx, |network, cx| network.heard(&slot, cx));
         }
         self.internal = true;
         self.load_from(&track, at, Start::Retry, cx);
@@ -793,7 +959,7 @@ impl Playback {
                 }
                 SideStatus::Failed if awaited => self.side_failed(cx),
                 SideStatus::Failed => {
-                    if !up {
+                    if !up && !self.session.read(cx).side_unreached(&slot) {
                         self.bar_side(&slot, cx);
                     }
                 }
@@ -824,7 +990,7 @@ impl Playback {
         }
         let at = self.unsent.take().unwrap_or_else(|| self.live_position());
         let signed_in = matches!(self.session.read(cx).state(), SessionState::SignedIn(_));
-        match self.wants_playing() && signed_in && !Network::lost(cx) {
+        match self.wants_playing() && signed_in && !self.lost(cx) {
             true => {
                 self.bar_side(slot, cx);
                 let id = self.track.as_ref().and_then(|track| track.id.clone());
@@ -984,6 +1150,8 @@ impl Playback {
         self.load = None;
         self.unsent = None;
         self.mend = None;
+        self.awaiting_network = false;
+        self.awaiting_reconnect = false;
         self.settling = None;
         self.resume_at = None;
         self.resume_ready = false;
@@ -1092,7 +1260,9 @@ impl Playback {
             .and_then(|next| next.id.as_ref())
             .and_then(TrackId::side)
             .map(|side| side.slot.clone());
-        if let Some(slot) = slot.filter(|slot| self.sides.player(slot).is_none()) {
+        let asleep =
+            |slot: &Arc<str>| self.sides.player(slot).is_none() && !self.side_waits(slot, cx);
+        if let Some(slot) = slot.filter(asleep) {
             self.reach_side(&slot, false, cx);
         }
     }
@@ -1108,7 +1278,7 @@ impl Playback {
     }
 
     pub(super) fn reaches(&self, track: &Track, cx: &App) -> bool {
-        self.fits(track, None, self.passes_main(self.queue.read(cx)))
+        self.open(track, None, self.passes(self.queue.read(cx), cx), cx)
     }
 
     pub(super) fn side_follows(&self, queue: &Queue, line: usize) -> bool {
@@ -1118,11 +1288,38 @@ impl Playback {
         }
     }
 
-    fn passes_main(&self, queue: &Queue) -> bool {
-        let sounds = |track: &Track| track.playable && track.is_side() && !self.sides.barred(track);
-        self.refused.is_some()
-            && (queue.upcoming().any(sounds)
-                || self.repeat == Repeat::All && queue.tracks().any(sounds))
+    pub(super) fn passes(&self, queue: &Queue, cx: &App) -> Passes {
+        let holds = |sounds: &dyn Fn(&Track) -> bool| {
+            queue.upcoming().any(sounds) || self.repeat == Repeat::All && queue.tracks().any(sounds)
+        };
+        let lost = self.lost(cx) && !self.switched_off(cx);
+        let refused = self.refused.is_some();
+        let beside = |track: &Track| {
+            track.playable
+                && track.is_side()
+                && !self.sides.barred(track)
+                && (refused || !self.out(track, cx))
+        };
+        let main = (refused || lost) && holds(&beside);
+        let near = |track: &Track| {
+            track.playable
+                && !self.sides.barred(track)
+                && !(refused && track.id.as_ref().is_some_and(TrackId::of_main))
+                && !self.out(track, cx)
+        };
+        let out = !lost && !self.sides.unused() && holds(&near);
+        Passes { main, out }
+    }
+
+    fn out(&self, track: &Track, cx: &App) -> bool {
+        let id = track.id.as_ref();
+        id.is_some_and(|id| id.side().is_some() && self.gone_to(&Service::of(id), cx))
+    }
+
+    fn closed(&self, track: &Track, passes: Passes, cx: &App) -> bool {
+        let main = track.id.as_ref().is_some_and(TrackId::of_main);
+        let shut = || self.refused.is_some() || self.unreachable_reason(track, cx).is_some();
+        passes.main && main && shut() || passes.out && self.out(track, cx)
     }
 
     pub(super) fn postpone(&mut self, id: Option<&TrackId>, cx: &mut Context<Self>) {
@@ -1144,21 +1341,30 @@ impl Playback {
         queue.ahead().saturating_sub(barred)
     }
 
-    fn fits(&self, track: &Track, leaving: Option<&Service>, passes_main: bool) -> bool {
-        let service = Service::of_track(track);
+    pub(super) fn fits(
+        &self,
+        track: &Track,
+        leaving: Option<&Service>,
+        passes: Passes,
+        cx: &App,
+    ) -> bool {
         track.playable
             && !self.sides.barred(track)
-            && !(passes_main && service == Some(Service::Main))
-            && leaving.is_none_or(|leaving| service.as_ref() != Some(leaving))
+            && !self.closed(track, passes, cx)
+            && leaving.is_none_or(|leaving| Service::of_track(track).as_ref() != Some(leaving))
+    }
+
+    fn open(&self, track: &Track, leaving: Option<&Service>, passes: Passes, cx: &App) -> bool {
+        self.fits(track, leaving, passes, cx) && !self.passes_over(track, cx)
     }
 
     pub(super) fn dry(&self, cx: &App) -> bool {
         let queue = self.queue.read(cx);
-        let passes_main = self.passes_main(queue);
+        let passes = self.passes(queue, cx);
         !self.sides.unused()
             && !queue
                 .upcoming()
-                .any(|track| self.fits(track, None, passes_main))
+                .any(|track| self.open(track, None, passes, cx))
     }
 
     pub(super) fn other_ahead(&self, leaving: Option<&Service>, cx: &App) -> bool {
@@ -1166,15 +1372,23 @@ impl Playback {
         if leaving.is_some() && !queue.holds_sides() {
             return false;
         }
-        let passes_main = self.passes_main(queue);
+        let passes = self.passes(queue, cx);
         queue
             .upcoming()
-            .any(|track| self.fits(track, leaving, passes_main))
+            .any(|track| self.open(track, leaving, passes, cx))
             || self.repeat == Repeat::All
                 && queue
                     .past()
                     .chain(queue.current())
-                    .any(|track| self.fits(track, leaving, self.refused.is_some()))
+                    .any(|track| self.open(track, leaving, self.passes_all(cx), cx))
+    }
+
+    fn passes_all(&self, cx: &App) -> Passes {
+        let lost = self.lost(cx) && !self.switched_off(cx);
+        Passes {
+            main: self.refused.is_some() || lost && self.main_out(cx),
+            out: !lost,
+        }
     }
 
     pub(super) fn next_that_fits(
@@ -1183,11 +1397,11 @@ impl Playback {
         cx: &mut Context<Self>,
     ) -> Option<Track> {
         let queue = self.queue.read(cx);
-        let passes_main = self.passes_main(queue);
-        if leaving.is_some() || passes_main || !self.sides.unused() {
+        let passes = self.passes(queue, cx);
+        if leaving.is_some() || passes.main || !self.sides.unused() {
             let index = queue
                 .upcoming()
-                .position(|track| self.fits(track, leaving, passes_main))?;
+                .position(|track| self.open(track, leaving, passes, cx))?;
             let suggested =
                 queue.kind(QueuePosition::Upcoming(index)) == Some(QueueKind::Suggested);
             if suggested {
@@ -1201,7 +1415,7 @@ impl Playback {
             if suggested {
                 self.leave_station(cx);
             }
-            if track.playable {
+            if track.playable && !self.passes_over(&track, cx) {
                 return Some(track);
             }
         }
@@ -1216,7 +1430,7 @@ impl Playback {
             None => {
                 let first = self.queue.update(cx, |queue, cx| queue.rewind(cx));
                 match first {
-                    Some(first) if self.fits(&first, leaving, self.refused.is_some()) => {
+                    Some(first) if self.open(&first, leaving, self.passes_all(cx), cx) => {
                         Some(first)
                     }
                     _ => self.next_that_fits(leaving, cx),

@@ -48,15 +48,28 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value }초
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = 색상 선택기
+color-hue = 색조
+color-saturation = 채도
+color-lightness = 명도
+color-hex = 색상 코드
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds }초
 runtime-minutes = { $minutes }분 { $seconds }초
 runtime-hours = { $hours }시간 { $minutes }분
 
 # navigation
+capsule-title = 탐색
+capsule-home = 홈
+capsule-now-playing = 지금 재생 중
+capsule-library = 라이브러리
 nav-history = 재생 기록
+nav-statistics = 통계
 nav-releases = 최신 발매작
 nav-home = 홈
 nav-new = 에디터 추천
@@ -66,6 +79,7 @@ sidebar-library = 라이브러리
 nav-settings = 설정
 account-view = 계정 보기
 account-manage = 계정 관리
+account-spotify-web = Spotify 계정 관리
 account-label-numbered = { $label } ({$number })
 nav-songs = 곡
 nav-albums = 앨범
@@ -85,21 +99,63 @@ nav-pin-hint = 고정하려면 여기에 놓으세요.
 # customizing the bars
 panels-customize = 패널 사용자 지정
 panels-title = 패널 사용자 지정
-panels-offers = 추가할 항목
+panels-hint = 항목을 끌어서 바에 놓거나 여기에서 클릭하세요.
+panels-layouts = 레이아웃
+panels-bars = 바에 있는 항목
+panels-offers = 항목
+panels-add = { $name } 추가
+panels-goes-to = 추가 위치: { $slot }
+panels-placed-unseen = { $slot }, 지금은 숨겨짐
+panels-unseen = 지금은 숨겨짐
+panels-empty = 비어 있음
+panels-added = { $slot }에 { $name } 추가됨
+panels-moved = { $slot }(으)로 { $name } 이동됨
+panels-removed = { $name } 제거됨
+panels-applied = “{ $name }” 레이아웃 적용됨
+panels-saved = “{ $name }” 레이아웃 저장됨
+panels-undone = 실행 취소됨
+panels-redone = 실행 복귀됨
 panels-remove = { $name } 제거
+panels-move-back = 앞으로 이동
+panels-move-on = 뒤로 이동
+panels-move-to = { $slot }(으)로 이동
+panels-take-out = 바에서 제거
+panels-redo = 실행 복귀
 panels-restore = 초기화
 panels-done = 완료
+panels-group-pages = 페이지
+panels-group-playback = 재생
+panels-group-side = 오른쪽 패널
+panels-group-tools = 도구
+panels-layout-standard = 기본
+panels-layout-minimal = 미니멀
+panels-layout-listening = 음악 감상
+panels-layout-everything = 모두 한곳에
+panels-layout-save = 이 레이아웃 저장
+panels-layout-new = 내 레이아웃 { $number }
+panels-layout-name = 레이아웃 이름
+panels-layout-options = { $name } 레이아웃 옵션
+panels-layout-update = 현재 레이아웃을 여기에 저장
+panels-layout-rename = 이름 바꾸기
+panels-layout-delete = 레이아웃 삭제
+panels-layout-taken = 같은 이름의 레이아웃이 이미 있습니다.
+panels-layout-replaces = 같은 이름의 기존 레이아웃을 대체합니다.
 panels-separator = 구분선
+panels-like = 곡 즐겨찾기
+panels-dark-theme = 다크 테마
+panels-transitions-off = 곡 전환 효과: 끔
+panels-transitions-crossfade = 곡 전환 효과: 크로스페이드
+panels-transitions-dj-mix = 곡 전환 효과: DJ 믹스
 toolbar-menu = 도구 모음
 toolbar-sidebar = 사이드바
 toolbar-sidebar-right = 가사 및 재생 목록
-panels-slot-title-start = 제목 표시줄(시작)
-panels-slot-title-center = 제목 표시줄(중앙)
-panels-slot-title-end = 제목 표시줄(끝)
+panels-slot-title-start = 제목 표시줄 왼쪽
+panels-slot-title-center = 제목 표시줄 중앙
+panels-slot-title-end = 제목 표시줄 오른쪽
 panels-slot-sidebar = 사이드바
 panels-slot-library = 사이드바 라이브러리
 panels-slot-player = 플레이어 바
-panels-slot-player-end = 플레이어 바(끝)
+panels-slot-player-end = 플레이어 바 끝
 library-liked-songs = 즐겨찾기
 library-no-songs = 즐겨찾기한 곡이 아직 없습니다.
 library-no-albums = 저장된 앨범이 아직 없습니다.
@@ -126,7 +182,6 @@ app-dev-build = 개발 빌드
 app-dev-build-branch = { $branch }의 개발 빌드
 downloads-active = 다운로드 중
 downloads-left = { $count ->
-    [one] { $count }곡 남음
    *[other] { $count }곡 남음
 }
 downloads-eta = 약 { $minutes }분 남음
@@ -166,6 +221,7 @@ column-random = 무작위
 column-added-by = 추가한 사용자
 column-modified = 수정일
 column-length = 길이
+column-own-plays = 내 재생 수
 column-plays = 재생 수
 column-name = 이름
 column-owner = 소유자
@@ -191,6 +247,7 @@ filter-tracks = 트랙 수
 filter-hide-explicit = 성인용 콘텐츠 숨기기
 filter-favorites = 즐겨찾기만
 filter-downloaded = 다운로드됨
+filter-repeated = 중복된 곡
 filter-owned = 내가 만든 항목
 filter-local-only = 로컬 파일만
 filter-streaming-only = 스트리밍만
@@ -203,6 +260,12 @@ view-cards = 바둑판식
 tool-sort = 정렬
 tool-filters = 필터
 tool-account = 계정
+sort-list-order = 목록 순서
+
+list-search = 이 목록에서 검색
+list-person-only = { $name }님이 추가한 곡만 보기
+list-person-clear = { $name }님이 추가한 곡을 표시하는 중입니다. 모든 사용자의 곡 보기
+list-person-everyone = 모든 사용자의 곡 보기
 
 # release kinds
 release-album = 앨범
@@ -239,33 +302,35 @@ language-zxx = 언어 콘텐츠 없음
 # counts
 count-songs =
     { $count ->
-        [one] { $count }곡
        *[other] { $count }곡
     }
 count-releases =
     { $count ->
-        [one] 발매작 { $count }개
        *[other] 발매작 { $count }개
     }
 count-tracks =
     { $count ->
-        [one] { $count }트랙
        *[other] { $count }트랙
     }
 count-stations =
     { $count ->
-        [one] 방송국 { $count }개
        *[other] 방송국 { $count }개
+    }
+count-themes =
+    { $count ->
+       *[other] 테마 { $count }개
     }
 count-playlists =
     { $count ->
-        [one] 플레이리스트 { $count }개
        *[other] 플레이리스트 { $count }개
     }
 count-folders =
     { $count ->
-        [one] 폴더 { $count }개
        *[other] 폴더 { $count }개
+    }
+count-plays =
+    { $count ->
+       *[other] { $count }회 재생
     }
 
 # dates
@@ -289,6 +354,15 @@ month-9 = 9월
 month-10 = 10월
 month-11 = 11월
 month-12 = 12월
+weekday-short = { $day ->
+    [1] 월
+    [2] 화
+    [3] 수
+    [4] 목
+    [5] 금
+    [6] 토
+   *[7] 일
+}
 
 nav-pin = 고정
 nav-nothing-pinned = 고정된 항목 없음
@@ -300,3 +374,16 @@ nav-return-top = 맨 위로 돌아가기
 # power
 wake-reason = 음악 재생 중
 autostart-reason = 로그인할 때 Tafla 열기
+usage-title = Tafla의 성장을 도와주시겠습니까?
+usage-detail = Tafla는 얼마나 많은 사람이 사용하는지 익명으로 집계할 수 있습니다. 사용자가 누구인지, 무엇을 듣는지는 전송하지 않습니다.
+usage-yes = 네, 돕겠습니다
+usage-no = 아니요, 괜찮습니다
+usage-what = 정확히 무엇을 전송하나요?
+usage-sent-id = 동의한 후에만 생성되는 설치별 무작위 번호
+usage-sent-version = Tafla 버전과 Windows 10 또는 11 여부
+usage-sent-version-only = Tafla 버전
+usage-sent-playing = 지금 음악이 재생 중인지 여부
+usage-sent-style = 선택한 스타일: 패널 또는 캡슐
+usage-sent-language = 앱 언어
+usage-sent-trouble = 네트워크 없음 등 음악을 재생할 수 없을 때의 문제 유형. Spotify 곡이 재생되지 않는 경우에는 Spotify를 사용한다는 사실도 드러납니다.
+usage-rhythm = Tafla가 열려 있는 동안 약 5분마다 전송합니다. 설정의 '일반'에서 언제든지 변경할 수 있습니다.

@@ -39,6 +39,7 @@ pub fn unsynced(sheet: &Lyrics) -> Lyrics {
 
 const CLOSE_ENOUGH: u64 = 3;
 const WAY_OFF: u64 = 10;
+const LONGEST: Duration = Duration::from_secs(24 * 60 * 60);
 const TITLE: u32 = 40;
 const ARTIST: u32 = 30;
 const ALBUM: u32 = 15;
@@ -112,6 +113,7 @@ pub fn rank_with_priority(
     };
     let mut scored: Vec<(u8, usize, i64, LyricsHit)> = hits
         .into_iter()
+        .map(bounded)
         .filter(|hit| eligible(query, hit))
         .map(|hit| {
             (
@@ -140,6 +142,60 @@ pub fn rank_with_priority(
         .map(|(_, _, _, hit)| hit)
         .filter(|hit| seen.insert(fingerprint(&hit.lyrics)))
         .collect()
+}
+
+fn bounded(mut hit: LyricsHit) -> LyricsHit {
+    let Lyrics::Synced { lines } = &hit.lyrics else {
+        return hit;
+    };
+    if !lines.iter().any(overlong) {
+        return hit;
+    }
+    let lines: Vec<LyricsLine> = lines
+        .iter()
+        .filter(|line| line.start <= LONGEST)
+        .cloned()
+        .map(|mut line| {
+            line.end = line.end.filter(|end| *end <= LONGEST);
+            shorten(&mut line.words);
+            for lane in &mut line.secondary {
+                lane.start = lane.start.min(LONGEST);
+                lane.end = lane.end.filter(|end| *end <= LONGEST);
+                shorten(&mut lane.words);
+            }
+            line
+        })
+        .collect();
+    hit.lyrics = Lyrics::Synced {
+        lines: lines.into(),
+    };
+    hit
+}
+
+fn overlong(line: &LyricsLine) -> bool {
+    let past = |at: Duration| at > LONGEST;
+    let sung_past = |words: &Option<Vec<LyricsWord>>| {
+        words
+            .iter()
+            .flatten()
+            .any(|word| past(word.start) || past(word.end))
+    };
+    past(line.start)
+        || line.end.is_some_and(past)
+        || sung_past(&line.words)
+        || line
+            .secondary
+            .iter()
+            .any(|lane| past(lane.start) || lane.end.is_some_and(past) || sung_past(&lane.words))
+}
+
+fn shorten(words: &mut Option<Vec<LyricsWord>>) {
+    for word in words.iter_mut().flatten() {
+        word.start = word.start.min(LONGEST);
+        if word.end > LONGEST {
+            word.end = word.start;
+        }
+    }
 }
 
 pub fn reshape(hits: &mut [LyricsHit]) {
@@ -488,6 +544,27 @@ mod tests {
         ];
         let ranked = rank(&query(), hits);
         assert!(ranked[0].lyrics.synced());
+    }
+
+    #[test]
+    fn a_stamp_longer_than_any_song_is_left_out() {
+        let mut odd = hit("Jaded", "Spiritbox", 263, true);
+        odd.lyrics = Lyrics::Synced {
+            lines: lrc::parse(
+                "[00:01.00]<00:01.00>one <00:02.00>two\n\
+                 [04:00.00]<00:00.50>three <307445734561825700:00.00>four\n\
+                 [307445734561825700:00.00]<00:00.50>a <307445734561825700:00.00>b",
+            )
+            .into(),
+        };
+        let ranked = rank(&query(), vec![odd]);
+        let Lyrics::Synced { lines } = &ranked[0].lyrics else {
+            panic!("the sheet keeps its timing");
+        };
+        assert_eq!(lines.len(), 2);
+        assert!(!lines.iter().any(overlong));
+        assert_eq!(lines[0].end, Some(Duration::from_secs(240)));
+        assert_eq!(lines[1].end, None);
     }
 
     #[test]

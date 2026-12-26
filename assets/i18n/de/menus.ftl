@@ -1,27 +1,46 @@
 # track menu
 menu-new-playlist = Neue Playlist
+menu-remove-copies-from-playlist = { $count ->
+    [one] { $count } Kopie aus Playlist entfernen
+   *[other] Alle { $count } Kopien aus Playlist entfernen
+}
+menu-new-folder = Neuer Ordner
 menu-import-playlist = Playlist importieren…
+menu-playlist-from-folder = Playlist aus Ordner…
 menu-no-playlists = Keine Playlists
 menu-search-playlists = Playlist suchen
+menu-search-folders = Ordner suchen
 menu-save-library = Bibliothek
 menu-add-to-library = Zu Favoriten hinzufügen
 menu-remove-from-library = Aus Favoriten entfernen
 menu-remove-tracks-from-playlist = { $count ->
-    [one] { $count } Track aus Playlist entfernen
-   *[other] { $count } Tracks aus Playlist entfernen
+    [one] { $count } Titel aus Playlist entfernen
+   *[other] { $count } Titel aus Playlist entfernen
 }
 menu-remove-tracks-from-history = { $count ->
-    [one] { $count } Track aus Verlauf entfernen
-   *[other] { $count } Tracks aus Verlauf entfernen
+    [one] { $count } Titel aus Verlauf entfernen
+   *[other] { $count } Titel aus Verlauf entfernen
 }
 menu-download = Herunterladen
 menu-remove-download = Download entfernen
 menu-downloading = Wird heruntergeladen. Zum Stoppen klicken
 menu-start-radio = Radio starten
+menu-repost = Reposten
+menu-unrepost = Repost entfernen
+menu-follow-person = Dieser Person folgen
+menu-unfollow-person = Dieser Person nicht mehr folgen
+menu-follow-checking = Wird geprüft, ob du folgst…
 menu-go-to-album = Zum Album
 menu-go-to-artist = Zum Künstler
+menu-go-to-folder = Zum Ordner
+menu-move-to-folder = In Ordner verschieben
+menu-folder-top = Kein Ordner
 menu-view-details = Details anzeigen
+menu-open-in-apple-music = In Apple Music öffnen
 menu-copy-link = Link kopieren
+menu-copy-link-universal = Tafla
+menu-copy-link-universal-hint = Lässt sich über sono.rs bei jedem Dienst öffnen
+menu-copy-local-path = Lokaler Pfad
 menu-select-all = Alle auswählen
 menu-remove-from-queue = Aus der Warteschlange entfernen
 menu-export-playlist = Playlist exportieren…
@@ -30,24 +49,27 @@ menu-remove-playlist-from-library = Aus der Bibliothek entfernen
 menu-make-playlist-public = Öffentlich machen
 menu-make-playlist-private = Privat machen
 menu-play-artist = Künstler spielen
+menu-play-album = Album spielen
+menu-play-playlist = Playlist spielen
+menu-play-station = Sender spielen
 
 # playlist editor
 menu-copy-link-none = Hierfür gibt es keinen Link zum Teilen
 menu-copy-link-local = Lokale Künstler und Playlists haben keinen Link
 menu-play-next = { $count ->
     [1] Als Nächstes spielen
-    [one] { $count } Track als Nächstes spielen
-   *[other] { $count } Tracks als Nächstes spielen
+    [one] { $count } Titel als Nächstes spielen
+   *[other] { $count } Titel als Nächstes spielen
 }
 menu-add-to-queue = { $count ->
     [1] Zur Warteschlange hinzufügen
-    [one] { $count } Track zur Warteschlange hinzufügen
-   *[other] { $count } Tracks zur Warteschlange hinzufügen
+    [one] { $count } Titel zur Warteschlange hinzufügen
+   *[other] { $count } Titel zur Warteschlange hinzufügen
 }
 menu-play-last = { $count ->
     [1] Als Letztes spielen
-    [one] { $count } Track als Letztes spielen
-   *[other] { $count } Tracks als Letztes spielen
+    [one] { $count } Titel als Letztes spielen
+   *[other] { $count } Titel als Letztes spielen
 }
 menu-delete-track-files = { $count ->
     [1] Titeldatei löschen
@@ -55,8 +77,8 @@ menu-delete-track-files = { $count ->
 }
 menu-add-to-playlist = { $count ->
     [1] Zur Playlist hinzufügen
-    [one] { $count } Track zur Playlist hinzufügen
-   *[other] { $count } Tracks zur Playlist hinzufügen
+    [one] { $count } Titel zur Playlist hinzufügen
+   *[other] { $count } Titel zur Playlist hinzufügen
 }
 
 # smart rules
@@ -75,6 +97,9 @@ smart-rules-remove-group = Diese Gruppe entfernen
 smart-rules-remove-condition = Diese Regel entfernen
 smart-rules-empty-group = Noch keine Regeln
 smart-rules-field = Feld
+smart-rules-custom-field = Eigenes Feld
+smart-rules-custom-field-pick = Eigenes Feld…
+smart-rules-custom-field-placeholder = Tag-Name
 smart-rules-operator = Operator
 smart-rules-value-placeholder = Wert
 smart-rules-range-and = und
@@ -114,9 +139,40 @@ playlist-cover-not-a-picture = Diese Datei ist kein JPEG-, PNG- oder WebP-Bild
 
 # cover viewer
 playlist-delete-title = Playlist löschen
+folder-name-placeholder = Name des Ordners
+folder-create-title = Ordner erstellen
+folder-rename-title = Ordner umbenennen
+folder-delete-title = Ordner löschen
+folder-delete-confirm = „{ $name }“ löschen? Die Playlists darin bleiben in deiner Bibliothek.
 playlist-again-title = Noch einmal hinzufügen?
 playlist-again-confirm = Dieser Titel ist schon in „{ $name }“. Noch ein Mal hinzufügen?
 playlist-again-add = Erneut hinzufügen
+
+# station editor
+station-create = Neuer Sender
+station-create-title = Neuer Radiosender
+station-edit-title = Radiosender bearbeiten
+station-delete-title = Radiosender entfernen
+station-name = Name
+station-name-placeholder = Name des Senders
+station-name-missing = Gib dem Sender einen Namen
+station-address = Streamadresse
+station-address-placeholder = https://example.com/stream.mp3
+station-address-wrong = Gib eine Adresse ein, die mit http:// oder https:// beginnt
+station-homepage = Website
+station-homepage-placeholder = Optional
+station-cover = Logo
+station-cover-placeholder = Bildadresse, optional
+station-cover-choose = Bild auswählen
+station-play = Spielen
+station-website = Website öffnen
+station-copy-address = Streamadresse kopieren
+station-edit = Bearbeiten
+station-remove = Entfernen
+stations-import = Sender importieren
+stations-export = Sender exportieren
+menu-import-stations = Sender importieren…
+menu-export-stations = Sender exportieren…
 
 # confirm
 
@@ -125,6 +181,7 @@ cover-view = Cover anzeigen
 cover-zoom-in = Vergrößern
 cover-zoom-out = Verkleinern
 cover-zoom-fit = An Fenster anpassen
+cover-copy-address = Bildadresse kopieren
 
 # confirm
 confirm-delete-track-files-title = Titeldateien löschen?
@@ -133,12 +190,93 @@ confirm-delete-track-files = { $count ->
    *[other] Die { $count } Dateien werden endgültig von der Festplatte gelöscht. Das lässt sich nicht rückgängig machen.
     }
 confirm-uninstall-widevine-title = Widevine-Modul deinstallieren?
-confirm-uninstall-widevine = Tafla löscht die Kopie, die es von Google geladen hat. Apple-Music-Titel spielen erst wieder, wenn es erneut heruntergeladen ist.
+confirm-uninstall-widevine = Tafla löscht die Kopie, die es von Google geladen hat. { -protected-tracks } laufen erst wieder, wenn das Modul erneut heruntergeladen ist.
 confirm-remove-soloist-title = Soloist entfernen?
 confirm-remove-soloist = Tafla löscht das Programm Soloist, deinen API-Schlüssel und seine Anmeldung. Spotify nutzt wieder den eingebauten Player.
 confirm-remove-downloads-title = Alle Downloads entfernen?
 confirm-remove-downloads = Alle heruntergeladenen Songs aller Dienste werden von diesem Computer gelöscht. Sie werden wieder gestreamt, bis du sie erneut herunterlädst.
 confirm-delete-named = „{ $name }“ löschen? Das lässt sich nicht rückgängig machen.
+confirm-delete-comment-title = Diesen Kommentar löschen?
+confirm-delete-comment = Er verschwindet für alle von diesem Song. Das lässt sich nicht rückgängig machen.
 confirm-open-website-title = Website öffnen?
 confirm-open-website = { $url } wird in deinem Browser geöffnet.
 confirm-continue = Weiter
+confirm-leave-playlist-title = Diese Playlist verlassen?
+confirm-leave-playlist = Du machst dann nicht mehr bei „{ $name }“ mit. Zurück kannst du nur, wenn dich jemand erneut einlädt.
+
+# copying a playlist to another service
+menu-copy-to-service = Zu anderem Dienst kopieren
+transfer-title = Zu anderem Dienst kopieren
+transfer-choose = Wohin soll „{ $name }“? Tafla sucht dort jeden Song und zeigt dir das Ergebnis, bevor etwas erstellt wird.
+transfer-no-targets = Melde dich zuerst bei einem anderen Dienst an oder füge einen Musikordner hinzu. Zu Deezer lässt sich noch nicht kopieren.
+transfer-accounts = Konten öffnen
+transfer-opening = Wird vorbereitet…
+transfer-looking = Songs aus „{ $name }“ werden gesucht ({ $service })
+transfer-copying = Songs werden zu „{ $name }“ hinzugefügt ({ $service })
+transfer-progress = { $done } von { $all }
+transfer-slowed = { $service } bittet um eine Pause, daher wartet Tafla einen Moment.
+transfer-all = Alle { $count }
+transfer-found = Gefunden { $count }
+transfer-unsure = Unsicher { $count }
+transfer-missing = Nicht gefunden { $count }
+transfer-left-out = Ausgelassen { $count }
+transfer-filter = Angezeigte Songs
+transfer-name = Name der neuen Playlist
+transfer-review = Prüfe die Songs, bevor „{ $name }“ kopiert wird ({ $service }). Deine Playlist bleibt, wie sie ist.
+transfer-private = Die neue Playlist wird privat.
+transfer-visibility = Tafla kann bei { $service } nicht festlegen, wer Playlists sieht. Prüfe das danach dort.
+transfer-single = Ein mehrfach vorhandener Song wird dort nur einmal aufgenommen.
+transfer-unsure-note = { $count ->
+    [one] Ein Song, bei dem Tafla nicht sicher ist, wird ausgelassen, außer du nimmst ihn an.
+   *[other] { $count } Songs, bei denen Tafla nicht sicher ist, werden ausgelassen, außer du nimmst sie an.
+}
+transfer-accept-unsure = Alle unsicheren annehmen
+transfer-create = { $count ->
+    [one] Playlist mit { $count } Song erstellen
+   *[other] Playlist mit { $count } Songs erstellen
+}
+transfer-accept = Diesen Song nehmen
+transfer-other = Anderen Treffer wählen
+transfer-leave-out = Auslassen
+transfer-bring-back = Wieder aufnehmen
+transfer-nothing = Nicht gefunden
+transfer-unchecked = Konnte nicht geprüft werden
+transfer-skipped = Ausgelassen
+transfer-doubt-title = anderer Titel?
+transfer-doubt-artist = anderer Künstler?
+transfer-doubt-guest = andere Gäste?
+transfer-doubt-version = andere Version?
+transfer-doubt-length = andere Länge
+transfer-doubt-explicit = zensiert oder explizit?
+transfer-picker = Treffer für „{ $name }“ wählen
+transfer-search-placeholder = Nach Künstler und Titel suchen
+transfer-search = Suchen
+transfer-search-empty = Nichts gefunden. Versuche es mit anderen Wörtern.
+transfer-choices = Gefundene Songs
+transfer-choose-this = Wählen
+transfer-chosen = Gewählt
+transfer-back = Zurück zur Liste
+transfer-hide = Im Hintergrund fortsetzen
+transfer-stop = Stoppen
+transfer-continue = Fortsetzen
+transfer-end = Hier beenden
+transfer-paused-busy = { $service } nimmt gerade keine weiteren Anfragen an. Warte ein paar Minuten und setze dann fort.
+transfer-paused-offline = { $service } ist nicht erreichbar. Prüfe deine Verbindung und setze dann fort.
+transfer-paused-signed-out = { $service } verlangt eine neue Anmeldung. Melde dich in den Einstellungen an und setze dann fort.
+transfer-paused-refused = { $service } hat die letzte Anfrage abgelehnt, daher hat Tafla angehalten.
+transfer-paused-empty = Hier gibt es keine Songs zum Kopieren.
+transfer-paused-stopped = Du hast das Kopieren gestoppt.
+transfer-paused-interrupted = Tafla wurde geschlossen, bevor das Kopieren fertig war.
+transfer-kept = { $done } von { $all } Songs sind in „{ $name }“. Beim Fortsetzen kommt nur der Rest dazu, nichts davon doppelt.
+transfer-done = { $count ->
+    [one] { $count } Song nach „{ $name }“ kopiert ({ $service }).
+   *[other] { $count } Songs nach „{ $name }“ kopiert ({ $service }).
+}
+transfer-refused = { $service } hat nicht angenommen: { $songs }
+transfer-refused-more = { $service } hat nicht angenommen: { $songs } und { $count } weitere
+transfer-short = { $count ->
+    [one] { $service } zeigt einen Song weniger, als Tafla hinzugefügt hat. Prüfe die Playlist dort.
+   *[other] { $service } zeigt { $count } Songs weniger, als Tafla hinzugefügt hat. Prüfe die Playlist dort.
+}
+transfer-exposed = Tafla konnte die Playlist nicht auf privat stellen. Prüfe bei { $service }, wer sie sieht.
+transfer-open = Playlist öffnen

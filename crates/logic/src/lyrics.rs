@@ -2,10 +2,14 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
+use anyhow::Context as _;
 use lyrics::romanize::{Romanizer, Scripts};
 use music::{LyricsHit, LyricsProvider, LyricsQuery};
 use tokio::task::JoinSet;
+
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Hits sent to a lookup, with the provider that has now answered. Hits held from an earlier
 /// lookup come with no provider.
@@ -98,8 +102,7 @@ pub async fn gather(
         let query = query.clone();
         tasks.spawn(async move {
             let name = provider.name();
-            let found = provider
-                .search(&query)
+            let found = search(provider.as_ref(), &query, PATIENCE)
                 .await
                 .inspect_err(|error| log::warn!("lyrics: {name} did not answer: {error:#}"))
                 .ok()
@@ -136,14 +139,37 @@ pub async fn gather(
     Ok(answered)
 }
 
+async fn search(
+    provider: &dyn LyricsProvider,
+    query: &LyricsQuery,
+    patience: Duration,
+) -> anyhow::Result<Vec<LyricsHit>> {
+    tokio::time::timeout(patience, provider.search(query))
+        .await
+        .context("no answer in time")?
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use lyrics::romanize::{Romanizer, Scripts};
-    use music::{Lyrics, LyricsHit, LyricsLine, LyricsQuery};
+    use music::{Lyrics, LyricsHit, LyricsLine, LyricsProvider, LyricsQuery};
 
-    use super::unsynced;
+    use super::{search, unsynced};
+
+    struct Silent;
+
+    #[async_trait::async_trait]
+    impl LyricsProvider for Silent {
+        fn name(&self) -> &'static str {
+            "silent"
+        }
+
+        async fn search(&self, _: &LyricsQuery) -> anyhow::Result<Vec<LyricsHit>> {
+            std::future::pending().await
+        }
+    }
 
     fn hit(source: &'static str, lyrics: Lyrics) -> LyricsHit {
         LyricsHit {
@@ -161,6 +187,13 @@ mod tests {
             text: text.to_owned(),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn a_source_that_never_answers_is_given_up_on() {
+        let query = LyricsQuery::default();
+        let answer = search(&Silent, &query, Duration::from_millis(10)).await;
+        assert!(answer.is_err());
     }
 
     #[test]

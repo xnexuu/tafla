@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use artwork::{ArtworkQuery, ArtworkSearch};
 use discord_rich_presence::{DiscordIpc, activity};
 use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 use music::features::PublicService;
-use music::{ItemId, MediaKind, MusicProvider, Track, TrackId};
+use music::{ItemId, MediaKind, MusicApi, MusicProvider, Track, TrackId};
 use tokio::sync::watch;
 
 use crate::{
@@ -181,7 +182,8 @@ pub(crate) struct Discord {
     /// published.
     portrait: Option<ItemId>,
     lookup: Option<Task<()>>,
-    worker: Option<Task<()>>,
+    discord_answers: watch::Receiver<bool>,
+    worker: Option<[Task<()>; 2]>,
 }
 
 /// What `look_up` is to fetch: a cover found by name, or failing that the provider's own one
@@ -263,17 +265,29 @@ impl Discord {
             asked: None,
             portrait: None,
             lookup: None,
+            discord_answers: watch::channel(false).1,
             worker: None,
         }
     }
 
     fn connect(&mut self, cx: &mut Context<Self>) {
-        let worker = self.io.spawn(run(self.sender.subscribe()));
-        self.worker = Some(cx.spawn(async move |_, _| {
+        let (answers, discord_answers) = watch::channel(false);
+        let worker = self.io.spawn(run(self.sender.subscribe(), answers));
+        let watching = cx.spawn(async move |_, _| {
             if let Err(error) = worker.await {
                 log::warn!("discord: the presence worker stopped: {error}");
             }
-        }));
+        });
+        let mut changes = discord_answers.clone();
+        self.discord_answers = discord_answers;
+        let answering = cx.spawn(async move |this, cx| {
+            while changes.changed().await.is_ok() {
+                if this.update(cx, |this, cx| this.publish(cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.worker = Some([watching, answering]);
     }
 
     /// Lets go of the covers found and uploaded, and of any lookup under way, as signing out
@@ -334,7 +348,7 @@ impl Discord {
         let Some(wanted) = self.wanted.take() else {
             return;
         };
-        if self.asked.as_ref() == Some(&wanted) {
+        if !*self.discord_answers.borrow() || self.asked.as_ref() == Some(&wanted) {
             return;
         }
         self.asked = Some(wanted.clone());
@@ -439,12 +453,16 @@ impl Discord {
         }
 
         let provider = track.id.as_ref().and_then(|id| session.provider_for(id));
+        let hidden = settings.discord_without_details();
+        let name = match hidden {
+            true => settings.discord_name().without_details(),
+            false => settings.discord_name(),
+        };
         let named = listening(
-            settings.discord_name(),
+            name,
             track,
             provider.map(|provider| provider.listening_to()),
         );
-        let hidden = settings.discord_without_details();
         let badge = self.badge(settings.discord_badge(), track, provider, hidden, cx);
         if hidden {
             return Shown::On(Box::new(Presence {
@@ -646,7 +664,7 @@ enum Failure {
     Refused(String),
 }
 
-async fn run(mut receiver: watch::Receiver<Shown>) {
+async fn run(mut receiver: watch::Receiver<Shown>, answers: watch::Sender<bool>) {
     let mut client = Client::new(APPLICATION_ID);
     let mut shown = Shown::Off;
     let mut reported: Option<String> = None;
@@ -665,6 +683,8 @@ async fn run(mut receiver: watch::Receiver<Shown>) {
             return;
         };
         client = used;
+        let answered = !matches!(result, Err(Failure::Unreachable(_)));
+        answers.send_if_modified(|before| std::mem::replace(before, answered) != answered);
 
         match result {
             Ok(()) => {
@@ -868,9 +888,8 @@ fn buttons(
     let mut buttons = Vec::new();
     if settings.discord_provider_button()
         && let Some((provider, id)) = track
-        && let Some(url) = session
-            .client_of(Shelf::Streaming)
-            .and_then(|client| client.share_url(MediaKind::Track, id))
+        && let Some(url) =
+            public_client(session).and_then(|client| client.share_url(MediaKind::Track, id))
     {
         buttons.push(Button {
             label: format!("Listen on {}", provider.name()),
@@ -893,10 +912,7 @@ fn links(session: &Session, track: &Track) -> Links {
     let Some(id) = track.provider_id() else {
         return Links::default();
     };
-    let Some(client) = session
-        .client_of(Shelf::Streaming)
-        .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>())
-    else {
+    let Some(client) = public_client(session) else {
         return Links::default();
     };
     let page = |kind: MediaKind, id: &str| client.share_url(kind, id).filter(|url| linkable(url));
@@ -910,6 +926,12 @@ fn links(session: &Session, track: &Track) -> Links {
             .filter(|album| !album.is_empty())
             .and_then(|album| page(MediaKind::Album, album.as_str())),
     }
+}
+
+fn public_client(session: &Session) -> Option<Arc<dyn MusicApi>> {
+    session
+        .client_of(Shelf::Streaming)
+        .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>())
 }
 
 /// Whether Discord takes `url` as the link of a status line or picture.
@@ -1062,5 +1084,19 @@ mod tests {
         let name = listening(DiscordName::Artist, &track, None);
         assert_eq!(name.as_deref(), Some("Bobby West"));
         assert_eq!(listening(DiscordName::Provider, &track, None), None);
+    }
+
+    #[test]
+    fn hidden_details_keep_the_track_out_of_the_name() {
+        let track = track("New Order, Arthur Baker", "New Order");
+        for name in DiscordName::ALL {
+            let said = listening(name.without_details(), &track, Some("Spotify"));
+            let expected = match name {
+                DiscordName::Sonora => SONORA,
+                DiscordName::Provider => "Spotify",
+                _ => MUSIC,
+            };
+            assert_eq!(said.as_deref(), Some(expected), "{}", name.id());
+        }
     }
 }

@@ -267,7 +267,8 @@ impl SoloistSetup {
 
     fn page(&self, step: SoloistStep, cx: &App) -> Page {
         let soloist = self.soloist.read(cx);
-        if let Some(problem) = soloist.problem() {
+        let missed = step == SoloistStep::Key && self.empty;
+        if let Some(problem) = soloist.problem().filter(|_| !missed) {
             let (title, detail) = said(problem);
             return Page::new("icons/triangle-alert.svg", title, detail).tone(Tone::Failed);
         }

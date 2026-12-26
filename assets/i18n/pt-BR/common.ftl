@@ -8,6 +8,7 @@ common-not-available = Indisponível
 common-unavailable = { $name } (indisponível)
 common-cancel = Cancelar
 common-save = Salvar
+common-required = Obrigatório
 common-delete = Excluir
 common-play = Tocar
 common-more = Mais
@@ -22,6 +23,8 @@ common-copy = Copiar
 common-paste = Colar
 common-show-all = Mostrar tudo
 common-show-less = Mostrar menos
+common-open-named = Abrir { $name }
+shelf-earlier = Anteriormente
 common-local-files = Arquivos locais
 common-server-address = Endereço do servidor
 common-api-key = Chave de API
@@ -45,26 +48,44 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } s
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Seletor de cores
+color-hue = Matiz
+color-saturation = Saturação
+color-lightness = Luminosidade
+color-hex = Código da cor
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds }s
 runtime-minutes = { $minutes }min { $seconds }s
 runtime-hours = { $hours }h { $minutes }min
 
 # navigation
+capsule-title = Navegação
+capsule-home = Início
+capsule-now-playing = Tocando agora
+capsule-library = Biblioteca
 nav-history = Recentes
+nav-statistics = Estatísticas
+nav-releases = Novos lançamentos
 nav-home = Início
+nav-new = Seleção editorial
 nav-search = Buscar
 nav-library = Sua Biblioteca
 sidebar-library = Biblioteca
 nav-settings = Configurações
+account-view = Ver conta
 account-manage = Gerenciar contas
+account-spotify-web = Gerenciar sua conta do Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Músicas
 nav-albums = Álbuns
 nav-playlists = Playlists
 nav-artists = Artistas
+nav-radio = Rádio
 nav-local = Música Local
 nav-back = Voltar
 nav-forward = Avançar
@@ -74,6 +95,67 @@ nav-sidebar-right = Mostrar ou ocultar letras e fila
 nav-pinned = Fixados
 nav-unpin = Desafixar
 nav-pin-hint = Solte aqui para fixar
+
+# customizing the bars
+panels-customize = Personalizar painéis
+panels-title = Personalizar painéis
+panels-hint = Arraste itens para as barras ou clique neles aqui.
+panels-layouts = Layouts
+panels-bars = Nas barras
+panels-offers = Itens
+panels-add = Adicionar { $name }
+panels-goes-to = Adicionar a: { $slot }
+panels-placed-unseen = { $slot }, oculto no momento
+panels-unseen = Oculto no momento
+panels-empty = Vazio
+panels-added = Item adicionado: { $name } ({ $slot })
+panels-moved = Item movido: { $name } ({ $slot })
+panels-removed = Item removido: { $name }
+panels-applied = Layout "{ $name }" aplicado
+panels-saved = Layout "{ $name }" salvo
+panels-undone = Desfeito
+panels-redone = Refeito
+panels-remove = Remover { $name }
+panels-move-back = Mover para antes
+panels-move-on = Mover para depois
+panels-move-to = Mover para: { $slot }
+panels-take-out = Remover da barra
+panels-redo = Refazer
+panels-restore = Redefinir
+panels-done = Concluído
+panels-group-pages = Páginas
+panels-group-playback = Reprodução
+panels-group-side = Painel direito
+panels-group-tools = Ferramentas
+panels-layout-standard = Padrão
+panels-layout-minimal = Mínimo
+panels-layout-listening = Para ouvir
+panels-layout-everything = Tudo à mão
+panels-layout-save = Salvar este layout
+panels-layout-new = Meu layout { $number }
+panels-layout-name = Nome do layout
+panels-layout-options = Opções do layout { $name }
+panels-layout-update = Salvar o layout atual aqui
+panels-layout-rename = Renomear
+panels-layout-delete = Excluir layout
+panels-layout-taken = Você já tem um layout com este nome
+panels-layout-replaces = Substitui seu layout com este nome
+panels-separator = Separador
+panels-like = Curtir música
+panels-dark-theme = Tema escuro
+panels-transitions-off = Transições entre músicas: desativadas
+panels-transitions-crossfade = Transições entre músicas: crossfade
+panels-transitions-dj-mix = Transições entre músicas: mix de DJ
+toolbar-menu = Barra de ferramentas
+toolbar-sidebar = Barra lateral
+toolbar-sidebar-right = Letras e fila
+panels-slot-title-start = Barra de título, esquerda
+panels-slot-title-center = Barra de título, centro
+panels-slot-title-end = Barra de título, direita
+panels-slot-sidebar = Barra lateral
+panels-slot-library = Biblioteca na barra lateral
+panels-slot-player = Barra do player
+panels-slot-player-end = Barra do player, final
 library-liked-songs = Favoritas
 library-no-songs = Nenhuma favorita ainda
 library-no-albums = Nenhum álbum salvo ainda
@@ -140,6 +222,7 @@ column-random = Aleatório
 column-added-by = Adicionado por
 column-modified = Modificado
 column-length = Duração
+column-own-plays = Minhas reproduções
 column-plays = Reproduções
 column-name = Nome
 column-owner = Proprietário
@@ -150,6 +233,9 @@ column-tracks = Faixas
 filter-history = Filtrar histórico de reprodução
 history-empty = As faixas que você tocar aparecerão aqui.
 history-not-loaded = O histórico de reprodução não pôde ser carregado.
+filter-stations = Filtrar estações de rádio
+stations-empty = Adicione uma estação pelo endereço do stream ou importe uma playlist de estações.
+stations-not-loaded = As estações de rádio não puderam ser carregadas.
 history-clear = Limpar histórico
 history-clear-title = Limpar histórico de reprodução
 history-clear-confirm = Todas as reproduções serão removidas deste dispositivo. Isto não pode ser desfeito.
@@ -162,6 +248,7 @@ filter-tracks = Faixas
 filter-hide-explicit = Ocultar explícitas
 filter-favorites = Apenas favoritas
 filter-downloaded = Baixadas
+filter-repeated = Repetidas
 filter-owned = Suas
 filter-local-only = Apenas arquivos locais
 filter-streaming-only = Apenas streaming
@@ -174,6 +261,12 @@ view-cards = Grade
 tool-sort = Ordenar
 tool-filters = Filtros
 tool-account = Conta
+sort-list-order = Ordem da lista
+
+list-search = Pesquisar nesta lista
+list-person-only = Mostrar só as músicas adicionadas por { $name }
+list-person-clear = Mostrando músicas adicionadas por { $name }. Mostrar as de todo mundo
+list-person-everyone = Mostrar as músicas de todo mundo
 
 # release kinds
 release-album = Álbum
@@ -186,6 +279,9 @@ kind-song = Música
 kind-artist = Artista
 kind-album = Álbum
 kind-playlist = Playlist
+kind-folder = Pasta
+kind-station = Estação de rádio
+kind-provider-station = Estação
 
 # song languages
 language-ar = Árabe
@@ -210,10 +306,40 @@ count-songs =
         [one] { $count } música
        *[other] { $count } músicas
     }
+count-releases =
+    { $count ->
+        [one] { $count } lançamento
+       *[other] { $count } lançamentos
+    }
 count-tracks =
     { $count ->
         [one] { $count } faixa
        *[other] { $count } faixas
+    }
+count-stations =
+    { $count ->
+        [one] { $count } estação
+       *[other] { $count } estações
+    }
+count-themes =
+    { $count ->
+        [one] { $count } tema
+       *[other] { $count } temas
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } playlist
+       *[other] { $count } playlists
+    }
+count-folders =
+    { $count ->
+        [one] { $count } pasta
+       *[other] { $count } pastas
+    }
+count-plays =
+    { $count ->
+        [one] { $count } reprodução
+       *[other] { $count } reproduções
     }
 
 # dates
@@ -237,6 +363,15 @@ month-9 = Set
 month-10 = Out
 month-11 = Nov
 month-12 = Dez
+weekday-short = { $day ->
+    [1] Seg
+    [2] Ter
+    [3] Qua
+    [4] Qui
+    [5] Sex
+    [6] Sáb
+   *[7] Dom
+}
 
 nav-pin = Fixar
 nav-nothing-pinned = Nada aqui
@@ -247,3 +382,17 @@ nav-return-top = Voltar ao topo
 
 # power
 wake-reason = Música tocando
+autostart-reason = Abrir o Tafla ao fazer login
+usage-title = Quer ajudar o Tafla a crescer?
+usage-detail = O Tafla pode contar anonimamente quantas pessoas o usam. Ele não envia quem você é nem o que você ouve.
+usage-yes = Claro, vou ajudar
+usage-no = Prefiro não
+usage-what = O que exatamente ele envia?
+usage-sent-id = Um número aleatório desta instalação, criado só depois que você aceitar
+usage-sent-version = A versão do Tafla e se você usa o Windows 10 ou 11
+usage-sent-version-only = A versão do Tafla
+usage-sent-playing = Se há música tocando no momento
+usage-sent-style = O estilo escolhido: Painéis ou Cápsula
+usage-sent-language = O idioma do aplicativo
+usage-sent-trouble = O tipo de problema quando uma música não toca, como falta de rede. Se as músicas do Spotify não tocarem, isso também mostra que você usa o Spotify
+usage-rhythm = Mais ou menos a cada 5 minutos enquanto o Tafla está aberto. Você pode mudar de ideia nas configurações, em Geral.

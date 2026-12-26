@@ -41,6 +41,12 @@ const LOOK_SELDOM: Duration = Duration::from_secs(60);
 const COALESCE: Duration = Duration::from_millis(250);
 const VOLUME_REST: Duration = Duration::from_millis(300);
 const SLACK: Duration = Duration::from_millis(1500);
+const COVERS_KEPT: Duration = Duration::from_secs(5 * 60);
+const DRAW_AGAIN: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhoneStatus {
@@ -62,8 +68,9 @@ struct Setup {
 
 impl Setup {
     fn standard() -> Self {
+        let bridges = address::Bridges::default();
         Self {
-            find: Arc::new(address::find),
+            find: Arc::new(move || address::find(&bridges)),
             ports: (PORT..PORT + PORTS).collect(),
             tokens: TokenFile::standard(),
             limits: Limits::default(),
@@ -128,6 +135,7 @@ pub struct Phone {
     drawing: Option<Task<()>>,
     due: Option<Task<()>>,
     resting: Option<Task<()>>,
+    clearing: Option<Task<()>>,
 }
 
 impl Phone {
@@ -162,6 +170,10 @@ impl Phone {
         cx.subscribe(&sources.network, |this, _, _: &Reconnected, cx| {
             if this.on(cx) {
                 this.look(cx);
+            }
+            if this.art.as_ref().is_some_and(|art| art.key.is_none()) {
+                this.art = None;
+                this.refresh(false, cx);
             }
         })
         .detach();
@@ -201,6 +213,7 @@ impl Phone {
             drawing: None,
             due: None,
             resting: None,
+            clearing: None,
         };
         this.follow_library(cx);
         if this.on(cx) {
@@ -490,6 +503,7 @@ impl Phone {
         }
         self.hearing = None;
         self.counting = None;
+        self.clearing = None;
         self.phones = 0;
         self.forget();
     }
@@ -506,17 +520,27 @@ impl Phone {
     }
 
     fn count(&mut self, phones: usize, cx: &mut Context<Self>) {
+        self.clearing = (phones == 0).then(|| self.clear_covers_later(cx));
         if phones == 0 {
             self.forget();
-            if let Some(server) = &self.server {
-                server.hub.covers().clear();
-            }
         }
         self.books.part();
         if self.phones != phones {
             self.phones = phones;
             cx.notify();
         }
+    }
+
+    fn clear_covers_later(&self, cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COVERS_KEPT).await;
+            this.update(cx, |this, _| {
+                if let Some(server) = &this.server {
+                    server.hub.covers().clear();
+                }
+            })
+            .ok();
+        })
     }
 
     fn hear(&mut self, event: Event, cx: &mut Context<Self>) {
@@ -697,11 +721,19 @@ impl Phone {
     }
 
     fn draw(&self, source: String, cx: &Context<Self>) -> Task<()> {
-        let loading = Work(self.io.spawn(covers::load(source.clone(), Fit::PLAYING)));
+        let io = self.io.clone();
         cx.spawn(async move |this, cx| {
-            let picture = match loading.finish().await {
-                Ok(picture) => picture,
-                Err(error) => return log::debug!("phone: cannot prepare the cover: {error:#}"),
+            let mut pauses = DRAW_AGAIN.into_iter();
+            let picture = loop {
+                let loading = Work(io.spawn(covers::load(source.clone(), Fit::PLAYING)));
+                match loading.finish().await {
+                    Ok(picture) => break picture,
+                    Err(error) => log::debug!("phone: cannot prepare the cover: {error:#}"),
+                }
+                let Some(pause) = pauses.next() else {
+                    return;
+                };
+                cx.background_executor().timer(pause).await;
             };
             this.update(cx, |this, cx| {
                 let (Some(server), Some(art)) = (&this.server, &mut this.art) else {

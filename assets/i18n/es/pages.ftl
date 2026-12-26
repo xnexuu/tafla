@@ -3,6 +3,25 @@ members-empty = Inicia una Sesión o únete a una para ver quién escucha contig
 members-picked = Añadió a la cola la canción que suena ahora
 members-listens-on = { $name }, escuchando en { $service }
 
+participants-title = Participantes
+participants-open = Mostrar los participantes
+participants-two = { $first } y { $second }
+participants-more = { $first }, { $second } y { $others } más
+participants-you = { $name } (tú)
+participants-creator = Creó la lista
+participants-contributor = Colabora
+participants-viewer = Puede escuchar
+participants-added = { $count ->
+    [0] Ninguna canción añadida
+    [one] { $count } canción
+   *[other] { $count } canciones
+}
+participants-profile = Abrir el perfil
+participants-incomplete = Aquí puede faltar alguien que no haya añadido nada.
+participants-open-in = Abrir en { $service }
+playlist-invite = Copiar enlace de invitación
+playlist-leave = Salir de la lista
+
 # login
 login-restoring = Comprobando tu sesión guardada…
 login-authorizing = Esperando la autorización en tu navegador…
@@ -54,8 +73,12 @@ login-quick-connect = Iniciar sesión con Quick Connect
 login-username-hint = Nombre de usuario
 login-password-hint = Contraseña
 login-server-submit = Iniciar sesión
+login-server-edit-title = Editar servidor
+login-password-keep = Déjala vacía para conservar la contraseña actual.
+login-connection-name = Nombre
+login-connection-name-hint = Servidor de casa
 login-account-title = Elige una cuenta
-login-account-detail = Esta sesión tiene iniciada la sesión en más de una cuenta de Google. Elige la que debe usar Tafla.
+login-account-detail = Esta sesión incluye más de una cuenta de Google. Elige la que debe usar Tafla.
 login-profile-title = Elige un perfil
 login-profile-detail = Esta cuenta tiene más de un perfil. Elige el que debe usar Tafla.
 login-server-pick-title = Elige un servidor
@@ -67,6 +90,10 @@ login-choose-detail = Elige cómo iniciar sesión en { $provider }.
 login-providers = Servicios de música
 login-welcome-title = Te damos la bienvenida a Tafla
 login-welcome-detail = Puedes añadir más servicios más tarde en Ajustes.
+login-headline = Toda tu música
+login-spotify-detail = Conecta tu cuenta de Spotify Premium. El inicio de sesión se abre en tu navegador, en la página de Spotify.
+login-connect-spotify = Conectar con Spotify
+login-other-services = Otros servicios
 login-or = o
 login-offline-title = Sin conexión
 login-offline-use = Continuar sin conexión
@@ -85,7 +112,7 @@ artist-followers = { $count ->
     [one] { $value } seguidor
    *[other] { $value } seguidores
 }
-artist-popular = Popular
+artist-popular = Populares
 artist-popular-empty = Todavía no hay nada que reproducir de este artista
 artist-favorite-songs = Tus canciones favoritas
 artist-favorite-songs-count = { $count ->
@@ -146,10 +173,16 @@ user-followers = { $count ->
 user-following = { $count ->
    *[other] { $value } siguiendo
 }
+user-follow = Seguir
+user-followed = Siguiendo
+user-unfollow = Dejar de seguir
 user-playlists = Listas públicas
 user-playlists-empty = Todavía no hay listas públicas
 
 # home page
+home-greeting-morning = Buenos días
+home-greeting-afternoon = Buenas tardes
+home-greeting-evening = Buenas noches
 home-quick-picks = Selección rápida
 home-quick-picks-empty = Marca algunas canciones como favoritas y aparecerán aquí
 home-recently-added = Añadidos recientemente
@@ -165,6 +198,8 @@ powerbar-title = Búsqueda rápida
 powerbar-open = Abrir
 powerbar-queue = Añadir a la cola
 powerbar-song = Ir a la canción
+powerbar-mine = En tu biblioteca
+powerbar-others = En { $name }
 
 # search page
 search-placeholder = ¿Qué quieres escuchar?
@@ -191,8 +226,25 @@ search-saved =
 # song page
 song-eyebrow = Canción
 song-view-album = Ver álbum
+song-on-album = En { $album }
+song-similar = Más como esta
+song-waveform = Forma de onda
+song-yours = Tú y esta canción
+song-yours-plays = { $count ->
+    [one] Reproducida una vez
+   *[other] Reproducida { $count } veces
+}
+song-yours-liked = En Favoritos desde el { $date }
+song-yours-playlists = { $count ->
+    [one] En tu lista
+   *[other] En tus listas
+}
 song-show-in-folder = Mostrar en la carpeta
 song-album-artist = Artista del álbum
+song-streams-count = { $count ->
+    [one] { $shown } reproducción
+   *[other] { $shown } reproducciones
+}
 song-description = Descripción
 song-position = Posición
 song-label = Sello
@@ -259,7 +311,7 @@ tags-album-artists = Artistas del álbum
 tags-year = Año
 tags-genre = Género
 tags-composer = Compositor
-tags-publisher = Editora
+tags-publisher = Editorial
 tags-isrc = ISRC
 tags-comment = Comentario
 tags-keep-dates = Mantener fecha del archivo
@@ -270,7 +322,7 @@ releases-checking = Consultando { $done } de { $total } artistas
 releases-filters = Tipos de lanzamiento
 releases-filter-albums = Álbumes
 releases-filter-singles = Sencillos y EP
-releases-filter-compilations = Recopilaciones
+releases-filter-compilations = Recopilatorios
 releases-filter-appears-on = Colaboraciones
 releases-empty = Los artistas que sigues no tienen lanzamientos en este período.
 releases-no-artists = Sigue a artistas para ver aquí sus nuevos lanzamientos.
@@ -298,6 +350,118 @@ releases-unsupported = Este servicio aún no admite los nuevos lanzamientos.
 releases-guest = Nuevos lanzamientos no está disponible en modo invitado. Como no has iniciado sesión, Tafla no puede saber qué artistas sigues.
 releases-offline = Vuelve a conectarte para terminar de cargar los lanzamientos.
 releases-incomplete = No se pudieron cargar los lanzamientos de algunos artistas.
+statistics-title = Tus estadísticas
+statistics-periods = Período
+statistics-period-week = Semana
+statistics-period-month = Mes
+statistics-period-year = Año
+statistics-period-all = Desde siempre
+statistics-listened-week = Tiempo de escucha esta semana
+statistics-listened-month = Tiempo de escucha este mes
+statistics-listened-year = Tiempo de escucha este año
+statistics-listened-all = Tiempo de escucha en total
+statistics-hours = { $hours } h { $minutes } min
+statistics-minutes = { $minutes } min
+statistics-more = { $time } más que a estas alturas { $period ->
+    [week] de la semana pasada
+    [month] del mes pasado
+   *[year] del año pasado
+}
+statistics-less = { $time } menos que a estas alturas { $period ->
+    [week] de la semana pasada
+    [month] del mes pasado
+   *[year] del año pasado
+}
+statistics-same = Lo mismo que a estas alturas { $period ->
+    [week] de la semana pasada
+    [month] del mes pasado
+   *[year] del año pasado
+}
+statistics-plays = { $count ->
+    [one] reproducción
+   *[other] reproducciones
+}
+statistics-songs = { $count ->
+    [one] canción distinta
+   *[other] canciones distintas
+}
+statistics-peak = Cuando más escuchas
+statistics-chart-days = Tiempo de escucha día a día
+statistics-chart-months = Tiempo de escucha mes a mes
+statistics-chart-hours = Tiempo de escucha por hora del día
+statistics-bar = { $when }: { $time }, { $plays }
+statistics-top-artists = Artistas más reproducidos
+statistics-top-songs = Canciones más reproducidas
+statistics-top-albums = Álbumes más reproducidos
+statistics-empty = Todavía hay muy poco que contar
+statistics-empty-detail = Escucha unas cuantas canciones y aquí aparecerán tus artistas, canciones y álbumes favoritos.
+statistics-not-loaded = No se pudieron cargar las estadísticas.
+statistics-note = Se cuenta lo que reproduces en Tafla, y en otros dispositivos solo mientras Tafla está abierto.
+statistics-note-since = { statistics-note } Datos desde el { $date }.
+statistics-estimated = El tiempo de escucha hasta el { $date } es una estimación a partir de tu historial de reproducción.
+statistics-earlier = Antes
+statistics-later = Después
+statistics-listened = Tiempo de escucha
+statistics-listened-range = Tiempo de escucha: { $range }
+statistics-day = { $weekday }, { $day } { $month }
+statistics-with-year = { $when } { $year }
+statistics-range-month = { $from }–{ $to } { $month }
+statistics-range-months = { $from } { $first } – { $to } { $last }
+statistics-range-full = { $from } – { $to }
+statistics-more-before = { $time } más que { $period ->
+    [week] la semana
+    [month] el mes
+   *[year] el año
+} anterior
+statistics-less-before = { $time } menos que { $period ->
+    [week] la semana
+    [month] el mes
+   *[year] el año
+} anterior
+statistics-same-before = Lo mismo que { $period ->
+    [week] la semana
+    [month] el mes
+   *[year] el año
+} anterior
+statistics-share = { $percent } % de { $period ->
+    [week] toda la semana
+    [month] todo el mes
+    [year] todo el año
+   *[all] todo lo que has escuchado
+}
+statistics-back = Volver al período completo
+statistics-back-hours = Volver a todas las horas
+statistics-day-ahead = Este día aún no ha llegado
+statistics-month-ahead = Este mes aún no ha llegado
+statistics-quiet = Aquí reina el silencio
+statistics-quiet-day = Ese día no sonó nada.
+statistics-quiet-then = En ese período no sonó nada.
+statistics-quiet-hour = A esta hora no sonó nada.
+statistics-quiet-yet = Todavía no ha sonado nada. Pon algo y aparecerá aquí.
+statistics-open-history = Abre tu historial de reproducción
+statistics-show-songs = Muestra la clasificación completa de canciones
+statistics-open-day = Muestra ese día
+statistics-order = Orden
+statistics-order-plays = Reproducciones
+statistics-order-time = Tiempo
+statistics-long-artists = Artistas con más tiempo de escucha
+statistics-long-songs = Canciones con más tiempo de escucha
+statistics-long-albums = Álbumes con más tiempo de escucha
+statistics-show-all = Ver todo ({ $count })
+statistics-play-top = Reproducir el top { $count }
+statistics-save = Guardar como lista
+statistics-days = { $count ->
+    [one] { $count } día
+   *[other] { $count } días
+}
+statistics-streak = seguidos con música, tu récord es de { $longest }
+statistics-streak-record = seguidos con música, ¡es tu récord!
+statistics-streak-longest = seguidos con música, tu racha más larga
+statistics-busiest = Cuando más escuchaste: { $time }
+statistics-newcomers = { $count ->
+    [one] artista que escuchaste por primera vez
+   *[other] artistas que escuchaste por primera vez
+}
 song-fans = Fans
 song-fans-boards = Tabla de fans
 song-fans-top = Más escuchas

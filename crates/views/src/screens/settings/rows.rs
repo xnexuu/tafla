@@ -4,7 +4,7 @@ use gpui::accesskit::{Role, Toggled};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Div, ElementId, Hsla, PathBuilder, Pixels, SharedString, Window, canvas, div,
-    point, px,
+    point, px, svg,
 };
 use i18n::t;
 use music::takeover::{self, Standing};
@@ -19,11 +19,14 @@ use super::SettingsView;
 const DASH: Pixels = px(6.);
 const DASH_GAP: Pixels = px(4.);
 const DASH_WIDTH: Pixels = px(1.);
+const ICON: Pixels = px(16.);
+const ICON_CLOSER: Pixels = px(4.);
 
 /// A setting label and control with optional hints, warning and live status.
 /// The caller names and disables the control separately from the label.
 #[derive(IntoElement)]
 pub(crate) struct Row {
+    icon: Option<&'static str>,
     title: SharedString,
     detail: Option<SharedString>,
     warning: Option<SharedString>,
@@ -36,6 +39,7 @@ pub(crate) struct Row {
 impl Row {
     pub(crate) fn new(title: SharedString, control: impl IntoElement) -> Self {
         Self {
+            icon: None,
             title,
             detail: None,
             warning: None,
@@ -44,6 +48,11 @@ impl Row {
             disabled: false,
             yielding: false,
         }
+    }
+
+    pub(crate) fn icon(mut self, icon: &'static str) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// A row that turns its setting on and off with `switch`, which screen readers hear by the
@@ -111,6 +120,7 @@ impl Row {
 impl RenderOnce for Row {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
+            icon,
             title,
             detail,
             warning,
@@ -141,6 +151,16 @@ impl RenderOnce for Row {
             .gap_4()
             .min_h(theme.metrics.list_row)
             .when(disabled, |this| this.text_color(theme.muted_foreground))
+            .when_some(icon, |this, icon| {
+                this.child(
+                    svg()
+                        .path(icons::path(icon))
+                        .size(ICON)
+                        .flex_none()
+                        .mr(-ICON_CLOSER)
+                        .text_color(theme.foreground),
+                )
+            })
             .child(
                 div()
                     .map(|this| match yielding {

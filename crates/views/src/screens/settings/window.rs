@@ -73,9 +73,12 @@ impl SettingsWindow {
     }
 
     pub(crate) fn follow(&mut self, destination: &Destination, cx: &mut Context<Self>) {
-        let equalizer = matches!(destination, Destination::Equalizer);
+        let equalizer = match *destination {
+            Destination::Equalizer(page) => Some(page),
+            _ => None,
+        };
         self.equalizer
-            .update(cx, |view, cx| view.set_visible(equalizer, cx));
+            .update(cx, |view, cx| view.follow(equalizer, cx));
         let open = destination.in_settings();
         if open != self.open {
             self.open = open;
@@ -107,7 +110,7 @@ impl SettingsWindow {
 
     pub(crate) fn escape(&mut self, cx: &mut Context<Self>) {
         let stepped = match router::trail(cx).read(cx).current() {
-            Destination::Equalizer => {
+            Destination::Equalizer(_) => {
                 self.equalizer.update(cx, |view, cx| {
                     let open = view.escape(cx);
                     if open {
@@ -214,7 +217,7 @@ impl Render for SettingsWindow {
         let arriving = hidden > 0.;
 
         let page = match router::trail(cx).read(cx).current() {
-            Destination::Equalizer => self.equalizer.clone().into_any_element(),
+            Destination::Equalizer(_) => self.equalizer.clone().into_any_element(),
             _ if arriving => self.settings.clone().into_any_element(),
             _ => self
                 .settings

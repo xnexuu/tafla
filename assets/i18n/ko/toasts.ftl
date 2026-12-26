@@ -10,11 +10,17 @@ toast-playlist-deleted = 플레이리스트가 삭제되었습니다.
 toast-local-delete-failed = 일부 트랙 파일을 삭제하지 못했습니다.
 toast-playlist-added = 플레이리스트가 라이브러리에 추가되었습니다.
 toast-playlist-removed = 플레이리스트가 라이브러리에서 제거되었습니다.
+toast-playlist-left = { $name }에서 나갔습니다.
+toast-playlist-invite-copied = 복사되었습니다. 7일 동안 이 링크가 있는 사람은 누구나 곡을 추가할 수 있습니다.
+toast-playlist-invite-failed = 초대 링크를 만들지 못했습니다. 변경된 내용은 없습니다.
+toast-playlist-leave-unconfirmed = { $name }에서 나갔는지 확인할 수 없습니다. 다시 시도하기 전에 확인하세요.
+toast-playlist-leave-refused = 서비스에서 { $name } 나가기를 허용하지 않습니다.
+toast-playlist-leave-failed = { $name }에서 나가지 못했습니다. 변경된 내용은 없습니다.
 toast-playlist-visibility = 플레이리스트 공개 설정이 변경되었습니다.
 toast-folder-created = 폴더가 생성되었습니다.
 toast-folder-renamed = 폴더 이름이 변경되었습니다.
 toast-folder-deleted = 폴더가 삭제되었습니다.
-toast-folder-left = 폴더에서 이동되었습니다.
+toast-folder-left = 폴더 밖으로 이동되었습니다.
 toast-track-added = { $name }에 추가됨
 toast-track-removed = { $name }에서 제거됨
 toast-track-moved = { $name }(으)로 이동됨
@@ -26,7 +32,6 @@ toast-playlist-signed-out = 플레이리스트를 변경하려면 로그인하�
 toast-guest-refused = 해당 작업을 수행하려면 { $name } 계정에 로그인하세요.
 toast-playlist-imported = { $name } 가져옴
 toast-playlist-imported-partly = 라이브러리에 없는 { $count ->
-        [one] 1곡을
        *[other] { $count }곡을
     } 제외하고 { $name } 가져옴
 toast-playlist-import-empty = { $name }의 곡 중 라이브러리에 있는 곡이 없습니다.
@@ -60,6 +65,10 @@ toast-radio-failed = { $name }의 라디오를 시작할 수 없습니다.
 toast-reposted = 팔로워에게 재게시되었습니다.
 toast-repost-removed = 재게시가 취소되었습니다.
 toast-repost-failed = 재게시 상태를 변경하지 못했습니다.
+toast-follow-failed = { $name }님을 팔로우하지 못했습니다.
+toast-unfollow-failed = { $name }님의 팔로우를 취소하지 못했습니다.
+toast-follow-unsure = { $name }님을 팔로우하고 있는지 확인할 수 없습니다.
+toast-follow-elsewhere = Spotify에서 열기
 toast-comment-delete-failed = 댓글을 삭제하지 못했습니다.
 toast-similar-failed = { $name }와(과) 비슷한 트랙을 찾을 수 없습니다.
 toast-open-failed = { $name }을(를) 열 수 없습니다.
@@ -68,7 +77,8 @@ toast-open-all-failed = { $count }개 파일을 열 수 없습니다.
 toast-open-some-failed = 일부 파일을 열 수 없습니다.
 toast-keys-error = 재생 키 오류
 toast-keys-refused = 여기에서는 Spotify가 작동하지 않을 수 있습니다.
-toast-why = 이유가 무엇인가요?
+toast-keys-soloist = Spotify가 내장 플레이어에 전체 곡의 재생 키를 제공하지 않습니다. Soloist로는 재생할 수 있습니다.
+toast-why = 이유 보기
 toast-soloist-refused = Soloist가 더 이상 로그인할 수 없습니다.
 toast-soloist-remove-failed = Soloist를 제거하지 못했습니다.
 toast-sign-in-to-play = { $name }은(는) 로그인한 사용자에게만 스트리밍됩니다.
@@ -90,6 +100,9 @@ toast-widevine-failed = 재생 실패
 toast-widevine-borrowed = Widevine 업데이트를 시도해 보세요.
 toast-throttled = { $name }에서 일시적으로 재생을 제한하고 있습니다. 잠시 후 다시 시도합니다.
 toast-still-throttled = { $name }에서 여전히 재생을 제한하고 있습니다. 다시 시도하려면 재생 버튼을 누르세요.
+toast-song-stuck = Spotify에서 이 곡의 나머지 부분을 보내지 않고 있습니다. Tafla가 계속 시도합니다.
+toast-songs-stuck = 현재 Spotify에서 곡의 나머지 부분을 보내지 않고 있습니다. Spotify 측의 장애일 수 있습니다. Tafla가 계속 시도합니다.
+toast-songs-still-stuck = Spotify에서 여전히 곡 전체를 보내지 않아 Tafla가 일시정지했습니다. 다시 시도하려면 재생 버튼을 누르세요.
 toast-network-blocked = { $name }에서 현재 네트워크의 연결을 거부하고 있습니다. VPN을 사용 중인 경우 다른 서버를 시도하거나 VPN을 끄세요.
 toast-subsonic-library-failed = 라이브러리 선택을 저장하지 못했습니다.
 toast-library-add-failed = { $name }을(를) 라이브러리에 추가하지 못했습니다.
@@ -97,36 +110,28 @@ toast-library-remove-failed = { $name }을(를) 라이브러리에서 제거하�
 toast-library-added = 라이브러리에 추가됨
 toast-library-removed-one = 라이브러리에서 { $name } 제거됨
 toast-library-songs-removed = 라이브러리에서 { $count ->
-        [one] 1곡
        *[other] { $count }곡
     } 제거됨
 toast-library-albums-removed = 라이브러리에서 앨범 { $count ->
-        [one] 1개
        *[other] { $count }개
     } 제거됨
 toast-playlists-removed = 라이브러리에서 플레이리스트 { $count ->
-        [one] 1개
        *[other] { $count }개
     } 제거됨
 toast-favorite-removed = 즐겨찾기에서 { $name } 제거됨
 toast-favorite-songs-removed = 즐겨찾기에서 { $count ->
-        [one] 1곡
        *[other] { $count }곡
     } 제거됨
 toast-favorite-albums-removed = 즐겨찾기에서 앨범 { $count ->
-        [one] 1개
        *[other] { $count }개
     } 제거됨
 toast-favorite-artists-removed = 즐겨찾기에서 아티스트 { $count ->
-        [one] 1명
        *[other] { $count }명
     } 제거됨
 toast-tracks-removed = { $name }에서 { $count ->
-        [one] 1곡
        *[other] { $count }곡
     } 제거됨
 toast-tracks-removed-unnamed = 플레이리스트에서 { $count ->
-        [one] 1곡
        *[other] { $count }곡
     } 제거됨
 toast-unpinned = { $name } 고정 해제됨
@@ -186,12 +191,10 @@ offline-go-online = 온라인으로 전환
 toast-download-failed = 다운로드할 트랙 목록을 불러오지 못했습니다.
 toast-download-started = { $name } 다운로드 시작됨
 toast-downloads-started = { $count ->
-    [one] { $count }곡 다운로드 시작됨
    *[other] { $count }곡 다운로드 시작됨
 }
 toast-download-cancelled = { $name } 다운로드 취소됨
 toast-downloads-cancelled = { $count ->
-    [one] { $count }트랙 다운로드 취소됨
    *[other] { $count }트랙 다운로드 취소됨
 }
 toast-settings-broken = 변경 사항을 저장하려면 settings.toml의 { $name }번째 줄을 수정하세요.
@@ -204,11 +207,17 @@ toast-share-failed = 서버에서 공유 링크를 생성하지 못했습니다.
 toast-universal-link-failed = sono.rs에서 해당 항목을 찾을 수 없습니다.
 toast-lyrics-copied = 가사가 복사되었습니다.
 toast-link-sign-in = 이 링크를 열려면 { $name }에 로그인하세요.
+toast-downloads-locked = 다운로드 항목이 잠겨 있습니다. Tafla를 다시 시작하고 시스템 키체인 사용을 허용하세요.
 toast-keybind-taken = { $name }에서 해당 단축키가 해제되었습니다.
-toast-link-unreadable = Tafla에서 열 수 있는 경로가 아닌 링크입니다.
+toast-keybind-needs-modifier = Ctrl, Alt 또는 Windows 키도 함께 누르세요.
+toast-keybind-types = 일부 키보드에서는 Ctrl+Alt와 문자 키를 누르면 특수 문자가 입력됩니다. 다른 단축키를 선택하세요.
+toast-system-key-taken = 빠른 검색 단축키를 이미 다른 앱에서 사용하고 있습니다. 설정에서 다른 단축키를 선택하세요.
+toast-system-key-refused = 빠른 검색에 지정한 단축키를 Windows에서 사용할 수 없습니다. 설정에서 다른 단축키를 선택하세요.
+toast-link-unreadable = Tafla에서 열 수 없는 링크입니다.
 toast-theme-link-unreadable = 테마 링크가 손상되었거나 테마가 아닌 다른 데이터가 포함되어 있습니다.
 toast-theme-install-failed = { $name }을(를) 설치할 수 없습니다.
 toast-theme-delete-failed = { $name }을(를) 삭제할 수 없습니다.
+toast-theme-save-failed = { $name }을(를) 저장할 수 없습니다.
 toast-code-copied = 코드가 복사되었습니다.
 toast-settings-save-failed = 설정을 저장하지 못했습니다.
 toast-settings-overwritten = 디스크에서 settings.toml이 변경되어 마지막 변경 사항이 저장되지 않았습니다.
@@ -216,12 +225,10 @@ toast-widevine-download-failed = Widevine을 다운로드하지 못했습니다.
 toast-widevine-install-failed = Widevine을 설치하지 못했습니다.
 toast-widevine-remove-failed = Widevine을 제거하지 못했습니다.
 toast-library-scanned = { $count ->
-    [one] 라이브러리 스캔 완료, 1곡을 찾았습니다.
    *[other] 라이브러리 스캔 완료, { $count }곡을 찾았습니다.
 }
 toast-scan-failed = 음악 폴더를 스캔하지 못했습니다.
 toast-scan-issues = { $count ->
-    [one] 음악 파일 또는 폴더 1개를 읽을 수 없습니다.
    *[other] 음악 파일 또는 폴더 { $count }개를 읽을 수 없습니다.
 }
 toast-folder-removed = { $name } 제거됨
@@ -229,7 +236,6 @@ toast-folder-missing = 디스크에 { $name }이(가) 더 이상 존재하지 �
 toast-station-not-saved = 라디오 방송국을 저장하지 못했습니다.
 toast-station-not-removed = 라디오 방송국을 제거하지 못했습니다.
 toast-stations-imported = { $count ->
-    [one] 라디오 방송국 1개를 가져왔습니다.
    *[other] 라디오 방송국 { $count }개를 가져왔습니다.
 }
 toast-stations-none-found = 이 파일에서 라디오 방송국을 찾지 못했습니다.
@@ -237,7 +243,7 @@ toast-stations-not-imported = 라디오 방송국을 가져오지 못했습니�
 toast-stations-exported = 라디오 방송국을 내보냈습니다.
 toast-stations-not-exported = 라디오 방송국을 내보내지 못했습니다.
 toast-history-removed = { $count ->
-    [one] 재생 기록에서 제거됨
+    [1] 재생 기록에서 제거됨
    *[other] 재생 기록에서 { $count }곡 제거됨
 }
 toast-history-remove-failed = 재생 기록에서 곡을 제거하지 못했습니다.
@@ -266,3 +272,15 @@ toast-sample-lasting = 이 알림은 직접 닫을 때까지 유지됩니다.
 toast-sample-burst = 알림 번호 { $name }
 toast-scrobble-key-refused = { $name }에서 API 키를 거부했습니다.
 toast-scrobble-key-refused-note = 설정에서 다시 연결하거나 개인 API 키를 사용하세요.
+toast-apple-open-failed = Apple Music을 열 수 없습니다. 앱이 설치되어 있는지 확인하세요.
+toast-apple-command-failed = Apple Music에서 명령을 받아들이지 않았습니다.
+
+# copying a playlist to another service
+toast-playlist-copy-looking = { $name }의 곡 찾는 중
+toast-playlist-copy-copying = { $name } 복사 중
+toast-playlist-copy-review = { $name } 확인 대기 중
+toast-playlist-copy-paused = { $name } 복사 중단됨
+toast-playlist-copy-done = { $name } 복사됨
+toast-playlist-copy-show = 보기
+toast-playlist-copy-search-failed = 다른 곡을 검색하지 못했습니다.
+toast-phone-remote-unsaved = 새 코드를 저장하지 못했습니다. Tafla를 다시 시작한 후 모든 휴대폰의 연결을 한 번 더 해제하고 코드를 다시 스캔하세요.

@@ -91,7 +91,7 @@ impl DeezerProvider {
                 let profile = client.profile().await?;
                 Ok(Some(session(client, profile)))
             }
-            Err(error) if music::trouble::offline(&format!("{error:#}")) => Err(error),
+            Err(error) if music::trouble::passing(&format!("{error:#}")) => Err(error),
             Err(error) => {
                 log::warn!("deezer: the stored session is no longer usable: {error:#}");
                 Ok(None)

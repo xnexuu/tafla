@@ -1,15 +1,21 @@
 toast-playlist-created = لیست پخش ساخته شد
 toast-playlist-renamed = نام لیست پخش تغییر کرد
 toast-playlist-updated = لیست پخش به‌روز شد
-toast-playlist-cover-changed = جلد لیست پخش تغییر کرد
-toast-playlist-cover-removed = جلد لیست پخش حذف شد
+toast-playlist-cover-changed = کاور لیست پخش تغییر کرد
+toast-playlist-cover-removed = کاور لیست پخش حذف شد
 toast-playlist-reorder-unsupported = این سرویس به Tafla اجازه نمی‌دهد ترتیب لیست پخش را تغییر دهد
-toast-playlist-reorder-ruled = این لیست پخش بر اساس قوانینش مرتب شده. مرتب‌سازی را در «قوانین هوشمند» تغییر بده
+toast-playlist-reorder-ruled = این لیست پخش بر اساس قوانینش مرتب شده است. مرتب‌سازی را در «قوانین هوشمند» تغییر دهید
 toast-playlist-ruled = این لیست پخش آهنگ‌هایش را از قوانین خودش انتخاب می‌کند
 toast-playlist-deleted = لیست پخش حذف شد
 toast-local-delete-failed = برخی از فایل‌های آهنگ حذف نشدند
-toast-playlist-added = لیست پخش به کتابخانه شما اضافه شد
-toast-playlist-removed = لیست پخش از کتابخانه شما حذف شد
+toast-playlist-added = لیست پخش به کتابخانهٔ شما اضافه شد
+toast-playlist-removed = لیست پخش از کتابخانهٔ شما حذف شد
+toast-playlist-left = { $name } را ترک کردید
+toast-playlist-invite-copied = کپی شد. تا ۷ روز، هر کسی که این پیوند را داشته باشد می‌تواند آهنگ اضافه کند
+toast-playlist-invite-failed = دعوت ساخته نشد. چیزی تغییر نکرد
+toast-playlist-leave-unconfirmed = معلوم نشد { $name } را ترک کرده‌اید یا نه. پیش از تلاش دوباره آن را بررسی کنید
+toast-playlist-leave-refused = سرویس اجازهٔ ترک { $name } را نمی‌دهد
+toast-playlist-leave-failed = ترک { $name } ممکن نشد. چیزی تغییر نکرد
 toast-playlist-visibility = وضعیت نمایش لیست پخش تغییر کرد
 toast-folder-created = پوشه ساخته شد
 toast-folder-renamed = نام پوشه تغییر کرد
@@ -28,24 +34,24 @@ toast-playlist-imported = { $name } وارد شد
 toast-playlist-imported-partly = { $name } وارد شد، به‌جز { $count ->
         [one] { $count } آهنگ
        *[other] { $count } آهنگ
-    } که در کتابخانه شما نیست
-toast-playlist-import-empty = هیچ‌کدام از آهنگ‌های { $name } در کتابخانه شما نیست
+    } که در کتابخانهٔ شما نیست
+toast-playlist-import-empty = هیچ‌کدام از آهنگ‌های { $name } در کتابخانهٔ شما نیست
 toast-playlist-folder-unscanned = { $name } یکی از پوشه‌های موسیقی شما نیست
-toast-playlist-exported = لیست پخش صادر شد
-toast-file-dialog-failed = پنجره انتخاب فایل باز نشد
+toast-playlist-exported = از لیست پخش خروجی گرفته شد
+toast-file-dialog-failed = پنجرهٔ انتخاب فایل باز نشد
 toast-background-image-failed = این تصویر به‌عنوان پس‌زمینه نمایش داده نشد
 toast-queued-track = { $name } به صف پخش اضافه شد
-toast-next-track = { $name } بعدی پخش می‌شود
-toast-last-track = { $name } در آخر پخش می‌شود
+toast-next-track = { $name } در نوبت بعدی پخش می‌شود
+toast-last-track = { $name } در انتها پخش می‌شود
 toast-queued-album = آلبوم به صف پخش اضافه شد
-toast-next-album = آلبوم بعدی پخش می‌شود
-toast-last-album = آلبوم در آخر پخش می‌شود
+toast-next-album = آلبوم در نوبت بعدی پخش می‌شود
+toast-last-album = آلبوم در انتها پخش می‌شود
 toast-queued-playlist = لیست پخش به صف پخش اضافه شد
-toast-next-playlist = لیست پخش بعدی پخش می‌شود
-toast-last-playlist = لیست پخش در آخر پخش می‌شود
+toast-next-playlist = لیست پخش در نوبت بعدی پخش می‌شود
+toast-last-playlist = لیست پخش در انتها پخش می‌شود
 toast-queued-artist = هنرمند به صف پخش اضافه شد
-toast-next-artist = هنرمند بعدی پخش می‌شود
-toast-last-artist = هنرمند در آخر پخش می‌شود
+toast-next-artist = هنرمند در نوبت بعدی پخش می‌شود
+toast-last-artist = هنرمند در انتها پخش می‌شود
 toast-queue-failed = این مورد به صف پخش اضافه نشد
 toast-transfer-failed = پخش روی آن دستگاه ممکن نشد
 toast-queue-local-elsewhere = فایل‌های محلی را نمی‌توان در دستگاه دیگری در صف پخش گذاشت
@@ -54,8 +60,8 @@ toast-queued-tracks = { $count ->
    *[other] { $count } آهنگ به صف پخش اضافه شد
 }
 toast-next-tracks = { $count ->
-    [one] { $count } آهنگ بعدی پخش می‌شود
-   *[other] { $count } آهنگ بعدی پخش می‌شوند
+    [one] { $count } آهنگ در نوبت بعدی پخش می‌شود
+   *[other] { $count } آهنگ در نوبت بعدی پخش می‌شوند
 }
 toast-last-tracks = { $count ->
     [one] { $count } آهنگ در انتها پخش می‌شود
@@ -72,6 +78,10 @@ toast-radio-failed = رادیو برای { $name } شروع نشد
 toast-reposted = برای دنبال‌کنندگان شما بازنشر شد
 toast-repost-removed = بازنشر حذف شد
 toast-repost-failed = تغییر بازنشر ممکن نشد
+toast-follow-failed = دنبال کردن { $name } ممکن نشد
+toast-unfollow-failed = لغو دنبال کردن { $name } ممکن نشد
+toast-follow-unsure = معلوم نشد { $name } را دنبال می‌کنید یا نه
+toast-follow-elsewhere = باز کردن در Spotify
 toast-comment-delete-failed = نظر حذف نشد
 toast-similar-failed = آهنگ مشابه { $name } پیدا نشد
 toast-open-failed = { $name } باز نشد
@@ -83,14 +93,15 @@ toast-open-all-failed = { $count ->
 toast-open-some-failed = برخی فایل‌ها باز نشدند
 toast-keys-error = خطای کلید پخش
 toast-keys-refused = ممکن است Spotify اینجا کار نکند
+toast-keys-soloist = Spotify کلید آهنگ‌های کامل را به پخش‌کنندهٔ داخلی نمی‌دهد. Soloist می‌تواند آن‌ها را پخش کند
 toast-why = چرا؟
 toast-soloist-refused = Soloist دیگر نمی‌تواند وارد شود
 toast-soloist-remove-failed = Soloist حذف نشد
 toast-sign-in-to-play = { $name } فقط برای کاربر واردشده پخش می‌شود
 toast-plan-refused = { $name } فقط با طرح پولی موسیقی پخش می‌کند
 toast-plan-upgrade = مشاهدهٔ طرح‌ها
-toast-restore-failed = { $name } نتوانست دوباره وارد شود، پس Tafla بدون آن ادامه داد
-toast-session-invalidated = جلسه { $name } شما باطل شد
+toast-restore-failed = ورود دوباره به { $name } ممکن نشد، پس Tafla بدون آن ادامه داد
+toast-session-invalidated = نشست { $name } شما باطل شد
 toast-sign-in = ورود
 toast-track-unplayable = { $name } قابل پخش نیست
 toast-track-unavailable = { $name } برای پخش در دسترس نیست
@@ -98,28 +109,33 @@ toast-nothing-available = هیچ‌کدام از این آهنگ‌ها برای
 toast-playback-stopped = پخش متوقف شد، چون چند آهنگ پشت سر هم پخش نشدند
 toast-track-timed-out = { $name } به‌موقع پاسخ نداد. اتصال خود را بررسی کنید
 toast-playback-timed-out = پس از اینکه چند آهنگ پشت سر هم پخش نشدند، پخش متوقف شد. آخرین آهنگ به‌موقع پخش نشد، پس اتصال خود را بررسی کنید
+toast-track-unverified = SoundCloud اجازه نمی‌دهد Tafla در Windows یا macOS { $name } را پخش کند
+toast-playback-unverified = پخش متوقف شد. SoundCloud اجازه نمی‌دهد Tafla این آهنگ‌ها را در Windows یا macOS پخش کند
 toast-widevine-failed = پخش ناموفق بود
 toast-widevine-borrowed = به‌روزرسانی Widevine را امتحان کنید
 toast-throttled = { $name } فعلاً پخش را محدود کرده است. لحظه‌ای دیگر دوباره تلاش می‌شود
-toast-still-throttled = { $name } هنوز پخش را محدود می‌کند. برای تلاش دوباره دکمه پخش را بزنید
+toast-still-throttled = { $name } هنوز پخش را محدود می‌کند. برای تلاش دوباره دکمهٔ پخش را بزنید
+toast-song-stuck = Spotify ادامهٔ این آهنگ را نمی‌فرستد. Tafla به تلاش ادامه می‌دهد
+toast-songs-stuck = Spotify فعلاً ادامهٔ آهنگ‌ها را نمی‌فرستد. شاید اختلالی از سمت آن‌ها باشد. Tafla به تلاش ادامه می‌دهد
+toast-songs-still-stuck = Spotify هنوز آهنگ‌ها را کامل نمی‌فرستد، پس Tafla پخش را موقتاً متوقف کرد. برای تلاش دوباره دکمهٔ پخش را بزنید
 toast-network-blocked = { $name } از شبکهٔ شما اتصال نمی‌پذیرد. اگر VPN استفاده می‌کنید، سرور دیگری را امتحان کنید یا آن را خاموش کنید
 toast-subsonic-library-failed = انتخاب کتابخانه ذخیره نشد
-toast-library-add-failed = { $name } به کتابخانه شما اضافه نشد
-toast-library-remove-failed = { $name } از کتابخانه شما حذف نشد
-toast-library-added = به کتابخانه شما اضافه شد
-toast-library-removed-one = { $name } از کتابخانه شما حذف شد
+toast-library-add-failed = { $name } به کتابخانهٔ شما اضافه نشد
+toast-library-remove-failed = { $name } از کتابخانهٔ شما حذف نشد
+toast-library-added = به کتابخانهٔ شما اضافه شد
+toast-library-removed-one = { $name } از کتابخانهٔ شما حذف شد
 toast-library-songs-removed = { $count ->
         [one] { $count } آهنگ
        *[other] { $count } آهنگ
-    } از کتابخانه شما حذف شد
+    } از کتابخانهٔ شما حذف شد
 toast-library-albums-removed = { $count ->
         [one] { $count } آلبوم
        *[other] { $count } آلبوم
-    } از کتابخانه شما حذف شد
+    } از کتابخانهٔ شما حذف شد
 toast-playlists-removed = { $count ->
         [one] { $count } لیست پخش
        *[other] { $count } لیست پخش
-    } از کتابخانه شما حذف شد
+    } از کتابخانهٔ شما حذف شد
 toast-favorite-removed = { $name } از علاقه‌مندی‌های شما حذف شد
 toast-favorite-songs-removed = { $count ->
         [one] { $count } آهنگ
@@ -149,34 +165,34 @@ toast-output-default-failed = نمی‌توان دستگاه پیش‌فرض س�
 toast-output-direct-failed = نمی‌توان مستقیم روی دستگاه پخش کرد
 toast-output-rate-failed = نمی‌توان نرخ نمونه‌برداری دستگاه را تغییر داد
 toast-library-pin-failed = سنجاق به‌روز نشد.
-toast-jam-unreadable = این پیوند به یک Jam نمی‌رسد که بتوان به آن پیوست.
+toast-jam-unreadable = با این پیوند نمی‌توان به Jam پیوست.
 toast-jam-needs-connect = برای پیوستن به Jam، در تنظیمات «نمایش به‌عنوان دستگاه Spotify» را روشن کنید
-toast-jam-failed = Jam شروع یا پیوستن به آن ممکن نشد.
+toast-jam-failed = شروع Jam یا پیوستن به آن ممکن نشد.
 toast-jam-ended = Jam به پایان رسید
 toast-jam-left = شما Jam را ترک کردید
-toast-jam-leave-failed = Jam پایان یا ترک آن ممکن نشد.
-toast-session-needs-provider = برای شروع Session، وارد یک سرویس پخش شوید.
-toast-session-join-needs-provider = برای پیوستن به Session، وارد یک سرویس پخش شوید.
-toast-session-not-found = هیچ Sessionای با این کد وجود ندارد.
-toast-session-provider = این Session از { $name } پخش می‌شود. برای پیوستن به آن وارد { $name } شوید.
-toast-session-not-here = { $name } در این سرویس نیست. پخش اینجا متوقف می‌شود تا Session به آهنگ بعدی برود.
-toast-session-lookup-failed = جست‌وجوی { $name } در این سرویس ممکن نشد. پخش اینجا متوقف می‌شود تا Session به آهنگ بعدی برود.
+toast-jam-leave-failed = پایان دادن به Jam یا ترک آن ممکن نشد.
+toast-session-needs-provider = برای شروع نشست، وارد یک سرویس پخش شوید.
+toast-session-join-needs-provider = برای پیوستن به نشست، وارد یک سرویس پخش شوید.
+toast-session-not-found = هیچ نشستی با این کد وجود ندارد.
+toast-session-provider = این نشست از { $name } پخش می‌شود. برای پیوستن به آن وارد { $name } شوید.
+toast-session-not-here = { $name } در این سرویس نیست. پخش اینجا متوقف می‌شود تا نشست به آهنگ بعدی برود.
+toast-session-lookup-failed = جست‌وجوی { $name } در این سرویس ممکن نشد. پخش اینجا متوقف می‌شود تا نشست به آهنگ بعدی برود.
 toast-session-clean-only = فقط نسخهٔ پاک { $name } در این سرویس هست، پس همان اینجا پخش می‌شود.
-toast-session-track-failed = { $name } اینجا پخش نمی‌شود. Session روی آن می‌ماند و پخش با آهنگ بعدی ادامه پیدا می‌کند.
-toast-session-unsupported = اعضای این Session در سرویس‌های مختلف گوش می‌دهند. برای پیوستن به آن، Tafla را به‌روزرسانی کنید.
-toast-session-full = این Session پر است.
+toast-session-track-failed = { $name } اینجا پخش نمی‌شود. نشست روی آن می‌ماند و پخش با آهنگ بعدی ادامه پیدا می‌کند.
+toast-session-unsupported = اعضای این نشست در سرویس‌های مختلف گوش می‌دهند. برای پیوستن به آن، Tafla را به‌روزرسانی کنید.
+toast-session-full = این نشست پر است.
 toast-session-rate-limited = کدهای اشتباه زیاد بود. چند دقیقه دیگر دوباره تلاش کنید.
-toast-session-too-many = شبکه شما همین حالا به‌اندازه مجاز Session دارد. برای شروع یکی دیگر، یکی را پایان دهید.
-toast-session-unreachable = به Tafla Session دسترسی نیست. بعداً دوباره تلاش کنید.
-toast-session-failed = Session شروع یا پیوستن به آن ممکن نشد.
-toast-session-lost = ارتباط با Session قطع شد
-toast-session-ended = Session به پایان رسید
-toast-session-left = شما Session را ترک کردید
-toast-session-kicked = میزبان شما را از Session حذف کرد
-toast-sessions-server-saved = سرور Sessions ذخیره شد
+toast-session-too-many = شبکهٔ شما به حداکثر تعداد مجاز نشست رسیده است. برای شروع یکی دیگر، یکی را پایان دهید.
+toast-session-unreachable = به سرور نشست‌های Tafla دسترسی نیست. بعداً دوباره تلاش کنید.
+toast-session-failed = شروع نشست یا پیوستن به آن ممکن نشد.
+toast-session-lost = ارتباط با نشست قطع شد
+toast-session-ended = نشست به پایان رسید
+toast-session-left = شما نشست را ترک کردید
+toast-session-kicked = میزبان شما را از نشست حذف کرد
+toast-sessions-server-saved = سرور نشست‌ها ذخیره شد
 toast-sessions-server-empty = ابتدا نشانی سرور خود را بنویسید
-toast-sessions-server-malformed = این نشانی به‌عنوان نشانی سرور خوانده نمی‌شود
-toast-sessions-server-silent = در این نشانی هیچ سرور Tafla Sessions پاسخ نمی‌دهد، پس ذخیره نشد
+toast-sessions-server-malformed = این نشانی شبیه نشانی سرور نیست
+toast-sessions-server-silent = در این نشانی هیچ سروری برای نشست‌های Tafla پاسخ نمی‌دهد، پس ذخیره نشد
 toast-cover-server-saved = سرور کاور ذخیره شد
 toast-cover-server-empty = ابتدا نشانی سرور کاور خود را بنویسید
 
@@ -186,15 +202,15 @@ trouble-offline-detail = اتصال اینترنت خود را بررسی کنی
 trouble-not-loaded = بارگذاری نشد
 trouble-retry = دوباره تلاش کنید
 trouble-busy = سرویس شلوغ است
-trouble-busy-detail = درخواست‌های زیادی هم‌زمان فرستاده شد. یک دقیقه صبر کن و دوباره امتحان کن.
+trouble-busy-detail = درخواست‌های زیادی هم‌زمان فرستاده شد. یک دقیقه صبر کنید و دوباره تلاش کنید.
 trouble-blocked = این شبکه مسدود است
 trouble-blocked-detail = سرویس از شبکهٔ شما اتصال نمی‌پذیرد. اگر VPN استفاده می‌کنید، سرور دیگری را امتحان کنید یا آن را خاموش کنید.
-trouble-failed-detail = مشکلی در سمت سرویس پیش آمد. یک لحظه دیگر دوباره امتحان کن.
+trouble-failed-detail = مشکلی در سمت سرویس پیش آمد. کمی بعد دوباره تلاش کنید.
 toast-offline = اتصال نیست. تا بازگشت آن چیزی پخش نمی‌شود.
 toast-offline-unsupported = { $name } فقط وقتی آنلاین است دانلودها را پخش می‌کند.
 toast-offline-mode = شما آفلاین هستید. برای پخش این آهنگ آنلاین شوید.
 offline-title = شما آفلاین هستید.
-offline-go-online = آنلاین شوید
+offline-go-online = آنلاین شدن
 toast-download-failed = نمی‌توان فهرست آهنگ‌های قابل دانلود را گرفت.
 toast-download-started = دانلود { $name } شروع شد
 toast-downloads-started =
@@ -205,22 +221,30 @@ toast-downloads-started =
 toast-download-cancelled = دانلود { $name } لغو شد
 toast-downloads-cancelled =
     { $count ->
-        [one] دانلود { $count } قطعه لغو شد
-       *[other] دانلود { $count } قطعه لغو شد
+        [one] دانلود { $count } آهنگ لغو شد
+       *[other] دانلود { $count } آهنگ لغو شد
     }
-toast-settings-broken = برای ذخیره تغییرات، خط { $name } از settings.toml را اصلاح کنید
+toast-settings-broken = برای ذخیرهٔ تغییرات، خط { $name } از settings.toml را اصلاح کنید
 toast-settings-unmoved = { $name } را اصلاح کنید و Tafla را دوباره راه‌اندازی کنید تا تنظیمات شما حفظ شود
-toast-tray-unavailable = سینی سیستمی برای قرار دادن آیکن وجود ندارد
+toast-tray-unavailable = سینی سیستمی برای قرار دادن آیکون وجود ندارد
 toast-autostart-failed = تغییر باز شدن Tafla هنگام ورود ممکن نشد
 toast-link-copied = پیوند کپی شد
-toast-share-failed = سرور نتوانست پیوند اشتراک بسازد
-toast-lyrics-copied = متن آهنگ کپی شد
+toast-path-copied = مسیر کپی شد
+toast-share-failed = سرور نتوانست پیوند اشتراک‌گذاری بسازد
+toast-universal-link-failed = sono.rs نتوانست آن را پیدا کند
+toast-lyrics-copied = متن ترانه کپی شد
 toast-link-sign-in = برای باز کردن این پیوند وارد { $name } شوید
+toast-downloads-locked = دانلودهای شما قفل هستند. Tafla را دوباره راه‌اندازی کنید و اجازه دهید از دسته‌کلید سیستم استفاده کند.
 toast-keybind-taken = { $name } دیگر آن میانبر را ندارد
+toast-keybind-needs-modifier = کلید Ctrl، Alt یا Windows را هم نگه دارید
+toast-keybind-types = در بعضی صفحه‌کلیدها، Ctrl+Alt همراه با یک حرف نویسه‌های ویژه می‌نویسد. میانبر دیگری انتخاب کنید.
+toast-system-key-taken = برنامهٔ دیگری از میانبر جست‌وجوی سریع استفاده می‌کند. میانبر دیگری را در تنظیمات انتخاب کنید.
+toast-system-key-refused = Windows نمی‌تواند از میانبر انتخاب‌شده برای جست‌وجوی سریع استفاده کند. میانبر دیگری را در تنظیمات انتخاب کنید.
 toast-link-unreadable = این پیوند به جایی نمی‌رسد که Tafla بتواند باز کند
 toast-theme-link-unreadable = این پیوند پوسته خراب است یا چیزی غیر از پوسته دارد
 toast-theme-install-failed = نمی‌توان { $name } را نصب کرد
 toast-theme-delete-failed = نمی‌توان { $name } را حذف کرد
+toast-theme-save-failed = نمی‌توان { $name } را ذخیره کرد
 toast-code-copied = کد کپی شد
 toast-settings-save-failed = تنظیمات ذخیره نشد
 toast-settings-overwritten = settings.toml روی دیسک تغییر کرد، پس آخرین تغییر شما ذخیره نشد
@@ -259,9 +283,9 @@ toast-history-restore-failed = تاریخچه بازیابی نشد
 toast-history-clear-failed = تاریخچه پاک نشد
 
 toast-sample-plain = رویداد ساخته شد
-toast-sample-done = به کتابخانه شما ذخیره شد
+toast-sample-done = به کتابخانهٔ شما ذخیره شد
 toast-sample-info = ۱۰ دقیقه پیش از رویداد برسید.
-toast-sample-warning = جلسه شما تا پنج دقیقه دیگر به پایان می‌رسد
+toast-sample-warning = نشست شما تا پنج دقیقه دیگر به پایان می‌رسد
 toast-sample-failed = به سرور دسترسی نیست
 toast-sample-loading = در حال بارگذاری آهنگ‌های شما
 toast-sample-event = رویداد ساخته شد
@@ -271,11 +295,24 @@ toast-sample-undo = واگرد
 toast-sample-cancel = لغو
 toast-sample-undone = برگردانده شد
 toast-sample-queued = { $name } به صف پخش اضافه شد
-toast-sample-long = این اعلان خیلی بیشتر از بقیه حرف می‌زند، پس متن باید در خط دوم و شاید سوم هم ادامه پیدا کند، بدون اینکه دکمه بستن از کارت بیرون برود
-toast-sample-saving = در حال ذخیره { $name }
+toast-sample-long = این اعلان خیلی بیشتر از بقیه حرف می‌زند، پس متن باید در خط دوم و شاید سوم هم ادامه پیدا کند، بدون اینکه دکمهٔ بستن از کارت بیرون برود
+toast-sample-saving = در حال ذخیرهٔ { $name }
 toast-sample-saved = { $name } ذخیره شد
 toast-sample-save-failed = { $name } ذخیره نشد
 toast-sample-save-failed-detail = سرور پاسخ داد: 503 Service Unavailable
 toast-sample-lasting = این یکی تا وقتی خودتان ببندید می‌ماند
-toast-sample-burst = اعلان شماره { $name }
-toast-scrobble-key-refused = { $name } کلید API شما را رد کرد
+toast-sample-burst = اعلان شمارهٔ { $name }
+toast-scrobble-key-refused = { $name } کلید API را رد کرد
+toast-scrobble-key-refused-note = در تنظیمات دوباره متصل شوید یا از کلید API خودتان استفاده کنید.
+toast-apple-open-failed = Apple Music باز نشد. بررسی کنید که این برنامه نصب شده باشد.
+toast-apple-command-failed = Apple Music این فرمان را نپذیرفت
+
+# copying a playlist to another service
+toast-playlist-copy-looking = در حال جست‌وجوی آهنگ‌های { $name }
+toast-playlist-copy-copying = در حال کپی { $name }
+toast-playlist-copy-review = { $name } آمادهٔ بررسی است
+toast-playlist-copy-paused = کپی { $name } متوقف شد
+toast-playlist-copy-done = { $name } کپی شد
+toast-playlist-copy-show = نمایش
+toast-playlist-copy-search-failed = جست‌وجوی معادل دیگر ممکن نشد
+toast-phone-remote-unsaved = کد جدید ذخیره نشد. پس از راه‌اندازی دوبارهٔ Tafla، یک بار دیگر اتصال همهٔ گوشی‌ها را قطع کنید و کد را دوباره اسکن کنید.

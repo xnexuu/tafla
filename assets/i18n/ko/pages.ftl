@@ -1,7 +1,25 @@
 members-title = 멤버
 members-empty = 함께 듣는 사람을 보려면 세션을 시작하거나 참여하세요.
-members-picked = 현재 재생 중인 곡을 대기열에 추가함
+members-picked = 현재 재생 중인 곡을 재생 목록에 추가함
 members-listens-on = { $name } ({ $service }에서 듣는 중)
+
+participants-title = 참여자
+participants-open = 참여자 보기
+participants-two = { $first }님과 { $second }님
+participants-more = { $first }님, { $second }님 외 { $others }명
+participants-you = { $name } (나)
+participants-creator = 만든 사용자
+participants-contributor = 공동 작업자
+participants-viewer = 듣기 가능
+participants-added = { $count ->
+    [0] 추가한 곡 없음
+   *[other] { $count }곡
+}
+participants-profile = 프로필 열기
+participants-incomplete = 곡을 추가하지 않은 사용자는 여기에 표시되지 않을 수 있습니다.
+participants-open-in = { $service }에서 열기
+playlist-invite = 초대 링크 복사
+playlist-leave = 플레이리스트 나가기
 
 # login
 login-restoring = 저장된 세션 확인 중…
@@ -18,7 +36,7 @@ login-problem-network = Tafla가 음악 서비스에 연결할 수 없습니다.
 login-problem-blocked = 음악 서비스에서 현재 네트워크의 연결을 거부하고 있습니다. VPN을 사용 중인 경우 다른 서버를 시도하거나 VPN을 끄세요.
 login-problem-cancelled = 브라우저에서 로그인이 승인되지 않았거나 시간이 초과되었습니다. 완료하려면 처음부터 다시 시작하세요.
 login-problem-refused = Spotify가 로그인을 거부했습니다. 잠시 후 다시 시도하세요.
-login-problem-premium = Tafla는 Spotify Premium을 통해 스트리밍되지만, 이 계정에는 해당 멤버십이 없습니다. 계속하려면 Premium 계정으로 로그인하세요.
+login-problem-premium = Tafla는 Spotify Premium으로 스트리밍하지만 이 계정은 Premium이 아닙니다. 계속하려면 Premium 계정으로 로그인하세요.
 login-problem-subscription = 이 Apple ID에 활성화된 구독이 없습니다.
 login-subscription-check = Apple Music 확인
 login-sign-in = { $provider }(으)로 로그인
@@ -45,7 +63,7 @@ login-guest-title = 게스트 모드
 login-guest-use = 게스트 모드 사용
 login-device-code = { $url }에서 이 코드를 입력하세요.
 login-server-title = Subsonic 서버에 연결
-login-server-detail = Subsonic 또는 OpenSubsonic 서버(Navidrome, Airsonic, Gonic 등)의 주소를 입력한 다음 서버 사용자 이름과 비밀번호로 로그인하세요. 세션은 이 기기에 유지됩니다.
+login-server-detail = Navidrome, Gonic 또는 기타 OpenSubsonic 서버를 사용할 수 있습니다.
 login-subsonic-hint = Navidrome, Gonic 및 기타 모든 OpenSubsonic 서버용입니다.
 login-server-hint = https://music.example.com
 login-jellyfin-title = Jellyfin에 연결
@@ -53,7 +71,7 @@ login-jellyfin-detail = Jellyfin 계정으로 로그인하세요.
 login-quick-connect = Quick Connect로 로그인
 login-username-hint = 사용자 이름
 login-password-hint = 비밀번호
-login-server-submit = 연결
+login-server-submit = 로그인
 login-server-edit-title = 서버 편집
 login-password-keep = 현재 비밀번호를 유지하려면 비워 두세요.
 login-connection-name = 이름
@@ -71,6 +89,10 @@ login-choose-detail = { $provider }에 로그인할 방법을 선택하세요.
 login-providers = 음악 서비스
 login-welcome-title = Tafla에 오신 것을 환영합니다!
 login-welcome-detail = 나중에 설정에서 음악 서비스를 더 추가할 수 있습니다.
+login-headline = 내 모든 음악
+login-spotify-detail = Spotify Premium 계정을 연결하세요. 브라우저에서 열리는 Spotify 공식 페이지에서 로그인합니다.
+login-connect-spotify = Spotify 연결
+login-other-services = 다른 서비스
 login-or = 또는
 login-offline-title = 오프라인
 login-offline-use = 오프라인으로 계속하기
@@ -84,37 +106,30 @@ folder-missing = 이 폴더는 더 이상 라이브러리에 없습니다.
 # artist page
 artist-eyebrow = 아티스트
 artist-monthly-listeners = { $count ->
-    [one] 월간 리스너 { $value }명
    *[other] 월간 리스너 { $value }명
 }
 artist-followers = { $count ->
-    [one] 팔로워 { $value }명
    *[other] 팔로워 { $value }명
 }
 artist-popular = 인기 곡
 artist-popular-empty = 이 아티스트의 재생 가능한 곡이 아직 없습니다.
 artist-favorite-songs = 즐겨찾기한 곡
 artist-favorite-songs-count = { $count ->
-    [one] 즐겨찾기에 있는 { $count }곡
    *[other] 즐겨찾기에 있는 { $count }곡
 }
 artist-releases = 발매작
 release-countdown-heading = 발매 카운트다운
 release-countdown-left = 발매까지 { $days }일 { $hours }시간 { $minutes }분 { $seconds }초 남음
 release-countdown-days = { $count ->
-        [one] 일
        *[other] 일
     }
 release-countdown-hours = { $count ->
-        [one] 시간
        *[other] 시간
     }
 release-countdown-minutes = { $count ->
-        [one] 분
        *[other] 분
     }
 release-countdown-seconds = { $count ->
-        [one] 초
        *[other] 초
     }
 artist-filter-all = 전체
@@ -133,18 +148,23 @@ album-other-tracks = 기타 트랙
 # user profile page
 user-eyebrow = 프로필
 user-followers = { $count ->
-    [one] 팔로워 { $value }명
    *[other] 팔로워 { $value }명
 }
 user-following = { $count ->
    *[other] 팔로잉 { $value }명
 }
+user-follow = 팔로우
+user-followed = 팔로잉
+user-unfollow = 팔로우 취소
 user-playlists = 공개 플레이리스트
 user-playlists-empty = 공개 플레이리스트가 아직 없습니다.
 
 # home page
+home-greeting-morning = 좋은 아침입니다
+home-greeting-afternoon = 좋은 오후입니다
+home-greeting-evening = 좋은 저녁입니다
 home-quick-picks = 빠른 선곡
-home-quick-picks-empty = 몇 곡에 좋아요를 누르면 여기에 표시됩니다.
+home-quick-picks-empty = 몇 곡을 즐겨찾기에 추가하면 여기에 표시됩니다.
 home-recently-added = 최근 추가됨
 home-newest-releases = 최신 발매작
 home-recently-played = 최근 재생한 항목
@@ -158,6 +178,8 @@ powerbar-title = 빠른 검색
 powerbar-open = 열기
 powerbar-queue = 재생 목록에 추가
 powerbar-song = 곡으로 이동
+powerbar-mine = 내 라이브러리
+powerbar-others = { $name } 검색 결과
 
 # search page
 search-placeholder = 어떤 음악을 듣고 싶으신가요?
@@ -177,7 +199,6 @@ search-songs-stations = 곡 및 라디오 방송국
 search-tag = { $kind } ·
 search-saved =
     { $count ->
-        [one] 라이브러리에 { $count }곡 있음
        *[other] 라이브러리에 { $count }곡 있음
     }
 
@@ -189,18 +210,15 @@ song-similar = 비슷한 곡
 song-waveform = 파형
 song-yours = 내 활동
 song-yours-plays = { $count ->
-    [one] 1회 재생
    *[other] { $count }회 재생
 }
-song-yours-liked = { $date }에 좋아요 표시
+song-yours-liked = { $date }에 즐겨찾기함
 song-yours-playlists = { $count ->
-    [one] 내 플레이리스트에 포함됨
    *[other] 내 플레이리스트에 포함됨
 }
 song-show-in-folder = 폴더에서 보기
 song-album-artist = 앨범 아티스트
 song-streams-count = { $count ->
-    [one] 스트리밍 { $shown }회
    *[other] 스트리밍 { $shown }회
 }
 song-description = 설명
@@ -221,7 +239,7 @@ song-role-conductor = 지휘자
 song-role-orchestra = 오케스트라
 song-role-composer = 작곡가
 song-role-lyricist = 작사가
-song-role-writer = 작가
+song-role-writer = 송라이터
 song-role-arranger = 편곡가
 song-role-producer = 프로듀서
 song-role-co-producer = 공동 프로듀서
@@ -308,16 +326,123 @@ releases-unsupported = 이 서비스는 아직 최신 발매작을 지원하지 
 releases-guest = 게스트 모드에서는 최신 발매작을 이용할 수 없습니다. 로그인된 계정이 없으면 팔로우하는 아티스트를 확인할 수 없습니다.
 releases-offline = 최신 발매작을 마저 불러오려면 다시 연결하세요.
 releases-incomplete = 일부 아티스트의 발매작을 불러오지 못했습니다.
+
+statistics-title = 내 통계
+statistics-periods = 기간
+statistics-period-week = 주간
+statistics-period-month = 월간
+statistics-period-year = 연간
+statistics-period-all = 전체 기간
+statistics-listened-week = 이번 주 감상 시간
+statistics-listened-month = 이번 달 감상 시간
+statistics-listened-year = 올해 감상 시간
+statistics-listened-all = 총 감상 시간
+statistics-hours = { $hours }시간 { $minutes }분
+statistics-minutes = { $minutes }분
+statistics-more = { $period ->
+    [week] 지난주
+    [month] 지난달
+   *[year] 작년
+    } 이맘때보다 { $time } 더 들음
+statistics-less = { $period ->
+    [week] 지난주
+    [month] 지난달
+   *[year] 작년
+    } 이맘때보다 { $time } 덜 들음
+statistics-same = { $period ->
+    [week] 지난주
+    [month] 지난달
+   *[year] 작년
+    } 이맘때만큼 들음
+statistics-plays = { $count ->
+   *[other] 재생 횟수
+}
+statistics-songs = { $count ->
+   *[other] 들은 곡 수
+}
+statistics-peak = 가장 많이 듣는 시간대
+statistics-chart-days = 일별 감상 시간
+statistics-chart-months = 월별 감상 시간
+statistics-chart-hours = 시간대별 감상 시간
+statistics-bar = { $when }: { $time }, { $plays }
+statistics-top-artists = 가장 많이 재생한 아티스트
+statistics-top-songs = 가장 많이 재생한 곡
+statistics-top-albums = 가장 많이 재생한 앨범
+statistics-empty = 아직 집계할 기록이 부족합니다.
+statistics-empty-detail = 몇 곡을 감상하면 좋아하는 아티스트, 곡, 앨범이 여기에 표시됩니다.
+statistics-not-loaded = 통계를 불러올 수 없습니다.
+statistics-note = Tafla에서 재생한 음악을 집계합니다. 다른 기기에서 재생한 음악은 Tafla가 열려 있는 동안에만 집계됩니다.
+statistics-note-since = { statistics-note } 집계 시작일: { $date }
+statistics-estimated = { $date }까지의 감상 시간은 재생 기록을 바탕으로 추정한 값입니다.
+statistics-earlier = 이전
+statistics-later = 다음
+statistics-listened = 감상 시간
+statistics-listened-range = 감상 시간: { $range }
+statistics-day = { $month } { $day }일 ({ $weekday })
+statistics-with-year = { $year }년 { $when }
+statistics-range-month = { $month } { $from }일~{ $to }일
+statistics-range-months = { $first } { $from }일~{ $last } { $to }일
+statistics-range-full = { $from }~{ $to }
+statistics-more-before = { $period ->
+    [week] 그 전주
+    [month] 그 전달
+   *[year] 그 전해
+}보다 { $time } 더 들음
+statistics-less-before = { $period ->
+    [week] 그 전주
+    [month] 그 전달
+   *[year] 그 전해
+}보다 { $time } 덜 들음
+statistics-same-before = { $period ->
+    [week] 그 전주
+    [month] 그 전달
+   *[year] 그 전해
+}만큼 들음
+statistics-share = { $period ->
+    [week] 한 주 전체
+    [month] 한 달 전체
+    [year] 한 해 전체
+   *[all] 전체 감상 시간
+    }의 { $percent }%
+statistics-back = 기간 전체로 돌아가기
+statistics-back-hours = 모든 시간대로 돌아가기
+statistics-day-ahead = 아직 오지 않은 날입니다.
+statistics-month-ahead = 아직 오지 않은 달입니다.
+statistics-quiet = 여기는 조용합니다.
+statistics-quiet-day = 이날에는 재생한 음악이 없습니다.
+statistics-quiet-then = 이때는 재생한 음악이 없습니다.
+statistics-quiet-hour = 이 시간대에는 재생한 음악이 없습니다.
+statistics-quiet-yet = 아직 재생한 음악이 없습니다. 음악을 재생하면 여기에 표시됩니다.
+statistics-open-history = 재생 기록을 엽니다.
+statistics-show-songs = 전체 곡 순위를 표시합니다.
+statistics-open-day = 해당 날짜를 표시합니다.
+statistics-order = 정렬 기준
+statistics-order-plays = 재생 수
+statistics-order-time = 시간
+statistics-long-artists = 가장 오래 들은 아티스트
+statistics-long-songs = 가장 오래 들은 곡
+statistics-long-albums = 가장 오래 들은 앨범
+statistics-show-all = 모두 보기 ({ $count })
+statistics-play-top = 상위 { $count }곡 재생
+statistics-save = 플레이리스트로 저장
+statistics-days = { $count ->
+   *[other] { $count }일
+}
+statistics-streak = 연속 감상 중, 최고 기록은 { $longest }
+statistics-streak-record = 연속 감상 중, 최고 기록입니다!
+statistics-streak-longest = 최장 연속 감상 기록
+statistics-busiest = 가장 많이 들은 날: { $time }
+statistics-newcomers = { $count ->
+   *[other] 처음 들은 아티스트
+}
 song-fans = 팬
 song-fans-boards = 팬 순위표
 song-fans-top = 최다 재생
 song-fans-first = 초기 최다 재생
 song-fans-top-caption = 가장 많이 재생함
 song-fans-first-caption = 발매 후 첫 { $days ->
-    [one] { $days }일
    *[other] { $days }일
-} 동안 가장 많이 재생함
+    } 동안 가장 많이 재생함
 song-fan-plays = { $count ->
-    [one] { $shown }회 재생
    *[other] { $shown }회 재생
 }

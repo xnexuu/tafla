@@ -84,7 +84,7 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - Discord status, media keys, your own keyboard shortcuts and quick search from anywhere in Windows
 - a sleep timer that fades the music out, starting hidden in the tray, and control from the command line
 - automatic updates, on Windows also while Tafla rests in the tray, and a small card when something important happens, such as an outage of a service
-- 21 languages, some of them translated only in part
+- 21 languages
 
 Some of these depend on the service and the system. On macOS and Linux, for example, the equalizer and effects do not reach Spotify played through Soloist.
 
@@ -141,7 +141,7 @@ For some accounts Spotify requires its own player, Soloist. Tafla tells you when
 
 The key works like a password, so never show it to anyone. If connecting gets stuck, turn your VPN off for a moment.
 
-On Windows the equalizer works with Soloist too: turn on **Equalizer for Spotify** on the equalizer page. It is experimental. On macOS and Linux the equalizer only works on files from your computer while Soloist plays Spotify.
+On Windows the equalizer works with Soloist too: turn on **Works on Spotify too** on the equalizer page. It is experimental. On macOS and Linux the equalizer only works on files from your computer while Soloist plays Spotify.
 
 On Windows the visualizer draws a wave that follows how loud the music is, on macOS and Linux it stays hidden.
 

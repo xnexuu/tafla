@@ -461,14 +461,17 @@ impl ItemMenu {
         }
     }
 
-    pub(crate) fn playlists_for(&self, track: &Track, cx: &App) -> Option<Menu> {
+    pub(crate) fn playlists_for(&self, track: &Track, open: bool, cx: &App) -> Option<Menu> {
         let id = track.id.clone()?;
         let shelf = match id.route() {
             Route::Main => Shelf::Streaming,
             Route::Local if id.is_local() => Shelf::Local,
             Route::Local | Route::Side(_) => return None,
         };
-        Some(self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), 0, cx))
+        Some(match open {
+            true => self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), 0, cx),
+            false => Menu::new("playlist-submenu"),
+        })
     }
 
     /// The state of the Copy link submenu, for a menu built outside this one such as an

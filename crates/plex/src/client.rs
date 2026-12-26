@@ -16,6 +16,7 @@ use music::{
 };
 use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
+use sound::ranged::Address;
 
 use crate::auth::{self, Credentials};
 use crate::smart;
@@ -157,7 +158,7 @@ impl PlexClient {
             &server.connections,
         )
         .await?;
-        log::info!("plex: reached {} at {uri}", stored.server.name);
+        log::info!("plex: reached the server again through plex.tv");
         if let Some(mut remembered) = auth::load(self.inner.slug)
             && remembered.server.id == stored.server.id
             && remembered.server.uri != uri
@@ -739,6 +740,13 @@ impl PlexClient {
     /// still on its way, and the server sends the file as it is, with no conversion.
     pub async fn open_stream(&self, part: &str) -> Result<reqwest::Response> {
         self.send(Method::GET, part, &[], None, ANY).await
+    }
+
+    pub fn address(&self, response: &reqwest::Response) -> Address {
+        let url = response.url().to_string();
+        let mut headers = self.headers();
+        headers.insert(ACCEPT, HeaderValue::from_static(ANY));
+        Address::new("plex", self.inner.http.clone(), url).headers(headers)
     }
 
     /// The lyrics the server holds for a track, as the text of the first lyrics stream, and

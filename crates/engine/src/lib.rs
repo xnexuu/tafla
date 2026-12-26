@@ -865,9 +865,15 @@ async fn engine_loop<F: Fetch>(
                             continue;
                         }
                         cue.clear();
-                        announcing = Some(PlaybackEvent::Seeked {
-                            id: Some(id),
-                            at: position,
+                        announcing = Some(match announcing.take() {
+                            Some(
+                                start @ (PlaybackEvent::Playing { .. }
+                                | PlaybackEvent::Paused { .. }),
+                            ) => moved(start, position),
+                            _ => PlaybackEvent::Seeked {
+                                id: Some(id),
+                                at: position,
+                            },
                         });
                         jobs.send(Job::Seek(position)).ok();
                     }
@@ -1004,6 +1010,9 @@ fn refusal<F: Fetch>(fetch: &F, id: TrackId, error: &anyhow::Error) -> PlaybackE
         _ if error.is::<music::Throttled>() => PlaybackEvent::Throttled { id: Some(id) },
         _ if fetch.gated(error) => PlaybackEvent::Gated,
         _ if fetch.blocked(error) => PlaybackEvent::Blocked,
+        _ if id.provider().is_some() && music::Throttled::told(error) => {
+            PlaybackEvent::Throttled { id: Some(id) }
+        }
         _ => PlaybackEvent::Unavailable {
             id: Some(id),
             cause: Unplayable::of(error),
@@ -1289,7 +1298,7 @@ impl<F: Fetch> Playing<F> {
             }),
             converted: fetch.converted(&self.loaded),
             rate: self.rate,
-            channels: self.channels,
+            channels: self.source.stored_channels(),
             normalisation: match normalise {
                 true => Normalisation::Gain(20. * self.gain.log10()),
                 false => Normalisation::Off,
@@ -2260,6 +2269,16 @@ mod tests {
         assert!(matches!(
             told(Some(anyhow!("limit").context(music::Throttled))),
             PlaybackEvent::Throttled { .. }
+        ));
+        assert!(matches!(
+            told(Some(anyhow!("the server answered 429 Too Many Requests"))),
+            PlaybackEvent::Throttled { .. }
+        ));
+        let full = Heads(Some(Arc::new(anyhow!("503 Service Unavailable"))));
+        let station = TrackId::Station("http://radio.example/live".to_owned());
+        assert!(matches!(
+            unopened(&full, station, &()),
+            PlaybackEvent::Unavailable { .. }
         ));
         assert!(matches!(
             told(None),

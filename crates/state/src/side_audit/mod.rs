@@ -199,6 +199,9 @@ const ACTIONS: &[Action] = &[
     ("history.refresh", &["recently_played_page"], |stage, _| {
         stage.history(|it, cx| it.refresh(cx))
     }),
+    ("history.refresh_if_old", &[], |stage, _| {
+        stage.history(|it, cx| it.refresh_if_old(cx))
+    }),
     ("history.reload", &["recently_played_page"], |stage, _| {
         stage.history(|it, cx| it.reload(cx))
     }),

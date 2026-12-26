@@ -124,6 +124,7 @@ pub use logic::transfer::{
 };
 pub use lyrics::{Lyrics, LyricsState};
 pub use music::connect::{Elsewhere, Repeat, Shuffle};
+pub(crate) use network::Sounded;
 pub use network::{Network, Reconnected};
 pub use outline::{Filed, Folder, Outline};
 pub use outputs::Outputs;
@@ -162,8 +163,8 @@ pub use session::{
 pub use settings::{
     AppSettings, AppStyle, ConnectName, DiscordBadge, DiscordName, FilterValue,
     FullscreenControlsAutohide, LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout,
-    Reloaded, RomanizationScripts, SYSTEM_FONT, SideTab, ThemeDraft, ThemeFamily, ThemeOffer,
-    ThemeVariant, VisualizerScreens, equalizer_profile_label, mini_player_placement,
+    Reloaded, RomanizationScripts, SYSTEM_FONT, SideTab, SoundView, ThemeDraft, ThemeFamily,
+    ThemeOffer, ThemeVariant, VisualizerScreens, equalizer_profile_label, mini_player_placement,
     remember_mini_player, remember_window, window_placement,
 };
 pub use side_songs::{SIDE_SONGS, SideSet, SideTrouble};
@@ -476,6 +477,7 @@ pub fn init(
             cx,
         )
     });
+    playback.update(cx, |playback, cx| playback.follow_network(&network, cx));
     effects.update(cx, |effects, cx| effects.follow(&playback, cx));
     let outputs = cx.new(|cx| Outputs::new(settings.clone(), playback.clone(), cx));
     let sponsorblock = cx.new(|cx| {
@@ -570,7 +572,10 @@ pub fn init(
     let soloist = cx.new(|cx| Soloist::new(session.clone(), settings.clone(), io.clone(), cx));
     let updates = cx.new(|cx| Updates::new(settings.clone(), io.clone(), cx));
     let announcements = cx.new(|cx| {
-        cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session, |this: &mut Announcements, _, cx| {
+            this.recheck_account(cx)
+        })
+        .detach();
         let session = session.clone();
         let signed_in = move |kind: &str, cx: &App| session.read(cx).has_account(kind);
         Announcements::new(settings.clone(), signed_in, io.clone(), cx)

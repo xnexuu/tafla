@@ -7,7 +7,7 @@ use image::{
     imageops,
 };
 
-use crate::artwork::bgra;
+use crate::artwork::{bgra, upright};
 
 /// The transparency a window takes when an image is first laid behind it. Any more and the
 /// muted text is lost over a bright picture.
@@ -92,10 +92,8 @@ pub fn wallpaper(bytes: &[u8], room: (u32, u32)) -> Result<RenderImage, ImageCac
     Ok(image)
 }
 
-fn still(mut decoder: impl ImageDecoder, room: (u32, u32)) -> Result<Frame, ImageCacheError> {
-    let orientation = decoder.orientation()?;
-    let mut image = DynamicImage::from_decoder(decoder)?;
-    image.apply_orientation(orientation);
+fn still(decoder: impl ImageDecoder, room: (u32, u32)) -> Result<Frame, ImageCacheError> {
+    let image = upright(decoder)?;
     let size = covering((image.width(), image.height()), room);
     let mut image = scaled(premultiplied(image), size);
     bgra(&mut image);

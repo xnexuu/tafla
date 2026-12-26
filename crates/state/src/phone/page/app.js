@@ -4,6 +4,9 @@
   const VERSION = 1;
   const STORE = 'tafla-token';
   const BACKOFF = [1000, 2000, 4000, 8000, 15000, 30000];
+  const COVER_AGAIN = [5000, 20000, 60000];
+  const TAP_PATIENCE = 10000;
+  const STARTS = ['play', 'pause', 'previous', 'next', 'jump', 'play_list'];
   const $ = (id) => document.getElementById(id);
   const now = () => performance.now();
 
@@ -213,11 +216,11 @@
       setFill(seek);
     }
     const shown = held ? seek.value * 1000 : position();
-    const elapsed = known ? clockText(shown) : '';
+    const elapsed = known && duration ? clockText(shown) : '';
     if (ui.elapsed.textContent !== elapsed) ui.elapsed.textContent = elapsed;
     if (forceSpoken || document.activeElement !== seek) {
       const spoken = !known ? '' : duration ? spokenTime(shown) + ' / ' + spokenTime(duration)
-        : spokenTime(shown) + (loading ? '' : ', ' + labels.live);
+        : loading ? labels.loading : labels.live;
       if (seek.getAttribute('aria-valuetext') !== spoken) seek.setAttribute('aria-valuetext', spoken);
     }
   }
@@ -353,6 +356,17 @@
     }
   }, { rootMargin: '240px' }) : null;
 
+  function coverFailed(image, tried) {
+    image.hidden = true;
+    if (!observer || tried >= COVER_AGAIN.length) return;
+    setTimeout(() => {
+      if (!image.isConnected) return;
+      image.removeAttribute('src');
+      image.hidden = false;
+      observer.observe(image);
+    }, COVER_AGAIN[tried]);
+  }
+
   function renderBrowse(enabled) {
     const on = isPlaying();
     const mini = view !== 'now' && conn !== 'unpaired' && got && track !== null;
@@ -403,7 +417,8 @@
           image.hidden = true;
           image.dataset.key = item.cover;
           image.addEventListener('load', () => { image.hidden = false; });
-          image.addEventListener('error', () => { image.hidden = true; });
+          let tried = 0;
+          image.addEventListener('error', () => coverFailed(image, tried++));
           if (observer) {
             image.hidden = false;
             observer.observe(image);
@@ -431,12 +446,13 @@
   }
 
   function renderList(enabled) {
-    const liked = meta && meta.kind === 'liked';
-    const title = meta ? meta.title || (liked ? labels.liked : '') : '';
+    const about = library && list && library.items.find((item) => item.id === list.id) || meta;
+    const liked = about && about.kind === 'liked';
+    const title = about ? about.title || (liked ? labels.liked : '') : '';
     if (ui['list-title'].textContent !== title) ui['list-title'].textContent = title;
-    const total = list && list.total !== null ? list.total : meta ? meta.count : null;
+    const total = list && list.total !== null ? list.total : about ? about.count : null;
     ui['list-count'].textContent = typeof total === 'number' ? songCount(total) : '';
-    const key = meta && !liked && meta.cover ? meta.cover : null;
+    const key = about && !liked && about.cover ? about.cover : null;
     if (key !== listKey) {
       listKey = key;
       ui['list-cover'].hidden = true;
@@ -448,7 +464,7 @@
     ui.back.setAttribute('aria-label', labels.back);
     ui['play-all'].setAttribute('aria-label', labels.play_all);
     ui.shuffle.setAttribute('aria-label', labels.shuffle);
-    const full = !!list && list.items.length > 0;
+    const full = !!list && list.items.length > 0 && !list.waits;
     ui['play-all'].disabled = !(enabled && full);
     ui.shuffle.disabled = !(enabled && full);
     let note = '';
@@ -478,6 +494,8 @@
     return { row, button, item, mark: null };
   }
 
+  const sameSong = (a, b) => a.title === b.title && a.artists === b.artists && a.duration === b.duration && a.playable === b.playable;
+
   function renderSongs(enabled) {
     const count = list ? list.items.length : 0;
     ui.songs.style.height = count * ROW + 'px';
@@ -486,10 +504,11 @@
     const last = clamp(Math.ceil((innerHeight - top) / ROW) + 8, 0, count);
     const focused = ui.songs.contains(document.activeElement) ? Number(document.activeElement.dataset.index) : -1;
     for (const [index, entry] of rows) {
-      if ((index < first || index >= last) && index !== focused || !list || entry.item !== list.items[index]) {
+      const item = list && list.items[index];
+      if ((index < first || index >= last) && index !== focused || !item || !sameSong(entry.item, item)) {
         entry.row.remove();
         rows.delete(index);
-      }
+      } else entry.item = item;
     }
     const current = !!list && playingList === list.id && track !== null;
     let before = null;
@@ -503,8 +522,9 @@
       before = entry.row;
     }
     const total = list && list.total !== null ? list.total : -1;
-    for (const [, entry] of rows) {
+    for (const [index, entry] of rows) {
       const { item, button, row } = entry;
+      if (list.tap && list.tap.index === index) button.classList.add('going');
       row.setAttribute('aria-setsize', String(total));
       row.setAttribute('aria-posinset', String(Number(button.dataset.index) + 1));
       button.disabled = !(enabled && item.playable);
@@ -539,10 +559,20 @@
   function ensureData() {
     if (!ready || view === 'now') return;
     if (!libraryAsked) libraryAsked = send({ type: 'library' }, true);
-    if (view === 'list' && list && !list.asked) ask(0);
+    if (view === 'list' && list && !list.asked && !list.waits) ask(0);
   }
 
-  const newList = (id) => ({ id, items: [], total: null, more: false, pending: null, asked: false, done: false, failed: false, buffer: null, want: 0 });
+  const newList = (id) => ({ id, items: [], total: null, more: false, pending: null, asked: false, waits: false, done: false, failed: false, buffer: null, want: 0, tap: null });
+
+  function readAgain(waits) {
+    clearTimeout(openTimerList);
+    list.asked = false;
+    list.waits = waits;
+    list.failed = false;
+    list.pending = null;
+    list.buffer = list.items.length ? [] : null;
+    list.want = list.items.length;
+  }
 
   function takeLibrary(message) {
     library = {
@@ -559,12 +589,15 @@
           cover: typeof item.cover === 'string' && /^[0-9a-f]{32}$/.test(item.cover) ? item.cover : null
         }))
     };
+    if (list && (!library.loading || library.items.some((item) => item.id === list.id))) list.waits = false;
   }
 
   function takeList(message) {
     if (!list || message.id !== list.id || message.loading) return;
     if (message.failed) {
-      if (list.items.length || list.buffer) {
+      if (library && library.loading) {
+        readAgain(true);
+      } else if (list.items.length || list.buffer) {
         list = null;
         toast(labels.failed);
         if (view === 'list') history.back();
@@ -592,6 +625,21 @@
       list.buffer = null;
     }
     list.done = true;
+  }
+
+  function followTap() {
+    const tap = list && list.tap;
+    if (!tap || !ready) return;
+    const item = (list.buffer || list.items)[tap.index];
+    if (!item && list.buffer) return;
+    list.tap = null;
+    if (!item || !sameSong(item, tap.item) || !send({ type: 'play_from', id: list.id, item: item.id }, true)) clearGoing();
+  }
+
+  function dropTap() {
+    if (!list || !list.tap) return;
+    list.tap = null;
+    clearGoing();
   }
 
   function toast(message) {
@@ -728,13 +776,7 @@
     try { localStorage.setItem(WORDS, JSON.stringify({ lang: message.lang, labels: message.labels })); } catch (e) {}
     applyTheme(message.theme);
     libraryAsked = false;
-    if (list) {
-      list.asked = false;
-      list.failed = false;
-      list.pending = null;
-      list.buffer = list.items.length ? [] : null;
-      list.want = list.items.length;
-    }
+    if (list) readAgain(false);
   }
 
   function takeState(message) {
@@ -795,8 +837,10 @@
     else if (message.type === 'queue') takeQueue(message);
     else if (message.type === 'theme') applyTheme(message.theme);
     else if (message.type === 'library') takeLibrary(message);
-    else if (message.type === 'list') takeList(message);
-    else return;
+    else if (message.type === 'list') {
+      takeList(message);
+      followTap();
+    } else return;
     render();
     ensureData();
   }
@@ -811,6 +855,7 @@
     volumeTimer = undefined;
     dropWantPlay();
     dropWantVolume();
+    dropTap();
     volume = reportedVolume;
     releaseSliders();
     if (!socket) return;
@@ -898,6 +943,7 @@
 
   function send(message, expectReply) {
     if (!ready || !socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (STARTS.includes(message.type)) dropTap();
     socket.send(JSON.stringify(message));
     if (expectReply && ackTimer === undefined) ackTimer = setTimeout(ping, 2000);
     return true;
@@ -1091,10 +1137,15 @@
   ui.songs.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button || !list) return;
-    const item = list.items[Number(button.dataset.index)];
-    if (!item || !item.playable || !send({ type: 'play_from', id: list.id, item: item.id }, true)) return;
+    const index = Number(button.dataset.index);
+    const item = list.items[index];
+    if (!item || !item.playable) return;
+    const tap = { index, item };
+    list.tap = tap;
     clearGoing();
     button.classList.add('going');
+    followTap();
+    setTimeout(() => { if (list && list.tap === tap) dropTap(); }, TAP_PATIENCE);
   });
   for (const [id, shuffle] of [['play-all', false], ['shuffle', true]]) {
     ui[id].addEventListener('click', () => {

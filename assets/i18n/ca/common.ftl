@@ -8,6 +8,7 @@ common-not-available = No disponible
 common-unavailable = { $name } (no disponible)
 common-cancel = Cancel·la
 common-save = Desa
+common-required = Obligatori
 common-delete = Suprimeix
 common-play = Reprodueix
 common-more = Més
@@ -22,6 +23,8 @@ common-copy = Copia
 common-paste = Enganxa
 common-show-all = Mostra-ho tot
 common-show-less = Mostra'n menys
+common-open-named = Obre { $name }
+shelf-earlier = Anteriors
 common-local-files = Fitxers locals
 common-server-address = Adreça del servidor
 common-api-key = Clau de l'API
@@ -45,27 +48,44 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } s
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Selector de color
+color-hue = To
+color-saturation = Saturació
+color-lightness = Lluminositat
+color-hex = Codi del color
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } s
 runtime-minutes = { $minutes } min { $seconds } s
 runtime-hours = { $hours } h { $minutes } min
 
 # navigation
+capsule-title = Navegació
+capsule-home = Inici
+capsule-now-playing = En reproducció
+capsule-library = Biblioteca
 nav-history = Recents
+nav-statistics = Estadístiques
 nav-releases = Noves publicacions
 nav-home = Inici
+nav-new = Selecció editorial
 nav-search = Cerca
 nav-library = La teva biblioteca
 sidebar-library = Biblioteca
 nav-settings = Configuració
+account-view = Mostra el compte
 account-manage = Gestiona els comptes
+account-spotify-web = Gestiona el compte de Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Cançons
 nav-albums = Àlbums
 nav-playlists = Llistes
 nav-artists = Artistes
+nav-radio = Ràdio
 nav-local = Música local
 nav-back = Enrere
 nav-forward = Endavant
@@ -75,6 +95,67 @@ nav-sidebar-right = Mostra o amaga la lletra i la cua
 nav-pinned = Fixats
 nav-unpin = Desfixa
 nav-pin-hint = Deixa-ho anar aquí per fixar-ho
+
+# customizing the bars
+panels-customize = Personalitza els taulers
+panels-title = Personalitza els taulers
+panels-hint = Arrossega els elements a les barres o fes-hi clic aquí.
+panels-layouts = Disposicions
+panels-bars = A les barres
+panels-offers = Elements
+panels-add = Afegeix: { $name }
+panels-goes-to = Afegeix a: { $slot }
+panels-placed-unseen = { $slot }, ara no visible
+panels-unseen = Ara no visible
+panels-empty = Buit
+panels-added = S'ha afegit «{ $name }» a: { $slot }
+panels-moved = S'ha mogut «{ $name }» a: { $slot }
+panels-removed = S'ha tret «{ $name }»
+panels-applied = S'ha aplicat la disposició «{ $name }»
+panels-saved = S'ha desat la disposició «{ $name }»
+panels-undone = S'ha desfet
+panels-redone = S'ha refet
+panels-remove = Treu: { $name }
+panels-move-back = Mou enrere
+panels-move-on = Mou endavant
+panels-move-to = Mou a: { $slot }
+panels-take-out = Treu de la barra
+panels-redo = Refés
+panels-restore = Restableix
+panels-done = Fet
+panels-group-pages = Pàgines
+panels-group-playback = Reproducció
+panels-group-side = Tauler dret
+panels-group-tools = Eines
+panels-layout-standard = Predeterminada
+panels-layout-minimal = Minimalista
+panels-layout-listening = Per escoltar
+panels-layout-everything = Tot a mà
+panels-layout-save = Desa aquesta disposició
+panels-layout-new = La meva disposició { $number }
+panels-layout-name = Nom de la disposició
+panels-layout-options = Opcions de la disposició { $name }
+panels-layout-update = Desa aquí la disposició actual
+panels-layout-rename = Canvia el nom
+panels-layout-delete = Suprimeix la disposició
+panels-layout-taken = Ja tens una disposició amb aquest nom
+panels-layout-replaces = Substituirà la teva disposició amb aquest nom
+panels-separator = Separador
+panels-like = Afegeix als preferits
+panels-dark-theme = Tema fosc
+panels-transitions-off = Transicions entre cançons: desactivades
+panels-transitions-crossfade = Transicions entre cançons: fosa encadenada
+panels-transitions-dj-mix = Transicions entre cançons: mescla de DJ
+toolbar-menu = Barra d'eines
+toolbar-sidebar = Barra lateral
+toolbar-sidebar-right = Lletra i cua
+panels-slot-title-start = Barra de títol, esquerra
+panels-slot-title-center = Barra de títol, centre
+panels-slot-title-end = Barra de títol, dreta
+panels-slot-sidebar = Barra lateral
+panels-slot-library = Biblioteca de la barra lateral
+panels-slot-player = Barra del reproductor
+panels-slot-player-end = Barra del reproductor, extrem
 library-liked-songs = Preferits
 library-no-songs = Encara no tens cap cançó preferida
 library-no-albums = Encara no has desat cap àlbum
@@ -141,6 +222,7 @@ column-random = Aleatori
 column-added-by = Afegit per
 column-modified = Modificat
 column-length = Durada
+column-own-plays = Les meves reproduccions
 column-plays = Reproduccions
 column-name = Nom
 column-owner = Propietari
@@ -151,6 +233,9 @@ column-tracks = Pistes
 filter-history = Filtra l'historial de reproducció
 history-empty = Les pistes que reprodueixis apareixeran aquí.
 history-not-loaded = No s'ha pogut carregar l'historial de reproducció.
+filter-stations = Filtra les emissores de ràdio
+stations-empty = Afegeix una emissora amb l'adreça del flux o importa una llista d'emissores.
+stations-not-loaded = No s'han pogut carregar les emissores de ràdio.
 history-clear = Esborra l'historial
 history-clear-title = Esborra l'historial de reproducció
 history-clear-confirm = Se suprimiran totes les reproduccions d'aquest dispositiu. Aquesta acció no es pot desfer.
@@ -163,6 +248,7 @@ filter-tracks = Pistes
 filter-hide-explicit = Amaga el contingut explícit
 filter-favorites = Només els preferits
 filter-downloaded = Baixats
+filter-repeated = Repetits
 filter-owned = De la teva autoria
 filter-local-only = Només fitxers locals
 filter-streaming-only = Només música en línia
@@ -175,6 +261,11 @@ view-cards = Quadrícula
 tool-sort = Ordena
 tool-filters = Filtres
 tool-account = Compte
+sort-list-order = Ordre de la llista
+list-search = Cerca en aquesta llista
+list-person-only = Mostra només les cançons que ha afegit { $name }
+list-person-clear = Es mostren les cançons que ha afegit { $name }. Mostra les de tothom
+list-person-everyone = Mostra les cançons de tothom
 
 # release kinds
 release-album = Àlbum
@@ -187,6 +278,9 @@ kind-song = Cançó
 kind-artist = Artista
 kind-album = Àlbum
 kind-playlist = Llista de reproducció
+kind-folder = Carpeta
+kind-station = Emissora de ràdio
+kind-provider-station = Emissora
 
 # song languages
 language-ar = Àrab
@@ -221,6 +315,31 @@ count-tracks =
         [one] { $count } pista
        *[other] { $count } pistes
     }
+count-stations =
+    { $count ->
+        [one] { $count } emissora
+       *[other] { $count } emissores
+    }
+count-themes =
+    { $count ->
+        [one] { $count } tema
+       *[other] { $count } temes
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } llista de reproducció
+       *[other] { $count } llistes de reproducció
+    }
+count-folders =
+    { $count ->
+        [one] { $count } carpeta
+       *[other] { $count } carpetes
+    }
+count-plays =
+    { $count ->
+        [one] { $count } reproducció
+       *[other] { $count } reproduccions
+    }
 
 # dates
 date-just-now = Ara mateix
@@ -243,6 +362,15 @@ month-9 = set.
 month-10 = oct.
 month-11 = nov.
 month-12 = des.
+weekday-short = { $day ->
+    [1] dl.
+    [2] dt.
+    [3] dc.
+    [4] dj.
+    [5] dv.
+    [6] ds.
+   *[7] dg.
+}
 
 nav-pin = Fixa
 nav-nothing-pinned = Aquí no hi ha res
@@ -253,3 +381,17 @@ nav-return-top = Torna a l'inici de la pàgina
 
 # power
 wake-reason = S'està reproduint música
+autostart-reason = Obre Tafla en iniciar la sessió a l'ordinador
+usage-title = Vols ajudar Tafla a créixer?
+usage-detail = Tafla pot comptar de manera anònima quanta gent el fa servir. No envia cap dada sobre qui ets ni què escoltes.
+usage-yes = I tant que sí
+usage-no = No, gràcies
+usage-what = Què envia exactament?
+usage-sent-id = Un número aleatori per a aquesta instal·lació, que només es crea si dius que sí
+usage-sent-version = La versió de Tafla i si tens el Windows 10 o l'11
+usage-sent-version-only = La versió de Tafla
+usage-sent-playing = Si s'està reproduint música en aquest moment
+usage-sent-style = L'estil triat: Taulers o Càpsula
+usage-sent-language = La llengua de l'aplicació
+usage-sent-trouble = El tipus de problema quan la música no es pot reproduir, com ara la falta de connexió. Si no es reprodueixen les cançons de Spotify, això també indica que fas servir Spotify
+usage-rhythm = Aproximadament cada 5 minuts mentre Tafla està obert. Pots canviar d'opinió a la secció «General» de la configuració.

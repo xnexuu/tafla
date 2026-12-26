@@ -1,64 +1,13 @@
-use gpui::accesskit::Role;
-use gpui::prelude::*;
-use gpui::{AnyElement, ClipboardItem, Context, div};
+use gpui::{ClipboardItem, Context};
 use i18n::t;
 use music::equalizer::Curve;
 use state::{BadCode, Outcome, SoundCode, Toast, Toasts};
-use ui::{Button, MenuItem, Picker};
 
 use super::{EqualizerView, effect_name};
 use crate::shared::equalizer::{OwnSound, sound_name};
 
-const CODES: &str = "equalizer-codes";
-
 impl EqualizerView {
-    pub(super) fn sound_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("equalizer-sound-actions")
-            .role(Role::Group)
-            .aria_label(t!("equalizer-sound-actions"))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(
-                Button::new("equalizer-dice")
-                    .small()
-                    .outline()
-                    .icon("icons/dice.svg")
-                    .label(t!("equalizer-dice"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.equalizer
-                            .update(cx, |equalizer, cx| equalizer.roll(cx))
-                    })),
-            )
-            .child(self.match_button(cx))
-            .child(self.code_menu(cx))
-            .into_any_element()
-    }
-
-    fn code_menu(&self, cx: &mut Context<Self>) -> Picker {
-        let trigger = Button::new("equalizer-codes-button")
-            .outline()
-            .icon("icons/send.svg")
-            .tooltip("equalizer-code-menu");
-        Picker::face(CODES, &self.popovers, trigger)
-            .name(t!("equalizer-code-menu"))
-            .left()
-            .fit()
-            .item(
-                MenuItem::new("equalizer-code-copy", t!("equalizer-code-copy"))
-                    .icon("icons/copy.svg")
-                    .on_click(cx.listener(|this, _, _, cx| this.copy_playing_code(cx))),
-            )
-            .item(
-                MenuItem::new("equalizer-code-paste", t!("equalizer-code-paste"))
-                    .icon("icons/clipboard-paste.svg")
-                    .on_click(cx.listener(|this, _, _, cx| this.paste_code(cx))),
-            )
-    }
-
-    fn copy_playing_code(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_playing_code(&mut self, cx: &mut Context<Self>) {
         let name = sound_name(self.settings.read(cx));
         let curve = self.equalizer.read(cx).curve().clone();
         self.copy_code(&name, curve, cx);
@@ -93,7 +42,7 @@ impl EqualizerView {
         Toasts::show(Outcome::Done, "equalizer-code-copied", cx);
     }
 
-    fn paste_code(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn paste_code(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             Toasts::show(Outcome::Failed, "equalizer-paste-empty", cx);
             return;

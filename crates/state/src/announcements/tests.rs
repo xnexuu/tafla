@@ -230,9 +230,14 @@ fn a_refused_answer_is_asked_for_again_in_full(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn one_held_back_by_its_provider_shows_after_signing_in(cx: &mut TestAppContext) {
-    let account = Rc::new(std::cell::Cell::new(false));
+    let account = Rc::new(Cell::new(false));
     let signed = account.clone();
-    let signed_in: SignedIn = Rc::new(move |kind, _| kind == "spotify" && signed.get());
+    let reads = Rc::new(Cell::new(0));
+    let read = reads.clone();
+    let signed_in: SignedIn = Rc::new(move |kind, _| {
+        read.set(read.get() + 1);
+        kind == "spotify" && signed.get()
+    });
     let until = Timestamp::now() + jiff::SignedDuration::from_hours(1);
     let body =
         format!(r#"{{"id":"a","until":"{until}","provider":"spotify","title":{{"en":"Outage"}}}}"#);
@@ -242,7 +247,22 @@ fn one_held_back_by_its_provider_shows_after_signing_in(cx: &mut TestAppContext)
     bench.server.answer(answer("304 Not Modified", ""));
     bench.wait(EVERY, cx);
     account.set(true);
-    assert_eq!(bench.shown(cx).as_deref(), Some("a"));
+    let recheck = |cx: &mut TestAppContext| {
+        bench
+            .announcements
+            .update(cx, |this, cx| this.recheck_account(cx));
+        reads.set(0);
+    };
+    recheck(cx);
+    for _ in 0..3 {
+        assert_eq!(bench.shown(cx).as_deref(), Some("a"));
+    }
+    assert_eq!(reads.get(), 1);
+
+    bench.announcements.update(cx, |this, cx| this.close(cx));
+    recheck(cx);
+    assert_eq!(bench.shown(cx), None);
+    assert_eq!(reads.get(), 0);
 }
 
 #[gpui::test]

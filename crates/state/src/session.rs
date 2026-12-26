@@ -2112,3 +2112,31 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     let b = std::fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
     a == b || a.starts_with(&b) || b.starts_with(&a)
 }
+
+#[cfg(test)]
+mod tests {
+    use anyhow::anyhow;
+    use music::{SignInFailure, SignInProblem};
+
+    use super::Failure;
+    use super::clients::held_up;
+
+    #[test]
+    fn a_service_that_is_down_keeps_the_account_and_is_tried_again() {
+        let down = held_up(anyhow!(
+            "Spotify token exchange returned 503 Service Unavailable"
+        ));
+        assert!(Failure::new(&down).offline());
+        assert!(music::trouble::offline(&format!("{down:#}")));
+
+        let refused =
+            held_up(anyhow!("502 Bad Gateway").context(SignInFailure(SignInProblem::Credentials)));
+        assert_eq!(
+            Failure::new(&refused).problem,
+            Some(SignInProblem::Credentials)
+        );
+
+        let unknown = held_up(anyhow!("the answer names no account"));
+        assert_eq!(Failure::new(&unknown).problem, None);
+    }
+}

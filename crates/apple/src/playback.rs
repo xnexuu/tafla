@@ -14,7 +14,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use engine::{self, Fetch, Loudness};
 use music::cenc::Media;
@@ -39,6 +39,8 @@ const PRIMING: u32 = 2112;
 /// at twice the rate plus the 962 frames the SBR filterbank delays by, and it lines the 64 kbps
 /// stream up with the 256 kbps one to the frame.
 const EXTENDED_PRIMING: u32 = 5186;
+
+const PATIENCE: Duration = Duration::from_secs(45);
 
 /// A track resolved, licensed and arriving, with how long and how loud the catalog says it is.
 #[derive(Clone)]
@@ -89,16 +91,21 @@ impl Fetch for Apple {
     /// only how long the file is.
     async fn load(&self, track: &TrackId, ask: Ask) -> Result<Loaded> {
         let id = track.require_provider()?;
-        let (prepared, details) = tokio::join!(
-            stream::prepare(
-                self.client.http(),
-                id,
-                self.client.user_token(),
-                ask.quality,
-                self.shelf.as_ref(),
-            ),
-            self.client.playback_details(id),
-        );
+        let arriving = async {
+            tokio::join!(
+                stream::prepare(
+                    self.client.http(),
+                    id,
+                    self.client.user_token(),
+                    ask.quality,
+                    self.shelf.as_ref(),
+                ),
+                self.client.playback_details(id),
+            )
+        };
+        let (prepared, details) = tokio::time::timeout(PATIENCE, arriving)
+            .await
+            .context("the apple music track did not start arriving in time")?;
         let prepared = prepared?;
         Ok(Loaded {
             duration: prepared.duration.or(details.duration),

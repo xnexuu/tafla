@@ -3,6 +3,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
+use futures::future::BoxFuture;
 use gpui::{App, Context, Task};
 use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId};
 
@@ -202,6 +203,21 @@ impl Session {
                 .position(slot)
                 .is_some_and(|index| self.active != Some(index))
             && self.side_stored(slot)
+    }
+
+    pub(crate) fn eligible_sides(&self) -> Vec<&'static str> {
+        let accounts = self.side_accounts.iter().copied();
+        accounts.filter(|slot| self.side_eligible(slot)).collect()
+    }
+
+    pub(crate) fn side_probe(&self, slot: &str) -> Option<BoxFuture<'static, bool>> {
+        let index = self.position(slot).filter(|_| self.side_eligible(slot))?;
+        self.providers[index].network_probe()
+    }
+
+    pub(crate) fn side_unreached(&self, slot: &str) -> bool {
+        self.side_at(slot)
+            .is_some_and(|side| matches!(&side.state, SideState::Failed(why) if why.offline()))
     }
 
     pub(super) fn look_up_sides(&mut self) {

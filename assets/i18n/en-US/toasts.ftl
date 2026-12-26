@@ -147,6 +147,7 @@ toast-keys-soloist = Spotify gives the built-in player no keys to whole songs. S
 toast-why = Why?
 toast-soloist-refused = Soloist can no longer sign in
 toast-soloist-remove-failed = Soloist could not be removed
+toast-soloist-unstartable = Spotify's player won't start, so Tafla paused. Press play to try again
 toast-sign-in-to-play = { $name } only streams to a signed-in listener
 toast-plan-refused = { $name } only plays music on a paid plan
 toast-plan-upgrade = See plans
@@ -223,6 +224,7 @@ toast-jam-left = You left the Jam
 toast-jam-leave-failed = The Jam could not be ended or left.
 toast-session-needs-provider = Sign in to a streaming service to start a Session.
 toast-session-join-needs-provider = Sign in to a streaming service to join a Session.
+toast-session-needs-server = The official Sessions server is off. Turn it on or save your own server's address in the settings.
 toast-session-not-found = No Session goes by that code.
 toast-session-provider = This Session plays from { $name }. Sign in to { $name } to join it.
 toast-session-not-here = { $name } is not on this service. Playback pauses here until the Session moves on.
@@ -274,6 +276,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Fix line { $name } of settings.toml to save changes
 toast-settings-unmoved = Fix { $name } and restart Tafla to keep your settings
+toast-state-unread = Tafla could not read everything it had saved, such as pins or the queue
 toast-tray-unavailable = There is no system tray to put the icon in
 toast-autostart-failed = Could not change whether Tafla opens at login
 toast-link-copied = Link copied
@@ -359,6 +362,11 @@ toast-playlist-copy-copying = Copying { $name }
 toast-playlist-copy-review = { $name } is ready to check
 toast-playlist-copy-paused = Copying { $name } stopped
 toast-playlist-copy-done = Copied { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] Copied { $name }, but it may not be private
+    [one] Copied { $name } without one song
+   *[other] Copied { $name } without { $count } songs
+}
 toast-playlist-copy-show = Show
 toast-playlist-copy-search-failed = Couldn't search for another match
 toast-phone-remote-unsaved = Could not save the new code. After Tafla restarts, disconnect all phones once more and scan again.

@@ -8,6 +8,7 @@ common-not-available = Nicht verfügbar
 common-unavailable = { $name } (nicht verfügbar)
 common-cancel = Abbrechen
 common-save = Speichern
+common-required = Pflichtfeld
 common-delete = Löschen
 common-play = Spielen
 common-more = Mehr
@@ -47,15 +48,28 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbit/s
+unit-seconds = { $value } s
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Farbauswahl
+color-hue = Farbton
+color-saturation = Sättigung
+color-lightness = Helligkeit
+color-hex = Farbcode
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } s
 runtime-minutes = { $minutes } min { $seconds } s
 runtime-hours = { $hours } h { $minutes } min
+capsule-title = Navigation
+capsule-home = Start
+capsule-now-playing = Läuft gerade
+capsule-library = Bibliothek
 
 # navigation
 nav-history = Verlauf
+nav-statistics = Statistik
 nav-home = Start
 nav-new = Redaktionstipps
 nav-search = Suche
@@ -63,12 +77,15 @@ nav-releases = Neuerscheinungen
 nav-library = Deine Bibliothek
 sidebar-library = Bibliothek
 nav-settings = Einstellungen
+account-view = Konto ansehen
 account-manage = Konten verwalten
+account-spotify-web = Spotify-Konto verwalten
 account-label-numbered = { $label } ({ $number })
 nav-songs = Songs
 nav-albums = Alben
 nav-playlists = Playlists
 nav-artists = Künstler
+nav-radio = Radio
 nav-local = Lokale Musik
 nav-back = Zurück
 nav-forward = Vorwärts
@@ -78,6 +95,67 @@ nav-sidebar-right = Songtext und Warteschlange ein- oder ausblenden
 nav-pinned = Angeheftet
 nav-unpin = Lösen
 nav-pin-hint = Zum Anheften hier ablegen
+
+# customizing the bars
+panels-customize = Leisten anpassen
+panels-title = Leisten anpassen
+panels-hint = Zieh Elemente auf die Leisten oder klicke sie hier an.
+panels-layouts = Layouts
+panels-bars = Auf den Leisten
+panels-offers = Elemente
+panels-add = { $name } hinzufügen
+panels-goes-to = Hinzufügen zu: { $slot }
+panels-placed-unseen = { $slot }, gerade ausgeblendet
+panels-unseen = Gerade ausgeblendet
+panels-empty = Leer
+panels-added = { $name } hinzugefügt zu: { $slot }
+panels-moved = { $name } verschoben nach: { $slot }
+panels-removed = { $name } entfernt
+panels-applied = Layout „{ $name }“ angewendet
+panels-saved = Layout „{ $name }“ gespeichert
+panels-undone = Rückgängig gemacht
+panels-redone = Wiederholt
+panels-remove = { $name } entfernen
+panels-move-back = Nach vorn verschieben
+panels-move-on = Nach hinten verschieben
+panels-move-to = Verschieben nach: { $slot }
+panels-take-out = Aus der Leiste entfernen
+panels-redo = Wiederholen
+panels-restore = Zurücksetzen
+panels-done = Fertig
+panels-group-pages = Seiten
+panels-group-playback = Wiedergabe
+panels-group-side = Rechte Seitenleiste
+panels-group-tools = Werkzeuge
+panels-layout-standard = Standard
+panels-layout-minimal = Minimal
+panels-layout-listening = Zum Hören
+panels-layout-everything = Alles griffbereit
+panels-layout-save = Dieses Layout speichern
+panels-layout-new = Mein Layout { $number }
+panels-layout-name = Name des Layouts
+panels-layout-options = Optionen für das Layout { $name }
+panels-layout-update = Aktuelles Layout hier speichern
+panels-layout-rename = Umbenennen
+panels-layout-delete = Layout löschen
+panels-layout-taken = Du hast schon ein Layout mit diesem Namen
+panels-layout-replaces = Ersetzt dein Layout mit diesem Namen
+panels-separator = Trennlinie
+panels-like = Song favorisieren
+panels-dark-theme = Dunkles Design
+panels-transitions-off = Übergänge zwischen Songs: aus
+panels-transitions-crossfade = Übergänge zwischen Songs: Überblenden
+panels-transitions-dj-mix = Übergänge zwischen Songs: DJ-Mix
+toolbar-menu = Symbolleiste
+toolbar-sidebar = Seitenleiste
+toolbar-sidebar-right = Songtext und Warteschlange
+panels-slot-title-start = Titelleiste, links
+panels-slot-title-center = Titelleiste, Mitte
+panels-slot-title-end = Titelleiste, rechts
+panels-slot-sidebar = Seitenleiste
+panels-slot-library = Bibliothek in der Seitenleiste
+panels-slot-player = Playerleiste
+panels-slot-player-end = Playerleiste, Ende
 library-liked-songs = Favoriten
 library-no-songs = Noch keine Favoriten
 library-no-albums = Noch keine gespeicherten Alben
@@ -144,6 +222,7 @@ column-random = Zufällig
 column-added-by = Hinzugefügt von
 column-modified = Geändert
 column-length = Länge
+column-own-plays = Meine Wiedergaben
 column-plays = Wiedergaben
 column-name = Name
 column-owner = Ersteller
@@ -154,6 +233,9 @@ column-tracks = Titel
 filter-history = Wiedergabeverlauf filtern
 history-empty = Abgespielte Titel erscheinen hier.
 history-not-loaded = Der Wiedergabeverlauf konnte nicht geladen werden.
+filter-stations = Radiosender filtern
+stations-empty = Füge einen Sender über seine Streamadresse hinzu oder importiere eine Playlist mit Sendern.
+stations-not-loaded = Die Radiosender konnten nicht geladen werden.
 history-clear = Verlauf löschen
 history-clear-title = Wiedergabeverlauf löschen
 history-clear-confirm = Alle Wiedergaben werden von diesem Gerät entfernt. Das lässt sich nicht rückgängig machen.
@@ -166,6 +248,7 @@ filter-tracks = Titel
 filter-hide-explicit = Explizite ausblenden
 filter-favorites = Nur Favoriten
 filter-downloaded = Heruntergeladen
+filter-repeated = Mehrfach vorhanden
 filter-owned = Von dir
 filter-local-only = Nur lokal
 filter-streaming-only = Nur Streaming
@@ -178,6 +261,11 @@ view-cards = Raster
 tool-sort = Sortieren
 tool-filters = Filter
 tool-account = Konto
+sort-list-order = Listenreihenfolge
+list-search = In dieser Liste suchen
+list-person-only = Nur von { $name } hinzugefügte Songs zeigen
+list-person-clear = Zu sehen sind von { $name } hinzugefügte Songs. Songs von allen zeigen
+list-person-everyone = Songs von allen zeigen
 
 # release kinds
 release-album = Album
@@ -190,6 +278,7 @@ kind-song = Song
 kind-artist = Künstler
 kind-album = Album
 kind-playlist = Playlist
+kind-folder = Ordner
 kind-station = Radiosender
 kind-provider-station = Sender
 
@@ -226,6 +315,31 @@ count-tracks =
         [one] { $count } Titel
        *[other] { $count } Titel
     }
+count-stations =
+    { $count ->
+        [one] { $count } Sender
+       *[other] { $count } Sender
+    }
+count-themes =
+    { $count ->
+        [one] { $count } Design
+       *[other] { $count } Designs
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } Playlist
+       *[other] { $count } Playlists
+    }
+count-folders =
+    { $count ->
+        [one] { $count } Ordner
+       *[other] { $count } Ordner
+    }
+count-plays =
+    { $count ->
+        [one] { $count } Wiedergabe
+       *[other] { $count } Wiedergaben
+    }
 
 # dates
 date-just-now = Gerade eben
@@ -248,6 +362,15 @@ month-9 = Sept.
 month-10 = Okt.
 month-11 = Nov.
 month-12 = Dez.
+weekday-short = { $day ->
+    [1] Mo
+    [2] Di
+    [3] Mi
+    [4] Do
+    [5] Fr
+    [6] Sa
+   *[7] So
+}
 
 nav-pin = Anheften
 nav-nothing-pinned = Nichts hier
@@ -258,3 +381,17 @@ nav-return-top = Nach oben
 
 # power
 wake-reason = Musik wird abgespielt
+autostart-reason = Tafla bei der Anmeldung öffnen
+usage-title = Hilfst du Tafla beim Wachsen?
+usage-detail = Tafla kann anonym zählen, wie viele Menschen es nutzen. Es sendet nicht, wer du bist oder was du hörst.
+usage-yes = Klar, ich helfe
+usage-no = Nein, danke
+usage-what = Was genau wird gesendet?
+usage-sent-id = Eine Zufallsnummer für diese Installation, die erst nach deiner Zustimmung entsteht
+usage-sent-version = Die Version von Tafla und ob du Windows 10 oder 11 hast
+usage-sent-version-only = Die Version von Tafla
+usage-sent-playing = Ob gerade Musik läuft
+usage-sent-style = Der gewählte Stil: Panels oder Kapsel
+usage-sent-language = Die Sprache der App
+usage-sent-trouble = Die Art des Problems, wenn sich Musik nicht abspielen lässt, zum Beispiel kein Netz. Lassen sich Songs von Spotify nicht abspielen, verrät das auch, dass du Spotify nutzt
+usage-rhythm = Etwa alle 5 Minuten, solange Tafla geöffnet ist. Ändern kannst du das in den Einstellungen unter „Allgemein“.

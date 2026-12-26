@@ -46,7 +46,7 @@ login-connect-cookies = Wklej pliki cookie ręcznie
 login-cookie-open = Otwórz { $provider }
 login-cookie-submit = Kontynuuj
 login-cookie-hint = Wklej tutaj nagłówek żądania Cookie
-login-cookie-step-1 = Otwórz music.youtube.com i upewnij się, że jesteś zalogowany. Najlepiej działa okno incognito.
+login-cookie-step-1 = Otwórz music.youtube.com i zaloguj się, jeśli trzeba. Najlepiej działa okno incognito.
 login-cookie-step-2 = Naciśnij F12, otwórz kartę Sieć i odśwież stronę.
 login-cookie-step-3 = Wybierz dowolne żądanie o nazwie „browse” lub „next”.
 login-cookie-step-4 = Na karcie Nagłówki znajdź Cookie wśród nagłówków żądania, kliknij prawym przyciskiem i skopiuj wartość.
@@ -56,7 +56,7 @@ login-cookie-apple-step-3 = Wybierz dowolne żądanie do { $site }.
 login-cookie-apple-note = Wklej całą wartość: musi zawierać { $cookie }.
 login-cookie-named-title = Wklej plik cookie { $provider }, aby dokończyć logowanie
 login-cookie-named-hint = Wklej tutaj wartość pliku cookie
-login-cookie-named-step-1 = Otwórz { $site } i upewnij się, że jesteś zalogowany.
+login-cookie-named-step-1 = Otwórz { $site } i zaloguj się, jeśli trzeba.
 login-cookie-named-step-2 = Naciśnij F12 i otwórz kartę Dane w Firefoksie lub Application w Chrome.
 login-cookie-named-step-3 = Rozwiń Cookies, wybierz { $site } i znajdź plik cookie o nazwie { $cookie }.
 login-cookie-named-step-4 = Kliknij dwukrotnie jego wartość i skopiuj ją.
@@ -179,7 +179,7 @@ artist-filter-singles = Single
 artist-filter-eps = EP
 artist-playlists = Playlisty
 artist-appears-on = Występuje w
-album-also-like = Może Ci się spodobać
+album-also-like = Może ci się spodobać
 album-more-by = Więcej od: { $artist }
 album-similar-artists = Podobni wykonawcy
 album-label = ℗ { $label }
@@ -219,7 +219,7 @@ home-recently-played = Ostatnio odtwarzane
 home-most-played = Najczęściej odtwarzane
 home-favorite-albums = Polubione albumy
 home-artists = Wykonawcy
-home-collection-albums = Albumy z Twojej kolekcji
+home-collection-albums = Albumy z twojej kolekcji
 
 # powerbar (quick search)
 powerbar-title = Szybkie wyszukiwanie
@@ -259,7 +259,7 @@ song-view-album = Zobacz album
 song-on-album = Na albumie { $album }
 song-similar = Coś podobnego
 song-waveform = Przebieg fali
-song-yours = U Ciebie
+song-yours = U ciebie
 song-yours-plays = { $count ->
     [one] Odtworzono raz
     [few] Odtworzono { $count } razy
@@ -434,7 +434,7 @@ statistics-top-artists = Najczęściej słuchani wykonawcy
 statistics-top-songs = Najczęściej słuchane utwory
 statistics-top-albums = Najczęściej słuchane albumy
 statistics-empty = Jeszcze za mało, żeby coś policzyć
-statistics-empty-detail = Posłuchaj kilku utworów, a pojawią się tu Twoi ulubieni wykonawcy, utwory i albumy.
+statistics-empty-detail = Posłuchaj kilku utworów, a pojawią się tu twoi ulubieni wykonawcy, utwory i albumy.
 statistics-not-loaded = Nie udało się wczytać statystyk.
 statistics-note = Liczy się to, czego słuchasz w aplikacji Tafla, a na innych urządzeniach tylko wtedy, gdy jest ona otwarta.
 statistics-note-since = { statistics-note } Dane od { $date }.
@@ -471,8 +471,8 @@ statistics-share = { $percent }% { $period ->
 }
 statistics-back = Wróć do całego okresu
 statistics-back-hours = Wróć do wszystkich godzin
-statistics-day-ahead = Ten dzień dopiero przed Tobą
-statistics-month-ahead = Ten miesiąc dopiero przed Tobą
+statistics-day-ahead = Ten dzień dopiero przed tobą
+statistics-month-ahead = Ten miesiąc dopiero przed tobą
 statistics-quiet = Cisza jak makiem zasiał
 statistics-quiet-day = Tego dnia nic nie grało.
 statistics-quiet-then = Wtedy nic nie grało.
@@ -497,8 +497,8 @@ statistics-days = { $count ->
    *[other] { $count } dnia
 }
 statistics-streak = z muzyką z rzędu, a rekord to { $longest }
-statistics-streak-record = z muzyką z rzędu, to Twój rekord!
-statistics-streak-longest = z rzędu to Twoja najdłuższa seria z muzyką
+statistics-streak-record = z muzyką z rzędu, to twój rekord!
+statistics-streak-longest = z rzędu to twoja najdłuższa seria z muzyką
 statistics-busiest = Wtedy grało najwięcej: { $time }
 statistics-newcomers = { $count ->
     [one] wykonawca usłyszany po raz pierwszy

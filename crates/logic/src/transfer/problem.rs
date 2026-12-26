@@ -7,6 +7,8 @@ const SLOW_DOWN: &[&str] = &["stayed busy", "slowing down", "slow down", "quota"
 
 const BUSY_CODES: &[&str] = &["429", "503"];
 
+const SIGNED_OUT: &[&str] = &["(401 unauthorized)", "answered 401", "status 401"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
     Busy,
@@ -34,6 +36,9 @@ impl Problem {
         let reason = format!("{error:#}").to_lowercase();
         if trouble::offline(&reason) || trouble::timed_out(&reason) {
             return Self::Offline;
+        }
+        if SIGNED_OUT.iter().any(|sign| reason.contains(sign)) {
+            return Self::SignedOut;
         }
         let coded = reason
             .split(|letter: char| !letter.is_ascii_alphanumeric())

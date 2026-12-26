@@ -507,6 +507,8 @@ pub struct PlaylistArrival(pub Arrival);
 
 pub struct PlaylistBatch(pub usize);
 
+pub struct PlaylistLimit(pub usize);
+
 pub struct SingleCopies;
 
 /// The provider is a public streaming service, so a scrobbled listen can name the service and
@@ -614,6 +616,7 @@ impl Feature for DownloadGap {}
 impl Feature for SongArrival {}
 impl Feature for PlaylistArrival {}
 impl Feature for PlaylistBatch {}
+impl Feature for PlaylistLimit {}
 impl Feature for SingleCopies {}
 impl Feature for PublicService {}
 impl Feature for FixedCovers {}

@@ -14,6 +14,13 @@ pub(crate) const VARIABLE: &str = "SONORA_SESSION_SERVER";
 /// How long a health check waits for an answer.
 const PATIENCE: Duration = Duration::from_secs(6);
 
+pub(crate) fn chosen(official: bool, typed: &str) -> Option<String> {
+    match official {
+        true => Some(OFFICIAL.to_owned()),
+        false => socket(typed).map(|url| url.to_string()),
+    }
+}
+
 /// The WebSocket address `typed` stands for. A bare host or an http address is taken to mean the
 /// server's WebSocket on the same host, and an address without a path gets the server's `/ws`.
 pub(crate) fn socket(typed: &str) -> Option<Url> {
@@ -63,4 +70,21 @@ pub(crate) async fn check(http: reqwest::Client, socket: Url) -> Result<()> {
         bail!("the server does not answer as a Tafla Sessions server");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_official_server_never_stands_in_for_a_missing_one() {
+        assert_eq!(chosen(true, "").as_deref(), Some(OFFICIAL));
+        for typed in ["", "  ", "ftp://sessions.example.com"] {
+            assert_eq!(chosen(false, typed), None, "{typed}");
+        }
+        assert_eq!(
+            chosen(false, "sessions.example.com").as_deref(),
+            Some("wss://sessions.example.com/ws")
+        );
+    }
 }

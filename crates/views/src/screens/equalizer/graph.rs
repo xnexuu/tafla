@@ -692,7 +692,6 @@ pub(super) fn live(spectrum: &Entity<EqualizerSpectrum>, graph: AnyView, height:
         watched.update(cx, |spectrum, _| spectrum.set_on_screen(shown))
     })
     .h(height)
-    .mt_3()
 }
 
 /// How tall the graph stands in `room`, which the screen lays its view out at.

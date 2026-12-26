@@ -23,6 +23,7 @@ pub(crate) struct Layout {
     /// How wide the content column is.
     pub(crate) width: Pixels,
     pub(crate) span: Pixels,
+    pub(crate) height: Pixels,
     /// How tall the header measured last, which is where a page's title starts.
     pub(crate) top: Pixels,
     /// Whether the header has measured itself yet. Until it has, `top` is a guess.
@@ -38,7 +39,8 @@ impl Global for HeaderHeight {}
 impl Layout {
     pub(crate) fn of(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
-        let pane = extent(window, cx).width;
+        let extent = extent(window, cx);
+        let pane = extent.width;
         let margin = match Room::of(pane) {
             Room::Tight | Room::Snug => metrics.pad * 2.,
             Room::Roomy | Room::Wide | Room::Vast | Room::Grand => metrics.inset,
@@ -50,6 +52,7 @@ impl Layout {
             margin,
             width: span.min(COLUMN),
             span,
+            height: extent.height,
             top: header.unwrap_or(Pixels::ZERO),
             measured: header.is_some(),
         }
@@ -99,34 +102,35 @@ fn title(
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
-    let (parent, page) = match destination {
-        Destination::Equalizer => (None, "settings-equalizer"),
+    let page = match destination {
+        Destination::Equalizer(page) => page.key(),
         Destination::Settings(page) => match page.parent() {
-            Some(parent) => (Some(parent), page.key()),
-            None => (None, page.tab().lead().unwrap_or(*page).key()),
+            Some(_) => page.key(),
+            None => page.tab().lead().unwrap_or(*page).key(),
         },
-        _ => (None, "nav-settings"),
+        _ => "nav-settings",
+    };
+    let back = |parent: &Destination| match parent {
+        Destination::Settings(page) => match page.parent() {
+            Some(_) => page.key(),
+            None => page.tab().key(),
+        },
+        _ => "settings-equalizer",
     };
 
     div()
         .flex()
         .flex_col()
         .items_start()
-        .children(parent.map(|parent| {
+        .children(destination.parent().map(|parent| {
             Button::new("settings-back")
                 .ghost()
                 .small()
                 .icon("icons/chevron-left.svg")
-                .label(i18n::lookup(
-                    match parent.parent() {
-                        Some(_) => parent.key(),
-                        None => parent.tab().key(),
-                    },
-                    None,
-                ))
+                .label(i18n::lookup(back(&parent), None))
                 .tint(theme.muted_foreground)
                 .ml(-theme.metrics.pad)
-                .on_click(move |_, _, cx| router::up(Destination::Settings(parent), cx))
+                .on_click(move |_, _, cx| router::up(parent.clone(), cx))
         }))
         .child(headline(
             named.unwrap_or_else(|| i18n::lookup(page, None)),

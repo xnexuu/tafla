@@ -10,7 +10,17 @@ toast-playlist-deleted = Playlist supprimée
 toast-local-delete-failed = Certains fichiers de titres n'ont pas pu être supprimés
 toast-playlist-added = Playlist ajoutée à votre bibliothèque
 toast-playlist-removed = Playlist retirée de votre bibliothèque
+toast-playlist-left = Vous avez quitté { $name }
+toast-playlist-invite-copied = Copié. Pendant 7 jours, toute personne ayant ce lien peut ajouter des titres
+toast-playlist-invite-failed = Impossible de créer une invitation. Rien n'a changé
+toast-playlist-leave-unconfirmed = Impossible de confirmer que vous avez quitté { $name }. Vérifiez-le avant de réessayer
+toast-playlist-leave-refused = Le service ne vous permet pas de quitter { $name }
+toast-playlist-leave-failed = Impossible de quitter { $name }. Rien n'a changé
 toast-playlist-visibility = Visibilité de la playlist modifiée
+toast-folder-created = Dossier créé
+toast-folder-renamed = Dossier renommé
+toast-folder-deleted = Dossier supprimé
+toast-folder-left = Déplacé hors du dossier
 toast-track-added = Ajouté à { $name }
 toast-track-removed = Retiré de { $name }
 toast-track-moved = Déplacé vers { $name }
@@ -26,8 +36,10 @@ toast-playlist-imported-partly = Import terminé : { $name }, sans { $count ->
        *[other] { $count } titres absents
     } de votre bibliothèque
 toast-playlist-import-empty = Aucun titre de { $name } n'est dans votre bibliothèque
+toast-playlist-folder-unscanned = { $name } ne fait pas partie de vos dossiers de musique
 toast-playlist-exported = Playlist exportée
 toast-file-dialog-failed = Impossible d'ouvrir la boîte de dialogue
+toast-background-image-failed = Impossible d'afficher cette image en fond
 toast-queued-track = { $name } ajouté à la file d'attente
 toast-next-track = { $name } sera lu juste après
 toast-last-track = { $name } sera lu en dernier
@@ -63,6 +75,14 @@ toast-queue-removed-tracks = { $count ->
 }
 toast-sleep-ended = Minuteur de veille terminé
 toast-radio-failed = Impossible de lancer la radio de { $name }
+toast-reposted = Reposté pour vos abonnés
+toast-repost-removed = Repost retiré
+toast-repost-failed = Impossible de modifier le repost
+toast-follow-failed = Impossible de suivre { $name }
+toast-unfollow-failed = Impossible d'arrêter de suivre { $name }
+toast-follow-unsure = Impossible de confirmer si vous suivez { $name }
+toast-follow-elsewhere = Ouvrir dans Spotify
+toast-comment-delete-failed = Impossible de supprimer le commentaire
 toast-similar-failed = Aucun titre similaire à { $name } trouvé
 toast-open-failed = Impossible d'ouvrir { $name }
 toast-open-unsupported = { $name } n'est pas un fichier audio que Tafla peut lire
@@ -72,22 +92,32 @@ toast-open-all-failed = { $count ->
 }
 toast-open-some-failed = Certains fichiers n'ont pas pu être ouverts
 toast-keys-error = Erreur de clé de lecture
-toast-keys-refused = Spotify peut échouer
+toast-keys-refused = Spotify peut ne pas fonctionner ici
+toast-keys-soloist = Spotify ne donne pas au lecteur intégré les clés des titres entiers. Soloist peut les lire
 toast-why = Pourquoi ?
 toast-soloist-refused = Soloist ne peut plus se connecter
 toast-soloist-remove-failed = Soloist n'a pas pu être supprimé
 toast-sign-in-to-play = { $name } ne diffuse qu'aux auditeurs connectés
+toast-plan-refused = { $name } ne lit de la musique qu'avec un abonnement payant
+toast-plan-upgrade = Voir les abonnements
 toast-restore-failed = { $name } n'a pas pu se reconnecter, Tafla a donc continué sans
 toast-session-invalidated = Votre session { $name } a été invalidée
 toast-sign-in = Se connecter
 toast-track-unplayable = { $name } n'a pas pu être lu
+toast-track-unavailable = { $name } n'est pas disponible en streaming
+toast-nothing-available = Aucun de ces titres n'est disponible en streaming
 toast-playback-stopped = Lecture arrêtée : plusieurs titres d'affilée n'ont pas pu être lus
 toast-track-timed-out = Délai dépassé pour { $name }. Vérifiez votre connexion
 toast-playback-timed-out = Lecture arrêtée : plusieurs titres d'affilée n'ont pas pu être lus. Le délai a été dépassé pour le dernier, vérifiez votre connexion
+toast-track-unverified = SoundCloud ne laisse pas Tafla lire { $name } sur Windows ou macOS
+toast-playback-unverified = Lecture arrêtée. SoundCloud ne laisse pas Tafla lire ces titres sur Windows ou macOS
 toast-widevine-failed = Échec de la lecture
 toast-widevine-borrowed = Essayez de mettre à jour Widevine
 toast-throttled = { $name } limite la lecture pour l'instant. Nouvel essai dans un moment
 toast-still-throttled = { $name } limite toujours la lecture. Appuyez sur Lecture pour réessayer
+toast-song-stuck = Spotify n'envoie pas la suite de ce titre. Tafla continue d'essayer
+toast-songs-stuck = Spotify n'envoie pas la suite des titres pour l'instant. Il s'agit peut-être d'une panne de leur côté. Tafla continue d'essayer
+toast-songs-still-stuck = Spotify n'envoie toujours pas les titres en entier, Tafla a donc mis la lecture en pause. Appuyez sur Lecture pour réessayer
 toast-network-blocked = { $name } refuse les connexions depuis votre réseau. Si vous utilisez un VPN, essayez un autre serveur ou désactivez-le
 toast-subsonic-library-failed = Le choix de bibliothèque n'a pas pu être enregistré
 toast-library-add-failed = { $name } n'a pas pu être ajouté à votre bibliothèque
@@ -142,8 +172,14 @@ toast-jam-ended = Jam terminée
 toast-jam-left = Vous avez quitté la Jam
 toast-jam-leave-failed = La Jam n'a pas pu être terminée ou quittée.
 toast-session-needs-provider = Connectez-vous à un service de streaming pour lancer une Session.
+toast-session-join-needs-provider = Connectez-vous à un service de streaming pour rejoindre une Session.
 toast-session-not-found = Aucune Session ne correspond à ce code.
 toast-session-provider = Cette Session lit depuis { $name }. Connectez-vous à { $name } pour la rejoindre.
+toast-session-not-here = { $name } n'est pas sur ce service. La lecture est en pause ici jusqu'à ce que la Session passe à la suite.
+toast-session-lookup-failed = Impossible de rechercher { $name } sur ce service. La lecture est en pause ici jusqu'à ce que la Session passe à la suite.
+toast-session-clean-only = Ce service n'a qu'une version censurée de { $name }, c'est donc elle qui est lue ici.
+toast-session-track-failed = { $name } ne peut pas être lu ici. La Session reste dessus, et la lecture reprendra au titre suivant.
+toast-session-unsupported = Les membres de cette Session écoutent sur des services différents. Mettez Tafla à jour pour la rejoindre.
 toast-session-full = Cette Session est complète.
 toast-session-rate-limited = Trop de codes erronés. Réessayez dans quelques minutes.
 toast-session-too-many = Votre réseau héberge déjà le nombre maximal de Sessions. Terminez-en une pour en lancer une autre.
@@ -157,6 +193,8 @@ toast-sessions-server-saved = Serveur de Sessions enregistré
 toast-sessions-server-empty = Saisissez d'abord l'adresse de votre serveur
 toast-sessions-server-malformed = Cela ne ressemble pas à une adresse de serveur
 toast-sessions-server-silent = Aucun serveur Tafla Sessions ne répond à cette adresse, elle n'a donc pas été enregistrée
+toast-cover-server-saved = Serveur de pochettes enregistré
+toast-cover-server-empty = Saisissez d'abord l'adresse de votre serveur de pochettes
 
 # trouble
 trouble-offline = Pas de connexion
@@ -185,15 +223,26 @@ toast-downloads-cancelled = { $count ->
    *[other] Téléchargement de { $count } titres annulé
 }
 toast-settings-broken = Corrigez la ligne { $name } de settings.toml pour enregistrer les modifications
+toast-settings-unmoved = Corrigez { $name } et redémarrez Tafla pour garder vos paramètres
 toast-tray-unavailable = Il n'y a pas de zone de notification où placer l'icône
+toast-autostart-failed = Impossible de modifier le réglage « Ouvrir avec la session »
 toast-link-copied = Lien copié
+toast-path-copied = Chemin copié
+toast-share-failed = Le serveur n'a pas pu créer de lien de partage
+toast-universal-link-failed = sono.rs n'a rien trouvé
 toast-lyrics-copied = Paroles copiées
 toast-link-sign-in = Connectez-vous à { $name } pour ouvrir ce lien
+toast-downloads-locked = Vos téléchargements sont verrouillés. Redémarrez Tafla et laissez-la utiliser le trousseau du système.
 toast-keybind-taken = { $name } n'a plus ce raccourci
+toast-keybind-needs-modifier = Maintenez aussi Ctrl, Alt ou la touche Windows
+toast-keybind-types = Ctrl+Alt avec une lettre produit des caractères spéciaux sur certains claviers. Choisissez un autre raccourci.
+toast-system-key-taken = Une autre appli utilise déjà le raccourci de la recherche rapide. Choisissez-en un autre dans les paramètres.
+toast-system-key-refused = Windows ne peut pas utiliser le raccourci choisi pour la recherche rapide. Choisissez-en un autre dans les paramètres.
 toast-link-unreadable = Ce lien ne mène à rien que Tafla puisse ouvrir
 toast-theme-link-unreadable = Ce lien de thème est endommagé ou contient autre chose qu'un thème
 toast-theme-install-failed = Impossible d'installer { $name }
 toast-theme-delete-failed = Impossible de supprimer { $name }
+toast-theme-save-failed = Impossible d'enregistrer { $name }
 toast-code-copied = Code copié
 toast-settings-save-failed = Les paramètres n'ont pas pu être enregistrés
 toast-settings-overwritten = settings.toml a changé sur le disque, votre dernière modification n'a donc pas été enregistrée
@@ -211,6 +260,16 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = { $name } retiré
 toast-folder-missing = { $name } n'est plus sur le disque
+toast-station-not-saved = La station de radio n'a pas pu être enregistrée
+toast-station-not-removed = La station de radio n'a pas pu être supprimée
+toast-stations-imported = { $count ->
+    [one] Une station de radio importée
+   *[other] { $count } stations de radio importées
+}
+toast-stations-none-found = Aucune station de radio trouvée dans ce fichier
+toast-stations-not-imported = Les stations de radio n'ont pas pu être importées
+toast-stations-exported = Stations de radio exportées
+toast-stations-not-exported = Les stations de radio n'ont pas pu être exportées
 toast-history-removed = { $count ->
     [one] Retiré de l'historique
    *[other] { $count } titres retirés de l'historique
@@ -240,3 +299,16 @@ toast-sample-save-failed-detail = Le serveur a répondu 503 Service Unavailable
 toast-sample-lasting = Celui-ci reste affiché jusqu'à ce que vous le fermiez
 toast-sample-burst = Toast numéro { $name }
 toast-scrobble-key-refused = { $name } a refusé votre clé API
+toast-scrobble-key-refused-note = Reconnectez-vous dans les paramètres, ou utilisez votre propre clé API.
+toast-apple-open-failed = Impossible d'ouvrir Apple Music. Vérifiez que l'appli est installée.
+toast-apple-command-failed = Apple Music n'a pas accepté la commande
+
+# copying a playlist to another service
+toast-playlist-copy-looking = Recherche des titres de { $name }
+toast-playlist-copy-copying = Copie de { $name }
+toast-playlist-copy-review = { $name } est prête à être vérifiée
+toast-playlist-copy-paused = La copie de { $name } s'est arrêtée
+toast-playlist-copy-done = { $name } copiée
+toast-playlist-copy-show = Afficher
+toast-playlist-copy-search-failed = Impossible de chercher une autre correspondance
+toast-phone-remote-unsaved = Impossible d'enregistrer le nouveau code. Après le redémarrage de Tafla, déconnectez à nouveau tous les téléphones et scannez encore une fois.

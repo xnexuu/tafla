@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use music::{ItemId, Playlist, PlaylistDetail, Track};
@@ -6,6 +7,7 @@ use serde::{Deserialize, Serialize};
 /// The part of a key every kept page shares after the provider's slug. The slug comes first, so
 /// signing out of a provider drops its pages along with its library snapshots.
 const PART: &str = "playlist-pages";
+const UNLISTED: usize = 500;
 
 /// Whole playlist pages of one provider as their last full read left them, filed in
 /// `cache.sqlite` under its slug and the playlist id. Every method blocks on sqlite and json, so
@@ -103,6 +105,14 @@ impl PlaylistPages {
             .and_then(|value| self.cache.write_newer(&self.key(&playlist.id), &value, at));
         if let Err(error) = written {
             log::warn!("catalog: cannot keep a playlist: {error:#}");
+        }
+    }
+
+    pub(crate) fn trim(&self, listed: &[ItemId]) {
+        let listed: HashSet<String> = listed.iter().map(|id| self.key(id)).collect();
+        let prefix = format!("{}/{PART}/", self.provider);
+        if let Err(error) = self.cache.trim(&prefix, &listed, UNLISTED) {
+            log::warn!("catalog: cannot drop old kept playlists: {error:#}");
         }
     }
 

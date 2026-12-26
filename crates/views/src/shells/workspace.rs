@@ -206,13 +206,19 @@ impl Workspace {
         self.sidebar_right.update(cx, |panel, cx| panel.toggle(cx));
     }
 
-    pub fn show_side(&self, tab: SideTab, cx: &mut Context<Self>) {
+    pub fn show_side(&self, tab: SideTab, window: &Window, cx: &mut Context<Self>) {
+        if !SidebarRight::available(window) {
+            return;
+        }
         self.sidebar_right
             .update(cx, |panel, cx| panel.show(tab, cx));
     }
 
     /// Opens the right sidebar on `tab` without closing it when it already shows there.
-    pub fn reveal_side(&self, tab: SideTab, cx: &mut Context<Self>) {
+    pub fn reveal_side(&self, tab: SideTab, window: &Window, cx: &mut Context<Self>) {
+        if !SidebarRight::available(window) {
+            return;
+        }
         self.sidebar_right
             .update(cx, |panel, cx| panel.reveal(tab, cx));
     }

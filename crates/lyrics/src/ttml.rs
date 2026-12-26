@@ -10,6 +10,7 @@ const META: &str = "http://www.w3.org/ns/ttml#metadata";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 const BACKGROUND: &str = "x-bg";
 const ASIDES: [&str; 2] = ["x-translation", "x-roman"];
+const NESTING: usize = 32;
 
 pub struct Sheet {
     pub lyrics: Lyrics,
@@ -81,7 +82,7 @@ fn lead<'a>(document: &'a Document<'a>, singers: &HashMap<&str, bool>) -> Option
 }
 
 fn line(paragraph: Node, lead: Option<&str>, singers: &HashMap<&str, bool>) -> Option<LyricsLine> {
-    let (mut words, secondary) = sung(paragraph);
+    let (mut words, secondary) = sung(paragraph, 0);
     let text = match words.is_empty() {
         true => spoken(paragraph),
         false => joined(&mut words),
@@ -121,9 +122,12 @@ fn sings(singers: &HashMap<&str, bool>, agent: &str) -> bool {
     singers.get(agent).copied().unwrap_or(false)
 }
 
-fn sung(parent: Node) -> (Vec<LyricsWord>, Vec<LyricsLane>) {
+fn sung(parent: Node, depth: usize) -> (Vec<LyricsWord>, Vec<LyricsLane>) {
     let mut words: Vec<LyricsWord> = Vec::new();
     let mut lanes = Vec::new();
+    if depth > NESTING {
+        return (words, lanes);
+    }
     for child in parent.children() {
         if child.is_text() {
             if let Some(word) = words.last_mut() {
@@ -135,7 +139,7 @@ fn sung(parent: Node) -> (Vec<LyricsWord>, Vec<LyricsLane>) {
             continue;
         }
         match role(child) {
-            Some(BACKGROUND) => lanes.extend(lane(child)),
+            Some(BACKGROUND) => lanes.extend(lane(child, depth + 1)),
             Some(role) if ASIDES.contains(&role) => {}
             _ if child.has_attribute("begin") => {
                 let Some(word) = word(child) else { continue };
@@ -146,7 +150,7 @@ fn sung(parent: Node) -> (Vec<LyricsWord>, Vec<LyricsLane>) {
                 }
             }
             _ => {
-                let (inner, mut nested) = sung(child);
+                let (inner, mut nested) = sung(child, depth + 1);
                 words.extend(inner);
                 lanes.append(&mut nested);
             }
@@ -155,8 +159,8 @@ fn sung(parent: Node) -> (Vec<LyricsWord>, Vec<LyricsLane>) {
     (words, lanes)
 }
 
-fn lane(span: Node) -> Option<LyricsLane> {
-    let (mut words, _) = sung(span);
+fn lane(span: Node, depth: usize) -> Option<LyricsLane> {
+    let (mut words, _) = sung(span, depth);
     let text = joined(&mut words);
     if text.is_empty() {
         return None;
@@ -236,4 +240,24 @@ fn stamp(node: Node, name: &str) -> Option<Duration> {
         return None;
     }
     Duration::try_from_secs_f64(seconds.max(0.)).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spans_nested_without_end_do_not_overflow_the_stack() {
+        let deep = 20_000;
+        let xml = format!(
+            r#"<tt><body><p begin="1.0" end="2.0">{}Sung{}</p></body></tt>"#,
+            "<span>".repeat(deep),
+            "</span>".repeat(deep)
+        );
+        let Lyrics::Synced { lines } = parse(&xml).unwrap().lyrics else {
+            panic!("the paragraph is timed");
+        };
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "Sung");
+    }
 }

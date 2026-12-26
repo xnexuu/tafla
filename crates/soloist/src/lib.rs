@@ -18,7 +18,7 @@ use anyhow::{Context as _, Result};
 
 use music::{Encoding, Offer, Quality, credentials};
 
-pub use binary::{Build, fetch, installed, update};
+pub use binary::{Build, fetch, installed, outdated, update};
 pub use daemon::stopped;
 pub use desk::{Bridge, Queued, Write};
 pub use pair::{Trouble, pair};
