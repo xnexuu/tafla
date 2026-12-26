@@ -2792,9 +2792,7 @@ impl Playback {
     }
 
     fn barred<'a>(&self, songs: impl Iterator<Item = &'a Track>, cx: &App) -> Option<Unreachable> {
-        if self.track.is_none() {
-            return None;
-        }
+        self.track.as_ref()?;
         let mut songs = songs.filter(|song| song.playable);
         let first = songs.next()?;
         let reason = self.unreachable_reason(first, cx)?;
