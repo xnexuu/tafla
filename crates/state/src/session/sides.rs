@@ -119,8 +119,10 @@ impl Session {
         self.follow_services(cx);
         let now = cx.background_executor().now();
         let known = self.side_at(slot);
-        let settled =
-            |side: &&Side| !side.may_retry(now) && !(asked && side.status() == SideStatus::Failed);
+        let settled = |side: &&Side| match &side.state {
+            SideState::Failed(_) if asked => false,
+            _ => !side.may_retry(now),
+        };
         if let Some(side) = known.filter(settled) {
             return side.status();
         }
