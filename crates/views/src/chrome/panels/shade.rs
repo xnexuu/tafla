@@ -1,13 +1,8 @@
-use gpui::{App, Global};
+use gpui::App;
 use state::{AppSettings, Sonora};
 use ui::{ActiveTheme as _, Look, Theme, ThemeKind};
 
 use crate::shared::adaptive;
-
-#[derive(Default)]
-struct Left(Option<String>);
-
-impl Global for Left {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Offer {
@@ -74,15 +69,15 @@ pub(super) fn flip(cx: &mut App) {
     let light = dark(cx);
     let system = ThemeKind::System.resolved(cx) == ThemeKind::Light;
     let settings = Sonora::global(cx).settings.clone();
-    let left = cx.default_global::<Left>().0.take();
     let (now, next) = {
         let settings = settings.read(cx);
         let now = settings.theme().to_owned();
-        let next = choice(&now, left.as_deref(), (light, system), &offers(settings));
+        let left = settings.theme_left();
+        let next = choice(&now, left, (light, system), &offers(settings));
         (now, next)
     };
-    cx.set_global(Left(Some(now)));
     let (look, overrides) = settings.update(cx, |settings, cx| {
+        settings.leave_theme(now, cx);
         settings.set_theme(next, cx);
         (settings.look(), settings.theme_overrides())
     });

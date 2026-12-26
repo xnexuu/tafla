@@ -1328,6 +1328,7 @@ struct StateValues {
     system_theme: String,
     /// The variant last chosen in each theme family, by family id.
     theme_variants: HashMap<String, String>,
+    theme_left: Option<String>,
     /// The search results the listener chose, newest first, without repeats.
     picks: Vec<Picked>,
     filled: Vec<String>,
@@ -1377,6 +1378,7 @@ impl Default for StateValues {
             mini_player: None,
             system_theme: ThemeKind::Dark.id().to_owned(),
             theme_variants: HashMap::new(),
+            theme_left: None,
             picks: Vec::new(),
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
@@ -2219,6 +2221,10 @@ impl AppSettings {
 
     pub fn theme(&self) -> &str {
         &self.values.appearance.theme
+    }
+
+    pub fn theme_left(&self) -> Option<&str> {
+        self.state.theme_left.as_deref()
     }
 
     /// Every theme file, bundled first and then the user's, grouped into families. The built-in
@@ -3576,6 +3582,11 @@ impl AppSettings {
             self.schedule_state_save(cx);
         }
         self.schedule_save(cx);
+    }
+
+    pub fn leave_theme(&mut self, theme: impl Into<String>, cx: &mut Context<Self>) {
+        self.state.theme_left = Some(theme.into());
+        self.schedule_state_save(cx);
     }
 
     /// Selects the variant `family_variant` picks for `family`. Returns false and changes
@@ -5257,6 +5268,7 @@ mod tests {
         let state = StateValues {
             volume: 0.2,
             provider: Some("youtube".to_owned()),
+            theme_left: Some("nord".to_owned()),
             sidebar_right_open: false,
             pinned: vec![held("spotify", "album")],
             ..StateValues::default()
@@ -5271,6 +5283,7 @@ mod tests {
         assert_eq!(unread, None);
         assert_eq!(loaded.volume, 0.2);
         assert_eq!(loaded.provider.as_deref(), Some("youtube"));
+        assert_eq!(loaded.theme_left.as_deref(), Some("nord"));
         assert!(!loaded.sidebar_right_open);
         assert_eq!(loaded.pinned.len(), 1);
     }
