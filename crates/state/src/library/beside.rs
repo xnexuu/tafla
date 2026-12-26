@@ -550,6 +550,18 @@ impl Library {
                 match read {
                     Ok(read) => {
                         account.learn(&song.id, read, now);
+                        if account.knows(&song.id) && !account.liked.contains(&song.id) {
+                            let track = Track {
+                                id: Some(TrackId::from(song.clone())),
+                                ..Track::default()
+                            };
+                            cx.emit(SideHeart {
+                                track,
+                                liked: false,
+                                reign,
+                                stage: HeartStage::Told,
+                            });
+                        }
                         this.keep_likes(&song.slot, cx);
                         cx.notify();
                     }

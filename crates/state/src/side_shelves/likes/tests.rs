@@ -372,6 +372,16 @@ fn a_heart_pressed_anywhere_joins_and_leaves_the_likes(cx: &mut TestAppContext) 
     assert_eq!(liked(&mut hall), first);
     press(&mut hall, 5);
     assert_eq!(liked(&mut hall), [first[0], first[2], first[3], first[4]]);
+    let gone = |reign| SideHeart {
+        track: song(4, None),
+        liked: false,
+        reign,
+        stage: HeartStage::Told,
+    };
+    hall.act(|shelves, cx| shelves.hear(&gone(77), cx));
+    assert_eq!(liked(&mut hall).len(), 4);
+    hall.act(|shelves, cx| shelves.hear(&gone(0), cx));
+    assert_eq!(liked(&mut hall), [first[0], first[3], first[4]]);
     assert!(hall.bench.shops[0].count("") == 0 && hall.bench.shops[2].count("") == 0);
     assert_eq!(hall.bench.main.made(), Vec::<String>::new());
     assert!(!hall.bench.deck.cx.update(|cx| Network::lost(cx)));

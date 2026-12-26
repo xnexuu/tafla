@@ -27,6 +27,7 @@ pub(crate) enum HeartStage {
     Pressed,
     Kept,
     Undone,
+    Told,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,13 +253,19 @@ impl Hearts {
                 self.shift(at, 1);
             }
             Some(None) => {
-                if let Some(at) = self.rows.iter().position(|row| row.id() == id) {
-                    self.rows.remove(at);
-                    self.shift(at, -1);
-                }
+                self.drop_row(id);
             }
             None => {}
         }
+    }
+
+    fn drop_row(&mut self, id: &str) -> bool {
+        let Some(at) = self.rows.iter().position(|row| row.id() == id) else {
+            return false;
+        };
+        self.rows.remove(at);
+        self.shift(at, -1);
+        true
     }
 
     fn keep(&mut self, id: &str, liked: bool, now: Instant) {
@@ -455,6 +462,12 @@ impl SideShelves {
             HeartStage::Kept => {
                 hearts.keep(&song.id, heart.liked, clock.now);
                 return self.keep_hearts(slot, cx);
+            }
+            HeartStage::Told => {
+                if !hearts.drop_row(&song.id) {
+                    return;
+                }
+                self.keep_hearts(slot, cx);
             }
         }
         self.settle(cx);
