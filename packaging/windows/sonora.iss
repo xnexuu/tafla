@@ -58,6 +58,8 @@ pl.Shortcuts=Skróty:
 en.Shortcuts=Additional shortcuts:
 pl.Launch=Uruchom Taflę
 en.Launch=Launch Tafla
+pl.StillRunning=Tafla jest wciąż włączona, być może schowana w zasobniku przy zegarze.%n%nKliknij tam jej ikonę prawym przyciskiem, wybierz „Zakończ”, a potem spróbuj ponownie. Jeśli to zignorujesz, część programu zostanie na komputerze.
+en.StillRunning=Tafla is still running, perhaps in the tray next to the clock.%n%nRight-click its icon there, choose Quit, and then try again. If you ignore this, part of the program stays on the computer.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Shortcuts}"
@@ -314,13 +316,20 @@ end;
 
 const
   SonoraLinks = 'Software\Classes\sonora';
+  LoginPrograms = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  LoginChoices = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
-function OwnsSonoraLinks: Boolean;
+function StartsTafla(RootKey: Integer; SubKey, ValueName: String): Boolean;
 var
   Command: String;
 begin
-  Result := RegQueryStringValue(HKA, SonoraLinks + '\shell\open\command', '', Command)
+  Result := RegQueryStringValue(RootKey, SubKey, ValueName, Command)
     and (Pos(Lowercase(ExpandConstant('{app}\{#AppExeName}')), Lowercase(Command)) > 0);
+end;
+
+function OwnsSonoraLinks: Boolean;
+begin
+  Result := StartsTafla(HKA, SonoraLinks + '\shell\open\command', '');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -334,8 +343,47 @@ begin
   end;
 end;
 
+function TaflaRuns: Boolean;
+var
+  Exe: String;
+  Held: TFileStream;
+begin
+  Result := False;
+  Exe := ExpandConstant('{app}\{#AppExeName}');
+  if not FileExists(Exe) then
+    Exit;
+  try
+    Held := TFileStream.Create(Exe, fmOpenReadWrite or fmShareExclusive);
+    Held.Free;
+  except
+    Result := True;
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while TaflaRuns do
+    case SuppressibleMsgBox(CustomMessage('StillRunning'), mbError, MB_ABORTRETRYIGNORE, IDABORT) of
+      IDABORT:
+        begin
+          Result := False;
+          Exit;
+        end;
+      IDIGNORE:
+        Exit;
+    end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if (CurUninstallStep = usUninstall) and OwnsSonoraLinks then
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  if OwnsSonoraLinks then
     RegDeleteKeyIncludingSubkeys(HKA, SonoraLinks);
+  if StartsTafla(HKCU, LoginPrograms, '{#AppName}') then
+  begin
+    RegDeleteValue(HKCU, LoginPrograms, '{#AppName}');
+    RegDeleteValue(HKCU, LoginChoices, '{#AppName}');
+  end;
 end;
