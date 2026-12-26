@@ -2440,6 +2440,34 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    fn a_main_song_found_after_two_services_that_fail_plays_though_it_was_just_paused(
+        cx: &mut TestAppContext,
+    ) {
+        let mut rig = Rig::new(&["a"], SideStatus::Failed, cx);
+        rig.seat_other(SideStatus::Live);
+        rig.deck.plays(20);
+        let songs = [T1, S1, "a"].map(song).to_vec();
+        rig.deck
+            .act(|playback, cx| playback.start(songs, 0, None, cx));
+        rig.wait(SECOND);
+        rig.deck.calls();
+        rig.deck.act(|playback, cx| {
+            let tube = Service::Side(OTHER.into());
+            playback.on_backend_event(BackendEvent::Gated, &tube, cx);
+            let paused = BackendEvent::Paused {
+                id: Some("a".into()),
+                at: Duration::from_secs(20),
+            };
+            playback.on_backend_event(paused, &Service::Main, cx);
+        });
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("a".into()));
+        assert_eq!(rig.loads(), ["load a 0"]);
+        rig.deck.plays(0);
+        assert_eq!(rig.shows().1, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
     fn barring_one_service_leaves_the_other_playing(cx: &mut TestAppContext) {
         let queue = [T1, S1, T2, "a", S2];
         let mut rig = Rig::new(&queue, SideStatus::Live, cx);

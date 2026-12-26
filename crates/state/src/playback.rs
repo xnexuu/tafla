@@ -5597,6 +5597,11 @@ impl Playback {
         if matches!(event, BackendEvent::Stalled { .. }) && acted {
             return;
         }
+        let unheard = self.intent == Intent::Play && self.unsent.is_some();
+        if matches!(event, BackendEvent::Paused { .. }) && unheard {
+            log::debug!("playback: ignoring a pause from before the song was loaded again");
+            return;
+        }
         match event {
             // A Loading with the current id is the engine restarting the load at a seek
             // target, so a seek queued behind it must survive.
