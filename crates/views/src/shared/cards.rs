@@ -11,7 +11,7 @@ use ui::{ActiveTheme as _, Card, InlineLinks, Pin, PinKind, Pinnable, Text, Them
 use crate::shared::ahead::CardAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::menus::{CardMenu, Item};
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::{Pinned as _, drag_of};
 use crate::shared::tracks::track_playback;
 
 const BULLET: SharedString = SharedString::new_static("·");
@@ -221,7 +221,7 @@ pub(crate) fn track_card(
             Item::Track(track.clone()),
             playback.clone(),
         ))
-        .when_some(track.pin(), Pinnable::pin)
+        .when_some(drag_of(track, cx), Pinnable::pin)
 }
 
 /// Whether the track is the one in the player, and whether its play button shows pause.

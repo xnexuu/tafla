@@ -72,7 +72,7 @@ side-refused-steered = Utwory z innego serwisu grają tylko na tym komputerze, w
 side-refused-jam = Podczas Jamu nie można dodawać utworów z innego serwisu
 side-refused-session = Podczas Sesji nie można dodawać utworów z innego serwisu
 side-refused-closed = Aby odtworzyć ten utwór, włącz w menu konta „Wszystkie serwisy w jednym” i zaloguj się do jego serwisu
-side-not-pinned = Utworów z innego serwisu nie można przypinać ani dodawać do playlist
+side-not-pinned = Utworów z innego serwisu nie można przypinać. Upuść je na playliście Tafli, aby je zachować
 side-left-out = { $count ->
     [one] Pominięto { $count } utwór z innego serwisu
     [few] Pominięto { $count } utwory z innego serwisu

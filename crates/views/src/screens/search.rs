@@ -33,7 +33,7 @@ use crate::shared::cards;
 use crate::shared::hits::{HitActions as _, HitCard as _, KindName as _};
 use crate::shared::menus::{Item, ItemMenu, TrackColumns};
 use crate::shared::page::Page;
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::drag_of_hit;
 use crate::shared::shelves;
 use crate::shared::station_menu::station_menu;
 use crate::shared::trouble;
@@ -1083,7 +1083,7 @@ impl SearchView {
             .when_some(self.transport(hit, &me, cx), |card, (playing, play)| {
                 card.play(playing, play)
             })
-            .when_some(hit.pin(), Pinnable::pin)
+            .when_some(drag_of_hit(hit, cx), Pinnable::pin)
             .when(hit.opens(), |card| card.press(pressed(hit, &me)))
             .when_some(hit.peek(), |card, peek| card.reads_ahead(peek))
             .when_some(HitMenu::of(hit, cx), |card, target| {

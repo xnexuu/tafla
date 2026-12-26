@@ -63,7 +63,7 @@ side-refused-steered = Songs from another service play only on this computer, so
 side-refused-jam = Songs from another service cannot be added during a Jam
 side-refused-session = Songs from another service cannot be added during a Session
 side-refused-closed = To play this song, turn on All services in one in the account menu and sign in to its service
-side-not-pinned = Songs from another service cannot be pinned or added to playlists
+side-not-pinned = Songs from another service cannot be pinned. Drop them on a Tafla playlist to keep them
 side-left-out = { $count ->
     [one] { $count } song from another service was left out
    *[other] { $count } songs from another service were left out

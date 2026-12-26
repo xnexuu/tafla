@@ -12,7 +12,7 @@ use ui::{ActiveTheme as _, Badge, ClippedText, Perch, Pinnable, Sparkle, Tails a
 
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::drag_of;
 use crate::shared::transport::LikeButton;
 
 /// Opens the track menu of the view that draws the details at the pointer's window position.
@@ -47,7 +47,7 @@ pub(crate) fn track_details<V: 'static>(
             let page = title_page(track, cx);
             div()
                 .id("now-playing-track")
-                .when_some(track.pin(), Pinnable::pin)
+                .when_some(drag_of(track, cx), Pinnable::pin)
                 .map(|this| match page {
                     Some(page) => this
                         .aria_label(name.clone())
