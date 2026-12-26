@@ -940,10 +940,14 @@ async fn engine_loop<F: Fetch>(
                     Ok(loaded) => loaded,
                     Err(error) => {
                         log::warn!("playback: cannot load {}: {error:#}", logged(&id));
-                        if current_load {
-                            announcing = None;
-                            events.send(refusal(fetch.as_ref(), id, &error)).ok();
-                        }
+                        let told = match current_load {
+                            true => {
+                                announcing = None;
+                                refusal(fetch.as_ref(), id, &error)
+                            }
+                            false => PlaybackEvent::Unfetched { id: Some(id) },
+                        };
+                        events.send(told).ok();
                         continue;
                     }
                 };
@@ -2228,6 +2232,38 @@ mod tests {
         })
         .await;
         assert_eq!(fetch.opened_of(&two), vec![2], "the broken fetch played");
+    }
+
+    struct Unplugged;
+
+    #[async_trait]
+    impl Fetch for Unplugged {
+        type Loaded = ();
+
+        fn name(&self) -> &'static str {
+            "unplugged"
+        }
+
+        async fn load(&self, _: &TrackId, _: Ask) -> Result<()> {
+            Err(anyhow!("connection refused"))
+        }
+
+        fn open(&self, _: &TrackId, (): &(), _: Duration) -> Option<Decoded> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn a_preload_that_fails_is_told() {
+        let (player, mut events) = start(Unplugged, config());
+        let (one, two) = (TrackId::from("one"), TrackId::from("two"));
+        player.load_paused_at(&one, Duration::ZERO).unwrap();
+        player.preload(&two, false).unwrap();
+        until(
+            &mut events,
+            |event| matches!(event, PlaybackEvent::Unfetched { id } if id.as_ref() == Some(&two)),
+        )
+        .await;
     }
 
     struct Heads(Option<Arc<anyhow::Error>>);

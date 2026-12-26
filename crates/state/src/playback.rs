@@ -189,6 +189,7 @@ impl Warm {
 struct Preloaded {
     id: TrackId,
     segue: bool,
+    failed: bool,
 }
 
 /// The position shown between the engine's reports. It runs on wall time from `reset` and is
@@ -1595,6 +1596,7 @@ impl Playback {
         self.preloaded = Some(Preloaded {
             id: id.clone(),
             segue,
+            failed: false,
         });
         let blends = self.blends_into(track);
         let Some(engine) = self.engine_for(id) else {
@@ -2801,7 +2803,7 @@ impl Playback {
             false => self
                 .preloaded
                 .as_ref()
-                .is_some_and(|held| first.id.as_ref() == Some(&held.id)),
+                .is_some_and(|held| !held.failed && first.id.as_ref() == Some(&held.id)),
         };
         (!open).then_some(reason)
     }
@@ -5253,6 +5255,14 @@ impl Playback {
             self.learn_signal(id, track, cx);
             return;
         }
+        if let BackendEvent::Unfetched { id } = event {
+            if let Some(held) = self.preloaded.as_mut()
+                && id.as_ref() == Some(&held.id)
+            {
+                held.failed = true;
+            }
+            return;
+        }
         // another app asked the engine for something, which Devices carries out as it does a
         // command over Connect. It reads playback while it runs, so it waits for this update.
         if let BackendEvent::Commanded(command) = event {
@@ -5302,6 +5312,7 @@ impl Playback {
             // rebuilt or kept before the filters above
             BackendEvent::OutputChanged { .. }
             | BackendEvent::Signal { .. }
+            | BackendEvent::Unfetched { .. }
             | BackendEvent::Commanded(_) => {}
             BackendEvent::Unavailable { .. }
             | BackendEvent::Throttled { .. }
@@ -6905,6 +6916,23 @@ pub(crate) mod tests {
         assert!(deck.calls().is_empty());
         assert_eq!(deck.current(), Some(TrackId::from("a")));
         assert_eq!(deck.state().0, PlaybackState::Playing);
+    }
+
+    #[gpui::test]
+    fn a_skip_while_offline_waits_for_a_song_fetched_ahead_only(cx: &mut TestAppContext) {
+        for (fetched, playing) in [(true, "b"), (false, "a")] {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            let network = deck.network();
+            deck.plays(0);
+            deck.hear(|id| BackendEvent::Downloaded { id });
+            if !fetched {
+                let id = Some(TrackId::from("b"));
+                deck.hear(|_| BackendEvent::Unfetched { id });
+            }
+            deck.goes_offline(&network);
+            deck.act(|playback, cx| playback.next(cx));
+            assert_eq!(deck.current(), Some(TrackId::from(playing)));
+        }
     }
 
     #[gpui::test]
