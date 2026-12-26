@@ -170,6 +170,7 @@ struct Drawn {
     output: Option<OutputId>,
     port: Option<Port>,
     reach: Option<Reach>,
+    past_spotify: bool,
     /// What the device rules' menu offers.
     devices: Vec<DeviceOption>,
 }
@@ -248,7 +249,12 @@ impl EqualizerView {
         .detach();
         let playback = Sonora::global(cx).playback.clone();
         cx.observe(&playback, |this, _, cx| {
-            if this.matching || this.scratching() || this.page == EqualizerPage::Effects {
+            let past = this.past_spotify(cx);
+            let turned = this
+                .drawn
+                .as_ref()
+                .is_some_and(|drawn| drawn.past_spotify != past);
+            if this.matching || this.scratching() || this.page == EqualizerPage::Effects || turned {
                 this.redraw(cx);
             }
         })
@@ -389,6 +395,7 @@ impl EqualizerView {
                 .playing_sink()
                 .and_then(|sink| sink.shown_port().cloned()),
             reach: self.reach(cx),
+            past_spotify: self.past_spotify(cx),
             devices: outputs.devices().to_vec(),
         }
     }
@@ -830,11 +837,16 @@ impl Render for EqualizerView {
             EqualizerPage::Sound => body
                 .gap(gap)
                 .children(self.trouble(cx))
+                .children(self.past_notice("equalizer-soloist-title", cx))
                 .child(self.card(&parts, room, cx))
                 .child(Part::shown(&parts.sounds, cx))
                 .child(Part::shown(&parts.links, cx)),
             EqualizerPage::Headphones => body.child(Part::shown(&parts.headphones, cx)),
             EqualizerPage::Effects => body
+                .children(
+                    self.past_notice("equalizer-effects-past-title", cx)
+                        .map(|notice| div().mb(gap).child(notice)),
+                )
                 .child(self.console(&parts.filter, room, cx))
                 .child(Part::shown(&parts.effects, cx))
                 .child(div().mt_3().child(self.strip(cx))),
