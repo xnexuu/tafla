@@ -32,6 +32,7 @@ const PACE_WINDOW: usize = 12;
 /// otherwise promise a speed that is gone.
 const PACE_FRESH: Duration = Duration::from_secs(5 * 60);
 const RESTART_REST: Duration = Duration::from_secs(1);
+const RESTARTS: u8 = 5;
 const TICK: Duration = Duration::from_millis(250);
 /// How often every downloaded playlist is listed again, so tracks added elsewhere download too.
 const SYNC_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -172,6 +173,14 @@ struct Entry {
     /// keeps it when the set goes.
     single: bool,
     done: bool,
+    restarts: u8,
+}
+
+impl Entry {
+    fn starts_over(&mut self) -> bool {
+        self.restarts = self.restarts.saturating_add(1);
+        self.restarts <= RESTARTS
+    }
 }
 
 /// What a download toast names.
@@ -1209,6 +1218,7 @@ impl Downloads {
                     Entry {
                         single,
                         done: false,
+                        restarts: 0,
                     },
                 );
                 self.queue.push_back(id);
@@ -1389,12 +1399,13 @@ impl Downloads {
                     self.queue.push_back(id);
                 }
             }
-            Err(error) if error.is::<music::Interrupted>() => {
+            Err(error)
+                if error.is::<music::Interrupted>()
+                    && self.tracks.get_mut(&id).is_some_and(Entry::starts_over) =>
+            {
                 log::info!("downloads: starting {id} over: {error:#}");
                 self.resting = self.resting.max(Some(Instant::now() + RESTART_REST));
-                if self.tracks.contains_key(&id) {
-                    self.queue.push_front(id);
-                }
+                self.queue.push_front(id);
             }
             Err(error) => {
                 self.successes = 0;
@@ -1584,7 +1595,11 @@ impl Downloads {
                             if !done && !this.queue.contains(&id) {
                                 this.queue.push_back(id.clone());
                             }
-                            this.tracks.entry(id).or_insert(Entry { single, done });
+                            this.tracks.entry(id).or_insert(Entry {
+                                single,
+                                done,
+                                restarts: 0,
+                            });
                         }
                         for (kind, id, set) in sets {
                             this.sets.entry((kind, id)).or_insert(set);
@@ -2120,6 +2135,18 @@ mod tests {
         bench.act(|downloads, cx| downloads.resume(cx));
         assert_eq!(bench.songs(["a", "b"]), [WAITING, WAITING]);
         assert_eq!(bench.line(), ["b", "a"]);
+    }
+
+    #[gpui::test]
+    fn a_download_that_keeps_losing_its_engine_is_given_up_on(cx: &mut TestAppContext) {
+        let mut bench = Bench::new(cx);
+        bench.asks_for("mix", &["a"]);
+        for _ in 0..RESTARTS {
+            bench.breaks(music::Interrupted.into());
+            assert_eq!(bench.songs(["a"]), [WAITING]);
+        }
+        bench.breaks(music::Interrupted.into());
+        assert_eq!(bench.songs(["a"]), [Some(Progress::Failed)]);
     }
 
     #[gpui::test]
