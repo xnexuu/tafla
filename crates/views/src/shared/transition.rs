@@ -34,10 +34,14 @@ pub(crate) enum Wait {
     Nothing,
     Pause,
     Jam,
+    Session,
 }
 
 impl Wait {
     pub(crate) fn of(playback: &Playback) -> Self {
+        if playback.in_company() && playback.transition() != TransitionKind::Off {
+            return Self::Session;
+        }
         match (playback.transition_waits(), playback.in_jam()) {
             (false, _) => Self::Nothing,
             (true, false) => Self::Pause,
@@ -50,6 +54,7 @@ pub(crate) fn note(wait: Wait, kind: TransitionKind, soloist: bool) -> Option<&'
     match (wait, kind, soloist) {
         (Wait::Pause, ..) => Some("settings-transition-waits"),
         (Wait::Jam, ..) => Some("settings-transition-waits-jam"),
+        (Wait::Session, ..) => Some("settings-transition-waits-session"),
         (Wait::Nothing, TransitionKind::Mix, true) => Some("settings-transition-mix-soloist"),
         (Wait::Nothing, TransitionKind::Mix, false) => Some("settings-transition-mix-own"),
         _ => None,
@@ -413,7 +418,7 @@ mod tests {
     #[gpui::test]
     fn the_account_is_named_before_and_after_every_choice(cx: &mut TestAppContext) {
         for kind in TransitionKind::ALL {
-            for wait in [Wait::Nothing, Wait::Pause, Wait::Jam] {
+            for wait in [Wait::Nothing, Wait::Pause, Wait::Jam, Wait::Session] {
                 for account in [true, false] {
                     let shown = Shown {
                         account,

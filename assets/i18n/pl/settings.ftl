@@ -370,6 +370,7 @@ settings-transition-mix-own = Łączy w rytmie utwory o podobnym tempie, a pozos
 settings-transition-mix-soloist = Soloist miksuje tylko playlisty, które masz zmiksowane w aplikacji Spotify, a pozostałe utwory przenika. Twoje pliki miksuje Tafla
 settings-transition-waits = Soloist zacznie tego używać, gdy zatrzymasz muzykę
 settings-transition-waits-jam = Soloist zacznie tego używać, gdy po Jamie zatrzymasz muzykę
+settings-transition-waits-session = W Sesji wyłączone, żeby wszyscy słyszeli to samo
 settings-transition-apply = Zastosuj teraz
 settings-crossfade-length = Długość przenikania
 settings-crossfade-length-detail = Jak długo dwa utwory grają naraz. Utwór oddaje na to najwyżej jedną trzecią swojej długości

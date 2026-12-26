@@ -4768,13 +4768,18 @@ impl Playback {
 
     pub(crate) fn keep_together(&mut self, in_company: bool, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.in_company, in_company) != in_company {
-            self.line_up_again();
+            if self.transition != TransitionKind::Off {
+                self.retune_transition(cx);
+                if in_company {
+                    self.apply_transition(cx);
+                }
+            }
             self.keep_pace(self.wanted_pace);
             cx.notify();
         }
     }
 
-    pub(crate) fn in_company(&self) -> bool {
+    pub fn in_company(&self) -> bool {
         self.in_company
     }
 
@@ -4921,7 +4926,10 @@ impl Playback {
         Tuning {
             normalisation: self.normalisation,
             gapless: self.gapless,
-            transition: self.transition.over(self.crossfade_seconds),
+            transition: match self.in_company {
+                true => Transition::Off,
+                false => self.transition.over(self.crossfade_seconds),
+            },
             ask: Ask {
                 quality: self.quality,
                 transcode: self.transcode,
@@ -7350,6 +7358,29 @@ pub(crate) mod tests {
         deck.hear(paused);
         assert_eq!(deck.calls(), ["start", "hold a 20"]);
         assert!(!deck.waits());
+    }
+
+    #[gpui::test]
+    fn soloist_plays_no_transitions_in_a_session(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.act(|playback, cx| playback.set_transition(TransitionKind::Crossfade, cx));
+        deck.act(|playback, cx| playback.apply_transition(cx));
+        deck.wait(Duration::from_secs(1));
+        deck.plays(10);
+        deck.calls();
+        deck.act(|playback, cx| playback.keep_together(true, cx));
+        deck.wait(Duration::from_secs(1));
+        assert_eq!(deck.calls(), ["start", "load a 10"]);
+        assert!(!deck.waits());
+        deck.plays(10);
+        deck.act(|playback, cx| {
+            assert!(playback.overlap().is_zero());
+            playback.keep_together(true, cx);
+            playback.keep_together(false, cx);
+            assert!(!playback.overlap().is_zero());
+        });
+        assert!(deck.calls().is_empty(), "the song is cut");
+        assert!(deck.waits());
     }
 
     #[gpui::test]
