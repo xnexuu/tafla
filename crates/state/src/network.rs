@@ -351,6 +351,14 @@ impl Network {
     }
 }
 
+#[cfg(test)]
+impl Network {
+    pub(crate) fn switch_off(&mut self) {
+        self.offline = true;
+        self.forget_beside();
+    }
+}
+
 async fn answers(probe: BoxFuture<'static, bool>) -> bool {
     matches!(tokio::time::timeout(PATIENCE, probe).await, Ok(true))
 }

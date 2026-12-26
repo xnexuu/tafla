@@ -659,3 +659,24 @@ fn without_the_switch_a_loss_asks_nothing_of_another_service(cx: &mut TestAppCon
 fn queued(songs: &[&str]) -> Vec<String> {
     songs.iter().map(|id| (*id).to_owned()).collect()
 }
+
+#[gpui::test]
+fn offline_mode_holds_a_queue_of_both_services(cx: &mut TestAppContext) {
+    for songs in [[M1, S1, M2, S2], [S1, M1, S2, M2]] {
+        let mut world = World::new(&songs, true, cx);
+        let network = world.network.clone();
+        world.rig.deck.act(|_, cx| {
+            network.update(cx, |network, _| network.switch_off());
+        });
+        let asked = world.asks();
+        world.ends();
+        world.passes(5 * MINUTE);
+        assert_eq!(
+            world.shown(),
+            (songs[1].to_owned(), PlaybackState::Paused),
+            "{songs:?}"
+        );
+        assert_eq!(world.rig.queue(), queued(&songs));
+        assert_eq!(world.asks(), asked);
+    }
+}
