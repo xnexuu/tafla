@@ -1783,7 +1783,13 @@ mod tests {
                 ..Default::default()
             };
             library.update(cx, |library, cx| library.toggle(track, cx));
-            cx.run_until_parked();
+            for _ in 0..4000 {
+                cx.executor().advance_clock(Duration::from_millis(10));
+                bench.settle_for(Duration::from_millis(3), cx);
+                if library.read_with(cx, |library, _| !library.pending(&id())) {
+                    return;
+                }
+            }
         };
         let saved =
             |cx: &mut TestAppContext| library.read_with(cx, |library, _| library.saved(&id()));

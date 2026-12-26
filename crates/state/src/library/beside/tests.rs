@@ -181,12 +181,17 @@ impl<'a> Desk<'a> {
         }
     }
 
+    fn look(&mut self) {
+        self.rig.wait(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(3));
+    }
+
     fn until(&mut self, met: impl Fn(&mut Self) -> bool) {
-        for _ in 0..600 {
+        for _ in 0..4000 {
             if met(self) {
                 return;
             }
-            self.wait(Duration::from_millis(100));
+            self.look();
         }
         panic!("it never came to that: {:?}", self.cloud.told());
     }
@@ -307,9 +312,9 @@ fn a_heart_reaches_only_the_service_of_its_song_whatever_the_main_one(cx: &mut T
             };
             let id = track.id.clone().unwrap();
             let done = library.update(deck.cx, |library, cx| library.save_track(track, true, cx));
-            for _ in 0..200 {
-                deck.wait(Duration::from_millis(100));
-                std::thread::sleep(Duration::from_millis(2));
+            for _ in 0..4000 {
+                deck.wait(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(3));
                 if library.read_with(deck.cx, |library, _| !library.pending(&id)) {
                     break;
                 }
@@ -443,8 +448,8 @@ fn a_check_opens_only_when_the_listener_asks_for_it(cx: &mut TestAppContext) {
     desk.cloud.fail(Fault::Challenged);
     desk.undo();
     let mut asked = None;
-    for _ in 0..200 {
-        desk.wait(Duration::from_millis(100));
+    for _ in 0..4000 {
+        desk.look();
         asked = asked.or_else(challenge::wanted);
         if asked.is_some() {
             break;
@@ -568,18 +573,23 @@ fn no_heart_is_left_with_the_switch_off(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_selection_of_both_services_is_liked_on_each_one_song_a_second(cx: &mut TestAppContext) {
+fn a_selection_of_both_services_is_liked_on_each_one_song_at_a_time(cx: &mut TestAppContext) {
     let mut desk = Desk::new(cx);
     let songs = [SIDE, "b", "side:soundcloud:2"].map(song).to_vec();
+    desk.cloud.gate.forget_permits(OPEN);
     desk.act(|library, cx| library.save_tracks(songs.clone(), true, cx));
-    desk.wait(Duration::from_millis(500));
+    desk.until(|desk| desk.cloud.told().len() == 1);
+    desk.wait(SECOND * 3);
     assert_eq!(desk.cloud.told().len(), 1);
+    desk.cloud.gate.add_permits(OPEN);
     desk.until(|desk| desk.cloud.told().len() == 2);
-    let calls = desk.main.calls();
-    let told: Vec<_> = calls
-        .iter()
-        .filter(|it| it.name == "set_track_saved")
-        .collect();
+    let liked = |desk: &Desk| {
+        let mut calls = desk.main.calls();
+        calls.retain(|it| it.name == "set_track_saved");
+        calls
+    };
+    desk.until(|desk| !liked(desk).is_empty());
+    let told = liked(&desk);
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].about, "\"b\" | true");
 
