@@ -2852,7 +2852,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/sonorahq/gpui?rev=863918372b0be02a0034968acaaf3ae2c1238dd0#863918372b0be02a0034968acaaf3ae2c1238dd0"
 dependencies = [
  "anyhow",
  "async-task",
@@ -7370,6 +7369,7 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "gpui_platform_apple",
  "gpui_renderer_d3d11",
  "gpui_renderer_wgpu",
  "i18n",

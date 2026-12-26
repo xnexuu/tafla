@@ -1,6 +1,8 @@
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::App;
+#[cfg(target_os = "macos")]
+use gpui_platform_apple as renderer;
 #[cfg(windows)]
 use gpui_renderer_d3d11 as renderer;
 #[cfg(target_os = "linux")]
