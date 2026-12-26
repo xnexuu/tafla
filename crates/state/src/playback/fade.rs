@@ -119,7 +119,10 @@ impl Playback {
             }
             return;
         }
-        if !self.fade.active && self.state != PlaybackState::Playing {
+        let sounding = self
+            .jamming(cx)
+            .unwrap_or(self.state == PlaybackState::Playing);
+        if !self.fade.active && !sounding {
             return;
         }
         self.fade.active = true;
