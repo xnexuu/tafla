@@ -930,8 +930,9 @@ pub struct Playback {
     devices: Option<WeakEntity<Devices>>,
     /// Whether the call being carried out is this app's own doing, which never steers.
     local: bool,
-    /// How many seeks the listener asked for, which a Sonora Session watches to share them. Seeks
-    /// made for the session itself, through `locally`, are not counted.
+    /// How many seeks the listener asked for, here or from another device, which a Sonora Session
+    /// watches to share them. Seeks made for the session itself, through `locally`, are not
+    /// counted.
     seeks: u64,
     /// How many tracks played out to their end, which a Sonora Session tells apart from the
     /// listener moving on.
@@ -4273,6 +4274,11 @@ impl Playback {
         self.seek(position, cx);
     }
 
+    pub(crate) fn seek_here(&mut self, position: Duration, cx: &mut Context<Self>) {
+        self.seeks += 1;
+        self.locally(cx, |playback, cx| playback.seek(position, cx));
+    }
+
     /// How many seeks the listener asked for since launch.
     pub fn seeks(&self) -> u64 {
         self.seeks
@@ -7445,6 +7451,23 @@ pub(crate) mod tests {
             assert_eq!(calls.first().map(String::as_str), Some("load b 0"));
             assert_eq!(calls.last().map(String::as_str), Some("load k 0"));
         }
+    }
+
+    #[gpui::test]
+    fn a_seek_from_another_device_counts_as_the_listener_s(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["one"], cx);
+        deck.plays(0);
+        deck.calls();
+        deck.act(|playback, cx| {
+            playback.locally(cx, |playback, cx| playback.seek(Duration::from_secs(9), cx));
+            assert_eq!(playback.seeks(), 0);
+        });
+        deck.plays(9);
+        deck.act(|playback, cx| {
+            playback.seek_here(Duration::from_secs(20), cx);
+            assert_eq!(playback.seeks(), 1);
+        });
+        assert_eq!(deck.calls(), ["seek 9", "seek 20"]);
     }
 
     #[gpui::test]

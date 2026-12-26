@@ -113,6 +113,7 @@ impl SponsorBlock {
             && self.settings.read(cx).sponsorblock()
             && !Network::lost(cx)
             && playback.steered(cx).is_none()
+            && !playback.in_company()
             && track.provider_id() == self.video.as_deref()
             && track.id.as_ref().is_some_and(|id| self.skips(id, cx)))
         .then_some(duration)
@@ -238,7 +239,7 @@ impl SponsorBlock {
     /// Retains sections for replay, but attempts each skip once until its seek lands.
     fn skip(&mut self, cx: &mut Context<Self>) {
         let playback = self.playback.read(cx);
-        if playback.state() != &PlaybackState::Playing {
+        if playback.in_company() || playback.state() != &PlaybackState::Playing {
             return;
         }
         let at = playback.live_position();
@@ -272,5 +273,38 @@ impl SponsorBlock {
                 playback.locally(cx, |playback, cx| playback.seek(end, cx));
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::playback::tests::Deck;
+
+    #[gpui::test]
+    fn a_session_plays_the_sections_everyone_else_hears(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &["one"], cx);
+        let (session, settings) = deck.owners();
+        let playback = deck.playback.clone();
+        let sponsorblock = deck.cx.update(|cx| {
+            let io = Io::global(cx);
+            let network = cx.new(|cx| Network::new(session.clone(), settings.clone(), io, cx));
+            cx.new(|cx| SponsorBlock::new(playback, session, settings, &network, cx))
+        });
+        sponsorblock.update(deck.cx, |sponsorblock, _| {
+            sponsorblock.segments = vec![SkipSegment {
+                start: Duration::from_secs(5),
+                end: Duration::from_secs(25),
+                recording: Duration::from_secs(180),
+            }];
+        });
+        deck.act(|playback, cx| playback.keep_together(true, cx));
+        deck.calls();
+        deck.plays(6);
+        assert!(deck.calls().is_empty());
+        deck.act(|playback, cx| playback.keep_together(false, cx));
+        assert_eq!(deck.calls(), ["seek 25"]);
     }
 }

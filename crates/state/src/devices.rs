@@ -1009,7 +1009,9 @@ impl Devices {
                     asked: Instant::now(),
                 })
             }
-            false => self.here(cx, |playback, cx| playback.seek(at, cx)),
+            false => self
+                .playback
+                .update(cx, |playback, cx| playback.seek_here(at, cx)),
         }
     }
 
@@ -1044,7 +1046,8 @@ impl Devices {
             true => due.at + due.asked.elapsed(),
             false => due.at,
         };
-        self.here(cx, |playback, cx| playback.seek(at, cx));
+        self.playback
+            .update(cx, |playback, cx| playback.seek_here(at, cx));
     }
 
     /// Has playback act on this app's own engine, as another device asked, rather than steer
