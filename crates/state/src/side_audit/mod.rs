@@ -1406,6 +1406,50 @@ fn a_playlist_kept_here_takes_every_song_in_one_write(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_playlist_kept_here_plays_what_it_can_and_says_what_it_cannot(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let (session, settings) = stage.deck.owners();
+    settings.update(stage.deck.cx, |settings, cx| {
+        settings.set_all_services(false, cx)
+    });
+    let away = Track {
+        playable: false,
+        ..side()
+    };
+    let shop = Shop {
+        listed: vec![away, other("a"), other("b")],
+        ..Shop::default()
+    };
+    let road = here();
+    shop.shelves.lock().unwrap().playlists =
+        vec![(road.to_string(), "Road".to_owned(), Vec::new())];
+    let mut files = stage.drawer.session(Arc::new(Silent));
+    files.api = Arc::new(shop);
+    session.update(stage.deck.cx, |session, cx| session.serve_files(files, cx));
+    stage.settle();
+
+    stage.playback(|it, cx| it.play_origin(Origin::playlist(road), cx));
+    for _ in 0..500 {
+        if stage.queued() == ["a", "b"] {
+            break;
+        }
+        stage.deck.wait(Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(stage.queued(), ["a", "b"]);
+    let told = toast(&mut stage, "kept-away-switch-off").unwrap();
+    assert_eq!((told.count, told.name), (Some(1), None));
+    presses(&mut stage, "kept-away-switch-off");
+    stage.settle();
+    let on = stage
+        .deck
+        .cx
+        .read_entity(&settings, |settings, _| settings.all_services());
+    assert!(on);
+}
+
+#[gpui::test]
 fn a_song_is_kept_under_the_account_it_was_picked_from(cx: &mut TestAppContext) {
     let mut stage = Stage::new(cx);
     stage.leaves();

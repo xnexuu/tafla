@@ -24,6 +24,7 @@ use super::{
 };
 use crate::playback::sides::tests::Cloud;
 use crate::playback::tests::{Deck, Maker};
+use crate::side_audit::drawer::{Drawer, Silent};
 use crate::side_audit::main_service::Main;
 use crate::{
     Cover, Io, Library, Listening, Network, Origin, PlaybackState, QueuePosition, Reconnected,
@@ -830,6 +831,70 @@ fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
     });
     let line = room.say(line, json!({"type": "play_list", "id": mix}));
     room.message(line, "list", |list| list["failed"] == true);
+}
+
+#[gpui::test]
+fn a_phone_plays_a_playlist_kept_here_and_sees_what_cannot_play(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let song = |id: &str, name: &str, playable| Track {
+        id: Some(TrackId::from(id)),
+        name: name.to_owned(),
+        playable,
+        ..Track::default()
+    };
+    let road = ItemId::local("local-playlist:road");
+    let shop = Shop {
+        listed: vec![
+            song("side:soundcloud:7", "", false),
+            song("7", "Seven", true),
+            song("local:/a.mp3", "Mine", true),
+        ],
+        ..Shop::default()
+    };
+    shop.shelves.lock().unwrap().playlists =
+        vec![(road.to_string(), "Road".to_owned(), Vec::new())];
+    let mut files = Arc::<Drawer>::default().session(Arc::new(Silent));
+    files.api = Arc::new(shop);
+    let session = room.session.clone();
+    session.update(room.deck.cx, |session, cx| session.serve_files(files, cx));
+    let (line, _) = room.pair();
+
+    let line = room.say(line, json!({"type": "library"}));
+    let named = |library: &Value| {
+        let items = library["items"].as_array().unwrap().iter();
+        items.clone().find(|item| item["title"] == "Road").cloned()
+    };
+    let (line, library) = room.message(line, "library", |library| {
+        let mut items = library["items"].as_array().unwrap().iter();
+        items.any(|item| item["title"] == "Road")
+    });
+    let kept = named(&library).unwrap()["id"].clone();
+    let line = room.say(line, json!({"type": "open", "id": kept, "offset": 0}));
+    let (line, page) = room.message(line, "list", |list| list["loading"] == false);
+    let rows: Vec<_> = page["items"].as_array().unwrap().iter().collect();
+    let shown: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row["title"].as_str().unwrap(),
+                row["playable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Song from another service", false),
+            ("Seven", true),
+            ("Mine", true)
+        ]
+    );
+    let line = room.say(
+        line,
+        json!({"type": "play_from", "id": kept, "item": rows[1]["id"]}),
+    );
+    let (_line, state) = room.state(line, |state| state["track"]["title"] == "Seven");
+    assert_eq!((&state["list"], &state["item"]), (&kept, &rows[1]["id"]));
 }
 
 #[gpui::test]
