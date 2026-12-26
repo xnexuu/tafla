@@ -2,15 +2,17 @@
 //!
 //! The key lives in the OS keychain, so a kept track opens only for this user on this machine.
 //! A desktop with no keychain service, such as a bare Wayland compositor with no Secret Service
-//! running, gets a key file readable by the owner alone instead. That file sits in Sonora's data
-//! folder beside the downloads, so anyone who can read that folder as the owner can open them.
+//! running, gets a key file readable by the owner alone instead, and so does macOS, whose keychain
+//! takes every release without an Apple signature for another program and asks for the password
+//! again. That file sits in Sonora's data folder beside the downloads, so anyone who can read that
+//! folder as the owner can open them.
 //!
 //! Every entry's name and contents depend on the key, so it must never change once a download is
 //! sealed under it. A fresh key is made only when neither the keychain nor the key file holds
 //! one and no download is sealed under an older one. A keychain that fails to answer leaves the
 //! vault locked for the session rather than replacing the key.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
@@ -25,6 +27,7 @@ const KEYCHAIN_USER: &str = match cfg!(windows) {
     true => "sonora",
     false => "tafla",
 };
+const IN_KEYCHAIN: bool = cfg!(not(target_os = "macos"));
 /// How many gigabytes the cache of played tracks may take until the listener says otherwise.
 pub(crate) const CACHE_GB: u32 = 2;
 /// The bounds of that setting.
@@ -74,17 +77,33 @@ pub(crate) fn unlock(vault: Arc<Vault>, cx: &mut App) -> Task<()> {
 /// answers the same when the listener declines its prompt. An existing key file is used then and
 /// moved into the keychain. Any other keychain error is taken as passing, so with no key file
 /// the vault stays locked rather than sealing tracks under a key the next launch will not find.
+///
+/// macOS goes by the key file first and copies a key only the keychain holds into it.
 async fn master(vault: &Arc<Vault>, cx: &mut AsyncApp) -> Result<Vec<u8>> {
+    if !IN_KEYCHAIN {
+        match cx.background_spawn(async { from_file() }).await {
+            Ok(Some(master)) => return Ok(master),
+            Ok(None) => {}
+            Err(error) => log::warn!("vault: asking the keychain instead: {error:#}"),
+        }
+    }
     let read = cx.update(|cx| cx.read_credentials(KEYCHAIN_URL)).await;
     match read {
-        Ok(Some((_, master))) if master.len() == MASTER => Ok(master),
+        Ok(Some((_, master))) if master.len() == MASTER => {
+            if !IN_KEYCHAIN {
+                into_file(master.clone(), cx).await;
+            }
+            Ok(master)
+        }
         Ok(Some(_)) => bail!("the keychain holds a key of the wrong length"),
         Ok(None) => {
             if let Some(master) = cx.background_spawn(async { from_file() }).await? {
-                into_keychain(&master, cx).await;
+                if IN_KEYCHAIN {
+                    into_keychain(&master, cx).await;
+                }
                 return Ok(master);
             }
-            fresh(vault, true, cx).await
+            fresh(vault, IN_KEYCHAIN, cx).await
         }
         Err(error) if no_service(&error) => {
             log::warn!("vault: there is no keychain, using a key file: {error:#}");
@@ -161,6 +180,16 @@ async fn into_keychain(master: &[u8], cx: &mut AsyncApp) {
     }
 }
 
+async fn into_file(master: Vec<u8>, cx: &mut AsyncApp) {
+    let written = cx
+        .background_spawn(async move { write_file(&master) })
+        .await;
+    match written {
+        Ok(()) => log::info!("vault: copied the key from the keychain into its file"),
+        Err(error) => log::warn!("vault: the key stays in the keychain alone: {error:#}"),
+    }
+}
+
 /// Whether a keychain error means the desktop has no keychain at all, which a later launch will
 /// not change, rather than one that failed this time.
 fn no_service(error: &anyhow::Error) -> bool {
@@ -170,8 +199,11 @@ fn no_service(error: &anyhow::Error) -> bool {
 
 /// The master key from the key file, or `None` when there is no file.
 fn from_file() -> Result<Option<Vec<u8>>> {
-    let path = key_file().context("cannot find a folder for the vault key")?;
-    match std::fs::read(&path) {
+    read_key(&key_file().context("cannot find a folder for the vault key")?)
+}
+
+fn read_key(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
         Ok(master) if master.len() == MASTER => Ok(Some(master)),
         Ok(_) => bail!("the vault key file has the wrong length"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -182,6 +214,10 @@ fn from_file() -> Result<Option<Vec<u8>>> {
 /// Writes a new key file readable by the owner alone. It never replaces an existing file.
 fn write_file(master: &[u8]) -> Result<()> {
     let path = key_file().context("cannot find a folder for the vault key")?;
+    write_key(&path, master)
+}
+
+fn write_key(path: &Path, master: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).context("cannot create the vault key folder")?;
     }
@@ -190,13 +226,53 @@ fn write_file(master: &[u8]) -> Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options
-        .open(&path)
+        .open(path)
         .context("cannot create the vault key file")?;
-    std::io::Write::write_all(&mut file, master).context("cannot write the vault key file")
+    std::io::Write::write_all(&mut file, master)
+        .and_then(|()| file.sync_all())
+        .inspect_err(|_| {
+            std::fs::remove_file(path).ok();
+        })
+        .context("cannot write the vault key file")
 }
 
 /// The key file sits in the data folder rather than in the cache folder, so clearing or copying
 /// the cache alone never carries the key with it. The downloads share the data folder.
 fn key_file() -> Option<PathBuf> {
     Some(dirs::data_local_dir()?.join("tafla").join("vault.key"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_file_reads_back_and_is_never_replaced() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("data").join("vault.key");
+        assert!(read_key(&path).unwrap().is_none());
+        write_key(&path, &[7; MASTER]).unwrap();
+        assert!(write_key(&path, &[9; MASTER]).is_err());
+        assert_eq!(read_key(&path).unwrap().unwrap(), [7; MASTER]);
+    }
+
+    #[test]
+    fn a_damaged_key_file_is_not_taken_for_a_missing_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("vault.key");
+        std::fs::write(&path, [7; MASTER - 1]).unwrap();
+        assert!(read_key(&path).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_reads_the_key_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("vault.key");
+        write_key(&path, &[7; MASTER]).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 }
