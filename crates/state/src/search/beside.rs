@@ -6,7 +6,7 @@ use gpui::{AsyncApp, Context, Entity, Task, WeakEntity};
 use music::{Route, Track};
 
 use super::{Catalog, Hit, Kind, LIMIT, Search, same_hit};
-use crate::side_songs::{self, CHECK_PATIENCE, Reader};
+use crate::side_songs::{self, CHECK_PATIENCE, Manner, Reader, Terms};
 use crate::{Session, SideSeat, SideTrouble};
 
 const HOLD: Duration = Duration::from_millis(1500);
@@ -334,9 +334,14 @@ async fn songs_of(
     loud: bool,
     cx: &mut AsyncApp,
 ) -> Result<Arc<[Track]>, SideTrouble> {
-    let patience = match loud {
-        true => CHECK_PATIENCE,
-        false => PATIENCE,
+    let (manner, patience) = match loud {
+        true => (Manner::Checked, CHECK_PATIENCE),
+        false => (Manner::Quiet, PATIENCE),
+    };
+    let terms = Terms {
+        manner,
+        reign: None,
+        patience,
     };
     let reached = |cx: &mut AsyncApp| {
         search
@@ -345,7 +350,7 @@ async fn songs_of(
     };
     let asked = query.to_owned();
     let work = |reader: Reader| async move { reader.search(&asked).await };
-    let answer = side_songs::gently(session, slot, loud, patience, reached, work, cx).await;
+    let answer = side_songs::paced(session, slot, terms, reached, work, cx).await;
     let tracks = answer.map_err(|trouble| match trouble {
         SideTrouble::Unplayable => SideTrouble::Unreachable,
         trouble => trouble,

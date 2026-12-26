@@ -475,6 +475,20 @@ pub trait PlainLists: Send + Sync {
     async fn plain_continuation(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)>;
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LikesRead {
+    Song(bool),
+    All(Vec<String>),
+    Newest(Vec<String>),
+}
+
+#[async_trait]
+pub trait PlainLikes: Send + Sync {
+    async fn read_likes(&self, track_id: &str) -> Result<LikesRead>;
+
+    async fn set_liked(&self, track_id: &str, liked: bool) -> Result<()>;
+}
+
 #[async_trait]
 pub trait PlainSearch: Send + Sync {
     async fn plain_search(&self, query: &str) -> Result<Vec<Track>>;
@@ -652,6 +666,7 @@ impl Feature for dyn Reposts {}
 impl Feature for dyn Waveforms {}
 impl Feature for dyn SongPages {}
 impl Feature for dyn PlainLists {}
+impl Feature for dyn PlainLikes {}
 impl Feature for dyn PlainSearch {}
 impl Feature for dyn PlainPages {}
 impl Feature for dyn FriendFeed {}

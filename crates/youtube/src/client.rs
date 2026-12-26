@@ -8,8 +8,8 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, NewReleases, PlainLists, PlainPages, PlainSearch, PlaylistCovers,
-    PlaylistOrder, PlaylistVisibility, Radio, SkipSegments, SongPages,
+    CollectionRadio, Comments, LikesRead, NewReleases, PlainLikes, PlainLists, PlainPages,
+    PlainSearch, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, SkipSegments, SongPages,
 };
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Feed,
@@ -665,6 +665,17 @@ impl PlainLists for YouTubeClient {
     async fn plain_continuation(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)> {
         let page = self.api.playlist_continuation(continuation).await?;
         Ok(wire::playlist_page(page))
+    }
+}
+
+#[async_trait]
+impl PlainLikes for YouTubeClient {
+    async fn read_likes(&self, track_id: &str) -> Result<LikesRead> {
+        radio::liked(&self.api, track_id).await.map(LikesRead::Song)
+    }
+
+    async fn set_liked(&self, track_id: &str, liked: bool) -> Result<()> {
+        self.api.rate_track(track_id, liked).await
     }
 }
 

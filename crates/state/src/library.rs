@@ -28,8 +28,10 @@ use crate::{
     Io, Network, Outcome, Session, SessionEvent, SessionState, Target, Toast, Toasts, Unkept, join,
     mosaic,
 };
+use beside::Beside;
 use filling::tell_unkept;
 
+mod beside;
 mod filling;
 
 const FATAL: [LibraryPart; 3] = [
@@ -622,6 +624,9 @@ impl Gone {
     }
 
     fn target(&self) -> Option<Target> {
+        if self.beside().is_some() {
+            return None;
+        }
         let id = SharedString::from(self.id()?.to_string());
         Some(match self {
             Self::SavedTrack(_) | Self::LibraryTrack(_) => Target::Song(id),
@@ -629,6 +634,13 @@ impl Gone {
             Self::SavedArtist(_) => Target::Artist(id),
             Self::Playlist(_) => Target::Playlist(id),
         })
+    }
+
+    fn beside(&self) -> Option<&str> {
+        match self {
+            Self::SavedTrack(track) => Some(&track.id.as_ref()?.side()?.slot),
+            _ => None,
+        }
     }
 
     /// Which family's toast reports this removal.
@@ -665,7 +677,16 @@ enum Family {
 
 impl Family {
     /// The toast reporting `gone`: one thing by name, several by count.
-    fn notice(self, gone: &[Removed]) -> Toast {
+    fn notice(self, gone: &[Removed], services: Option<String>) -> Toast {
+        if let Some(services) = services {
+            let toast = match gone {
+                [removed] => {
+                    Toast::new(Outcome::Done, "side-unliked").name(removed.gone.title().to_owned())
+                }
+                _ => Toast::new(Outcome::Done, "side-unliked-songs").count(gone.len()),
+            };
+            return toast.detail(services);
+        }
         if let [removed] = gone {
             let key = match self {
                 Self::SavedTracks | Self::SavedAlbums | Self::SavedArtists => {
@@ -1194,7 +1215,7 @@ impl Library {
         };
         let library = cx.weak_entity();
         let toast = family
-            .notice(&all)
+            .notice(&all, self.services_beside(&all, cx))
             .undo(move |cx| {
                 library
                     .update(cx, |this, cx| this.put_back(back.clone(), cx))
@@ -1364,6 +1385,7 @@ impl Savable for Track {
     }
 
     async fn ask(client: Arc<dyn MusicApi>, id: TrackId, saved: bool) -> anyhow::Result<()> {
+        anyhow::ensure!(id.side().is_none(), "a song of another service");
         client.set_track_saved(&id.to_string(), saved).await
     }
 }
@@ -1866,6 +1888,7 @@ pub struct Library {
     writing_order: Option<ItemId>,
     /// Waits out a pause in the favorite answers before the library announces it.
     settling: Option<Task<()>>,
+    beside: Beside,
 }
 
 impl Library {
@@ -1974,6 +1997,7 @@ impl Library {
         // An account kept offline never signs in, whether at launch or after a switch, so its shelf
         // starts from what the last run kept the moment the session settles there.
         cx.observe(&session, |this, session, cx| {
+            this.tend_beside(cx);
             let offline = matches!(session.read(cx).state(), SessionState::Offline(_));
             if offline && matches!(this.held(Shelf::Streaming).state, LibraryState::Empty) {
                 this.prime(Shelf::Streaming, cx);
@@ -2024,8 +2048,10 @@ impl Library {
             reorder_timer: None,
             writing_order: None,
             settling: None,
+            beside: Beside::default(),
         };
         library.follow_seats(cx);
+        library.tend_beside(cx);
         library.files = address(library.session.read(cx).local_client());
         library.held_mut(Shelf::Streaming).state = LibraryState::Loading;
         library.prime(Shelf::Streaming, cx);
@@ -2716,6 +2742,9 @@ impl Library {
     }
 
     pub fn saved(&self, track_id: &TrackId) -> bool {
+        if let Some(song) = track_id.side() {
+            return self.beside.holds(song);
+        }
         self.track_favorites(track_id)
             .is_some_and(|favorites| favorites.tracks.holds(track_id))
     }
@@ -2731,7 +2760,7 @@ impl Library {
     /// Whether a favorite change of the track is out with the provider. A removal its toast
     /// still holds back is not, so the heart can take it back.
     pub fn pending(&self, track_id: &TrackId) -> bool {
-        self.pending.contains_key(track_id)
+        (self.pending.contains_key(track_id) || self.beside.asks(track_id))
             && !self
                 .held_back
                 .contains_key(&(Family::SavedTracks, Subject::Track(track_id.clone())))
@@ -2740,6 +2769,9 @@ impl Library {
     /// Flips the heart on a track. A removal is reported in a toast with an Undo, and the
     /// heart takes it back too while the toast is up.
     pub fn toggle(&mut self, track: Track, cx: &mut Context<Self>) {
+        if track.is_side() {
+            return self.toggle_beside(track, true, None, cx);
+        }
         self.toggle_saved(track, true, None, cx);
     }
 
@@ -2759,8 +2791,15 @@ impl Library {
             finish_save(Some(completion), false);
             return result;
         }
-        if self.saved(id) == saved {
+        if self.saved(id) == saved && self.knows_heart(id) {
             finish_save(Some(completion), true);
+            return result;
+        }
+        if id.side().is_some() {
+            match saved && self.take_back(id, cx) {
+                true => finish_save(Some(completion), true),
+                false => self.like_beside(track, saved, false, Some(completion), cx),
+            }
             return result;
         }
         self.toggle_saved(track, false, Some(completion), cx);
@@ -2770,6 +2809,8 @@ impl Library {
     /// Favorites every track not yet a favorite, or takes every favorite out. Taking them out
     /// is reported in one toast with an Undo.
     pub fn save_tracks(&mut self, tracks: Vec<Track>, saved: bool, cx: &mut Context<Self>) {
+        let (sides, tracks): (Vec<_>, Vec<_>) = tracks.into_iter().partition(Track::is_side);
+        self.save_beside(sides, saved, cx);
         // read everything first, so the row index is built once
         let mut seen: HashSet<TrackId> = HashSet::new();
         let mut taken_back: HashSet<Subject> = HashSet::new();

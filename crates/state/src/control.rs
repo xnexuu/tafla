@@ -225,26 +225,30 @@ impl Control {
             reply.send(Reply::Failed(Failure::MissingTrackId)).ok();
             return;
         };
-        let Some(shelf) =
-            Shelf::of_track(id).filter(|shelf| self.session.read(cx).client_of(*shelf).is_some())
-        else {
+        let shelf = Shelf::of_track(id);
+        let takes = match shelf {
+            Some(shelf) => self.session.read(cx).client_of(shelf).is_some(),
+            None => self.library.read(cx).takes_heart(id, cx),
+        };
+        if !takes {
             reply.send(Reply::Failed(Failure::Unsupported)).ok();
             return;
-        };
-        let saved = {
+        }
+        let (saved, known) = {
             let library = self.library.read(cx);
-            if library.loading(shelf, LibraryPart::Tracks) || library.pending(id) {
+            let loading = shelf.is_some_and(|it| library.loading(it, LibraryPart::Tracks));
+            if loading || library.pending(id) {
                 reply.send(Reply::Failed(Failure::Busy)).ok();
                 return;
             }
-            library.saved(id)
+            (library.saved(id), library.knows_heart(id))
         };
         let Some(switch) = switch else {
             reply.send(Reply::Value(Value::Liked(saved))).ok();
             return;
         };
         let wanted = favorite_target(saved, switch);
-        if wanted == saved {
+        if wanted == saved && known {
             reply.send(Reply::Done).ok();
             return;
         }

@@ -8,7 +8,7 @@ use music::{
     SideListing, Track,
 };
 
-use crate::side_songs::{self, CHECK_PATIENCE, PATIENCE, Reader};
+use crate::side_songs::{self, Manner, Reader, Terms};
 use crate::{AppSettings, Network, Session, SideTrouble};
 
 const KEPT: usize = 12;
@@ -89,7 +89,7 @@ enum Found {
 struct Held {
     place: SidePlace,
     at: SideId,
-    reign: usize,
+    reign: u64,
     page: Option<SidePage>,
     next: Next,
     read: usize,
@@ -100,7 +100,7 @@ struct Held {
 }
 
 impl Held {
-    fn new(place: SidePlace, reign: usize) -> Self {
+    fn new(place: SidePlace, reign: u64) -> Self {
         Self {
             at: place.at.clone(),
             place,
@@ -167,18 +167,6 @@ impl SidePages {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&session, |this, _, cx| this.follow(cx)).detach();
-        let mut allowed = settings.read(cx).all_services();
-        cx.observe(&settings, move |_, settings, cx| {
-            let now = settings.read(cx).all_services();
-            if std::mem::replace(&mut allowed, now) == now {
-                return;
-            }
-            let this = cx.weak_entity();
-            cx.defer(move |cx| {
-                this.update(cx, |this, cx| this.follow(cx)).ok();
-            });
-        })
-        .detach();
         Self {
             session,
             settings,
@@ -368,18 +356,19 @@ impl SidePages {
         let Some(slot) = known.into_iter().find(|slot| **slot == *place.at.slot) else {
             return;
         };
-        let mut loud = loud;
+        let reign = held.reign;
+        let mut manner = match loud {
+            true => Manner::Checked,
+            false => Manner::Quiet,
+        };
         held.task = Some(cx.spawn(async move |this, cx| {
             while let Ok(Some((at, next))) = this.update(cx, |this, _| this.step(&place)) {
-                let patience = match loud {
-                    true => CHECK_PATIENCE,
-                    false => PATIENCE,
-                };
+                let terms = Terms::of(manner, reign);
                 let (kind, song) = (place.kind, place.of_song);
                 let work = |reader| read(reader, kind, song, at, next);
-                let read = side_songs::gently(&session, slot, loud, patience, |_| {}, work, cx);
+                let read = side_songs::paced(&session, slot, terms, |_| {}, work, cx);
                 let found = read.await;
-                loud = false;
+                manner = Manner::Quiet;
                 this.update(cx, |this, cx| this.land(&place, found, cx))
                     .ok();
             }

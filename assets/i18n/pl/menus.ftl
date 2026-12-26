@@ -15,6 +15,14 @@ menu-search-folders = Szukaj folderu
 menu-save-library = Biblioteka
 menu-add-to-library = Dodaj do polubionych
 menu-remove-from-library = Usuń z polubionych
+menu-side-like = Polub w { $name ->
+    [SoundCloud] SoundCloudzie
+   *[other] { $name }
+}
+menu-side-unlike = Usuń z polubionych w { $name ->
+    [SoundCloud] SoundCloudzie
+   *[other] { $name }
+}
 menu-remove-tracks-from-playlist = { $count ->
     [one] Usuń { $count } utwór z playlisty
     [few] Usuń { $count } utwory z playlisty

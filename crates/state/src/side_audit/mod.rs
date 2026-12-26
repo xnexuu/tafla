@@ -581,6 +581,7 @@ const ACTIONS: &[Action] = &[
 const WATCHED: &[(&str, &str)] = &[
     ("library", include_str!("../library.rs")),
     ("library", include_str!("../library/filling.rs")),
+    ("library", include_str!("../library/beside.rs")),
     ("pins", include_str!("../pins.rs")),
     ("history", include_str!("../history.rs")),
     ("lyrics", include_str!("../lyrics.rs")),
@@ -600,6 +601,7 @@ const WATCHED: &[(&str, &str)] = &[
 ];
 
 const TAKES_NO_SONG: &[&str] = &[
+    "library.follow",
     "library.set_pinned",
     "library.create_folder",
     "library.rename_folder",
@@ -813,7 +815,11 @@ impl<'a> Stage<'a> {
         let database = Database::at(root.path().join("plays.sqlite"));
         let cache = Cache::at(root.path().join("cache.sqlite"));
         let outside = Arc::<Outside>::default();
-        let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache.clone(), cx));
+        let library = cx.new(|cx| {
+            let mut library = Library::new(session.clone(), io.clone(), cache.clone(), cx);
+            library.follow(&playback, cx);
+            library
+        });
         let pins = cx.new(|cx| Pins::new(settings.clone(), library.clone(), session.clone(), cx));
         let history = cx.new(|cx| {
             History::new(
@@ -1739,19 +1745,49 @@ fn a_side_list_whose_songs_are_turned_away_leaves_no_origin(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn the_command_line_likes_a_side_song_on_its_own_service(cx: &mut TestAppContext) {
+    let mut stage = Stage::new(cx);
+    stage.leaves();
+    let cloud = Main::new();
+    let (session, _) = stage.deck.owners();
+    session.update(stage.deck.cx, |session, _| {
+        session.serve_side_with(SLOT, cloud.clone(), cloud.features())
+    });
+    stage.playing(&side());
+    stage.forget();
+    let liked = |on| Reply::Value(cli::wire::Value::Liked(on));
+    for (switch, answer) in [
+        (None, liked(false)),
+        (Some(Switch::On), Reply::Done),
+        (None, liked(true)),
+        (Some(Switch::On), Reply::Done),
+        (Some(Switch::Off), Reply::Done),
+        (None, liked(false)),
+        (Some(Switch::Toggle), Reply::Done),
+        (None, liked(true)),
+    ] {
+        let asked = format!("{switch:?}");
+        assert_eq!(stage.asks(Request::Like(switch)), answer, "{asked}");
+    }
+    let calls = cloud.calls();
+    let told: Vec<_> = calls
+        .iter()
+        .filter(|call| call.name == "set_liked")
+        .collect();
+    let told: Vec<_> = told.iter().map(|call| call.about.as_str()).collect();
+    let [on, off] = [true, false].map(|liked| format!("\"{NATIVE}\" | {liked}"));
+    assert_eq!(told, [&on, &off, &on]);
+    assert!(calls.iter().all(|call| call.name != "set_track_saved"));
+    assert_eq!(stage.told_the_main_account(), Vec::<String>::new());
+    assert_eq!(stage.told_the_other_side(), Vec::<String>::new());
+}
+
+#[gpui::test]
 fn the_command_line_says_no_to_a_side_song(cx: &mut TestAppContext) {
     let mut stage = Stage::new(cx);
     stage.leaves();
     stage.playing(&side());
     let refused = Reply::Failed(Failure::Unsupported);
-    for switch in [
-        None,
-        Some(Switch::On),
-        Some(Switch::Off),
-        Some(Switch::Toggle),
-    ] {
-        assert_eq!(stage.asks(Request::Like(switch)), refused);
-    }
     let tracks = || vec!["a".to_owned(), id(&side()).to_string()];
     for command in [
         PlaylistCommand::Create {

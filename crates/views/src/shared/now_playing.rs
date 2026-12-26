@@ -77,7 +77,8 @@ pub(crate) fn track_details<V: 'static>(
             .text_color(muted)
             .truncate(),
     };
-    let buttons = 1. + f32::from(u8::from(beside.is_some()));
+    let buttons = LikeButton::places(track, cx) + usize::from(beside.is_some());
+    let buttons = buttons as f32;
     let actions = div()
         .flex()
         .flex_none()

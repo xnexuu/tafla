@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::library::LibraryPart;
 
+const LIKES: usize = 5_000;
+
 /// Which of a shelf's two lists a snapshot holds. `Listed` is what the page shows; `Starred` is
 /// the favorites a catalog shelf keeps beside it, which the hearts and the favorites filter
 /// read. A `Saved` shelf writes only `Listed`, since there the two are one list.
@@ -40,6 +42,12 @@ struct Keeping<'a, T> {
     shape: Shape,
     total: usize,
     rows: &'a [T],
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct KeptLikes {
+    pub owner: String,
+    pub liked: Vec<String>,
 }
 
 /// What a shelf looked like at the end of its last successful load. `parts` names the parts a
@@ -165,6 +173,30 @@ impl Snapshots {
         }
     }
 
+    pub fn likes(&self, slot: &str) -> Option<KeptLikes> {
+        self.cache
+            .read(&likes_key(slot), |value| serde_json::from_str(value).ok())
+            .inspect_err(|error| log::warn!("library: cannot read the kept likes: {error:#}"))
+            .ok()?
+            .flatten()
+    }
+
+    pub fn keep_likes(&self, slot: &str, mut kept: KeptLikes) {
+        kept.liked.truncate(LIKES);
+        let written = serde_json::to_string(&kept)
+            .map_err(anyhow::Error::from)
+            .and_then(|value| self.cache.write(&likes_key(slot), &value, stamp()));
+        if let Err(error) = written {
+            log::warn!("library: cannot keep the likes of {slot}: {error:#}");
+        }
+    }
+
+    pub fn forget_likes(&self, slot: &str) {
+        if let Err(error) = self.cache.forget(&likes_key(slot)) {
+            log::warn!("library: cannot drop the likes of {slot}: {error:#}");
+        }
+    }
+
     /// The rows of a list, empty when none were kept.
     fn rows<T: DeserializeOwned>(&self, provider: &str, kind: Kind, part: LibraryPart) -> Vec<T> {
         self.read(provider, kind, part)
@@ -205,6 +237,10 @@ impl Remembered {
 
 fn key(provider: &str, kind: Kind, part: LibraryPart) -> String {
     format!("{provider}/{}{}", kind.prefix(), part.key())
+}
+
+fn likes_key(slot: &str) -> String {
+    format!("{slot}/likes-beside")
 }
 
 fn stamp() -> i64 {

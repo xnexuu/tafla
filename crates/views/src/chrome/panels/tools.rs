@@ -620,7 +620,7 @@ impl Tool for Like {
         !playback.shown_listen_mode(cx).live()
             && playback
                 .shown_track(cx)
-                .is_some_and(|track| savable(&track))
+                .is_some_and(|track| savable(&track, cx))
     }
 
     fn on(&self, cx: &App) -> Option<bool> {

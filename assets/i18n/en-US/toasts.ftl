@@ -149,6 +149,16 @@ side-link-switch = Switch
 side-from = From { $name }
 side-likes-reading = Reading the songs you liked on { $name }…
 side-likes-queued = The songs you liked on { $name } are already in the queue
+side-liked = Liked on { $name }
+side-liked-note = Look for the song in your likes on that service. It does not join Favorites in Tafla
+side-unliked = Removed { $name } from your likes
+side-unliked-songs = Removed { $count ->
+    [one] { $count } song
+   *[other] { $count } songs
+} from your likes
+side-like-failed = { $name } did not take the like
+side-unlike-failed = { $name } did not remove the song from your likes
+side-like-check = Do the check
 side-cut = This { $name } list has more than { $count } songs, so only the first { $count } were taken
 side-set-cut = { $name } · only the first { $count } songs
 side-set = { $name } · { $count ->

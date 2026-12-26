@@ -953,6 +953,11 @@ impl FullscreenView {
                             .flex_1()
                             .justify_end()
                             .invisible()
+                            .when(LikeButton::places(track, cx) > 1, |this| {
+                                let theme = cx.theme();
+                                this.gap_1()
+                                    .child(div().flex_none().size(theme.metrics.control_small))
+                            })
                             .child(trailing(None)),
                     )
                     .child(
