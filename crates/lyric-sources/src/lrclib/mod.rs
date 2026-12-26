@@ -12,6 +12,7 @@ const SOURCE: &str = "LrcLib";
 const DRIFT: Duration = Duration::from_secs(1);
 /// Lines a lyricsfile and its LRC must share before their timing is compared at all.
 const SHARED: usize = 3;
+const VERSION_WAIT: Duration = Duration::from_secs(10);
 const ENDPOINT: &str = "https://lrclib.net/api/search";
 const AGENT: &str = concat!(
     "tafla/",
@@ -47,9 +48,18 @@ impl LrcLib {
             .await
             .context("cannot read the lrclib response")
     }
+
+    async fn ask_version(&self, query: &LyricsQuery) -> Result<Vec<Found>> {
+        if !lyrics::versioned(&query.title) {
+            return Ok(Vec::new());
+        }
+        tokio::time::timeout(VERSION_WAIT, self.ask(&query.title, &query.artist))
+            .await
+            .context("no answer in time")?
+    }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct Found {
     #[serde(rename = "trackName")]
     track_name: Option<String>,
@@ -111,13 +121,20 @@ impl LyricsProvider for LrcLib {
     }
 
     async fn search(&self, query: &LyricsQuery) -> Result<Vec<LyricsHit>> {
-        let mut found = self.ask(query.search_title(), &query.artist).await?;
-        if lyrics::versioned(&query.title) {
-            let version = self
-                .ask(&query.title, &query.artist)
-                .await
-                .inspect_err(|error| log::warn!("lyrics: cannot ask lrclib again: {error:#}"));
-            found.extend(version.unwrap_or_default());
+        let (found, version) = tokio::join!(
+            self.ask(query.search_title(), &query.artist),
+            self.ask_version(query)
+        );
+        let mut found = found?;
+        match version {
+            Ok(version) => {
+                for entry in version {
+                    if !found.contains(&entry) {
+                        found.push(entry);
+                    }
+                }
+            }
+            Err(error) => log::warn!("lyrics: lrclib did not answer for the version: {error:#}"),
         }
         // a search lists other songs by the artist too, whose sheets the lookup would drop, so
         // they are never parsed
