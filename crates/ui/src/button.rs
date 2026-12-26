@@ -145,6 +145,7 @@ pub struct Button {
     pressed: Option<StyleRefinement>,
     tint: Option<Hsla>,
     tooltip: Option<(SharedString, Perch)>,
+    tooltip_name: Option<SharedString>,
     /// What to say on hover while the button is off, already in the listener's language. A
     /// button with one keeps a tooltip while disabled, since why it cannot be pressed is then
     /// the one thing worth hovering for, and screen readers hear it as the button's
@@ -196,6 +197,7 @@ impl Button {
             pressed: None,
             tint: None,
             tooltip: None,
+            tooltip_name: None,
             reason: None,
             explained: None,
             on_click: None,
@@ -468,6 +470,11 @@ impl Button {
         self
     }
 
+    pub fn tooltip_name(mut self, name: impl Into<SharedString>) -> Self {
+        self.tooltip_name = Some(name.into());
+        self
+    }
+
     /// Why the button is off, shown on hover in its place of its usual tooltip while it is
     /// disabled. The text is resolved by the caller, since such a reason usually names the thing
     /// it is waiting on.
@@ -565,6 +572,7 @@ impl RenderOnce for Button {
             pressed,
             tint,
             tooltip,
+            tooltip_name,
             reason,
             explained,
             on_click,
@@ -867,9 +875,11 @@ impl RenderOnce for Button {
                     .or_else(|| explained.clone()),
             ),
             None => (
-                label
-                    .clone()
-                    .or_else(|| tooltip.as_ref().map(|(key, _)| i18n::lookup(key, None))),
+                label.clone().or_else(|| {
+                    tooltip
+                        .as_ref()
+                        .map(|(key, _)| tooltip_text(key, &tooltip_name))
+                }),
                 detail.clone().or(spoken).or_else(|| explained.clone()),
             ),
         };
@@ -916,7 +926,10 @@ impl RenderOnce for Button {
             .when(interactive, |this| this.cursor_pointer())
             .when_some(
                 tooltip.filter(|_| interactive && expanded != Some(true)),
-                |this, (key, perch)| this.tip(key, perch),
+                |this, (key, perch)| match &tooltip_name {
+                    Some(_) => this.tip_label(tooltip_text(&key, &tooltip_name), perch),
+                    None => this.tip(key, perch),
+                },
             )
             .when_some(explained.filter(|_| interactive), |this, text| {
                 this.tip_label(text, Perch::Below)
@@ -1194,6 +1207,15 @@ fn glyph(path: SharedString, color: Hsla, turn: f32, scale: f32, shift: Pixels) 
                 .with_scaling(size(scale, scale))
                 .with_translation(point(shift, Pixels::ZERO)),
         )
+}
+
+fn tooltip_text(key: &str, name: &Option<SharedString>) -> SharedString {
+    let args = name.as_ref().map(|name| {
+        let mut args = i18n::FluentArgs::new();
+        args.set("name", i18n::Value::value(name));
+        args
+    });
+    i18n::lookup(key, args.as_ref())
 }
 
 /// Whether a button's caller left its width to what it holds, so the button may spring between
