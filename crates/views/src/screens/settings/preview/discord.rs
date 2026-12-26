@@ -19,7 +19,8 @@ use gpui::{
     Subscription, Window, div, img, px, relative, rgb, rgba, svg,
 };
 use i18n::t;
-use state::{DiscordBadge, DiscordName, Sonora};
+use music::features::PublicService;
+use state::{DiscordBadge, DiscordName, Shelf, Sonora};
 use ui::ActiveTheme as _;
 use ui::Glowing as _;
 use ui::{Artwork, HoverFade, Label, Menu, MenuItem, Picker, Popover, Popovers, Text, tabular};
@@ -209,7 +210,8 @@ pub(in crate::screens::settings) fn preview(
     let listen_on = match local {
         true => session.provider_name(),
         false => provider.map(|(_, name, _)| name),
-    };
+    }
+    .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>());
 
     let listening: SharedString = match name {
         DiscordName::Sonora => SONORA.into(),

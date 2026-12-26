@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use artwork::{ArtworkQuery, ArtworkSearch};
 use discord_rich_presence::{DiscordIpc, activity};
 use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 use music::features::PublicService;
-use music::{ItemId, MediaKind, MusicProvider, Track, TrackId};
+use music::{ItemId, MediaKind, MusicApi, MusicProvider, Track, TrackId};
 use tokio::sync::watch;
 
 use crate::{
@@ -855,9 +856,8 @@ fn buttons(
     let mut buttons = Vec::new();
     if settings.discord_provider_button()
         && let Some((provider, id)) = track
-        && let Some(url) = session
-            .client_of(Shelf::Streaming)
-            .and_then(|client| client.share_url(MediaKind::Track, id))
+        && let Some(url) =
+            public_client(session).and_then(|client| client.share_url(MediaKind::Track, id))
     {
         buttons.push(Button {
             label: format!("Listen on {}", provider.name()),
@@ -880,10 +880,7 @@ fn links(session: &Session, track: &Track) -> Links {
     let Some(id) = track.provider_id() else {
         return Links::default();
     };
-    let Some(client) = session
-        .client_of(Shelf::Streaming)
-        .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>())
-    else {
+    let Some(client) = public_client(session) else {
         return Links::default();
     };
     let page = |kind: MediaKind, id: &str| client.share_url(kind, id).filter(|url| linkable(url));
@@ -897,6 +894,12 @@ fn links(session: &Session, track: &Track) -> Links {
             .filter(|album| !album.is_empty())
             .and_then(|album| page(MediaKind::Album, album.as_str())),
     }
+}
+
+fn public_client(session: &Session) -> Option<Arc<dyn MusicApi>> {
+    session
+        .client_of(Shelf::Streaming)
+        .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>())
 }
 
 /// Whether Discord takes `url` as the link of a status line or picture.
