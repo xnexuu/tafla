@@ -239,6 +239,7 @@ stations-not-loaded = Radio stations could not be loaded.
 history-clear = Clear history
 history-clear-title = Clear listening history
 history-clear-confirm = Every play is removed from this device. This cannot be undone.
+history-clear-statistics = It also erases all listening statistics of this account.
 filter-library = Filter your library
 filter-album = Filter album tracks
 filter-reset = Reset filters

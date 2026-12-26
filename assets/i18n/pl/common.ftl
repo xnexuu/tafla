@@ -240,6 +240,7 @@ stations-not-loaded = Nie udało się wczytać stacji radiowych.
 history-clear = Wyczyść historię
 history-clear-title = Wyczyść historię słuchania
 history-clear-confirm = Wszystkie odtworzenia zostaną usunięte z tego urządzenia. Nie można tego cofnąć.
+history-clear-statistics = Znikną też wszystkie statystyki słuchania tego konta.
 filter-library = Filtruj bibliotekę
 filter-album = Filtruj utwory albumu
 filter-reset = Wyczyść filtry
