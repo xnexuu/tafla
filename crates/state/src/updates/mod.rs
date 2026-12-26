@@ -411,6 +411,7 @@ impl Updates {
                 if self.task.is_some() || self.checking.is_some() {
                     return;
                 }
+                self.dismissed = None;
                 self.eager = true;
                 self.checking = Some(Toasts::post(
                     Toast::new(Outcome::Loading, "update-checking"),
@@ -769,6 +770,9 @@ impl Updates {
                 Ok(None) => {
                     this.update(cx, |this, cx| {
                         this.task = None;
+                        if this.prepared.take().is_some() {
+                            forget(&this.io);
+                        }
                         this.report(Heard::Latest, cx);
                     })
                     .ok();
