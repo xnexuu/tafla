@@ -39,7 +39,7 @@ use super::verse::{
     background_line_singing, departure, duet, elapsed, fixed_lyrics_lane, font_key,
     has_right_to_left, instrumental_gap_before, karaoke_lane, karaoke_tint, lag_spring, lanes_room,
     leave_span, letter_rise, line_has_passed, lyric_row_count, lyrics_frame_scale, lyrics_parts,
-    lyrics_wrap_rows, own_sung_end, pace_limit, paced_spring, plain_lyrics,
+    lyrics_wrap_rows, next_turn, own_sung_end, pace_limit, paced_spring, plain_lyrics,
     primary_karaoke_visible, progress_between, ramp, reads_right_to_left, romanized_lyrics_lane,
     secondary_lyrics_lane, seek_landed, selected_romanization, stepped, stepped_size, sung_line,
     sung_together, verse_gap, verse_sizes, wordless,
@@ -275,6 +275,7 @@ pub(crate) struct LyricsSheet {
     sinking: Option<Task<()>>,
     swept_frame: Instant,
     sweeping: Option<Task<()>>,
+    turning: Option<Task<()>>,
     following: Follow,
     showed: bool,
     /// The sheet's lines with only their letters kept, to tell which lines a better sheet rewrites.
@@ -463,6 +464,7 @@ impl LyricsSheet {
             sinking: None,
             swept_frame: Instant::now(),
             sweeping: None,
+            turning: None,
             following: Follow::default(),
             showed: false,
             readings: Vec::new(),
@@ -679,6 +681,13 @@ impl LyricsSheet {
         }));
     }
 
+    fn redraw_in(&self, wait: Duration, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| this.panel.redraw(cx)).ok();
+        })
+    }
+
     fn forget_verse(&mut self) {
         self.flying = false;
         self.put = None;
@@ -827,11 +836,12 @@ impl LyricsSheet {
     fn verses(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let playback = self.playback.read(cx);
-        let (position, singing) = match playback.steered(cx) {
-            Some(remote) => (remote.state.live_position(), remote.state.playing),
+        let (position, singing, speed) = match playback.steered(cx) {
+            Some(remote) => (remote.state.live_position(), remote.state.playing, 1.),
             None => (
                 playback.live_position(),
                 matches!(playback.state(), PlaybackState::Playing),
+                playback.pace(),
             ),
         };
         let lyrics = self.lyrics.read(cx);
@@ -1048,7 +1058,7 @@ impl LyricsSheet {
         let mut body = match (&lines, &state) {
             (Some(lines), _) => {
                 let active_line = sung_line(lines, position);
-                if singing
+                let sweeps = singing
                     && karaoke_effects
                     && lines.iter().enumerate().any(|(index, line)| {
                         line.worded()
@@ -1057,8 +1067,8 @@ impl LyricsSheet {
                                 sung_together(lines, index, active_line),
                                 position,
                             )
-                    })
-                {
+                    });
+                if sweeps {
                     self.keep_moving(window, cx);
                 }
                 if std::mem::take(&mut self.adopting) {
@@ -1081,6 +1091,12 @@ impl LyricsSheet {
                     self.departing_line = None;
                 }
                 let instrumental_line = active_instrumental(lines, position);
+                let still = singing && !sweeps && instrumental_line.is_none();
+                let turn = next_turn(lines, position).filter(|_| still);
+                self.turning = turn.map(|at| {
+                    let wait = at.saturating_sub(position).div_f32(speed);
+                    self.redraw_in(wait.max(KARAOKE_FRAME), cx)
+                });
                 let break_end = instrumental_line.map(|line| lines[line].start);
                 let same_break =
                     |end: Duration| break_end.is_some_and(|now| now.abs_diff(end) <= BREAK_SAME);

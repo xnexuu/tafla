@@ -1864,6 +1864,17 @@ pub(super) fn sung_line(lines: &[LyricsLine], position: Duration) -> Option<usiz
     }
 }
 
+pub(super) fn next_turn(lines: &[LyricsLine], position: Duration) -> Option<Duration> {
+    let next = lines.iter().position(|line| line.start > position)?;
+    let start = lines[next].start;
+    let gap = instrumental_gap_before(lines, next);
+    let rest = start.saturating_sub(gap);
+    match gap >= INSTRUMENTAL_BREAK && rest > position {
+        true => Some(rest),
+        false => Some(start),
+    }
+}
+
 pub(super) fn sung_together(lines: &[LyricsLine], index: usize, lead: Option<usize>) -> bool {
     lead.and_then(|lead| lines.get(lead))
         .is_some_and(|lead| lead.start == lines[index].start)
@@ -2229,8 +2240,8 @@ mod tests {
     use super::{
         Pin, active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
         karaoke_parts, karaoke_tail, karaoke_window, lag_spring, line_has_passed, line_row,
-        lyric_row_count, plain_lyrics_fragments, primary_karaoke_fade, primary_karaoke_visible,
-        seek_landed, sung_line, sung_together, wrap_fragment_widths,
+        lyric_row_count, next_turn, plain_lyrics_fragments, primary_karaoke_fade,
+        primary_karaoke_visible, seek_landed, sung_line, sung_together, wrap_fragment_widths,
     };
 
     fn secs(at: u64) -> Duration {
@@ -2276,6 +2287,16 @@ mod tests {
         assert_eq!(lyric_row_count(&lines), 3);
         assert_eq!(active_lyrics_row(&lines, secs(8)), Some(1));
         assert!(line_has_passed(&lines[0], secs(8)));
+    }
+
+    #[test]
+    fn the_next_turn_is_the_next_line_or_the_break_before_it() {
+        let lines = [line(2, 5, "first"), line(12, 15, "second")];
+
+        assert_eq!(next_turn(&lines, secs(1)), Some(secs(2)));
+        assert_eq!(next_turn(&lines, secs(3)), Some(secs(5)));
+        assert_eq!(next_turn(&lines, secs(8)), Some(secs(12)));
+        assert_eq!(next_turn(&lines, secs(13)), None);
     }
 
     #[test]
