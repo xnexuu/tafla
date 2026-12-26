@@ -132,8 +132,8 @@ impl Main {
             PlaylistCovers PlaylistOrder PlaylistVisibility PlaylistMembers PlaylistInvites
             PlaylistLeaving PlaylistFolders FolderEdits SmartPlaylists RadioStations ServerShares
             EditableLibrary TagEditing FileDeletion PlaylistFiles SkipSegments AiMarks IsrcLookup
-            Comments CommentLikes CommentWriting Reposts Waveforms SongPages FriendFeed UserFollows
-            Canvases
+            Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists FriendFeed
+            UserFollows Canvases
         )
     }
 }
@@ -480,6 +480,19 @@ records! {
 records! {
     features::SongPages {
         fn song_track(track_id: &str) -> Result<Track> = nothing();
+    }
+}
+
+records! {
+    features::PlainLists {
+        fn plain_playlist(playlist_id: &str) -> Result<PlaylistDetail> = nothing();
+        fn plain_continuation(continuation: &str) -> Result<(Vec<Track>, Option<String>)> =
+            nothing();
+    }
+
+    fn liked(&self) -> &'static str {
+        self.note("liked", &[]);
+        "likes"
     }
 }
 

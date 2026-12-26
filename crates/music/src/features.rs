@@ -19,9 +19,9 @@ use jiff::civil::Date;
 use crate::{
     Arrival, ArtistCatalogue, Canvas, Comment, Departure, Filed, Follow, FriendActivity,
     GenreDetail, ImportedPlaylist, Isrc, ItemId, MediaKind, MusicApi, Offer, OutlineEntry, Pages,
-    Participants, PinOutcome, PinTarget, PinTargetKind, RadioSeed, RadioStation, RuleVocabulary,
-    SkipSegment, SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station, StationDraft, Track,
-    TrackId, TrackTags,
+    Participants, PinOutcome, PinTarget, PinTargetKind, PlaylistDetail, RadioSeed, RadioStation,
+    RuleVocabulary, SkipSegment, SmartPlaylist, SmartPlaylistUpdate, SmartRules, Station,
+    StationDraft, Track, TrackId, TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -449,6 +449,15 @@ pub trait SongPages: Send + Sync {
 }
 
 #[async_trait]
+pub trait PlainLists: Send + Sync {
+    fn liked(&self) -> &'static str;
+
+    async fn plain_playlist(&self, playlist_id: &str) -> Result<PlaylistDetail>;
+
+    async fn plain_continuation(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)>;
+}
+
+#[async_trait]
 pub trait FriendFeed: Send + Sync {
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>>;
 
@@ -601,6 +610,7 @@ impl Feature for dyn CommentWriting {}
 impl Feature for dyn Reposts {}
 impl Feature for dyn Waveforms {}
 impl Feature for dyn SongPages {}
+impl Feature for dyn PlainLists {}
 impl Feature for dyn FriendFeed {}
 impl Feature for dyn UserFollows {}
 impl Feature for dyn Canvases {}

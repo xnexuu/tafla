@@ -385,6 +385,22 @@ impl Session {
         }
     }
 
+    pub(crate) fn serve_side_with(
+        &mut self,
+        slot: &str,
+        api: Arc<dyn music::MusicApi>,
+        features: music::Features,
+    ) {
+        self.serve_side(slot, api);
+        let index = self.position(slot);
+        let side = self.sides.iter_mut().find(|side| Some(side.index) == index);
+        if let Some(SideState::Live(live)) = side.map(|side| &mut side.state)
+            && let Some(live) = Arc::get_mut(live)
+        {
+            live.features = features;
+        }
+    }
+
     pub(crate) fn lose_side(&mut self, slot: &str, cx: &mut Context<Self>) {
         self.side_accounts.retain(|stored| *stored != slot);
         self.unseat_side(slot, cx);
