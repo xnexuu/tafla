@@ -87,14 +87,7 @@ impl LyricsProvider for SubsonicLyrics {
             Ok(list) => structured(list.structured_lyrics),
             Err(error) => {
                 log::info!("subsonic: no structured lyrics, asking by name: {error:#}");
-                let legacy = client
-                    .lyrics_by_name(&query.artist, query.search_title())
-                    .await?;
-                legacy
-                    .value
-                    .and_then(|text| legacy_sheet(&text))
-                    .into_iter()
-                    .collect()
+                named_sheet(&client, query).await?.into_iter().collect()
             }
         };
         Ok(sheets
@@ -113,6 +106,22 @@ impl LyricsProvider for SubsonicLyrics {
             })
             .collect())
     }
+}
+
+pub(crate) async fn named_sheet(
+    client: &SubsonicClient,
+    query: &LyricsQuery,
+) -> Result<Option<Lyrics>> {
+    let sheet = sheet_named(client, &query.artist, &query.title).await?;
+    match sheet.is_none() && query.search_title() != query.title {
+        true => sheet_named(client, &query.artist, query.search_title()).await,
+        false => Ok(sheet),
+    }
+}
+
+async fn sheet_named(client: &SubsonicClient, artist: &str, title: &str) -> Result<Option<Lyrics>> {
+    let named = client.lyrics_by_name(artist, title).await?;
+    Ok(named.value.and_then(|text| legacy_sheet(&text)))
 }
 
 fn identity(stored: &Credentials) -> Identity {

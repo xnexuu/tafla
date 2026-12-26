@@ -2,6 +2,7 @@
 //! playlists, and playback straight from disk. `README.md` beside this file says how a file's
 //! metadata is read.
 
+mod charset;
 mod client;
 mod index;
 mod lyrics;

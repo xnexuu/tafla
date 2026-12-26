@@ -2740,6 +2740,9 @@ mod tests {
                     albums.join(", ")
                 )
             }
+            "getLyrics" if target.contains("Known") => {
+                r#""lyrics": {"value": "a line"}"#.to_owned()
+            }
             "getStarred2" => r#""starred2": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getAlbumList2" => r#""albumList2": {"album": []}"#.to_owned(),
             "getArtists" => r#""artists": {"index": []}"#.to_owned(),
@@ -2827,6 +2830,35 @@ mod tests {
         assert!(logo.contains("/rest/getCoverArt") && logo.contains("id=ra-ra-1_6740a1f0"));
         assert_eq!(stations[0].cover, None);
         assert_eq!(stations[1].server_cover, None);
+    }
+
+    #[tokio::test]
+    async fn lyrics_are_asked_by_the_full_title_before_the_short_one() {
+        let named = async |title: &str| {
+            let stub = Stub::start().await;
+            let query = music::LyricsQuery {
+                title: title.to_owned(),
+                artist: "Incubus".to_owned(),
+                ..Default::default()
+            };
+            let sheet = crate::lyrics::named_sheet(&stub.client(None), &query)
+                .await
+                .unwrap();
+            (sheet.is_some(), stub.asked())
+        };
+
+        let (found, asked) = named("Known (feat. Nobody)").await;
+        assert!(found);
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains("Nobody"));
+
+        let (found, asked) = named("Unheard (feat. Nobody)").await;
+        assert!(!found);
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].contains("Nobody") && !asked[1].contains("Nobody"));
+
+        let (_, asked) = named("Unheard").await;
+        assert_eq!(asked.len(), 1);
     }
 
     /// Every browsing, searching, starring, genre and home call the scope belongs on sends it.

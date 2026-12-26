@@ -253,15 +253,15 @@ impl Lyrics {
         cx.background_executor().spawn(async move {
             let cached = cached.await.unwrap_or_default();
             let providers = cached.pending(asked, &query, &enabled);
-            let mut hits = cached.held(&enabled, &providers);
+            let mut hits = cached.held(&enabled);
             let all_failed = match providers.is_empty() {
                 true => false,
                 false => {
                     let (sender, mut incoming) = tokio::sync::mpsc::unbounded_channel();
                     let search = query.clone();
                     let worker = io.spawn(async move { gather(providers, search, sender).await });
-                    while let Some((_, mut found)) = incoming.recv().await {
-                        hits.append(&mut found);
+                    while let Some((from, found)) = incoming.recv().await {
+                        renew(&mut hits, from, found);
                     }
                     join(worker)
                         .await
@@ -269,9 +269,6 @@ impl Lyrics {
                         .is_empty()
                 }
             };
-            if all_failed {
-                hits = cached.held(&enabled, &[]);
-            }
 
             let instrumental = lyrics::instrumental(&query, &hits);
             let mut romanizer = Romanizer::new(scripts);
@@ -915,14 +912,15 @@ impl Lyrics {
             }
 
             // The cached hits from enabled sources go in first, as if they had just arrived.
-            let held = cached.held(&enabled, &providers);
+            let held = cached.held(&enabled);
             let (sender, mut incoming) = tokio::sync::mpsc::unbounded_channel();
-            if !held.is_empty() {
+            let stands = !held.is_empty();
+            if stands {
                 sender.send((None, held)).ok();
             }
-            let requested: Vec<&'static str> =
+            let mut pending: Vec<&'static str> =
                 providers.iter().map(|provider| provider.name()).collect();
-            let mut pending = requested.clone();
+            let mut renewed: Vec<&'static str> = Vec::new();
             let worker = io.spawn(async move { gather(providers, query, sender).await });
             let background = cx.background_executor().clone();
             let mut romanizer = Romanizer::new(ranking.scripts);
@@ -934,6 +932,7 @@ impl Lyrics {
 
             while let Some((from, found)) = incoming.recv().await {
                 pending.retain(|name| Some(*name) != from);
+                renewed.extend(from.filter(|_| !found.is_empty()));
                 // Reshaping a karaoke sheet and romanizing what survives the ranking can take
                 // milliseconds, so it never runs on the main thread. The romanizer goes along,
                 // so a sheet seen in an earlier ranking is not romanized again.
@@ -941,7 +940,7 @@ impl Lyrics {
                 (hits, ranked, instrumental, romanizer) = background
                     .spawn(async move {
                         let mut hits = hits;
-                        hits.extend(found);
+                        renew(&mut hits, from, found);
                         let instrumental = lyrics::instrumental(&order.query, &hits);
                         let ranked = order.order(hits.clone(), &mut romanizer);
                         (hits, ranked, instrumental, romanizer)
@@ -964,11 +963,12 @@ impl Lyrics {
                     )
                 });
                 let (painted, anchor) = (ranked.clone(), displayed.clone());
+                let held = stands && !pending.contains(&LOCAL);
                 this.update(cx, |this, cx| {
                     if this.following.as_ref() != Some(&id) {
                         return;
                     }
-                    this.paint(painted, anchor.as_ref(), waiting, ranking.scripts, cx);
+                    this.paint(painted, anchor.as_ref(), held, waiting, ranking.scripts, cx);
                 })
                 .ok();
             }
@@ -979,20 +979,14 @@ impl Lyrics {
                 let current = this.finished(&id);
                 match answered {
                     Ok(answered) => {
-                        if came_online(&hits, &answered) {
+                        if came_online(&hits, &renewed) {
                             crate::Network::reached(cx);
                         }
-                        // Failed requests can leave old sheets in the cache that this ranking
-                        // did not see.
-                        let reusable = !this.reads_file(&id, cx)
-                            && !cached.hits.iter().any(|hit| {
-                                enabled.contains(&hit.source)
-                                    && requested.contains(&hit.source)
-                                    && !answered.contains(&hit.source)
-                            });
                         let stamp = this.keep(id.clone(), key, cached, &hits, answered, cx);
-                        match stamp {
-                            Some(stamp) if reusable => this.remember(
+                        if let Some(stamp) = stamp
+                            && !this.reads_file(&id, cx)
+                        {
+                            this.remember(
                                 &id,
                                 stamp,
                                 Arc::new(Shown {
@@ -1000,14 +994,7 @@ impl Lyrics {
                                     instrumental,
                                     ranking: ranking.as_ref().clone(),
                                 }),
-                            ),
-                            // An answer a source left out of is still ranked for the screen
-                            // with everything held, and that source is asked again when it
-                            // shows.
-                            Some(_) if !this.reads_file(&id, cx) => {
-                                this.prepare(&id, &ranking.query, cx);
-                            }
-                            _ => {}
+                            );
                         }
                         if current {
                             this.settle(
@@ -1033,12 +1020,14 @@ impl Lyrics {
         })
     }
 
-    /// Shows the first synced sheet as replies arrive. A synced sheet settles the lookup when
-    /// no pending source can beat it.
+    /// Shows the first synced sheet as replies arrive, or a plain one at once when sheets were
+    /// `held` from an earlier lookup and no file's own lyrics are still being read. A synced
+    /// sheet settles the lookup when no pending source can beat it.
     fn paint(
         &mut self,
         ranked: Vec<LyricsHit>,
         displayed: Option<&LyricsHit>,
+        held: bool,
         waiting: bool,
         romanized: Scripts,
         cx: &mut Context<Self>,
@@ -1049,7 +1038,10 @@ impl Lyrics {
         let synced = self
             .prospect(&ranked, displayed)
             .is_some_and(|hit| hit.lyrics.synced());
-        if !synced || (waiting && !self.hits.is_empty()) {
+        let shown = self
+            .current()
+            .is_some_and(|hit| hit.lyrics.synced() || !synced);
+        if !(synced || held) || (waiting && shown) {
             return;
         }
         match waiting {
@@ -1057,7 +1049,7 @@ impl Lyrics {
                 log::debug!("lyrics: settling on a synced answer as it arrives");
                 self.settled = true;
             }
-            true => log::debug!("lyrics: showing the first synced answer while the rest arrive"),
+            true => log::debug!("lyrics: showing the first answer while the rest arrive"),
         }
         self.apply(ranked, displayed, cx);
         self.catch_up(romanized, cx);
@@ -1232,12 +1224,11 @@ impl Found {
         asked
     }
 
-    /// Enabled sheets whose sources will not be asked for a fresh answer.
-    fn held(&self, enabled: &[&str], pending: &[Arc<dyn LyricsProvider>]) -> Vec<LyricsHit> {
+    /// Sheets of the enabled sources, which stand until their source hands over fresh ones.
+    fn held(&self, enabled: &[&str]) -> Vec<LyricsHit> {
         self.hits
             .iter()
             .filter(|hit| enabled.contains(&hit.source))
-            .filter(|hit| !pending.iter().any(|provider| provider.name() == hit.source))
             .cloned()
             .collect()
     }
@@ -1391,6 +1382,13 @@ fn query_for(track: &Track, key: Option<TrackKey>) -> LyricsQuery {
     }
 }
 
+fn renew(hits: &mut Vec<LyricsHit>, from: Option<&str>, found: Vec<LyricsHit>) {
+    if !found.is_empty() {
+        hits.retain(|hit| Some(hit.source) != from);
+    }
+    hits.extend(found);
+}
+
 fn came_online(hits: &[LyricsHit], answered: &[&str]) -> bool {
     hits.iter()
         .any(|hit| hit.source != LOCAL && answered.contains(&hit.source))
@@ -1403,7 +1401,7 @@ mod tests {
     use lyrics::LOCAL;
     use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord, TrackId};
 
-    use super::{came_online, keep_displayed_first, worth_asking_ahead};
+    use super::{came_online, keep_displayed_first, renew, worth_asking_ahead};
 
     fn hit(source: &'static str, lyrics: Sheet) -> LyricsHit {
         LyricsHit {
@@ -1439,6 +1437,23 @@ mod tests {
         keep_displayed_first(&mut final_ranking, Some(&displayed));
 
         assert_eq!(final_ranking.first(), Some(&displayed));
+    }
+
+    #[test]
+    fn a_held_sheet_stands_until_its_source_hands_over_another() {
+        let old = [
+            hit("one", lyrics::plain("a")),
+            hit("two", lyrics::plain("b")),
+        ];
+        let mut hits = Vec::new();
+        renew(&mut hits, None, old.to_vec());
+
+        renew(&mut hits, Some("one"), Vec::new());
+        assert_eq!(hits, old);
+
+        let fresh = hit("one", lyrics::plain("c"));
+        renew(&mut hits, Some("one"), vec![fresh.clone()]);
+        assert_eq!(hits, [old[1].clone(), fresh]);
     }
 
     #[test]

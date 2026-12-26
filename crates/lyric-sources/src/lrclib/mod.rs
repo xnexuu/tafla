@@ -12,6 +12,7 @@ const SOURCE: &str = "LrcLib";
 const DRIFT: Duration = Duration::from_secs(1);
 /// Lines a lyricsfile and its LRC must share before their timing is compared at all.
 const SHARED: usize = 3;
+const VERSION_WAIT: Duration = Duration::from_secs(10);
 const ENDPOINT: &str = "https://lrclib.net/api/search";
 const AGENT: &str = concat!(
     "tafla/",
@@ -28,9 +29,37 @@ impl LrcLib {
     pub fn new(http: reqwest::Client) -> Self {
         Self { http }
     }
+
+    async fn ask(&self, title: &str, artist: &str) -> Result<Vec<Found>> {
+        let response = self
+            .http
+            .get(ENDPOINT)
+            .query(&[("track_name", title), ("artist_name", artist)])
+            .header("User-Agent", AGENT)
+            .send()
+            .await
+            .context("cannot reach lrclib")?;
+        let status = response.status();
+        if !status.is_success() {
+            anyhow::bail!("lrclib answered with status {status}");
+        }
+        response
+            .json()
+            .await
+            .context("cannot read the lrclib response")
+    }
+
+    async fn ask_version(&self, query: &LyricsQuery) -> Result<Vec<Found>> {
+        if !lyrics::versioned(&query.title) {
+            return Ok(Vec::new());
+        }
+        tokio::time::timeout(VERSION_WAIT, self.ask(&query.title, &query.artist))
+            .await
+            .context("no answer in time")?
+    }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct Found {
     #[serde(rename = "trackName")]
     track_name: Option<String>,
@@ -92,25 +121,21 @@ impl LyricsProvider for LrcLib {
     }
 
     async fn search(&self, query: &LyricsQuery) -> Result<Vec<LyricsHit>> {
-        let response = self
-            .http
-            .get(ENDPOINT)
-            .query(&[
-                ("track_name", query.search_title()),
-                ("artist_name", query.artist.as_str()),
-            ])
-            .header("User-Agent", AGENT)
-            .send()
-            .await
-            .context("cannot reach lrclib")?;
-        let status = response.status();
-        if !status.is_success() {
-            anyhow::bail!("lrclib answered with status {status}");
+        let (found, version) = tokio::join!(
+            self.ask(query.search_title(), &query.artist),
+            self.ask_version(query)
+        );
+        let mut found = found?;
+        match version {
+            Ok(version) => {
+                for entry in version {
+                    if !found.contains(&entry) {
+                        found.push(entry);
+                    }
+                }
+            }
+            Err(error) => log::warn!("lyrics: lrclib did not answer for the version: {error:#}"),
         }
-        let found: Vec<Found> = response
-            .json()
-            .await
-            .context("cannot read the lrclib response")?;
         // a search lists other songs by the artist too, whose sheets the lookup would drop, so
         // they are never parsed
         Ok(found

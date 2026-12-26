@@ -614,8 +614,9 @@ struct Mark {
 
 /// One measured row of a karaoke verse whose words rise, glow and swell as the sweep reaches
 /// them, each letter a whole glyph at the place the row's shaping gave it so it moves without
-/// cutting into its neighbours. A row whose letters all stand together is drawn whole by `paint`,
-/// which draws it without its fill when given false, for the copy that only gives the row its size.
+/// cutting into its neighbours. A row whose letters all stand together, or that mixes reading
+/// directions, is drawn whole by `paint`, which draws it without its fill when given false, for the
+/// copy that only gives the row its size.
 fn risen_row(
     plan: &Wrapped,
     row: usize,
@@ -728,8 +729,17 @@ fn risen_row(
             .iter()
             .all(|mark| mark.share == first.share && mark.glow <= 0. && !mark.big)
     });
-    if together {
-        let share = marks.first().map_or(0., |mark| mark.share);
+    if together
+        || plan
+            .text
+            .get(row)
+            .is_some_and(|text| mixes_directions(text))
+    {
+        let share = marks
+            .iter()
+            .map(|mark| mark.share)
+            .reduce(f32::min)
+            .unwrap_or(0.);
         return raised(paint(true), sung.rise * share, sung.off_grid);
     }
 
@@ -1864,6 +1874,32 @@ pub(super) fn sung_line(lines: &[LyricsLine], position: Duration) -> Option<usiz
     }
 }
 
+pub(super) fn next_turn(lines: &[LyricsLine], position: Duration) -> Option<Duration> {
+    let next = lines.iter().position(|line| line.start > position)?;
+    let start = lines[next].start;
+    let gap = instrumental_gap_before(lines, next);
+    let rest = start.saturating_sub(gap);
+    match gap >= INSTRUMENTAL_BREAK && rest > position {
+        true => Some(rest),
+        false => Some(start),
+    }
+}
+
+pub(super) fn sung_together(lines: &[LyricsLine], index: usize, lead: Option<usize>) -> bool {
+    lead.and_then(|lead| lines.get(lead))
+        .is_some_and(|lead| lead.start == lines[index].start)
+}
+
+pub(super) fn seek_landed(
+    lines: &[LyricsLine],
+    row: usize,
+    at: Duration,
+    position: Duration,
+) -> bool {
+    active_lyrics_row(lines, position) == Some(row)
+        || sung_line(lines, position).is_some_and(|sung| lines[sung].start == at)
+}
+
 pub(super) fn lanes_room(
     lanes: &[LyricsLane],
     scripts: Option<RomanizationScripts>,
@@ -2155,6 +2191,13 @@ pub(super) fn has_right_to_left(text: &str) -> bool {
     })
 }
 
+fn mixes_directions(text: &str) -> bool {
+    has_right_to_left(text)
+        && text
+            .chars()
+            .any(|letter| unicode_bidi::bidi_class(letter) == BidiClass::L)
+}
+
 /// Joins consecutive cells of any word marked `whole` into one shaped piece so right-to-left,
 /// cursive and top-bar scripts keep their letter joins intact across syllables and swell.
 fn word_pieces(marks: &[Mark], texts: &[SharedString]) -> Vec<(Mark, SharedString)> {
@@ -2208,14 +2251,14 @@ mod tests {
     use ui::{Motion, Springs};
 
     use super::{
-        Mark, Wrapped, group_graphemes, joins_across_clusters, lyrics_parts, risen_row,
-        spoken_units, word_pieces, wrap_rows,
+        Mark, Wrapped, group_graphemes, joins_across_clusters, lyrics_parts, mixes_directions,
+        risen_row, spoken_units, word_pieces, wrap_rows,
     };
     use super::{
         Pin, active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
         karaoke_parts, karaoke_tail, karaoke_window, lag_spring, line_has_passed, line_row,
-        lyric_row_count, plain_lyrics_fragments, primary_karaoke_fade, primary_karaoke_visible,
-        wrap_fragment_widths,
+        lyric_row_count, next_turn, plain_lyrics_fragments, primary_karaoke_fade,
+        primary_karaoke_visible, seek_landed, sung_line, sung_together, wrap_fragment_widths,
     };
 
     fn secs(at: u64) -> Duration {
@@ -2261,6 +2304,51 @@ mod tests {
         assert_eq!(lyric_row_count(&lines), 3);
         assert_eq!(active_lyrics_row(&lines, secs(8)), Some(1));
         assert!(line_has_passed(&lines[0], secs(8)));
+    }
+
+    #[test]
+    fn the_next_turn_is_the_next_line_or_the_break_before_it() {
+        let lines = [line(2, 5, "first"), line(12, 15, "second")];
+
+        assert_eq!(next_turn(&lines, secs(1)), Some(secs(2)));
+        assert_eq!(next_turn(&lines, secs(3)), Some(secs(5)));
+        assert_eq!(next_turn(&lines, secs(8)), Some(secs(12)));
+        assert_eq!(next_turn(&lines, secs(13)), None);
+    }
+
+    #[test]
+    fn lines_on_one_stamp_are_sung_together() {
+        let lines = [
+            line(1, 1, "original"),
+            line(1, 3, "translation"),
+            line(3, 3, "next original"),
+            line(3, 5, "next translation"),
+        ];
+        let lit = |at: u64| {
+            let sung = sung_line(&lines, secs(at));
+            (0..lines.len())
+                .filter(|index| sung_together(&lines, *index, sung))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(lit(0), [] as [usize; 0]);
+        assert_eq!(lit(2), [0, 1]);
+        assert_eq!(lit(4), [2, 3]);
+    }
+
+    #[test]
+    fn a_seek_to_a_line_sharing_its_stamp_lands() {
+        let lines = [
+            line(1, 1, "original"),
+            line(1, 3, "translation"),
+            line(3, 3, "next original"),
+            line(3, 5, "next translation"),
+        ];
+
+        assert!(!seek_landed(&lines, 0, secs(1), secs(4)));
+        assert!(seek_landed(&lines, 0, secs(1), secs(1)));
+        assert!(!seek_landed(&lines, 2, secs(3), secs(2)));
+        assert!(seek_landed(&lines, 2, secs(3), secs(4)));
     }
 
     #[test]
@@ -2466,6 +2554,23 @@ mod tests {
         assert_eq!(pieces[3].1, "तुमसे");
         assert_eq!((pieces[3].0.start, pieces[3].0.end), (px(70.), px(120.)));
         assert_eq!(pieces[3].0.grown, 0.05);
+    }
+
+    #[test]
+    fn only_a_row_with_both_directions_mixes_them() {
+        for mixed in ["حبيبي baby girl", "say שלום again", "حبيبي a"] {
+            assert!(mixes_directions(mixed), "{mixed}");
+        }
+        for single in [
+            "baby girl",
+            "حبيبي يا",
+            "حبيبي 24/7!",
+            "שלום (2)",
+            "космос",
+            "",
+        ] {
+            assert!(!mixes_directions(single), "{single}");
+        }
     }
 
     #[test]

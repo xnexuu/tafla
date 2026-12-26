@@ -70,6 +70,7 @@ cpal = "0.18"
 dirs = "7"
 discord-rich-presence = "1.1"
 deunicode = "1.6"
+encoding_rs = "0.8"
 env_logger = "0.11"
 fastrand = "2.5"
 futures = "0.3"
@@ -88,6 +89,7 @@ winresource = "0.1"
 x11rb = { version = "0.14", features = ["allow-unsafe-code"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

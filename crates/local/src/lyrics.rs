@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use lyrics::{LOCAL, lrc};
 use music::{Lyrics, LyricsHit, LyricsProvider, LyricsQuery};
 
-use super::{tags, text, wire};
+use super::{charset, tags, wire};
 
 /// Wins a tie against most services without outranking a better kind of sheet.
 const TRUST: u32 = 100;
@@ -70,22 +70,24 @@ fn read(path: &Path) -> Result<Option<Lyrics>> {
 fn sidecar(path: &Path) -> Option<Lyrics> {
     SIDECARS.iter().find_map(|extension| {
         let sidecar_path = path.with_extension(extension);
-        let read = fs::read(&sidecar_path)
-            .map(|bytes| text::unicode(&bytes).or_else(|| text::system(&bytes)));
-        match read {
-            Ok(Some(text)) if extension.eq_ignore_ascii_case("ttml") => {
-                tags::ttml_lyrics(&sidecar_path, &text)
-            }
-            Ok(Some(text)) => lrc_lyrics(&text),
-            Ok(None) => {
-                log::warn!("lyrics: {} is not UTF-8", sidecar_path.display());
-                None
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => None,
+        let bytes = match fs::read(&sidecar_path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => return None,
             Err(error) => {
                 log::warn!("lyrics: cannot read {}: {error}", sidecar_path.display());
-                None
+                return None;
             }
+        };
+        let Some(text) = charset::decoded(&bytes) else {
+            log::warn!(
+                "lyrics: cannot tell the encoding of {}",
+                sidecar_path.display()
+            );
+            return None;
+        };
+        match extension.eq_ignore_ascii_case("ttml") {
+            true => tags::ttml_lyrics(&sidecar_path, &text),
+            false => lrc_lyrics(&text),
         }
     })
 }
@@ -191,6 +193,18 @@ mod tests {
         .unwrap();
 
         assert_timed(read(&path).unwrap());
+    }
+
+    #[test]
+    fn an_lrc_in_windows_1250_beside_the_track_wins_over_the_tags() {
+        let (_root, path) = track(&["LYRICS=From the tags"]);
+        let bytes = b"[00:01.00]Gdy p\xB3onie l\xB9d\n[00:03.50]nie pytaj mnie dlaczego\n";
+        fs::write(path.with_extension("lrc"), bytes).unwrap();
+
+        let Some(Lyrics::Synced { lines }) = read(&path).unwrap() else {
+            panic!("expected the timed lyrics of the file");
+        };
+        assert_eq!(lines[0].text, "Gdy płonie ląd");
     }
 
     #[test]
