@@ -38,6 +38,7 @@ use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap, panel_cover};
 use crate::shared::transport::{PLAY_SIDE, Transport};
 use crate::shared::volume::{RisingVolume, VolumeHost, rising_volume, volume_slider};
 
+const ADD_PLAYING: &str = "add-playing";
 const SEEK_MAX: f32 = 520.;
 const VOLUME_WIDTH: f32 = 110.;
 /// The least a volume slider that gives way to the seek bar shrinks to.
@@ -549,7 +550,8 @@ impl PlayerBar {
     }
 
     fn add_button(&self, track: &music::Track, cx: &App) -> Option<AnyElement> {
-        let menu = self.track_menu.playlists_for(track, cx)?;
+        let open = self.popovers.shows(ADD_PLAYING);
+        let menu = self.track_menu.playlists_for(track, open, cx)?;
         let menus = self.track_menu.clone();
         let theme = *cx.theme();
         let add = Button::new("add-playing-picker")
@@ -557,7 +559,7 @@ impl PlayerBar {
             .backgroundless()
             .icon("icons/plus.svg");
         Some(
-            Picker::face("add-playing", &self.popovers, add)
+            Picker::face(ADD_PLAYING, &self.popovers, add)
                 .tooltip_above("player-add-to-playlist")
                 .tint(theme.muted_foreground)
                 .ml(-theme.metrics.control_small * 0.3)
