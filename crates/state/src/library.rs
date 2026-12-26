@@ -57,6 +57,8 @@ const LOAD_PATIENCE: Duration = Duration::from_secs(60);
 const LOAD_CHECK: Duration = Duration::from_millis(250);
 const RECOVERY_PAUSE: Duration = Duration::from_secs(5 * 60);
 const QUIT_PATIENCE: Duration = Duration::from_secs(3);
+const QUIT_CHECK: Duration = Duration::from_millis(10);
+const ANSWER_PATIENCE: Duration = Duration::from_secs(10 * 60);
 
 /// Lets a few playlists have their contents or mosaic covers read at a time. A library asks for
 /// all of its playlists at once. Each read holds every track of its playlist until it is cut down,
@@ -1030,10 +1032,8 @@ impl Library {
             };
             let result = match go {
                 true => {
-                    let request = io.spawn(async move {
-                        let _turn = SAVES.acquire().await;
-                        S::ask(client, asked, saved).await
-                    });
+                    let request = io.spawn(in_turn(&SAVES, S::ask(client, asked, saved)));
+                    this.update(cx, |this, _| this.await_answer(&request)).ok();
                     Some(join(request).await)
                 }
                 false => None,
@@ -1073,6 +1073,11 @@ impl Library {
             .ok();
         });
         S::requests(self).insert(id, task);
+    }
+
+    fn await_answer(&mut self, request: &JoinHandle<anyhow::Result<()>>) {
+        self.asked.retain(|asked| !asked.is_finished());
+        self.asked.push(request.abort_handle());
     }
 
     fn refuse_change(
@@ -1879,6 +1884,7 @@ pub struct Library {
     /// Favorite removals whose request waits for their toast to go, by id. Sending `false`
     /// takes one back before the provider hears of it.
     held_back: HashMap<(Family, Subject), HeldBack>,
+    asked: Vec<AbortHandle>,
     /// Tracks and albums on their way into or out of the provider's own library, by id.
     pending_library: HashMap<Subject, Task<()>>,
     contents: HashMap<ItemId, Membership>,
@@ -2057,6 +2063,7 @@ impl Library {
             pending_albums: HashMap::new(),
             pending_artists: HashMap::new(),
             held_back: HashMap::new(),
+            asked: Vec::new(),
             pending_library: HashMap::new(),
             contents: HashMap::new(),
             doubted: HashSet::new(),
@@ -2302,8 +2309,7 @@ impl Library {
         self.pin_targets_task = None;
         let io = self.io.clone();
         self.pin_task = Some(cx.spawn(async move |this, cx| {
-            let result = join(io.spawn(async move {
-                let _turn = PINS.acquire().await;
+            let result = join(io.spawn(in_turn(&PINS, async move {
                 let result = pins.set_pinned(kind, id.as_str(), pinned).await?;
                 if result != music::PinOutcome::Updated {
                     return Ok((result, None));
@@ -2314,7 +2320,7 @@ impl Library {
                     "the provider did not confirm the updated library pin"
                 );
                 Ok((result, Some(items)))
-            }))
+            })))
             .await;
             this.update(cx, |this, cx| {
                 this.pin_task = None;
@@ -4391,14 +4397,21 @@ impl Library {
     }
 
     fn settle_before_quitting(&mut self) {
+        let asked = std::mem::take(&mut self.asked);
         let sent = self.send_held(true);
         self.held_rows.clear();
         self.reorders.clear();
-        if sent.is_empty() {
+        if sent.is_empty() && asked.iter().all(AbortHandle::is_finished) {
             return;
         }
         self.io.handle().block_on(async move {
-            let answers = join_all(sent.into_iter().map(join));
+            let answers = async {
+                let answers = join_all(sent.into_iter().map(join)).await;
+                while !asked.iter().all(AbortHandle::is_finished) {
+                    tokio::time::sleep(QUIT_CHECK).await;
+                }
+                answers
+            };
             match tokio::time::timeout(QUIT_PATIENCE, answers).await {
                 Ok(answers) => {
                     for error in answers.into_iter().filter_map(Result::err) {
@@ -4434,6 +4447,9 @@ impl Library {
         if sent.is_empty() {
             return;
         }
+        for request in &sent {
+            self.await_answer(request);
+        }
         cx.spawn(async move |_, cx| {
             let mut refused = false;
             for answer in join_all(sent.into_iter().map(join)).await {
@@ -4452,15 +4468,14 @@ impl Library {
     fn send_held(&mut self, quitting: bool) -> Vec<JoinHandle<anyhow::Result<()>>> {
         let mut sent = Vec::new();
         for ((family, subject), HeldBack { client, .. }) in self.held_back.drain() {
-            sent.push(self.io.spawn(async move {
-                let _turn = SAVES.acquire().await;
+            sent.push(self.io.spawn(in_turn(&SAVES, async move {
                 let id = subject.to_string();
                 match family {
                     Family::SavedAlbums => client.set_album_saved(&id, false).await,
                     Family::SavedArtists => client.set_artist_saved(&id, false).await,
                     _ => client.set_track_saved(&id, false).await,
                 }
-            }));
+            })));
         }
 
         let goes = |id: &ItemId| quitting || !Shelf::of(id).local();
@@ -5962,6 +5977,16 @@ impl Library {
         }
         cx.notify();
     }
+}
+
+async fn in_turn<T>(
+    turns: &'static Semaphore,
+    work: impl Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    let _turn = turns.acquire().await;
+    tokio::time::timeout(ANSWER_PATIENCE, work)
+        .await
+        .context("the provider did not answer in time")?
 }
 
 fn say_added(name: Option<String>, target: Option<Target>, cx: &mut App) {

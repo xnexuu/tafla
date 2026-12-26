@@ -474,6 +474,23 @@ fn changes_an_undo_could_still_take_back_are_sent_on_quitting(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn favorites_still_waiting_their_turn_are_sent_on_quitting(cx: &mut TestAppContext) {
+    let account = Account::new(&[], &[]);
+    let stand = Stand::new(&account, cx);
+    let songs = (0..20)
+        .map(|at| Track {
+            id: Some(TrackId::from(format!("s{at}"))),
+            playable: true,
+            ..Track::default()
+        })
+        .collect();
+    stand.act(cx, |library, cx| library.save_tracks(songs, true, cx));
+    cx.run_until_parked();
+    cx.quit();
+    assert_eq!(account.calls().len(), 20);
+}
+
+#[gpui::test]
 fn changes_an_undo_could_still_take_back_are_sent_on_signing_out(cx: &mut TestAppContext) {
     let account = Account::new(&["a", "b"], &[(MIX, &["a", "b"]), ("other", &["a", "b"])]);
     let stand = Stand::new(&account, cx);
