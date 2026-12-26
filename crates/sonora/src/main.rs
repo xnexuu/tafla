@@ -20,6 +20,8 @@ mod logging;
 mod memory;
 mod single;
 #[cfg(windows)]
+mod stand_in;
+#[cfg(windows)]
 mod thumbbar;
 mod tray;
 #[cfg(windows)]
@@ -29,13 +31,14 @@ mod x11_icon;
 
 use std::path::PathBuf;
 use std::process::{ExitCode, exit};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cli::commands::CommandType;
 use gpui::{
-    App, AppContext as _, Bounds, Pixels, QuitMode, Size, TitlebarOptions, WindowBounds,
-    WindowKind, WindowOptions, point, px, size,
+    App, AppContext as _, Bounds, Pixels, PlatformDisplay, QuitMode, Size, TitlebarOptions,
+    WindowBounds, WindowKind, WindowOptions, point, px, size,
 };
 use music::link::Linked;
 use music::{ItemId, LyricsProvider};
@@ -279,9 +282,11 @@ fn main() -> ExitCode {
         match tucked {
             true => {
                 dock::show(false);
-                if !cfg!(windows) {
-                    state::attach_remote(None, cx);
-                }
+                #[cfg(windows)]
+                let handle = stand_in::open(cx);
+                #[cfg(not(windows))]
+                let handle = None;
+                state::attach_remote(handle, cx);
             }
             false => open_window(cx).detach(),
         }
@@ -522,6 +527,12 @@ fn main_window(cx: &App) -> Option<gpui::AnyWindowHandle> {
         .find(|window| window.downcast::<Root>().is_some())
 }
 
+fn has_player_window(cx: &App) -> bool {
+    cx.windows().into_iter().any(|window| {
+        window.downcast::<Root>().is_some() || window.downcast::<MiniPlayer>().is_some()
+    })
+}
+
 /// Picks the action from whether the window is visible, `None` when there is no window.
 fn window_action(visible: Option<bool>) -> WindowAction {
     match visible {
@@ -568,7 +579,9 @@ fn open_mini_player(cx: &mut App) {
         })
         .or_else(|| cx.primary_display());
     let theme = *cx.theme();
-    let size = size(theme.metrics.cover * 2.2, theme.metrics.cover * 2.3);
+    let zoom = Sonora::global(cx).settings.read(cx).interface_scale();
+    let cover = theme.metrics.cover * zoom;
+    let size = size(cover * 2.2, cover * 2.3);
     let bounds = display.as_ref().map_or_else(
         || Bounds::centered(None, size, cx),
         |display| {
@@ -582,7 +595,7 @@ fn open_mini_player(cx: &mut App) {
             Bounds::new(point(right, top), size)
         },
     );
-    let least = gpui::size(theme.metrics.cover * 2., theme.metrics.cover * 2.);
+    let least = gpui::size(cover * 2., cover * 2.);
     let (placement, display_id) = state::mini_player_placement(least, cx)
         .map(|(placement, display)| (placement, Some(display)))
         .unwrap_or_else(|| {
@@ -612,7 +625,8 @@ fn open_mini_player(cx: &mut App) {
             app_id: Some(assets::app_id().into()),
             ..Default::default()
         },
-        |window, cx| {
+        move |window, cx| {
+            window.set_zoom(zoom, cx);
             #[cfg(target_os = "windows")]
             {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -646,7 +660,10 @@ fn open_mini_player(cx: &mut App) {
             #[cfg(target_os = "macos")]
             keep_over_other_apps(window);
             state::attach_remote(platform_handle(window), cx);
-            state::remember_mini_player(window, cx);
+            #[cfg(windows)]
+            stand_in::close(cx);
+            state::remember_mini_player(window, display_under, cx);
+            actions::window_opened(cx);
             cx.new(|cx| MiniPlayer::new(window, cx))
         },
     );
@@ -736,13 +753,16 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             let handle = platform_handle(window);
             state::attach_remote(handle, cx);
             #[cfg(windows)]
+            stand_in::close(cx);
+            #[cfg(windows)]
             if let Some(handle) = handle {
                 app_icon::install(handle);
                 thumbbar::install(window.window_handle().window_id(), handle, cx);
             }
             #[cfg(windows)]
             window_title::install(window.window_handle(), cx);
-            state::remember_window(window, cx);
+            state::remember_window(window, display_under, cx);
+            actions::window_opened(cx);
             cx.new(|cx| Root::new(session, library, playback, queue, window, cx))
         },
     );
@@ -975,6 +995,26 @@ unsafe extern "system" fn work_area(
 #[cfg(not(target_os = "windows"))]
 fn platform_handle(_window: &gpui::Window) -> Option<*mut std::ffi::c_void> {
     None
+}
+
+#[cfg(target_os = "windows")]
+fn display_under(window: &gpui::Window, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    use gpui::DisplayId;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+
+    let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+    else {
+        return None;
+    };
+    let handle = handle.hwnd.get() as *mut std::ffi::c_void;
+    let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST) };
+    cx.find_display(DisplayId::new(monitor as u64))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn display_under(window: &gpui::Window, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    window.display(cx)
 }
 
 #[cfg(test)]

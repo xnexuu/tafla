@@ -307,6 +307,7 @@ end;
 const
   SonoraLinks = 'Software\Classes\sonora';
   RunAtLogin = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  LoginChoices = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
 function StartsTafla(const RootKey: Integer; const Key, Name: String): Boolean;
 var
@@ -363,5 +364,8 @@ begin
   if OwnsSonoraLinks then
     RegDeleteKeyIncludingSubkeys(HKA, SonoraLinks);
   if StartsTafla(HKCU, RunAtLogin, '{#AppName}') then
+  begin
     RegDeleteValue(HKCU, RunAtLogin, '{#AppName}');
+    RegDeleteValue(HKCU, LoginChoices, '{#AppName}');
+  end;
 end;

@@ -12,6 +12,7 @@ use ui::{
     clock,
 };
 
+use crate::mini_player::MiniPlayer;
 use crate::root::{Root, ui_font};
 use crate::shared::adaptive::Adaptive;
 use crate::shared::ambient::Ambient;
@@ -137,11 +138,10 @@ impl TrayMenu {
         })
         .detach();
 
-        let main = cx
-            .windows()
-            .iter()
-            .any(|window| window.downcast::<Root>().is_some());
-        let adaptive = (!main).then(|| cx.new(|cx| Adaptive::new(playback.clone(), cx)));
+        let dressed = cx.windows().iter().any(|window| {
+            window.downcast::<Root>().is_some() || window.downcast::<MiniPlayer>().is_some()
+        });
+        let adaptive = (!dressed).then(|| cx.new(|cx| Adaptive::new(playback.clone(), cx)));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
