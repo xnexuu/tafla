@@ -194,6 +194,8 @@ impl EqualizerView {
         let theme = *cx.theme();
         let small = theme.text(Text::Small);
         let settings = self.settings.read(cx);
+        self.rule_sound
+            .take_if(|sound| sound_curve(settings, sound).is_none());
         let devices = self.outputs.read(cx).devices();
         let ruled = |device: &RuleDevice| {
             settings

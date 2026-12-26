@@ -11,10 +11,8 @@ const FADE: Duration = Duration::from_millis(30);
 const SPAN: Duration = Duration::from_secs(3);
 const FIRST: Duration = Duration::from_millis(50);
 const EASE: Duration = Duration::from_millis(60);
-const FORGET: Duration = Duration::from_secs(4);
 const LEAST: f64 = 0.25;
 const MOST: f64 = 4.;
-const CEILING: f64 = 0.98;
 const HEARD: f64 = 1e-13;
 const EVERY: u32 = 32;
 const WAYS: usize = 4;
@@ -57,7 +55,6 @@ pub(crate) struct AuditionStage {
     ways: [Way; WAYS],
     fade: f32,
     ease: f64,
-    forget: f64,
     first: u32,
     span: u32,
     frame: u32,
@@ -76,7 +73,6 @@ struct Way {
     own: f64,
     usual: f64,
     frames: u32,
-    peak: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -198,7 +194,6 @@ impl AuditionStage {
             ways: std::array::from_fn(|_| Way::new()),
             fade: 1.,
             ease: 1.,
-            forget: 1.,
             first: 1,
             span: 1,
             frame: 0,
@@ -217,7 +212,6 @@ impl AuditionStage {
         let rate = f64::from(rate.max(1));
         self.fade = (1. / (FADE.as_secs_f64() * rate)).min(1.) as f32;
         self.ease = 1. - (-1. / (EASE.as_secs_f64() * rate)).exp();
-        self.forget = (-1. / (FORGET.as_secs_f64() * rate)).exp();
         self.first = (FIRST.as_secs_f64() * rate) as u32;
         self.span = (SPAN.as_secs_f64() * rate) as u32;
         for candidate in &mut self.candidates {
@@ -345,14 +339,12 @@ impl AuditionStage {
             let share = 1. / f64::from(way.frames);
             way.own += (own - way.own) * share;
             way.usual += (usual - way.usual) * share;
-            way.peak *= self.forget;
             if settle && way.frames >= self.first && way.own > HEARD && way.usual > HEARD {
                 way.target = (way.usual / way.own).sqrt().clamp(LEAST, MOST);
             }
-            let roof = CEILING / way.peak.max(CEILING / MOST);
-            way.gain += (way.target.min(roof) - way.gain) * self.ease;
+            way.gain += (way.target - way.gain) * self.ease;
             if way.weight == 0. && settle {
-                way.gain = way.target.min(roof);
+                way.gain = way.target;
             }
         }
     }
@@ -369,7 +361,6 @@ impl Way {
             own: 0.,
             usual: 0.,
             frames: 0,
-            peak: 0.,
         }
     }
 
@@ -378,7 +369,6 @@ impl Way {
         self.own = 0.;
         self.usual = 0.;
         self.frames = 0;
-        self.peak = 0.;
     }
 
     #[inline]
@@ -387,7 +377,6 @@ impl Way {
             true => f64::from(sample),
             false => 0.,
         };
-        self.peak = self.peak.max(sample.abs());
         let weighted = self.ears[channel].hear(sample);
         self.energy += weighted * weighted;
     }
@@ -496,7 +485,7 @@ mod tests {
 
     #[test]
     fn comparing_plays_the_original_as_loud_as_the_shaped_sound() {
-        for (boost, level) in [(0.5, 0.2), (2.5, 0.2), (2.5, 0.0002)] {
+        for (boost, level) in [(0.5, 0.2), (2.5, 0.2), (2.5, 0.0002), (2.5, 0.95)] {
             let dry = music(RATE * 6, level);
             let mut writer = AuditionWriter::new();
             let mut stage = AuditionStage::new(writer.reader());
@@ -543,19 +532,6 @@ mod tests {
             let heard = stage.process(0, pair[1], pair[0]);
             assert!((heard - pair[0]).abs() < 1e-5);
         }
-    }
-
-    #[test]
-    fn the_original_is_never_raised_past_full_scale() {
-        let dry = music(RATE * 4, 0.95);
-        let mut writer = AuditionWriter::new();
-        writer.set_armed(true);
-        writer.choose(Pick::Dry);
-        let mut stage = AuditionStage::new(writer.reader());
-        stage.set_format(RATE as u32, 1);
-        let mut out = Vec::new();
-        play(&mut stage, &dry, |sample| sample * 3., &mut out);
-        assert!(out[RATE..].iter().all(|sample| sample.abs() <= 1.));
     }
 
     #[test]

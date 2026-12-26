@@ -51,6 +51,8 @@ const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 const GRID_START: f64 = 20.;
 const GRID_RATIO: f64 = 1.01;
 const GRID_TOP: f64 = 24_000.;
+const LIFT_TOP: f64 = 20_000.;
+const MOST_LIFT: f64 = 12.;
 /// The centre frequencies of the graphic equalizer the presets and the sliders are drawn on,
 /// one per octave, and the Q that makes adjacent bands meet at their half gain points.
 const BAND_FREQUENCIES: [f64; 10] = [
@@ -371,6 +373,39 @@ impl Curve {
             .fold(0., f64::max)
     }
 
+    fn lift(&self) -> f64 {
+        RATES
+            .into_iter()
+            .map(|rate| self.response(rate).lift())
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    pub fn tamed(mut self, limiter: bool) -> (Self, bool) {
+        let (lowest, highest) = (*PREAMP_RANGE.start(), *PREAMP_RANGE.end());
+        let set = match self.preamp {
+            Preamp::Auto => 0.,
+            Preamp::Manual(db) => db,
+        };
+        let mut lift = self.lift();
+        if set + lift <= MOST_LIFT {
+            return (self, false);
+        }
+        while MOST_LIFT - lift < lowest {
+            let Some(filter) = self.filters.iter_mut().rfind(|filter| filter.enabled) else {
+                break;
+            };
+            filter.enabled = false;
+            lift = self.lift();
+        }
+        let room = match (self.preamp, limiter) {
+            (Preamp::Auto, false) => self.preamp_db(),
+            _ => set,
+        };
+        let preamp = ((MOST_LIFT - lift).min(room) * 10.).floor() / 10.;
+        self.preamp = Preamp::Manual(preamp.clamp(lowest, highest));
+        (self, true)
+    }
+
     /// Whether the enabled filters leave every sample untouched at `rate`: there are none, or
     /// only peaks and shelves at 0 dB, which design to an exact identity. The preamp is apart.
     pub fn passes_through(&self, rate: u32) -> bool {
@@ -429,6 +464,15 @@ impl Response {
         grid.chain(centres)
             .map(|f| self.db(f))
             .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    fn lift(&self) -> f64 {
+        let grid = std::iter::successors(Some(GRID_START), |f| Some(f * GRID_RATIO))
+            .take_while(|f| *f <= LIFT_TOP);
+        let (power, count) = grid.fold((0_f64, 0_f64), |(power, count), f| {
+            (power + 10f64.powf(self.db(f) / 10.), count + 1.)
+        });
+        10. * (power / count).log10()
     }
 }
 
@@ -577,5 +621,64 @@ impl Preset {
             Self::Acoustic => [5., 4.5, 3.5, 1., 2., 1.5, 3.5, 4., 3.5, 2.],
             Self::Loudness => [6., 4., 0., 0., -2., 0., -1., -5., 5., 1.],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manual(preamp: f64, filters: Vec<Filter>) -> Curve {
+        Curve::new(Preamp::Manual(preamp), filters).unwrap()
+    }
+
+    #[test]
+    fn ordinary_sounds_keep_their_level() {
+        let shelf = Filter::new(Kind::LowShelf, 100., 12., Width::Q(0.7), true).unwrap();
+        let sounds = Preset::ALL
+            .map(Preset::curve)
+            .into_iter()
+            .chain([
+                Curve::bands(&[12.; 3]),
+                Curve::bands(&[8.; 10]),
+                manual(6., vec![shelf]),
+                manual(-26., Curve::bands(&[24.; 10]).filters),
+                manual(12., Vec::new()),
+            ])
+            .flat_map(|curve| [true, false].map(|limiter| (curve.clone(), limiter)));
+        for (curve, limiter) in sounds {
+            assert_eq!(curve.clone().tamed(limiter), (curve, false));
+        }
+    }
+
+    #[test]
+    fn a_deafening_sound_is_turned_down() {
+        let many = |kind, frequency, q| {
+            let filter = Filter::new(kind, frequency, 24., Width::Q(q), true).unwrap();
+            vec![filter; MAX_FILTERS]
+        };
+        let bands = Curve::bands(&[24.; 10]);
+        let deafening = [
+            bands.clone(),
+            manual(12., Curve::bands(&[6.; 10]).filters),
+            manual(12., [bands.filters.clone(), bands.filters.clone()].concat()),
+            manual(0., many(Kind::Peak, 1_000., BAND_Q)),
+            manual(0., many(Kind::Peak, 30., 50.)),
+            manual(0., many(Kind::Peak, 23_900., 0.05)),
+            manual(0., many(Kind::LowPass, 1_000., 50.)),
+        ];
+        for curve in deafening {
+            for limiter in [true, false] {
+                let (tamed, turned_down) = curve.clone().tamed(limiter);
+                assert!(turned_down);
+                assert!(matches!(tamed.preamp, Preamp::Manual(_)));
+                assert!(tamed.preamp_db() + tamed.lift() <= MOST_LIFT + 1e-9);
+                assert_eq!(tamed.clone().tamed(limiter), (tamed, false));
+            }
+        }
+        let (tamed, _) = bands.clone().tamed(true);
+        assert_eq!(tamed.filters, bands.filters);
+        let (quiet, _) = bands.tamed(false);
+        assert_eq!(quiet.preamp, Preamp::Manual(*PREAMP_RANGE.start()));
     }
 }

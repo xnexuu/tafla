@@ -23,20 +23,26 @@ pub(super) enum Hearing {
 impl EqualizerView {
     pub(super) fn hearing(&self, cx: &App) -> Hearing {
         let playback = Sonora::global(cx).playback.read(cx);
-        if playback.steered(cx).is_some() {
+        let jam = playback.jamming(cx);
+        if jam.is_none() && playback.steered(cx).is_some() {
             return Hearing::Elsewhere;
         }
-        if !matches!(
-            playback.state(),
-            PlaybackState::Playing | PlaybackState::Loading
-        ) {
+        let playing = match (jam, playback.state()) {
+            (Some(playing), _) => playing,
+            (None, PlaybackState::Playing | PlaybackState::Loading) => true,
+            _ => false,
+        };
+        if !playing {
             return Hearing::Nothing;
         }
-        let reach = self.reach(cx).filter(|_| !playback.local_active());
+        let reach = self
+            .reach(cx)
+            .filter(|_| jam.is_some() || !playback.local_active());
         match reach {
             Some(Reach::Active) => Hearing::Music,
             Some(Reach::EqualizerOff | Reach::Waiting) => Hearing::Waiting,
             Some(_) => Hearing::Elsewhere,
+            None if jam.is_some() => Hearing::Elsewhere,
             None => {
                 let direct = playback
                     .track_signal()
@@ -144,7 +150,7 @@ impl EqualizerView {
 
     fn match_play(&self, hearing: Hearing, cx: &App) -> Option<Button> {
         let playback = Sonora::global(cx).playback.clone();
-        (hearing == Hearing::Nothing && playback.read(cx).track().is_some()).then(|| {
+        (hearing == Hearing::Nothing && playback.read(cx).has_shown_track(cx)).then(|| {
             Button::new("equalizer-match-play")
                 .primary()
                 .icon("icons/play.svg")

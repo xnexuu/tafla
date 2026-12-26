@@ -27,13 +27,23 @@ impl EqualizerView {
         // The new profile plays, under the name the settings made unique.
         let name = equalizer_profile_label(self.settings.read(cx).equalizer_profile_name());
         let toast = match result {
-            Ok(skipped) if skipped.is_empty() => {
+            Ok((skipped, false)) if skipped.is_empty() => {
                 Toast::new(Outcome::Done, "equalizer-imported").name(name)
             }
-            Ok(skipped) => Toast::new(Outcome::Warning, "equalizer-imported-skipped")
-                .name(name)
-                .count(skipped.len())
-                .detail(reasons(&skipped)),
+            Ok((skipped, true)) if skipped.is_empty() => {
+                Toast::new(Outcome::Warning, "equalizer-imported")
+                    .name(name)
+                    .note("equalizer-turned-down")
+            }
+            Ok((skipped, turned_down)) => {
+                Toast::new(Outcome::Warning, "equalizer-imported-skipped")
+                    .name(name)
+                    .count(skipped.len())
+                    .detail(match turned_down {
+                        true => format!("{}\n{}", t!("equalizer-turned-down"), reasons(&skipped)),
+                        false => reasons(&skipped),
+                    })
+            }
             Err(Refused::TooMany(count)) => {
                 Toast::new(Outcome::Failed, "equalizer-import-too-many")
                     .count(count)
