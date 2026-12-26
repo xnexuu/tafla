@@ -115,7 +115,7 @@ static DEVICE_OPEN: Mutex<()> = Mutex::new(());
 /// and never inside it, since taking a device from the system can take a moment.
 static HOLD: Mutex<Hold> = Mutex::new(Hold::new());
 
-static LENT: Mutex<Option<String>> = Mutex::new(None);
+static LENT: Mutex<Weak<String>> = Mutex::new(Weak::new());
 
 /// Taken while the hold is being changed, which can take a while, so changes take turns.
 static SYNCING: Mutex<()> = Mutex::new(());
@@ -1284,33 +1284,36 @@ pub fn chosen_route() -> Option<Route> {
     Some(route)
 }
 
-pub struct Lent(());
-
-impl Drop for Lent {
-    fn drop(&mut self) {
-        *LENT.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    }
+pub struct Lent {
+    _id: Arc<String>,
 }
 
-pub fn lend_default() -> Lent {
-    let lent = Lent(());
+pub fn lend_default() -> Option<Lent> {
     if !cfg!(windows) {
-        return lent;
+        return None;
     }
-    let default = system_default(&host());
-    *LENT.lock().unwrap_or_else(PoisonError::into_inner) = default;
+    let lent = lend(system_default(&host())?);
     drop(DEVICE_OPEN.lock().unwrap_or_else(PoisonError::into_inner));
     NUDGE.wake();
     let deadline = Instant::now() + RELEASE_WAIT;
     while holds_lent() && Instant::now() < deadline {
         thread::sleep(RELEASE_POLL);
     }
-    lent
+    Some(lent)
+}
+
+fn lend(id: String) -> Lent {
+    let id = Arc::new(id);
+    *LENT.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&id);
+    Lent { _id: id }
 }
 
 pub fn is_lent(id: &str) -> bool {
-    let lent = LENT.lock().unwrap_or_else(PoisonError::into_inner);
-    lent.as_deref() == Some(plain(id))
+    let lent = LENT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade();
+    lent.is_some_and(|lent| lent.as_str() == plain(id))
 }
 
 fn holds_lent() -> bool {
@@ -2228,16 +2231,16 @@ mod tests {
 
     #[test]
     fn a_direct_pick_stays_shared_while_another_program_plays_on_it() {
-        let lend = |id: &str| *LENT.lock().unwrap() = Some(id.to_owned());
         let speakers = "wasapi:speakers";
         DeviceSelection::lock().choose(Some(format!("{DIRECT}{speakers}")));
         assert!(exclusive_chosen(speakers));
-        lend("wasapi:headset");
+        let before = lend("wasapi:headset".to_owned());
         assert!(exclusive_chosen(speakers));
-        lend(speakers);
+        let lent = lend(speakers.to_owned());
+        drop(before);
         assert!(!exclusive_chosen(speakers));
         assert!(is_lent(&format!("{DIRECT}{speakers}")));
-        drop(Lent(()));
+        drop(lent);
         assert!(exclusive_chosen(speakers));
         DeviceSelection::lock().choose(None);
     }

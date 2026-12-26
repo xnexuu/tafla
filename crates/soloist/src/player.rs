@@ -324,7 +324,6 @@ fn send(
 }
 
 /// Restarts failed daemons, signalling each new launch, and rolls back after a playback stall.
-/// From the third failure in a row on, each one is told over `fails`.
 async fn supervise(
     supervised: Supervised<'_>,
     launched: &watch::Sender<u64>,
@@ -367,8 +366,10 @@ async fn supervise(
         let started = Instant::now();
         // a port left by an earlier run would point the connection at nothing
         std::fs::remove_file(data.join(PORT_FILE)).ok();
-        drop(lent.take());
-        *lent = tokio::task::spawn_blocking(output::lend_default).await.ok();
+        *lent = tokio::task::spawn_blocking(output::lend_default)
+            .await
+            .ok()
+            .flatten();
         let exit = match launch(api_key, data, flags).await {
             Ok(daemon) => {
                 launched.send_modify(|launches| *launches += 1);
