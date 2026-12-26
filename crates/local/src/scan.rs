@@ -38,6 +38,16 @@ const AUDIO_EXTENSIONS: &[&str] = &[
     "ape", "webm", "mka",
 ];
 
+const BINS: &[&str] = &[
+    "$recycle.bin",
+    "system volume information",
+    "#recycle",
+    "@recycle",
+    ".trash",
+    ".trashes",
+];
+const VOLUME_BIN: &str = ".trash-";
+
 #[derive(Default)]
 pub struct Scanned {
     pub tracks: Vec<Track>,
@@ -806,7 +816,7 @@ fn walk(
                 };
                 files.push(found);
             }
-            for child in &children.folders {
+            for child in children.folders.iter().filter(|child| !is_bin(child)) {
                 if !progress.live() {
                     return;
                 }
@@ -843,7 +853,9 @@ fn walk(
                     return;
                 }
                 if folder {
-                    walk(&path, remembered, files, folders, progress, unavailable);
+                    if !is_bin(&path) {
+                        walk(&path, remembered, files, folders, progress, unavailable);
+                    }
                 } else if is_audio_file(&path) {
                     let Some((mtime, size)) = stat(&path) else {
                         unavailable.push((
@@ -993,6 +1005,13 @@ fn folder_name(dir: &Path) -> String {
     dir.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| dir.display().to_string())
+}
+
+pub(super) fn is_bin(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        BINS.contains(&name.as_str()) || name.starts_with(VOLUME_BIN)
+    })
 }
 
 /// Whether the walk takes this file as music. A macOS resource fork beside a real file carries
@@ -1231,6 +1250,48 @@ mod tests {
         assert_eq!(rescanned.tracks.len(), 1);
         assert_eq!(rescanned.tracks[0].id, first.tracks[0].id);
         assert!(sidecar.exists());
+    }
+
+    #[test]
+    fn a_folder_of_deleted_files_is_a_bin_and_an_album_is_not() {
+        for (name, expected) in [
+            ("$RECYCLE.BIN", true),
+            ("$Recycle.Bin", true),
+            ("System Volume Information", true),
+            ("#recycle", true),
+            ("@Recycle", true),
+            (".Trash-1000", true),
+            (".Trashes", true),
+            ("Recycler", false),
+            ("Trash", false),
+        ] {
+            assert_eq!(is_bin(&Path::new("music").join(name)), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn deleted_songs_stay_out_of_the_library_even_once_indexed() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        let bin = dir.join("$RECYCLE.BIN");
+        fs::create_dir_all(bin.join("S-1-5-21")).unwrap();
+        flac(&dir.join("kept.flac"), &["TITLE=Kept"]);
+        let deleted = bin.join("S-1-5-21/$RABCDEF.flac");
+        flac(&deleted, &["TITLE=Deleted"]);
+        let roots = std::slice::from_ref(&dir);
+
+        let listed = scan(roots, root.path(), &index);
+        assert_eq!(listed.tracks.len(), 1);
+        assert_eq!(listed.tracks[0].name, "Kept");
+
+        let chosen = scan(std::slice::from_ref(&bin), root.path(), &index);
+        assert_eq!(chosen.tracks.len(), 1);
+        assert!(index.load().files.contains_key(&deleted));
+
+        let cached = scan(roots, root.path(), &index);
+        assert_eq!(cached.tracks.len(), 1);
+        assert_eq!(cached.tracks[0].name, "Kept");
+        assert!(!index.load().files.contains_key(&deleted));
     }
 
     /// A tag edit that keeps the file's dates is read on the next scan all the same, since the

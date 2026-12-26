@@ -1209,6 +1209,7 @@ fn gather(folder: &Path, found: &mut Vec<PathBuf>) {
     here.sort();
     for (path, folder) in here {
         match folder {
+            true if scan::is_bin(&path) => {}
             true => gather(&path, found),
             false if scan::is_audio_file(&path) => found.push(path),
             false => {}
