@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::f32::consts::FRAC_1_SQRT_2;
 use std::sync::Mutex;
 use std::sync::mpsc;
 
@@ -636,6 +637,30 @@ fn songs_in_other_formats_fade_without_a_click_or_a_dip() {
             );
         }
     }
+}
+
+#[test]
+fn a_surround_song_keeps_its_voice() {
+    let voice = noise(1, 6., 1, RATE);
+    let surround: Vec<f32> = voice
+        .iter()
+        .flat_map(|voice| [0., 0., *voice, 0., 0., 0.])
+        .collect();
+    let songs = [("one", wav(&surround, 6, RATE))];
+    let mut rig = Rehearsal::new(Transition::Off, &songs);
+    rig.start().listen_to_the_end();
+    let meant = decoded(&wav(&voice, 1, RATE));
+    assert!(rig.heard.len() >= meant.len() * 2);
+    let share = FRAC_1_SQRT_2 / (1. + 2. * FRAC_1_SQRT_2);
+    for (heard, meant) in rig.heard.as_chunks::<2>().0.iter().zip(&meant) {
+        assert_eq!(heard[0], heard[1]);
+        assert!((heard[0] - meant * share).abs() < 1e-5);
+    }
+    let stored = rig.seen.iter().find_map(|event| match event {
+        PlaybackEvent::Signal { track, .. } => Some(track.channels),
+        _ => None,
+    });
+    assert_eq!(stored, Some(6));
 }
 
 #[test]

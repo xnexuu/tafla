@@ -6,12 +6,14 @@
 //! any reader behind one type instead, and [`Decoded`] holds the decoder over it, so the decoder
 //! and the loop that drains it are compiled here, whoever opened them.
 
+use std::f32::consts::FRAC_1_SQRT_2;
 use std::io::{self, IoSliceMut, Read, Seek, SeekFrom};
 use std::time::Duration;
 
 use rodio::Source;
 use rodio::decoder::DecoderBuilder;
 use rodio::source::SeekError;
+use symphonia::core::audio::{Channels, Position};
 use symphonia::core::codecs::audio::AudioCodecParameters;
 use symphonia::core::codecs::audio::well_known::{
     CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_PCM_MULAW,
@@ -21,6 +23,19 @@ use symphonia::core::codecs::audio::well_known::{
 use crate::aac::Aac;
 use crate::audio::Trimmed;
 use crate::opus::Opus;
+
+const LEFT: Position = Position::REAR_LEFT
+    .union(Position::SIDE_LEFT)
+    .union(Position::FRONT_LEFT_CENTER)
+    .union(Position::TOP_FRONT_LEFT)
+    .union(Position::TOP_REAR_LEFT);
+const RIGHT: Position = Position::REAR_RIGHT
+    .union(Position::SIDE_RIGHT)
+    .union(Position::FRONT_RIGHT_CENTER)
+    .union(Position::TOP_FRONT_RIGHT)
+    .union(Position::TOP_REAR_RIGHT);
+
+type Share = [f32; 2];
 
 /// A provider's reader, put behind one type so the decoder over it is the same type for every
 /// provider. Every read and seek goes straight through to the reader.
@@ -117,10 +132,11 @@ impl Codec {
 }
 
 /// A track's decoder as the engine plays it: every sample the decoder yields, or the part of
-/// them an MP4 edit list says should be heard.
+/// them an MP4 edit list says should be heard, with more than two channels folded to stereo.
 pub struct Decoded {
     inner: Inner,
     codec: Option<Codec>,
+    shares: Vec<Share>,
 }
 
 enum Inner {
@@ -133,6 +149,7 @@ impl Decoded {
     pub fn new(decoder: rodio::Decoder<'static, Media>) -> Self {
         Self {
             codec: decoder.codec_params().and_then(Codec::of),
+            shares: shares_of(&decoder),
             inner: Inner::Whole(decoder),
         }
     }
@@ -146,6 +163,7 @@ impl Decoded {
     ) -> Self {
         Self {
             codec: decoder.codec_params().and_then(Codec::of),
+            shares: shares_of(&decoder),
             inner: Inner::Trimmed(Trimmed::new(decoder, skip, take)),
         }
     }
@@ -156,6 +174,13 @@ impl Decoded {
     }
 
     pub fn channels(&self) -> u16 {
+        match self.shares.is_empty() {
+            true => self.stored_channels(),
+            false => 2,
+        }
+    }
+
+    pub fn stored_channels(&self) -> u16 {
         match &self.inner {
             Inner::Whole(decoder) => decoder.channels().get(),
             Inner::Trimmed(trimmed) => trimmed.channels().get(),
@@ -180,18 +205,81 @@ impl Decoded {
     /// hands the buffer back. Fewer than `wanted` means the track ended.
     pub fn take(&mut self, wanted: usize, gain: f32, samples: Vec<f32>) -> Vec<f32> {
         match &mut self.inner {
-            Inner::Whole(decoder) => fill(decoder, wanted, gain, samples),
-            Inner::Trimmed(trimmed) => fill(trimmed, wanted, gain, samples),
+            Inner::Whole(decoder) => fill(decoder, &self.shares, wanted, gain, samples),
+            Inner::Trimmed(trimmed) => fill(trimmed, &self.shares, wanted, gain, samples),
         }
     }
 }
 
 /// [`Decoded::take`] for one kind of source.
-fn fill(source: &mut impl Source, wanted: usize, gain: f32, mut samples: Vec<f32>) -> Vec<f32> {
-    for sample in source.by_ref().take(wanted) {
-        samples.push(sample * gain);
+fn fill(
+    source: &mut impl Source,
+    shares: &[Share],
+    wanted: usize,
+    gain: f32,
+    mut samples: Vec<f32>,
+) -> Vec<f32> {
+    if shares.is_empty() {
+        for sample in source.by_ref().take(wanted) {
+            samples.push(sample * gain);
+        }
+        return samples;
+    }
+    for _ in 0..wanted.div_ceil(2) {
+        let mut frame = [0.; 2];
+        for share in shares {
+            let Some(sample) = source.next() else {
+                return samples;
+            };
+            frame[0] += sample * share[0];
+            frame[1] += sample * share[1];
+        }
+        samples.extend(frame.map(|sample| sample * gain));
     }
     samples
+}
+
+fn shares_of(decoder: &rodio::Decoder<'static, Media>) -> Vec<Share> {
+    let layout = decoder
+        .codec_params()
+        .and_then(|params| params.channels.as_ref());
+    shares(decoder.channels().get(), layout)
+}
+
+fn shares(channels: u16, layout: Option<&Channels>) -> Vec<Share> {
+    if channels <= 2 {
+        return Vec::new();
+    }
+    let count = usize::from(channels);
+    let positions = match layout {
+        Some(Channels::Positioned(positions)) if positions.iter().count() == count => {
+            Some(*positions)
+        }
+        _ => Position::from_count(u32::from(channels)),
+    };
+    let mut shares: Vec<Share> = positions
+        .iter()
+        .flat_map(|positions| positions.iter())
+        .map(|position| share(position, count))
+        .collect();
+    shares.resize(count, [FRAC_1_SQRT_2; 2]);
+    let side = |side: usize| shares.iter().map(|share| share[side]).sum::<f32>();
+    let most = side(0).max(side(1)).max(1.);
+    shares
+        .iter()
+        .map(|share| share.map(|part| part / most))
+        .collect()
+}
+
+fn share(position: Position, channels: usize) -> Share {
+    match position {
+        Position::FRONT_LEFT => [1., 0.],
+        Position::FRONT_RIGHT => [0., 1.],
+        Position::LFE1 if channels > 5 => [0., 0.],
+        side if LEFT.contains(side) => [FRAC_1_SQRT_2, 0.],
+        side if RIGHT.contains(side) => [0., FRAC_1_SQRT_2],
+        _ => [FRAC_1_SQRT_2; 2],
+    }
 }
 
 #[cfg(test)]
@@ -212,5 +300,35 @@ mod tests {
         let mut pcm = AudioCodecParameters::new();
         pcm.for_codec(CODEC_ID_PCM_S24LE).with_bits_per_sample(24);
         assert_eq!(Codec::of(&pcm), Some(Codec::Pcm { depth: 24 }));
+    }
+
+    #[test]
+    fn every_surround_layout_folds_to_both_sides_without_clipping() {
+        assert!(shares(1, None).is_empty());
+        assert!(shares(2, None).is_empty());
+        for channels in 3..=8 {
+            let shares = shares(channels, None);
+            assert_eq!(shares.len(), usize::from(channels));
+            for side in 0..2 {
+                let whole: f32 = shares.iter().map(|share| share[side]).sum();
+                assert!(whole > 0.5 && whole <= 1.0001, "{channels}: {whole}");
+            }
+        }
+
+        let [left, right, voice, bass, behind, _] = shares(6, None)[..] else {
+            panic!("six channels");
+        };
+        assert_eq!(left, [right[1], 0.]);
+        assert!(voice[0] == voice[1] && voice[0] > left[0] * 0.7);
+        assert_eq!(bass, [0., 0.]);
+        assert!(behind[0] > 0. && behind[1] == 0.);
+
+        let four = Position::FRONT_LEFT
+            | Position::FRONT_RIGHT
+            | Position::REAR_LEFT
+            | Position::REAR_RIGHT;
+        let shares = shares(4, Some(&Channels::Positioned(four)));
+        assert!(shares[2][0] > 0. && shares[2][1] == 0.);
+        assert!(shares[3][0] == 0. && shares[3][1] > 0.);
     }
 }

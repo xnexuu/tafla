@@ -1295,7 +1295,7 @@ impl<F: Fetch> Playing<F> {
             }),
             converted: fetch.converted(&self.loaded),
             rate: self.rate,
-            channels: self.channels,
+            channels: self.source.stored_channels(),
             normalisation: match normalise {
                 true => Normalisation::Gain(20. * self.gain.log10()),
                 false => Normalisation::Off,
