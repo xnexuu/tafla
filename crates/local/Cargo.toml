@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 dirs.workspace = true
+encoding_rs.workspace = true
 engine.workspace = true
 fastrand.workspace = true
 lofty.workspace = true
