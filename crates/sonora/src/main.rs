@@ -561,7 +561,9 @@ fn open_mini_player(cx: &mut App) {
         })
         .or_else(|| cx.primary_display());
     let theme = *cx.theme();
-    let size = size(theme.metrics.cover * 2.2, theme.metrics.cover * 2.3);
+    let scale = Sonora::global(cx).settings.read(cx).interface_scale();
+    let cover = theme.metrics.cover * scale;
+    let size = size(cover * 2.2, cover * 2.3);
     let bounds = display.as_ref().map_or_else(
         || Bounds::centered(None, size, cx),
         |display| {
@@ -575,7 +577,7 @@ fn open_mini_player(cx: &mut App) {
             Bounds::new(point(right, top), size)
         },
     );
-    let least = gpui::size(theme.metrics.cover * 2., theme.metrics.cover * 2.);
+    let least = gpui::size(cover * 2., cover * 2.);
     let (placement, display_id) = state::mini_player_placement(least, cx)
         .map(|(placement, display)| (placement, Some(display)))
         .unwrap_or_else(|| {
@@ -605,7 +607,8 @@ fn open_mini_player(cx: &mut App) {
             app_id: Some(assets::app_id().into()),
             ..Default::default()
         },
-        |window, cx| {
+        move |window, cx| {
+            window.set_zoom(scale, cx);
             #[cfg(target_os = "windows")]
             {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{

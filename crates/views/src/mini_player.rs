@@ -483,6 +483,7 @@ impl Render for MiniPlayer {
         let theme = *cx.theme();
         let me = cx.entity_id();
         window.set_rem_size(theme.font_size);
+        window.set_zoom(Sonora::global(cx).settings.read(cx).interface_scale(), cx);
         // A see-through look thins the page colour, so the window has to let the desktop
         // through rather than fill what the page leaves with the platform's own colour. The
         // cover field lies only behind the main window, so here the page stays solid instead.
