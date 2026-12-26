@@ -741,6 +741,7 @@ update-now = Update
 update-important-title = Update Tafla
 update-important-now = Update now
 update-failed = The update could not be installed. Try again from the releases page.
+update-releases = Releases page
 update-ready = Tafla { $version } is ready
 update-ready-detail = You are on { $running }. The new version installs the next time Tafla starts, or restart now to switch at once.
 update-restart = Restart now

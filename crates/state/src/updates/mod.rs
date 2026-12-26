@@ -141,7 +141,11 @@ pub struct Release {
 
 impl Release {
     fn installable(&self) -> bool {
-        updates_itself() && self.package.is_some() && self.sums.is_some()
+        updates_itself() && self.complete()
+    }
+
+    fn complete(&self) -> bool {
+        self.package.is_some() && self.sums.is_some()
     }
 }
 
@@ -162,6 +166,7 @@ pub struct Updates {
     http: reqwest::Client,
     io: Io,
     task: Option<Task<()>>,
+    rechecking: Option<Task<()>>,
     /// The channel chosen in settings when Sonora last looked, so a different choice looks again.
     channel: Channel,
     /// Whether updates install themselves, as settings had it when Sonora last looked.
@@ -205,6 +210,7 @@ impl Updates {
             this.channel = channel;
             this.automatic = automatic;
             this.task = None;
+            this.rechecking = None;
             this.staging = None;
             this.telling = None;
             this.prepared = None;
@@ -255,6 +261,7 @@ impl Updates {
             http: music::tls::client(),
             io,
             task: None,
+            rechecking: None,
             channel,
             automatic,
             dismissed: None,
@@ -400,7 +407,19 @@ impl Updates {
 
     pub fn update_now(&mut self, cx: &mut Context<Self>) {
         match &self.state {
-            UpdateState::Ready(_) => self.restart(cx),
+            UpdateState::Ready(_) => {
+                if self.task.is_some() || self.checking.is_some() {
+                    return;
+                }
+                self.dismissed = None;
+                self.eager = true;
+                self.checking = Some(Toasts::post(
+                    Toast::new(Outcome::Loading, "update-checking"),
+                    cx,
+                ));
+                cx.notify();
+                self.look(true, cx);
+            }
             UpdateState::Offered(release) if release.installable() => self.install(cx),
             UpdateState::Fetching(_) => {}
             _ => {
@@ -437,7 +456,7 @@ impl Updates {
     }
 
     fn settle(&self, cx: &mut Context<Self>) {
-        if !Install::current().restarts_unseen() {
+        if !updates_itself() {
             return;
         }
         let Some(home) = quiet::home() else {
@@ -581,6 +600,7 @@ impl Updates {
             self.dismissed = Some(release.version.clone());
         }
         self.task = None;
+        self.rechecking = None;
         self.staging = None;
         self.state = UpdateState::Quiet;
         self.report(Heard::Abandoned, cx);
@@ -721,8 +741,8 @@ impl Updates {
     /// started by switching channels, which runs even with update checks turned off. A copy a
     /// package manager installed follows its own build's channel, and a nightly one never looks.
     /// When updates install themselves, a release found is downloaded and prepared in the
-    /// background and only shown once it is ready. A look while another runs, or while an
-    /// update waits for the next start, does nothing.
+    /// background and only shown once it is ready. A look while another runs does nothing, and
+    /// one while an update waits for the next start only asks whether that update still counts.
     fn look(&mut self, asked: bool, cx: &mut Context<Self>) {
         let channel = match updates_itself() {
             true => self.channel,
@@ -732,10 +752,12 @@ impl Updates {
         if !asked && !self.settings.read(cx).check_updates() {
             return;
         }
-        if self.task.is_some()
-            || matches!(self.state, UpdateState::Fetching(_) | UpdateState::Ready(_))
-        {
+        if self.task.is_some() || matches!(self.state, UpdateState::Fetching(_)) {
             return;
+        }
+        if let UpdateState::Ready(release) = &self.state {
+            let ready = release.version.clone();
+            return self.recheck(ready, channel, cx);
         }
         let automatic = self.automatic;
         let http = self.http.clone();
@@ -748,6 +770,9 @@ impl Updates {
                 Ok(None) => {
                     this.update(cx, |this, cx| {
                         this.task = None;
+                        if this.prepared.take().is_some() {
+                            forget(&this.io);
+                        }
                         this.report(Heard::Latest, cx);
                     })
                     .ok();
@@ -817,6 +842,46 @@ impl Updates {
             })
             .ok();
         }));
+    }
+
+    fn recheck(&mut self, ready: String, channel: Channel, cx: &mut Context<Self>) {
+        if self.rechecking.is_some() {
+            return;
+        }
+        let http = self.http.clone();
+        self.rechecking = Some(self.io.load(
+            async move { latest(&http, channel).await },
+            move |this: &mut Self, found, cx| this.rechecked(&ready, found, cx),
+            cx,
+        ));
+    }
+
+    fn rechecked(&mut self, ready: &str, found: Result<Option<Release>>, cx: &mut Context<Self>) {
+        self.rechecking = None;
+        let eager = std::mem::take(&mut self.eager);
+        let waits = matches!(&self.state, UpdateState::Ready(release) if release.version == ready);
+        if !waits || self.task.is_some() {
+            return self.report(Heard::Abandoned, cx);
+        }
+        if outdated(ready, &found) {
+            log::info!("updates: {ready} is no longer the newest and is not put in");
+            self.prepared = None;
+            self.state = UpdateState::Quiet;
+            self.eager = eager;
+            cx.notify();
+            forget(&self.io);
+            return self.look(true, cx);
+        }
+        match found {
+            Ok(_) => self.report(Heard::Found(ready.to_owned()), cx),
+            Err(error) => {
+                log::warn!("updates: cannot ask github: {error:#}");
+                self.report(Heard::Abandoned, cx);
+            }
+        }
+        if eager {
+            self.restart(cx);
+        }
     }
 
     /// Shows the card for `release` unless the listener already closed it once.
@@ -920,6 +985,14 @@ async fn latest(http: &reqwest::Client, channel: Channel) -> Result<Option<Relea
     }))
 }
 
+fn outdated(ready: &str, found: &Result<Option<Release>>) -> bool {
+    match found {
+        Ok(Some(release)) => release.version != ready && release.complete(),
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
 /// Deletes the staged update on tokio once no preparation is running.
 fn forget(io: &Io) {
     io.spawn(async {
@@ -940,6 +1013,14 @@ async fn stage(
     progress: &AtomicU32,
 ) -> Result<Staged> {
     let _staging = STAGING.lock().await;
+    let version = release.version.clone();
+    let undone = tokio::task::spawn_blocking(move || {
+        quiet::home().is_some_and(|home| quiet::undone(&home, &version))
+    })
+    .await?;
+    if undone {
+        anyhow::bail!("it was put back after a bad start");
+    }
     let earlier = tokio::task::spawn_blocking(Staged::read).await?;
     if let Some(earlier) =
         earlier.filter(|earlier| earlier.version == release.version && earlier.channel == channel)
@@ -1125,4 +1206,57 @@ pub(crate) fn ordered(version: &str) -> Option<(u64, u64, u64, u64)> {
         .and_then(|date| date.parse().ok())
         .unwrap_or(0);
     Some((parts.next()??, parts.next()??, parts.next()??, date))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const READY: &str = "1.14.3";
+
+    fn asset(name: &str) -> Asset {
+        Asset {
+            name: name.to_owned(),
+            browser_download_url: String::new(),
+        }
+    }
+
+    fn release(version: &str) -> Release {
+        Release {
+            version: version.to_owned(),
+            page: String::new(),
+            package: Some(asset("Tafla-Setup.exe")),
+            sums: Some(String::new()),
+        }
+    }
+
+    #[test]
+    fn a_ready_update_stays_while_it_is_the_newest_or_nobody_can_tell() {
+        assert!(!outdated(READY, &Ok(Some(release(READY)))));
+        assert!(!outdated(
+            READY,
+            &Err(anyhow::anyhow!("cannot reach github"))
+        ));
+    }
+
+    #[test]
+    fn a_ready_update_gives_way_to_a_newer_release_and_to_a_withdrawal() {
+        assert!(outdated(READY, &Ok(Some(release("1.14.4")))));
+        assert!(outdated(READY, &Ok(Some(release("1.14.2")))));
+        assert!(outdated(READY, &Ok(None)));
+    }
+
+    #[test]
+    fn a_ready_update_waits_for_the_files_of_a_newer_release() {
+        let unpacked = Release {
+            package: None,
+            ..release("1.14.4")
+        };
+        let unsummed = Release {
+            sums: None,
+            ..release("1.14.4")
+        };
+        assert!(!outdated(READY, &Ok(Some(unpacked))));
+        assert!(!outdated(READY, &Ok(Some(unsummed))));
+    }
 }

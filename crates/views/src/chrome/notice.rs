@@ -44,6 +44,7 @@ const SWAP_REST: f32 = 0.002;
 const FILL_REST: f32 = 0.001;
 /// Where the README says what to install alongside Sonora.
 const INSTALL: &str = "https://github.com/sonorahq/sonora#linux";
+const RELEASES: &str = "https://github.com/xnexuu/tafla/releases/latest";
 
 type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -332,6 +333,7 @@ impl AppNotice {
             ),
         };
         let fetching = matches!(state, UpdateState::Fetching(_));
+        let failed = state == UpdateState::Failed;
 
         let close = self.updates.clone();
         let silence = self.updates.clone();
@@ -340,20 +342,27 @@ impl AppNotice {
             id: "update",
             mark,
             title,
-            whole_title: false,
+            whole_title: failed,
             detail,
             close: Box::new(move |_, _, cx| {
                 close.update(cx, |updates, cx| updates.dismiss(cx));
             }),
-            never: (!fetching).then(|| {
+            never: (!fetching && !failed).then(|| {
                 let handler: Handler = Box::new(move |_, _, cx| {
                     settings.update(cx, |settings, cx| settings.set_check_updates(false, cx));
                     silence.update(cx, |updates, cx| updates.dismiss(cx));
                 });
                 (t!("update-never"), handler)
             }),
-            link: page
-                .map(|page| link(SharedString::from("update-notes"), t!("update-notes"), page)),
+            link: match failed {
+                true => Some(link(
+                    SharedString::from("update-releases"),
+                    t!("update-releases"),
+                    RELEASES.to_owned(),
+                )),
+                false => page
+                    .map(|page| link(SharedString::from("update-notes"), t!("update-notes"), page)),
+            },
             actions: action.into_iter().collect(),
             progress: fetching.then_some(progress),
         })

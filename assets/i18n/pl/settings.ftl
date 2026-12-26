@@ -747,6 +747,7 @@ update-now = Aktualizuj
 update-important-title = Zaktualizuj Taflę
 update-important-now = Zaktualizuj teraz
 update-failed = Nie udało się zainstalować aktualizacji. Spróbuj ze strony wydań.
+update-releases = Strona wydań
 update-ready = Tafla { $version } jest gotowa
 update-ready-detail = Masz wersję { $running }. Nowa wersja zainstaluje się przy następnym uruchomieniu Tafli. Możesz też uruchomić ją ponownie i przełączyć się od razu.
 update-restart = Uruchom ponownie
