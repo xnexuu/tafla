@@ -42,6 +42,11 @@ const COALESCE: Duration = Duration::from_millis(250);
 const VOLUME_REST: Duration = Duration::from_millis(300);
 const SLACK: Duration = Duration::from_millis(1500);
 const COVERS_KEPT: Duration = Duration::from_secs(5 * 60);
+const DRAW_AGAIN: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhoneStatus {
@@ -164,6 +169,10 @@ impl Phone {
         cx.subscribe(&sources.network, |this, _, _: &Reconnected, cx| {
             if this.on(cx) {
                 this.look(cx);
+            }
+            if this.art.as_ref().is_some_and(|art| art.key.is_none()) {
+                this.art = None;
+                this.refresh(false, cx);
             }
         })
         .detach();
@@ -711,11 +720,19 @@ impl Phone {
     }
 
     fn draw(&self, source: String, cx: &Context<Self>) -> Task<()> {
-        let loading = Work(self.io.spawn(covers::load(source.clone(), Fit::PLAYING)));
+        let io = self.io.clone();
         cx.spawn(async move |this, cx| {
-            let picture = match loading.finish().await {
-                Ok(picture) => picture,
-                Err(error) => return log::debug!("phone: cannot prepare the cover: {error:#}"),
+            let mut pauses = DRAW_AGAIN.into_iter();
+            let picture = loop {
+                let loading = Work(io.spawn(covers::load(source.clone(), Fit::PLAYING)));
+                match loading.finish().await {
+                    Ok(picture) => break picture,
+                    Err(error) => log::debug!("phone: cannot prepare the cover: {error:#}"),
+                }
+                let Some(pause) = pauses.next() else {
+                    return;
+                };
+                cx.background_executor().timer(pause).await;
             };
             this.update(cx, |this, cx| {
                 let (Some(server), Some(art)) = (&this.server, &mut this.art) else {

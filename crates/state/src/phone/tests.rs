@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 use futures::{SinkExt as _, StreamExt as _};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use logic::transfer::shop::{Fault, Shop, numbered};
-use music::{Features, ItemId, TrackId};
+use music::{Features, ItemId, Track, TrackId};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
@@ -464,9 +464,7 @@ async fn a_promised_cover_is_fetched_once_it_is_asked_for() {
 async fn a_cover_nobody_waits_for_any_more_is_dropped() {
     let desk = Desk::open(Limits::default()).await;
     let address = desk.server.address();
-    let silent = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
+    let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let source = format!("http://{}/cover", silent.local_addr().unwrap());
     let key = desk.server.hub.covers().promise(&source).unwrap();
 
@@ -894,6 +892,46 @@ fn a_change_one_phone_asks_about_reaches_the_other_too(cx: &mut TestAppContext) 
     room.message(line, "library", |library| {
         library["items"].as_array().unwrap().is_empty()
     });
+}
+
+#[gpui::test]
+fn a_cover_that_could_not_be_fetched_is_tried_again(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let shop = room.run(async { TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap() });
+    let source = format!("http://{}/cover", shop.local_addr().unwrap());
+    let song = Track {
+        id: Some(TrackId::Provider("two".into())),
+        name: "two".into(),
+        cover: Some(source.into()),
+        duration: Duration::from_secs(180),
+        playable: true,
+        ..Track::default()
+    };
+    room.deck
+        .act(|playback, cx| playback.start(vec![song], 0, None, cx));
+    let (line, told) = room.pair();
+    assert_eq!(told[1]["track"]["cover"], Value::Null);
+
+    room.run(async move {
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(8, 8)
+            .write_to(&mut picture, image::ImageFormat::Png)
+            .unwrap();
+        for (status, body) in [
+            ("404 Not Found", Vec::new()),
+            ("200 OK", picture.into_inner()),
+        ] {
+            let (mut asked, _) = shop.accept().await.unwrap();
+            asked.read(&mut [0; 2048]).await.unwrap();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            asked.write_all(head.as_bytes()).await.unwrap();
+            asked.write_all(&body).await.unwrap();
+        }
+    });
+    room.state(line, |state| state["track"]["cover"].is_string());
 }
 
 #[gpui::test]

@@ -4,6 +4,7 @@
   const VERSION = 1;
   const STORE = 'tafla-token';
   const BACKOFF = [1000, 2000, 4000, 8000, 15000, 30000];
+  const COVER_AGAIN = [5000, 20000, 60000];
   const TAP_PATIENCE = 10000;
   const STARTS = ['play', 'pause', 'previous', 'next', 'jump', 'play_list'];
   const $ = (id) => document.getElementById(id);
@@ -355,6 +356,17 @@
     }
   }, { rootMargin: '240px' }) : null;
 
+  function coverFailed(image, tried) {
+    image.hidden = true;
+    if (!observer || tried >= COVER_AGAIN.length) return;
+    setTimeout(() => {
+      if (!image.isConnected) return;
+      image.removeAttribute('src');
+      image.hidden = false;
+      observer.observe(image);
+    }, COVER_AGAIN[tried]);
+  }
+
   function renderBrowse(enabled) {
     const on = isPlaying();
     const mini = view !== 'now' && conn !== 'unpaired' && got && track !== null;
@@ -405,7 +417,8 @@
           image.hidden = true;
           image.dataset.key = item.cover;
           image.addEventListener('load', () => { image.hidden = false; });
-          image.addEventListener('error', () => { image.hidden = true; });
+          let tried = 0;
+          image.addEventListener('error', () => coverFailed(image, tried++));
           if (observer) {
             image.hidden = false;
             observer.observe(image);
