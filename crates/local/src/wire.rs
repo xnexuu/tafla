@@ -276,9 +276,10 @@ fn infer_pair(stem: &str, hint: Option<&ArtistHint>) -> Option<(String, String)>
         Some(hint) if !hint.root => return None,
         _ => first,
     };
-    let named = |side: &str| !side.is_empty() && !side.chars().all(|c| c.is_ascii_digit());
+    let digits = |side: &str| side.chars().all(|c| c.is_ascii_digit());
     let (artist, title) = (artist.trim(), title.trim());
-    (named(artist) && named(title)).then(|| (title.to_owned(), artist.to_owned()))
+    let named = !digits(artist) && (!digits(title) || title.len() > 3);
+    named.then(|| (title.to_owned(), artist.to_owned()))
 }
 
 /// Splits a leading track number of up to three digits off a file name, as in `11 - Title` or
@@ -1236,6 +1237,10 @@ mod tests {
         assert_eq!(infer_pair("Innuendo - Live", Some(&folder("Queen"))), None);
         assert_eq!(infer_pair("01 - Innuendo", None), None);
         assert_eq!(infer_pair("Innuendo - 01", None), None);
+        assert_eq!(
+            infer_pair("Prince - 1999", None),
+            Some(("1999".to_owned(), "Prince".to_owned()))
+        );
     }
 
     #[test]
