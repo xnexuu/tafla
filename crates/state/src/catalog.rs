@@ -537,16 +537,20 @@ impl CatalogSource {
     }
 
     /// Reads each of `rows` whose kept page no longer matches it, [`WARM_AT_ONCE`] at a time, so
-    /// any of them opens with its rows at once. A playlist that fails is left for its page.
+    /// any of them opens with its rows at once. A playlist that fails is left for its page. The
+    /// oldest kept pages of playlists outside `rows` are dropped first.
     pub(crate) async fn warm_playlists(&self, rows: Vec<Playlist>) {
         let Some(pages) = self.pages.clone() else {
             return;
         };
         let ids: Vec<ItemId> = rows.iter().map(|row| row.id.clone()).collect();
         let count = ids.len();
-        let kept = tokio::task::spawn_blocking(move || pages.stamps(&ids))
-            .await
-            .unwrap_or_else(|_| vec![None; count]);
+        let kept = tokio::task::spawn_blocking(move || {
+            pages.trim(&ids);
+            pages.stamps(&ids)
+        })
+        .await
+        .unwrap_or_else(|_| vec![None; count]);
         let due = rows
             .into_iter()
             .zip(kept)
