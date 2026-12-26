@@ -324,7 +324,16 @@ impl Control {
         self.find(query, cx, move |this, found, cx| {
             let failure = match found.map(|hits| hits.into_iter().next()) {
                 Ok(Some(hit)) => {
-                    return this.enqueue(vec![Item::Link(hit.link)], placement, reply, cx);
+                    let sources = vec![found_source(hit)];
+                    let client = this.session.read(cx).client();
+                    return this.fetch_into(
+                        sources,
+                        client,
+                        Shelf::Streaming,
+                        placement,
+                        reply,
+                        cx,
+                    );
                 }
                 Ok(None) => Failure::NothingFound(text),
                 Err(failure) => failure,
@@ -650,7 +659,7 @@ impl Control {
     }
 
     /// Searches the current provider the way the search page does, ranked against the library
-    /// alike, and hands `then` the hits that have a link to act on.
+    /// alike, and hands `then` the hits that have an id to act on.
     fn find(
         &mut self,
         query: SearchQuery,
@@ -975,9 +984,9 @@ fn typed(ids: Vec<String>) -> Vec<TrackId> {
     ids.into_iter().map(TrackId::from).collect()
 }
 
-/// A search hit as the command line lists it, or `None` for one with no link to act on, as an
+/// A search hit as the command line lists it, or `None` for one with no id to act on, as an
 /// artist drawn from a track that names no id or a radio station. A provider's station has no
-/// list a command could queue.
+/// list a command could queue. The link is empty where the provider has no public one.
 fn wire_hit(hit: Hit, client: &dyn MusicApi) -> Option<wire::Hit> {
     let (kind, media, id, title, by, duration) = match hit {
         Hit::Radio(_) | Hit::Station(_) => return None,
@@ -1014,7 +1023,7 @@ fn wire_hit(hit: Hit, client: &dyn MusicApi) -> Option<wire::Hit> {
             None,
         ),
     };
-    let link = client.share_url(media, &id)?;
+    let link = client.share_url(media, &id).unwrap_or_default();
     Some(wire::Hit {
         kind,
         id,
@@ -1311,6 +1320,16 @@ fn search_kind(kind: Kind) -> search::Kind {
     }
 }
 
+fn found_source(hit: wire::Hit) -> Source {
+    let linked = match hit.kind {
+        Kind::Song => Linked::Track(hit.id),
+        Kind::Album => Linked::Album(hit.id),
+        Kind::Artist => Linked::Artist(hit.id),
+        Kind::Playlist => Linked::Playlist(hit.id),
+    };
+    Source::Link(hit.title, linked)
+}
+
 /// What a local match plays or queues: a song or a station as it is, an album, artist or
 /// playlist fetched from the local provider. An artist without an id has nothing to fetch.
 fn local_source(hit: Hit) -> Option<Source> {
@@ -1451,6 +1470,29 @@ mod tests {
         assert_eq!(Control::placement_for(1), Some(QueuePlacement::Next));
         assert_eq!(Control::placement_for(2), Some(QueuePlacement::Gap(1)));
         assert_eq!(Control::placement_for(0), None);
+    }
+
+    #[test]
+    fn a_found_hit_is_fetched_by_its_id_even_without_a_link() {
+        for (kind, linked) in [
+            (Kind::Song, Linked::Track("7".to_owned())),
+            (Kind::Album, Linked::Album("7".to_owned())),
+            (Kind::Artist, Linked::Artist("7".to_owned())),
+            (Kind::Playlist, Linked::Playlist("7".to_owned())),
+        ] {
+            let source = found_source(wire::Hit {
+                kind,
+                id: "7".to_owned(),
+                title: "Discovery".to_owned(),
+                by: String::new(),
+                duration: None,
+                link: String::new(),
+            });
+            let Source::Link(name, found) = source else {
+                panic!("expected something to fetch");
+            };
+            assert_eq!((name.as_str(), found), ("Discovery", linked));
+        }
     }
 
     fn hit(lyrics: Sheet) -> LyricsHit {
