@@ -589,7 +589,7 @@
           cover: typeof item.cover === 'string' && /^[0-9a-f]{32}$/.test(item.cover) ? item.cover : null
         }))
     };
-    if (list && !library.loading) list.waits = false;
+    if (list && (!library.loading || library.items.some((item) => item.id === list.id))) list.waits = false;
   }
 
   function takeList(message) {
