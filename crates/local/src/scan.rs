@@ -431,20 +431,18 @@ fn read_one(path: &Path, roots: &[PathBuf], cache_dir: &Path) -> Option<Tagged> 
         .parent()
         .and_then(Path::parent)
         .filter(|dir| roots.iter().any(|root| dir.starts_with(root)))
-        .map(folder_name);
+        .map(|dir| wire::ArtistHint {
+            name: folder_name(dir),
+            root: roots.iter().any(|root| root == dir),
+        });
     let (album_hint, _) = path
         .parent()
         .map(|dir| dated(&folder_name(dir)))
         .unwrap_or_default();
     let album_hint = (!album_hint.is_empty()).then_some(album_hint);
 
-    wire::track_from_file(
-        path,
-        artist_hint.as_deref(),
-        album_hint.as_deref(),
-        cache_dir,
-    )
-    .filter(|tagged| tagged.readable)
+    wire::track_from_file(path, artist_hint.as_ref(), album_hint.as_deref(), cache_dir)
+        .filter(|tagged| tagged.readable)
 }
 
 /// Runs `work` over every item, a contiguous chunk to a thread, and returns what it kept in the
@@ -1495,6 +1493,18 @@ mod tests {
         let second = unused("second.jpg");
         scan(roots, root.path(), &index);
         assert!(second.exists());
+    }
+
+    #[test]
+    fn the_name_of_the_music_folder_does_not_replace_the_artist_in_a_file_name() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(dir.join("Downloads")).unwrap();
+        flac(&dir.join("Downloads/Queen - Innuendo.flac"), &[]);
+
+        let scanned = scan(std::slice::from_ref(&dir), root.path(), &index);
+        assert_eq!(scanned.tracks[0].name, "Innuendo");
+        assert_eq!(&*scanned.tracks[0].artists, "Queen");
     }
 
     #[test]
