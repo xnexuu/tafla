@@ -42,7 +42,8 @@ pub(crate) struct AlsoOn {
 impl AlsoOn {
     pub(crate) fn of(track: &Track, copies: &[&Track], cx: &App) -> Option<Self> {
         let mut services: Vec<Service> = Vec::new();
-        for service in copies.iter().filter_map(|copy| Service::of(copy, cx)) {
+        let playable = copies.iter().filter(|copy| copy.playable);
+        for service in playable.filter_map(|copy| Service::of(copy, cx)) {
             if !services.iter().any(|known| known.name == service.name) {
                 services.push(service);
             }
