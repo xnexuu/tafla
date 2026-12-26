@@ -25,7 +25,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, HighlightStyle, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity, div,
 };
-use music::{Album, Arrival, ArtistRef, Contributor, Track, TrackId};
+use music::{Album, Arrival, ArtistRef, Contributor, SideId, Track, TrackId};
 use router::Destination;
 use state::{
     Age, ArtistDetail, Detail, History, Library, LibraryPart, Network, Origin, Playback, Progress,
@@ -61,6 +61,7 @@ pub(crate) struct PlaybackStatus(
     pub Option<bool>,
     pub Option<Origin>,
     pub Option<Origin>,
+    pub Option<SideId>,
 );
 
 impl PlaybackStatus {
@@ -83,6 +84,7 @@ pub(crate) fn playback_status(playback: &Entity<Playback>, cx: &App) -> Playback
         playing,
         playback.shown_origin(cx),
         playback.sought_origin().cloned(),
+        playback.seeks_listing().cloned(),
     )
 }
 

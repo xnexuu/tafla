@@ -74,6 +74,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   crossfade or DJ mix on, a Spotify song before a SoundCloud song ends where its fade would begin.
 - Like a SoundCloud or YouTube Music song in a mixed queue, on its own service.
 - See the songs you liked on every signed-in service in one list, with All services in one on.
+- Find your playlists from other services in the library, and play or queue them from there.
 - Open the artist or album of a song from another service, and the playlists found there.
 
 ### Changed

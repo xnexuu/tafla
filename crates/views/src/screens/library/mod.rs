@@ -33,6 +33,7 @@ use ui::{
 };
 
 use crate::shared::album_grid::{AlbumTiles, CardGrid, TileLook};
+use crate::shared::beside::{ServiceMark, listing_page};
 use crate::shared::blend::{self, Joined};
 use crate::shared::hero::{HeroMetaStrip, HeroPlayButton, PageHero};
 use crate::shared::list_bar::ListBar;
@@ -876,9 +877,10 @@ impl LibraryView {
             let state = self.playlists.read(cx);
             let row = state.delegate().row(display);
             let source = state.delegate().source();
-            match source.folder_at(row, cx) {
-                Some(folder) => Some(Destination::Folder(folder.id.text().into())),
-                None => source
+            match (source.folder_at(row, cx), source.listing(row, cx)) {
+                (Some(folder), _) => Some(Destination::Folder(folder.id.text().into())),
+                (None, Some(listing)) => Some(listing_page(listing)),
+                (None, None) => source
                     .at(row, cx)
                     .map(|playlist| Destination::Playlist(playlist.id.text().into())),
             }
@@ -1357,6 +1359,19 @@ impl LibraryView {
             let id = SharedString::from(format!("library-folder-{}", folder.id));
             return Some(
                 cards::folder_card(id, &folder, &self.playback, cx)
+                    .tile(card)
+                    .flat()
+                    .aria_position_in_set(display + 1)
+                    .aria_size_of_set(total)
+                    .into_any_element(),
+            );
+        }
+        if let Some(listing) = self.playlists.read(cx).delegate().source().listing(row, cx) {
+            let id = SharedString::from(format!("library-beside-{}", listing.at));
+            let mark = ServiceMark::slot(&listing.at.slot, cx);
+            return Some(
+                cards::listing_card(id, listing, &self.playback, cx)
+                    .mark(mark.icon, mark.label)
                     .tile(card)
                     .flat()
                     .aria_position_in_set(display + 1)

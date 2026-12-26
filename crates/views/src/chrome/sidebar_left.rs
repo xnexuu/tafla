@@ -16,16 +16,17 @@ use gpui::{Window, div, px};
 use i18n::t;
 use input::TogglePowerbar;
 use music::{ItemId, Shape, Track};
-use router::{Destination, Navigation, NavigationEvent, navigate};
+use router::{Destination, LibraryTab, Navigation, NavigationEvent, navigate};
 use state::{
     Addition, AppSettings, Item, Leaving, Library, Origin, Outcome, PinSort, Pins, Playback, Shelf,
-    Slot, Sonora, Toasts, Variant,
+    ShelfPick, SidePart, SideSeat, Slot, Sonora, Toasts, Variant,
 };
 
 use crate::chrome::panels;
 use crate::shared::beside;
 use crate::shared::cards::track_status;
 use crate::shared::kept;
+use crate::shared::marks::ProviderMark;
 use crate::shared::menus::{ItemMenu, item_menu};
 use crate::shared::pins::leaving;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
@@ -63,6 +64,7 @@ enum Narrow {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Entry {
     Liked,
+    Service(usize),
     Pinned(usize),
     Shelved(usize),
 }
@@ -574,6 +576,11 @@ impl SidebarLeft {
         };
         let mut shown: Vec<Entry> = Vec::with_capacity(1 + pinned.len() + rest.len());
         shown.extend((leads && kept(&liked)).then_some(Entry::Liked));
+        let services = match self.narrowed {
+            None | Some(Narrow::Playlists) => self.services(cx),
+            Some(Narrow::Albums | Narrow::Artists) => Vec::new(),
+        };
+        shown.extend((0..services.len()).map(Entry::Service));
         shown.extend(
             pinned
                 .iter()
@@ -609,6 +616,14 @@ impl SidebarLeft {
                         return div().into_any_element();
                     };
                     let pin = match entry {
+                        Entry::Service(at) => {
+                            return match services.get(at) {
+                                Some(service) => {
+                                    this.service_row(service, (index, count), window, cx)
+                                }
+                                None => div().into_any_element(),
+                            };
+                        }
                         Entry::Liked => Some(&liked),
                         Entry::Pinned(at) => pinned.get(at),
                         Entry::Shelved(at) => rest.get(at),
@@ -627,6 +642,73 @@ impl SidebarLeft {
                 }))
                 .into_any_element(),
         )
+    }
+
+    fn services(&self, cx: &App) -> Vec<(SideSeat, Option<usize>)> {
+        let shelves = Sonora::global(cx).side_shelves.read(cx).shelves().iter();
+        shelves
+            .map(|shelf| (shelf.seat, shelf.count()))
+            .filter(|(_, count)| *count != Some(0))
+            .collect()
+    }
+
+    fn service_row(
+        &self,
+        (seat, count): &(SideSeat, Option<usize>),
+        place: (usize, usize),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = *cx.theme();
+        let folded = self.folded();
+        let row = ui::snapped(theme.metrics.library_row, window);
+        let radius = super::row_radius(cx);
+        let pick = ShelfPick::Side(seat.slot);
+        let page = Destination::Library(LibraryTab::Playlists);
+        let shelves = Sonora::global(cx).side_shelves.clone();
+        let active =
+            self.trail.read(cx).current() == page && shelves.read(cx).pick(SidePart::Lists) == pick;
+        let about = match count {
+            Some(count) => t!("count-playlists", count = *count),
+            None => t!("nav-playlists"),
+        };
+        let card = Card::new(
+            SharedString::from(format!("sidebar-service-{}", seat.slot)),
+            SharedString::from(seat.name),
+        )
+        .aria_description(about.clone())
+        .fallback(ProviderMark::of(seat.slot).logo())
+        .when(folded, Card::glance)
+        .when(!folded, |card| {
+            card.art(row - theme.metrics.pad * 2.)
+                .art_radius(radius * COVER_ROUND)
+                .size(Text::Heading)
+                .weight(FontWeight::SEMIBOLD)
+                .flex_none()
+                .w_full()
+                .min_w_0()
+                .h(row)
+                .rounded(radius)
+        })
+        .tint(theme.foreground)
+        .meta(caption(about, false, cx))
+        .lit(active, theme.sidebar_accent)
+        .press(move |_, _, cx| {
+            shelves.update(cx, |shelves, cx| shelves.choose(SidePart::Lists, pick, cx));
+            navigate(page.clone(), cx);
+        });
+
+        div()
+            .id(SharedString::from(format!("service-slot-{}", seat.slot)))
+            .role(Role::ListItem)
+            .aria_position_in_set(place.0 + 1)
+            .aria_size_of_set(place.1)
+            .relative()
+            .flex_none()
+            .w_full()
+            .min_w_0()
+            .child(card)
+            .into_any_element()
     }
 
     fn sort_picker(&self, cx: &App) -> AnyElement {
@@ -691,7 +773,7 @@ impl SidebarLeft {
         let aimed = self.drop_into.as_ref() == Some(&pin);
         let slot = match entry {
             Entry::Pinned(index) => Some(index),
-            Entry::Liked | Entry::Shelved(_) => None,
+            Entry::Liked | Entry::Service(_) | Entry::Shelved(_) => None,
         };
         let edge = match (self.drop_gap, slot) {
             (Some(gap), Some(index)) if gap == index => Some(Edge::Above),
@@ -799,7 +881,7 @@ impl SidebarLeft {
                 cx.listener(move |this, event: &DragMoveEvent<DraggedPin>, _, cx| {
                     let at = match entry {
                         Entry::Pinned(index) | Entry::Shelved(index) => index,
-                        Entry::Liked => 0,
+                        Entry::Liked | Entry::Service(_) => 0,
                     };
                     let Some(gap) = drop_gap(event.bounds, event.event.position, at) else {
                         // A fast move can skip the edges, so the row lets go of its aim itself.
@@ -817,7 +899,7 @@ impl SidebarLeft {
                     let (gap, shelf) = match (&into, gapless, entry) {
                         (Some(_), _, _) | (None, true, _) => (None, None),
                         (None, false, Entry::Pinned(_)) => (Some(gap), None),
-                        (None, false, Entry::Liked) => (Some(0), None),
+                        (None, false, Entry::Liked | Entry::Service(_)) => (Some(0), None),
                         (None, false, Entry::Shelved(_)) => {
                             match this.pins.read(cx).shelves(&dragged.pin, cx) {
                                 true => (None, Some(gap)),

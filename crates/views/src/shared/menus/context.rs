@@ -14,7 +14,7 @@ use music::features::{
 use music::universal::Lookup;
 use music::{
     Album, Contributor, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, SavedArtist,
-    SongRef, Station, Track, TrackId,
+    SideListing, SongRef, Station, Track, TrackId,
 };
 use router::{Destination, navigate};
 use state::{
@@ -26,7 +26,7 @@ use ui::{
     PinKind, Scrollbar, SubmenuState,
 };
 
-use crate::shared::beside::{HeartTip, album_page, artist_page, tell_left_out};
+use crate::shared::beside::{HeartTip, album_page, artist_page, listing_page, tell_left_out};
 use crate::shared::blend::LOCAL_MARK;
 use crate::shared::confirm::Confirm;
 use crate::shared::copy_text;
@@ -68,6 +68,7 @@ pub(crate) enum Item {
     /// A folder of playlists, carried as its pin since it has no model of its own.
     Folder(Pin),
     Station(Station),
+    Beside(SideListing),
 }
 
 impl Item {
@@ -106,6 +107,7 @@ impl Item {
             Self::Friend(who, track) => friend_menu(who, menus.for_track(track, cx), cx),
             Self::Folder(pin) => folder_menu(pin, menus, cx),
             Self::Station(station) => station_menu(station, playback, cx),
+            Self::Beside(listing) => listing_menu(listing, playback, cx),
         }
     }
 
@@ -118,6 +120,7 @@ impl Item {
             Self::Track(track) | Self::Friend(_, track) => track.pin(),
             Self::Folder(pin) => Some(pin.clone()),
             Self::Station(station) => station.pin(),
+            Self::Beside(_) => None,
         }
     }
 }
@@ -1946,6 +1949,57 @@ fn collection_queue_items(origin: Origin, playback: Entity<Playback>, cx: &App) 
         })
     })
     .collect()
+}
+
+fn listing_menu(listing: &SideListing, playback: Entity<Playback>, cx: &App) -> Menu {
+    let (play, go) = match listing.kind {
+        MediaKind::Album => ("menu-play-album", "menu-go-to-album"),
+        _ => ("menu-play-playlist", "menu-go-to-playlist"),
+    };
+    let refusal = playback
+        .read(cx)
+        .side_refusal(cx)
+        .map(|refusal| refusal.key());
+    let entry = |id: &'static str,
+                 key,
+                 icon,
+                 act: fn(&mut Playback, &SideListing, &mut Context<Playback>)| {
+        let item = MenuItem::new(id, i18n::lookup(key, None)).icon(icon);
+        if let Some(reason) = refusal {
+            return item.disabled().tooltip(reason);
+        }
+        let (playback, listing) = (playback.clone(), listing.clone());
+        item.on_click(move |_, _, cx| {
+            playback.update(cx, |playback, cx| act(playback, &listing, cx));
+        })
+    };
+    let queued = [
+        entry(
+            "play-listing-next",
+            "menu-play-next",
+            "icons/list-start.svg",
+            |it, listing, cx| it.enqueue_listing(listing, QueuePlacement::Next, cx),
+        ),
+        entry(
+            "enqueue-listing",
+            "menu-add-to-queue",
+            "icons/list-plus.svg",
+            |it, listing, cx| it.enqueue_listing(listing, QueuePlacement::End, cx),
+        ),
+    ];
+    sections(
+        item_shell("listing-context-menu", Vec::new()),
+        vec![
+            vec![entry(
+                "play-listing",
+                play,
+                "icons/play.svg",
+                Playback::play_listing,
+            )],
+            queued.into(),
+            open_item(listing_page(listing), go, cx),
+        ],
+    )
 }
 
 fn transport_items(pin: &Pin, playback: Entity<Playback>, cx: &App) -> Vec<MenuItem> {

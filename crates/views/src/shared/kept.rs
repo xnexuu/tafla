@@ -142,11 +142,20 @@ impl PlaceMark {
             TrackId::Provider(_) => (session.provider_slug()?, session.provider_name()?),
             TrackId::Side(side) => (&*side.slot, session.service_at(&side.slot)?),
         };
-        Some(Self {
+        Some(Self::from(row, slot, name))
+    }
+
+    pub(crate) fn slot(row: usize, slot: &str, cx: &App) -> Self {
+        let session = Sonora::global(cx).session.read(cx);
+        Self::from(row, slot, session.service_at(slot).unwrap_or(slot))
+    }
+
+    fn from(row: usize, slot: &str, name: &str) -> Self {
+        Self {
             row,
             icon: ProviderMark::of(slot).logo(),
             label: t!("side-from", name = name),
-        })
+        }
     }
 }
 
