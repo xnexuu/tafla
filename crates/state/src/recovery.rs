@@ -64,10 +64,8 @@ impl NetworkWait {
         }
     }
 
-    pub(crate) fn failed(&mut self, lost: bool, now: Instant) -> Verdict {
-        if !lost {
-            self.misses = self.misses.saturating_add(1);
-        }
+    pub(crate) fn failed(&mut self, misses: u8, now: Instant) -> Verdict {
+        self.misses = self.misses.saturating_add(misses);
         if self.misses > NETWORK_MISSES {
             return Verdict::Blame;
         }
@@ -419,16 +417,16 @@ mod tests {
         let mut wait = NetworkWait::default();
         let mut now = Instant::now();
         assert!(!wait.waited());
-        assert_eq!(wait.failed(false, now), Verdict::Wait { first: true });
+        assert_eq!(wait.failed(1, now), Verdict::Wait { first: true });
         for _ in 0..20 {
             now += NETWORK_AGAIN;
-            assert_eq!(wait.failed(true, now), Verdict::Wait { first: false });
+            assert_eq!(wait.failed(0, now), Verdict::Wait { first: false });
         }
         for _ in 0..2 {
-            assert_eq!(wait.failed(false, now), Verdict::Wait { first: false });
+            assert_eq!(wait.failed(1, now), Verdict::Wait { first: false });
         }
-        assert_eq!(wait.failed(false, now), Verdict::Blame);
-        assert_eq!(wait.failed(true, now), Verdict::Blame);
+        assert_eq!(wait.failed(1, now), Verdict::Blame);
+        assert_eq!(wait.failed(0, now), Verdict::Blame);
         assert!(wait.waited());
     }
 
@@ -436,10 +434,10 @@ mod tests {
     fn a_network_gone_for_half_an_hour_ends_the_wait() {
         let mut wait = NetworkWait::default();
         let now = Instant::now();
-        assert_eq!(wait.failed(true, now), Verdict::Wait { first: true });
+        assert_eq!(wait.failed(0, now), Verdict::Wait { first: true });
         let nearly = now + NETWORK_PATIENCE - Duration::from_secs(1);
-        assert_eq!(wait.failed(true, nearly), Verdict::Wait { first: false });
-        assert_eq!(wait.failed(true, now + NETWORK_PATIENCE), Verdict::Pause);
+        assert_eq!(wait.failed(0, nearly), Verdict::Wait { first: false });
+        assert_eq!(wait.failed(0, now + NETWORK_PATIENCE), Verdict::Pause);
     }
 
     #[test]

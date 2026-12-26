@@ -4163,8 +4163,7 @@ impl Playback {
     fn wait_for_network(&mut self, cause: Unplayable, cx: &mut Context<Self>) -> bool {
         let lost = self.lost(cx);
         let unplugged = match cause {
-            Unplayable::Unreachable => true,
-            Unplayable::TimedOut => lost || self.network_wait.waited(),
+            Unplayable::Unreachable | Unplayable::TimedOut => true,
             Unplayable::Failed => lost,
             Unplayable::Unverified => false,
         };
@@ -4172,9 +4171,14 @@ impl Playback {
         if !unplugged || !streams || self.track.is_none() || self.switched_off(cx) {
             return false;
         }
+        let misses = match cause {
+            _ if lost => 0,
+            Unplayable::TimedOut => 2,
+            _ => 1,
+        };
         let verdict = self
             .network_wait
-            .failed(lost, cx.background_executor().now());
+            .failed(misses, cx.background_executor().now());
         if verdict == Verdict::Blame {
             return false;
         }
@@ -4226,7 +4230,7 @@ impl Playback {
             );
         if restoring && !self.lost(cx) {
             let now = cx.background_executor().now();
-            return match self.network_wait.failed(true, now) {
+            return match self.network_wait.failed(0, now) {
                 Verdict::Wait { .. } => self.await_network(at, cx),
                 Verdict::Pause | Verdict::Blame => self.hold(at, cx),
             };
@@ -6451,6 +6455,13 @@ pub(crate) mod tests {
             });
         }
 
+        fn times_out(&mut self) {
+            self.hear(|id| BackendEvent::Unavailable {
+                id,
+                cause: Unplayable::TimedOut,
+            });
+        }
+
         fn current(&mut self) -> Option<TrackId> {
             let queue = self.queue();
             self.cx
@@ -6866,6 +6877,20 @@ pub(crate) mod tests {
             deck.comes_back(&network);
         }
         deck.is_out_of_reach();
+        assert_eq!(deck.current(), Some(TrackId::from("b")));
+    }
+
+    #[gpui::test]
+    fn a_song_that_times_out_waits_once_for_the_network(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        let network = deck.network();
+        deck.calls();
+        deck.times_out();
+        assert_eq!(deck.current(), Some(TrackId::from("a")));
+        assert_eq!(deck.state(), (PlaybackState::Loading, 0));
+        deck.comes_back(&network);
+        assert_eq!(deck.calls(), ["load a 0"]);
+        deck.times_out();
         assert_eq!(deck.current(), Some(TrackId::from("b")));
     }
 
