@@ -235,8 +235,13 @@ impl Detail {
         // A page that opened while the account was still signing back in waits for it. Once the
         // session settles anywhere but signed in, there is nothing coming to wait for.
         cx.observe(&session, |this, session, cx| {
-            let restoring = matches!(session.read(cx).state(), SessionState::Restoring);
-            if this.loading && this.task.is_none() && !restoring {
+            if !this.loading || this.task.is_some() {
+                return;
+            }
+            if let Some(id) = this.id.clone().filter(ItemId::is_local) {
+                return this.await_files(id, cx);
+            }
+            if !matches!(session.read(cx).state(), SessionState::Restoring) {
                 this.loading = false;
                 cx.notify();
             }
@@ -753,10 +758,9 @@ impl Detail {
             if let Some(kept) = kept(kind, id, cx) {
                 self.adopt(kept, cx);
             } else if id.is_local() {
-                // No local library exists at all, so the page can never come.
-                self.clear();
-                cx.emit(DetailEvent::AlbumGone(id.clone()));
+                self.loading = true;
                 cx.notify();
+                self.await_files(id.clone(), cx);
                 return true;
             }
             // Signing back in reopens the page, so until then it reads as loading.
@@ -777,6 +781,17 @@ impl Detail {
 
         self.load(kind, id.to_owned(), false, cx);
         true
+    }
+
+    fn await_files(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        let session = self.session.read(cx);
+        if session.catalog(Shelf::Local).is_some() || session.opening_files() {
+            return;
+        }
+        // No local library exists at all, so the page can never come.
+        self.clear();
+        cx.emit(DetailEvent::AlbumGone(id));
+        cx.notify();
     }
 
     /// Fetches the page from the catalog. A `fresh` load drops the cached page first, and an

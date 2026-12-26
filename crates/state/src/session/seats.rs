@@ -243,6 +243,10 @@ impl Session {
                 .is_some_and(|kept| kept || self.settings.read(cx).all_services())
     }
 
+    pub fn opening_files(&self) -> bool {
+        self.files_opening
+    }
+
     pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
         let on = self.settings.read(cx).all_services();
         if !self.local_folders.is_empty() || on == self.bare_files {

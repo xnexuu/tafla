@@ -245,6 +245,7 @@ pub struct Session {
     accounts: Vec<Seat>,
     seats: Seats,
     bare_files: bool,
+    files_opening: bool,
     quit: Option<Subscription>,
     #[cfg(test)]
     wakes: Vec<usize>,
@@ -338,6 +339,7 @@ impl Session {
             accounts: Vec::new(),
             seats: Seats::default(),
             bare_files: false,
+            files_opening: false,
             quit: None,
             #[cfg(test)]
             wakes: Vec::new(),
@@ -1983,6 +1985,7 @@ impl Session {
         self.scan_depth = self.scan_depth.max(depth);
         let bare = folders.is_empty();
         self.bare_files = bare && self.keeps_files(cx);
+        self.files_opening = !bare || self.bare_files;
         if bare && !self.bare_files {
             self.scanning = false;
             self.scan_depth = ScanDepth::Quick;
@@ -2027,6 +2030,7 @@ impl Session {
                     return;
                 }
                 this.scanning = false;
+                this.files_opening = false;
                 let asked = std::mem::take(&mut this.scan_depth) >= ScanDepth::Changed;
                 match signed_in {
                     Ok((session, tracks, report)) => {

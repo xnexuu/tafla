@@ -163,6 +163,12 @@ fn write_song(path: &Path) {
 
 impl Run {
     fn start(root: &Path, services: &[Arc<Service>], cx: &mut TestAppContext) -> Self {
+        let run = Self::launch(root, services, cx);
+        run.led_by(MAIN, cx);
+        run
+    }
+
+    fn launch(root: &Path, services: &[Arc<Service>], cx: &mut TestAppContext) -> Self {
         rustls::crypto::ring::default_provider()
             .install_default()
             .ok();
@@ -199,7 +205,7 @@ impl Run {
             })
         });
         session.update(cx, |session, cx| session.restore(cx));
-        let run = Self {
+        Self {
             root: root.to_owned(),
             settings,
             session,
@@ -207,9 +213,7 @@ impl Run {
             page,
             strays: found,
             _watch: watch,
-        };
-        run.led_by(MAIN, cx);
-        run
+        }
     }
 
     fn until(
@@ -485,6 +489,36 @@ fn a_playlist_of_every_service_outlives_whatever_the_accounts_do(cx: &mut TestAp
     let left = ["side:spotify:spotify", FILE, "side:soundcloud:7"];
     run.until("removed", cx, |run, _| run.rows() == left);
     asked_nothing_foreign(&services);
+}
+
+#[gpui::test]
+fn a_page_opened_before_the_files_waits_for_them(cx: &mut TestAppContext) {
+    let _alone = alone();
+    let root = tempfile::tempdir().unwrap();
+    let services = [Service::new(MAIN), Service::new(SIDE)];
+    let run = Run::start(root.path(), &services, cx);
+    run.makes(vec![song(SIDE, "7").into_side(SIDE), song(MAIN, "7")], cx);
+    let id = run.opens(cx);
+    let songs = [("side:soundcloud:7", true), ("7", true)];
+    run.shows("made", &songs, cx);
+
+    drop(run);
+    let run = Run::launch(root.path(), &services, cx);
+    run.page.update(cx, |page, cx| page.open_playlist(&id, cx));
+    let waits = run.page.read_with(cx, |page, _| page.is_loading());
+    assert!(waits && run.shown(cx).is_empty());
+    run.led_by(MAIN, cx);
+    run.shows("opened early", &songs, cx);
+
+    run.switches(false, cx);
+    let nothing = tempfile::tempdir().unwrap();
+    let run = Run::launch(nothing.path(), &services, cx);
+    run.switches(false, cx);
+    run.page.update(cx, |page, cx| page.open_playlist(&id, cx));
+    run.led_by(MAIN, cx);
+    run.until("closed", cx, |run, cx| {
+        run.page.read_with(cx, |page, _| page.id().is_none())
+    });
 }
 
 #[gpui::test]
