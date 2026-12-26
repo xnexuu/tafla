@@ -8,7 +8,7 @@ use music::{MusicProvider, PlaybackFactory, SignInProblem, TrackId};
 
 use super::clients::Live;
 use super::{BACKOFF, Failure, Session, SessionState};
-use crate::{Outcome, Toast, Toasts, join, side_songs};
+use crate::{Outcome, Target, Toast, Toasts, join, side_songs};
 
 const ADMITTED: [&str; 1] = ["soundcloud"];
 const LET_GO: Duration = Duration::from_secs(5);
@@ -89,6 +89,14 @@ impl Side {
         }
     }
 
+    fn refused(&self) -> bool {
+        match &self.state {
+            SideState::Waking => false,
+            SideState::Live(live) => !live.api.alive(),
+            SideState::Failed(failure) => failure.problem == Some(SignInProblem::Credentials),
+        }
+    }
+
     fn may_retry(&self, now: Instant) -> bool {
         match &self.state {
             SideState::Waking => false,
@@ -102,10 +110,20 @@ impl Side {
 
 impl Session {
     pub fn wake_side(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
+        self.rouse_side(slot, false, cx)
+    }
+
+    pub fn wake_side_now(&mut self, slot: &str, cx: &mut Context<Self>) -> SideStatus {
+        self.rouse_side(slot, true, cx)
+    }
+
+    fn rouse_side(&mut self, slot: &str, asked: bool, cx: &mut Context<Self>) -> SideStatus {
         self.follow_services(cx);
         let now = cx.background_executor().now();
         let known = self.side_at(slot);
-        if let Some(side) = known.filter(|side| !side.may_retry(now)) {
+        let settled =
+            |side: &&Side| !side.may_retry(now) && !(asked && side.status() == SideStatus::Failed);
+        if let Some(side) = known.filter(settled) {
             return side.status();
         }
         let attempt = known.map_or(0, |side| side.attempt);
@@ -155,6 +173,25 @@ impl Session {
     pub fn side_status(&self, slot: &str) -> SideStatus {
         self.side_at(slot)
             .map_or(SideStatus::Asleep, |side| side.status())
+    }
+
+    pub fn side_refused(&self, slot: &str) -> bool {
+        self.side_at(slot).is_some_and(Side::refused)
+    }
+
+    pub(super) fn side_lapse(&self, index: usize) -> Option<Failure> {
+        let mut sides = self.sides.iter();
+        let side = sides
+            .find(|side| side.index == index && side.refused())
+            .filter(|_| self.awaiting != Some(index))?;
+        Some(match &side.state {
+            SideState::Failed(failure) => failure.clone(),
+            SideState::Waking | SideState::Live(_) => Failure {
+                problem: Some(SignInProblem::Credentials),
+                summary: "the stored sign-in was refused".to_owned(),
+                detail: None,
+            },
+        })
     }
 
     pub fn side_eligible(&self, slot: &str) -> bool {
@@ -259,6 +296,11 @@ impl Session {
         self.sides.retain(|side| side.index != index);
     }
 
+    pub(super) fn free_side(&mut self, index: usize) {
+        self.sides
+            .retain(|side| side.index != index || side.status() == SideStatus::Failed);
+    }
+
     pub(super) fn release_sides(&mut self, cx: &mut Context<Self>) {
         if !self.sides.is_empty() {
             self.sides.clear();
@@ -354,8 +396,16 @@ impl Session {
                 side.attempt += 1;
                 let wait = BACKOFF[side.attempt.min(BACKOFF.len() - 1)];
                 side.retry_at = cx.background_executor().now() + wait;
-                side.state = SideState::Failed(Failure::new(&error));
-                if first {
+                let failure = Failure::new(&error);
+                let lapsed = failure.problem == Some(SignInProblem::Credentials);
+                side.state = SideState::Failed(failure);
+                if first && lapsed {
+                    let toast = Toast::new(Outcome::Failed, "side-lapsed")
+                        .name(name)
+                        .open("toast-sign-in", Target::ProviderSettings)
+                        .lasting();
+                    Toasts::post(toast, cx);
+                } else if first {
                     Toasts::with_detail(
                         Outcome::Failed,
                         "toast-restore-failed",
@@ -422,6 +472,15 @@ impl Session {
             });
         }
         cx.notify();
+    }
+
+    pub(crate) fn refuse_side(&mut self, slot: &str, cx: &mut Context<Self>) {
+        let index = self.position(slot);
+        let refusal = anyhow::Error::new(music::SignInFailure(SignInProblem::Credentials));
+        if let Some(side) = self.sides.iter_mut().find(|side| Some(side.index) == index) {
+            side.state = SideState::Failed(Failure::new(&refusal));
+            cx.notify();
+        }
     }
 
     pub(crate) fn serve_side(&mut self, slot: &str, api: Arc<dyn music::MusicApi>) {
@@ -879,6 +938,67 @@ mod tests {
         assert_eq!(bench.cloud.restores(), 1);
         assert_eq!(bench.cloud.sign_outs.load(Ordering::SeqCst), 0);
         assert!(bench.cloud.stored());
+    }
+
+    #[gpui::test]
+    fn a_press_tries_a_refused_side_again_and_an_automatic_wake_does_not(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        let refused = |cx: &mut TestAppContext| {
+            bench
+                .session
+                .read_with(cx, |session, _| session.side_refused("soundcloud"))
+        };
+        let error = |cx: &mut TestAppContext| {
+            bench.session.read_with(cx, |session, _| {
+                let mut infos = session.providers();
+                infos.find(|info| info.slug == "soundcloud").unwrap().error
+            })
+        };
+        let press = |cx: &mut TestAppContext| {
+            bench.act(cx, |session, cx| session.wake_side_now("soundcloud", cx))
+        };
+        for fault in [Fault::SignedOut, Fault::SignedOut, Fault::Offline] {
+            bench.cloud.answers(Answer::Fault(fault));
+        }
+        for (restores, lapsed) in [(1, true), (2, true), (3, false)] {
+            assert_eq!(press(cx), SideStatus::Waking);
+            bench.turns(SideStatus::Failed, cx);
+            assert_eq!(refused(cx), lapsed);
+            assert_eq!(error(cx).is_some(), lapsed);
+            assert_eq!(bench.wake(cx), SideStatus::Failed);
+            assert_eq!(bench.cloud.restores(), restores);
+        }
+        assert_eq!(press(cx), SideStatus::Waking);
+        bench.turns(SideStatus::Live, cx);
+        assert_eq!(press(cx), SideStatus::Live);
+        assert_eq!(bench.cloud.restores(), 4);
+        bench.main_untouched(cx);
+        bench.one_at_a_time();
+    }
+
+    #[gpui::test]
+    fn a_cancelled_sign_in_still_tells_that_the_old_one_lapsed(cx: &mut TestAppContext) {
+        let bench = Bench::new(cx);
+        bench.cloud.answers(Answer::Fault(Fault::SignedOut));
+        bench.wake(cx);
+        bench.turns(SideStatus::Failed, cx);
+        let refused = |cx: &mut TestAppContext| {
+            bench
+                .session
+                .read_with(cx, |session, _| session.side_refused("soundcloud"))
+        };
+        bench.session.update(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx);
+            session.cancel_sign_in(cx);
+        });
+        assert!(refused(cx));
+        bench.main_untouched(cx);
+        bench.act(cx, |session, cx| {
+            session.sign_in("soundcloud", SignIn::Secret, cx)
+        });
+        bench.turns(SideStatus::Live, cx);
+        assert!(!refused(cx));
+        bench.main_untouched(cx);
     }
 
     #[gpui::test]

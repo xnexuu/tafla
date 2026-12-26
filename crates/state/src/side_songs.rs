@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Result;
 use gpui::{App, AsyncApp, Entity};
 use music::link::{self, Linked};
-use music::{MusicApi, SignInFailure, Track, trouble};
+use music::{MusicApi, SignInFailure, SignInProblem, Track, trouble};
 
 use crate::session::sides::SideStatus;
 use crate::{Io, Outcome, Session, Toast, Toasts};
@@ -18,6 +18,7 @@ const READING: Duration = Duration::from_secs(30);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideTrouble {
     SigningIn,
+    Lapsed,
     Unreachable,
     Unplayable,
 }
@@ -26,6 +27,7 @@ impl SideTrouble {
     pub fn key(self) -> &'static str {
         match self {
             Self::SigningIn => "side-signing-in",
+            Self::Lapsed => "side-lapsed",
             Self::Unreachable => "side-unreachable",
             Self::Unplayable => "side-unplayable",
         }
@@ -33,7 +35,11 @@ impl SideTrouble {
 
     fn of(error: &anyhow::Error) -> Self {
         let reason = format!("{error:#}");
-        let unreachable = error.downcast_ref::<SignInFailure>().is_some()
+        let refusal = error.downcast_ref::<SignInFailure>();
+        if refusal.is_some_and(|refusal| refusal.0 == SignInProblem::Credentials) {
+            return Self::Lapsed;
+        }
+        let unreachable = refusal.is_some()
             || trouble::offline(&reason)
             || trouble::busy(&reason)
             || trouble::blocked(&reason);
@@ -97,7 +103,7 @@ pub(crate) async fn find(
     if !takes(&linked) {
         return Err(Miss::Elsewhere);
     }
-    session.update(cx, |session, cx| session.wake_side(slot, cx));
+    session.update(cx, |session, cx| session.wake_side_now(slot, cx));
     let linked = match linked {
         Linked::Short => {
             let io = cx.update(|cx| Io::global(cx));
@@ -135,6 +141,7 @@ pub(crate) async fn likes(
     slot: &str,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<Track>, bool), SideTrouble> {
+    session.update(cx, |session, cx| session.wake_side_now(slot, cx));
     let api = client(&session, slot, cx).await?;
     let tracks = read(cx, async move { liked(&*api).await }).await?;
     let cut = overflows(&tracks);
@@ -163,11 +170,11 @@ async fn client(
         waited += LOOK;
         status = session.read_with(cx, |session, _| session.side_status(slot));
     }
-    session
-        .read_with(cx, |session, _| {
-            session.side(slot).map(|live| live.api.clone())
-        })
-        .ok_or(SideTrouble::Unreachable)
+    session.read_with(cx, |session, _| match session.side(slot) {
+        Some(live) => Ok(live.api.clone()),
+        None if session.side_refused(slot) => Err(SideTrouble::Lapsed),
+        None => Err(SideTrouble::Unreachable),
+    })
 }
 
 async fn read<T: Send + 'static>(
@@ -564,10 +571,43 @@ mod tests {
             Reply::Failed(Failure::SideUnreachable("SoundCloud".to_owned()))
         );
         desk.rig.seat(SideStatus::Failed);
+        let wakes = desk.rig.wakes();
         desk.ask("cloud:track:1");
+        desk.rig.wait(Duration::from_secs(1));
+        assert_eq!(desk.rig.wakes(), wakes + 1);
+        desk.rig.seat(SideStatus::Failed);
         assert!(desk.found().is_empty());
         assert_eq!(desk.note().as_deref(), Some("side-unreachable"));
         assert_eq!(desk.rig.queue(), ["a", "b"]);
+    }
+
+    #[gpui::test]
+    fn a_refused_sign_in_is_told_apart_and_each_press_tries_once(cx: &mut TestAppContext) {
+        let mut desk = Desk::new(3, SideStatus::Failed, cx);
+        let refuse = |desk: &mut Desk| {
+            let (session, _) = desk.rig.deck.owners();
+            session.update(desk.rig.deck.cx, |session, cx| {
+                session.refuse_side(SLOT, cx)
+            });
+        };
+        let wakes = desk.rig.wakes();
+        for press in 1..=2 {
+            desk.ask("");
+            desk.ask("cloud:track:1");
+            desk.rig.wait(Duration::from_secs(1));
+            assert_eq!(desk.note().as_deref(), Some("side-waking"));
+            refuse(&mut desk);
+            assert!(desk.found().is_empty());
+            assert_eq!(desk.note().as_deref(), Some("side-lapsed"));
+            assert_eq!(desk.rig.wakes(), wakes + press);
+        }
+        desk.likes();
+        desk.rig.wait(Duration::from_secs(1));
+        refuse(&mut desk);
+        desk.rig.wait(Duration::from_secs(1));
+        assert!(desk.rig.toasts().contains(&"side-lapsed".to_owned()));
+        assert_eq!(desk.rig.wakes(), wakes + 3);
+        assert_eq!(desk.main_calls(), 0);
     }
 
     #[gpui::test]

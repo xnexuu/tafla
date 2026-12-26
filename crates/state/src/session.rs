@@ -649,7 +649,7 @@ impl Session {
                     pending: self.awaiting == Some(index),
                     error: match &self.error {
                         Some((failed, failure)) if *failed == index => Some(failure.clone()),
-                        _ => None,
+                        _ => self.side_lapse(index),
                     },
                 }
             },
@@ -1268,7 +1268,7 @@ impl Session {
             _ => None,
         };
         self.error = None;
-        self.release_side(index);
+        self.free_side(index);
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
         cx.notify();

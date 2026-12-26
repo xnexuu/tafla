@@ -415,6 +415,7 @@ pub enum Failure {
     SideSigningIn(String),
     SideUnreachable(String),
     SideUnplayable(String),
+    SideLapsed(String),
     SideRefused(Company),
 }
 

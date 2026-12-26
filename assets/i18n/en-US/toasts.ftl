@@ -59,6 +59,7 @@ side-waking = Signing in to { $name }…
 side-signing-in = Still signing in to { $name }. Try again in a moment
 side-signed-in = Signed in to { $name }. The main service and the queue stay as they were
 side-signed-in-note = To make it the main service, switch to it. That empties the queue
+side-lapsed = { $name } no longer takes the saved sign-in. Sign in to it again in Settings
 side-unreachable = { $name } cannot be reached right now
 side-unplayable = { $name } has nothing here that can be played
 side-refused-steered = Songs from another service play only on this computer, so they cannot be added while another device is playing

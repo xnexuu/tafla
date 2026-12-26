@@ -68,6 +68,7 @@ side-signed-in = Zalogowano do { $name ->
    *[other] { $name }
 }. Główny serwis i kolejka zostają bez zmian
 side-signed-in-note = Aby był głównym serwisem, przełącz się na niego. To opróżni kolejkę
+side-lapsed = { $name } nie przyjmuje już zapisanego logowania. Zaloguj się ponownie w ustawieniach
 side-unreachable = Nie można teraz połączyć się z { $name ->
     [SoundCloud] SoundCloudem
    *[other] { $name }
