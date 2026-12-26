@@ -818,8 +818,18 @@ impl Playback {
     }
 
     pub(super) fn allow_sides(&mut self, allowed: bool, cx: &mut Context<Self>) {
-        if mem::replace(&mut self.sides.allowed, allowed) && !allowed {
-            self.drop_sides(|_| true, true, cx);
+        match (mem::replace(&mut self.sides.allowed, allowed), allowed) {
+            (true, false) => self.drop_sides(|_| true, true, cx),
+            (false, true) => self.hold_what_came_back(cx),
+            _ => {}
+        }
+    }
+
+    fn hold_what_came_back(&mut self, cx: &mut Context<Self>) {
+        let queue = self.queue.read(cx);
+        let idle = self.track.is_none() && self.fetch.is_none() && queue.current().is_none();
+        if idle && queue.holds_sides() && self.side_refusal(cx).is_none() {
+            self.hold_next(cx);
         }
     }
 
@@ -2451,6 +2461,32 @@ pub(crate) mod tests {
         rig.deck.cx.run_until_parked();
         assert_eq!(rig.queue(), ["a", "b"]);
         assert!(rig.toasts().contains(&CLOSED.to_owned()));
+    }
+
+    #[gpui::test]
+    fn undoing_the_switch_leaves_a_song_that_play_starts(cx: &mut TestAppContext) {
+        for (songs, played, held, left) in [
+            (&[S1, S2][..], 0, S1, &[S2][..]),
+            (&["a", S1, S2], 1, S1, &[S2]),
+        ] {
+            let mut rig = Rig::new(songs, SideStatus::Live, cx);
+            for _ in 0..played {
+                rig.deck.act(|playback, cx| playback.next(cx));
+                rig.wait(Duration::from_secs(2));
+            }
+            rig.side_plays(9);
+            switches(&mut rig, false);
+            assert_eq!(rig.now(), None);
+            undo(&mut rig, "toast-queue-removed-tracks");
+            assert_eq!(rig.shows(), (held.to_owned(), PlaybackState::Paused, 0));
+            assert_eq!(ahead(&mut rig), left);
+            rig.deck.calls();
+            rig.deck.act(|playback, cx| playback.resume(cx));
+            assert_eq!(rig.shows().1, PlaybackState::Loading);
+            rig.seat(SideStatus::Live);
+            rig.wait(Duration::from_secs(2));
+            assert_eq!(rig.loads(), ["side load 1 0"]);
+        }
     }
 
     #[gpui::test]
