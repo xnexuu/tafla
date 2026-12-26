@@ -872,16 +872,12 @@ impl Downloads {
         cx.notify();
     }
 
-    /// Removes a downloaded album or playlist, and every track of it nothing else keeps. One
-    /// still on its way is only stopped, and keeps the tracks already in.
-    pub fn remove_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
-        match self.set(kind, id) {
-            Some(Progress::Waiting | Progress::Running) => self.stop_set(kind, id, cx),
-            _ => self.drop_set(kind, id, cx),
-        }
+    pub fn stop_tracks(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let left: Vec<String> = ids.iter().filter(|id| !self.has(id)).cloned().collect();
+        self.remove_tracks(&left, cx);
     }
 
-    fn stop_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
+    pub fn stop_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
         let Some(provider) = self.provider else {
             return;
         };
@@ -891,7 +887,7 @@ impl Downloads {
             return;
         };
         if listing || !set.ids().any(|id| self.has(id)) {
-            return self.drop_set(kind, id, cx);
+            return self.remove_set(kind, id, cx);
         }
         let left: Vec<String> = set
             .ids()
@@ -915,7 +911,8 @@ impl Downloads {
         cx.notify();
     }
 
-    fn drop_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
+    /// Removes a downloaded album or playlist, and every track of it nothing else keeps.
+    pub fn remove_set(&mut self, kind: Collection, id: &ItemId, cx: &mut Context<Self>) {
         let Some(provider) = self.provider else {
             return;
         };
@@ -1113,8 +1110,7 @@ impl Downloads {
         };
         let held = self.held_by_sets();
         let gone: Vec<String> = kept
-            .tracks
-            .iter()
+            .wanted()
             .filter_map(|track| track.provider_id().map(str::to_owned))
             .filter(|id| !held.contains(id))
             .filter(|id| !self.tracks.get(id).is_some_and(|entry| entry.single))
@@ -2018,6 +2014,9 @@ mod tests {
         fn cancel_set(downloads: &mut Downloads, cx: &mut Context<Downloads>) {
             downloads.cancel_set(Collection::Playlist, &ItemId::provider("mix"), cx);
         }
+        fn stop_set(downloads: &mut Downloads, cx: &mut Context<Downloads>) {
+            downloads.stop_set(Collection::Playlist, &ItemId::provider("mix"), cx);
+        }
         fn remove_set(downloads: &mut Downloads, cx: &mut Context<Downloads>) {
             downloads.remove_set(Collection::Playlist, &ItemId::provider("mix"), cx);
         }
@@ -2039,8 +2038,13 @@ mod tests {
 
         bench.lists("mix", &["a", "b", "c", "d", "e"]);
         assert_eq!(bench.songs(["c", "d", "e"]), [None, None, WAITING]);
-        bench.act(remove_set);
+        bench.act(stop_set);
         assert_eq!(bench.songs(["a", "b", "e"]), [DONE, DONE, None]);
+
+        bench.act(stop_set);
+        bench.act(|downloads, cx| downloads.stop_tracks(&["a".to_owned()], cx));
+        assert_eq!(bench.playlist("mix"), DONE);
+        assert_eq!(bench.songs(["a", "b"]), [DONE, DONE]);
 
         bench.act(remove_set);
         assert_eq!(bench.playlist("mix"), None);

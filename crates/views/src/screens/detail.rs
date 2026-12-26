@@ -911,7 +911,10 @@ impl DetailView {
                         }
                     }
                     (None | Some(Progress::Failed), None, None) => {}
-                    _ => downloads.remove_set(kind, &id, cx),
+                    (Some(Progress::Waiting | Progress::Running), ..) => {
+                        downloads.stop_set(kind, &id, cx)
+                    }
+                    (Some(Progress::Done), ..) => downloads.remove_set(kind, &id, cx),
                 })
             }),
         )

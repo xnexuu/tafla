@@ -1082,12 +1082,7 @@ fn track_download_tile(tracks: &[Track], ids: &[TrackId], cx: &App) -> Option<Ti
         }
     };
     let tracks = tracks.to_vec();
-    let ids: Vec<String> = match progress {
-        Some(Progress::Waiting | Progress::Running) => {
-            ids.iter().filter(|id| !state.has(id)).cloned().collect()
-        }
-        _ => ids.to_vec(),
-    };
+    let ids = ids.to_vec();
     let removing = downloads.clone();
     Some(download_tile(
         progress,
@@ -1097,7 +1092,12 @@ fn track_download_tile(tracks: &[Track], ids: &[TrackId], cx: &App) -> Option<Ti
                 downloads.download_tracks(tracks.clone(), cx)
             })
         },
-        move |cx| removing.update(cx, |downloads, cx| downloads.remove_tracks(&ids, cx)),
+        move |cx| {
+            removing.update(cx, |downloads, cx| match progress {
+                Some(Progress::Waiting | Progress::Running) => downloads.stop_tracks(&ids, cx),
+                _ => downloads.remove_tracks(&ids, cx),
+            })
+        },
     ))
 }
 
@@ -1127,7 +1127,12 @@ fn set_download_tile(saved: Saved, cx: &App) -> Option<Tile> {
                 Saved::Playlist(playlist) => downloads.download_playlist_by_id(playlist, cx),
             })
         },
-        move |cx| removing.update(cx, |downloads, cx| downloads.remove_set(kind, &id, cx)),
+        move |cx| {
+            removing.update(cx, |downloads, cx| match progress {
+                Some(Progress::Waiting | Progress::Running) => downloads.stop_set(kind, &id, cx),
+                _ => downloads.remove_set(kind, &id, cx),
+            })
+        },
     ))
 }
 
