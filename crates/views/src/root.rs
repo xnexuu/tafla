@@ -378,13 +378,17 @@ impl Root {
         let ambient = cx.new(Ambient::new);
 
         let title_bar = cx.new(|cx| TitleBar::new(search.clone(), cx));
-        cx.subscribe(&title_bar, |this, _, event, cx| match event {
-            TitleBarEvent::ToggleSidebarRight => this
-                .shells
-                .workspace
-                .update(cx, |workspace, cx| workspace.toggle_sidebar_right(cx)),
-            TitleBarEvent::ToggleFriends => this.show_side(SideTab::Friends, cx),
-        })
+        cx.subscribe_in(
+            &title_bar,
+            window,
+            |this, _, event, window, cx| match event {
+                TitleBarEvent::ToggleSidebarRight => this
+                    .shells
+                    .workspace
+                    .update(cx, |workspace, cx| workspace.toggle_sidebar_right(cx)),
+                TitleBarEvent::ToggleFriends => this.show_side(SideTab::Friends, window, cx),
+            },
+        )
         .detach();
 
         // Re-read the system preference when the window becomes active instead of keeping a
@@ -681,10 +685,10 @@ impl Root {
         toolbar.update(cx, |toolbar, cx| toolbar.focus(window, cx));
     }
 
-    fn show_side(&self, tab: SideTab, cx: &mut Context<Self>) {
+    fn show_side(&self, tab: SideTab, window: &Window, cx: &mut Context<Self>) {
         self.shells
             .workspace
-            .update(cx, |workspace, cx| workspace.show_side(tab, cx));
+            .update(cx, |workspace, cx| workspace.show_side(tab, window, cx));
     }
 
     /// Shows or hides the left sidebar, from the shortcut or the title bar. Only the workspace
@@ -699,10 +703,10 @@ impl Root {
     }
 
     /// Opens the right sidebar on `tab`, leaving it be when it already shows there.
-    fn reveal_side(&self, tab: SideTab, cx: &mut Context<Self>) {
+    fn reveal_side(&self, tab: SideTab, window: &Window, cx: &mut Context<Self>) {
         self.shells
             .workspace
-            .update(cx, |workspace, cx| workspace.reveal_side(tab, cx));
+            .update(cx, |workspace, cx| workspace.reveal_side(tab, window, cx));
     }
 
     /// Tells the adaptive theme and the wake lock whether fullscreen is up. The ambient
@@ -1952,12 +1956,12 @@ impl Render for Root {
                     false => cx.propagate(),
                 },
             ))
-            .on_action(
-                cx.listener(|this, _: &ToggleQueue, _, cx| this.show_side(SideTab::Queue, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleLyrics, _, cx| this.show_side(SideTab::Lyrics, cx)),
-            )
+            .on_action(cx.listener(|this, _: &ToggleQueue, window, cx| {
+                this.show_side(SideTab::Queue, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleLyrics, window, cx| {
+                this.show_side(SideTab::Lyrics, window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &Undo, _, cx| match this.arranges(cx) {
                     true => this.screens.customize.update(cx, |view, cx| view.undo(cx)),
@@ -1977,20 +1981,18 @@ impl Render for Root {
                     Powerbar::toggle(window, cx);
                 }
             }))
-            .on_action(
-                cx.listener(|this, _: &ShowMembers, _, cx| this.reveal_side(SideTab::Members, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleMembers, _, cx| this.show_side(SideTab::Members, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleFriends, _, cx| this.show_side(SideTab::Friends, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleNowPlaying, _, cx| {
-                    this.show_side(SideTab::Playing, cx)
-                }),
-            )
+            .on_action(cx.listener(|this, _: &ShowMembers, window, cx| {
+                this.reveal_side(SideTab::Members, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleMembers, window, cx| {
+                this.show_side(SideTab::Members, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFriends, window, cx| {
+                this.show_side(SideTab::Friends, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleNowPlaying, window, cx| {
+                this.show_side(SideTab::Playing, window, cx)
+            }))
             .when(backed, |this| {
                 this.child(self.wallpaper.layer(
                     radius,
@@ -1999,11 +2001,9 @@ impl Render for Root {
                     cx,
                 ))
             })
-            .on_action(
-                cx.listener(|this, _: &ToggleComments, _, cx| {
-                    this.show_side(SideTab::Comments, cx)
-                }),
-            )
+            .on_action(cx.listener(|this, _: &ToggleComments, window, cx| {
+                this.show_side(SideTab::Comments, window, cx)
+            }))
             .when(ambient && !opening && !live, |this| {
                 this.child(self.ambient.clone())
             })
