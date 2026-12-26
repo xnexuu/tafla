@@ -19,6 +19,8 @@ use crate::{Outcome, Toasts};
 const PACKAGE: &str = "AppleInc.AppleMusicWin_nzyj5cx40ttqa";
 const HOME: &str = "music://music.apple.com/";
 const INTERVAL: Duration = Duration::from_secs(1);
+const AWAY_INTERVAL: Duration = Duration::from_secs(5);
+const AWAY_AFTER: u32 = 30;
 const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +90,13 @@ fn catalog(link: &str) -> Option<String> {
         _ => false,
     };
     valid.then(|| format!("{HOME}{path}"))
+}
+
+fn rest(missed: u32) -> Duration {
+    match missed < AWAY_AFTER {
+        true => INTERVAL,
+        false => AWAY_INTERVAL,
+    }
 }
 
 fn is_apple(id: &str) -> bool {
@@ -247,6 +256,7 @@ impl Playback {
             {
                 return;
             }
+            let mut missed = 0u32;
             loop {
                 let timeout = cx.background_executor().timer(TIMEOUT);
                 let result = match select(Box::pin(read(&mut manager)), timeout).await {
@@ -260,6 +270,10 @@ impl Playback {
                         ..Default::default()
                     }
                 });
+                missed = match now.connected {
+                    true => 0,
+                    false => missed.saturating_add(1),
+                };
                 if this
                     .update(cx, |this, cx| {
                         let started =
@@ -276,7 +290,7 @@ impl Playback {
                 {
                     break;
                 }
-                cx.background_executor().timer(INTERVAL).await;
+                cx.background_executor().timer(rest(missed)).await;
             }
         }));
     }
