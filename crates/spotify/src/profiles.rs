@@ -182,7 +182,7 @@ fn listed(found: PublicPlaylist) -> Option<Playlist> {
         collaborative: false,
         blend: false,
         public: true,
-        cover: wire::fetchable(&found.image_url).then_some(found.image_url),
+        cover: wire::playlist_image(&found.image_url),
         cover_origin: music::CoverOrigin::Unknown,
         track_count: 0,
         modified_at: None,
@@ -194,6 +194,25 @@ fn listed(found: PublicPlaylist) -> Option<Playlist> {
 mod tests {
     use super::*;
     use user_profile_view::Profile;
+
+    #[test]
+    fn a_public_playlist_keeps_a_cover_named_by_its_spotify_id() {
+        let image = "ab67706c0000da84".to_owned() + &"0".repeat(24);
+        for (sent, shown) in [
+            (format!("spotify:image:{image}"), true),
+            (format!("https://i.scdn.co/image/{image}"), true),
+            (String::new(), false),
+        ] {
+            let playlist = listed(PublicPlaylist {
+                uri: "spotify:playlist:mix".to_owned(),
+                name: "Mix".to_owned(),
+                image_url: sent,
+                ..PublicPlaylist::default()
+            });
+            let cover = playlist.and_then(|playlist| playlist.cover);
+            assert_eq!(cover.is_some_and(|cover| cover.ends_with(&image)), shown);
+        }
+    }
 
     #[test]
     fn following_is_offered_only_where_spotify_allows_it() {
