@@ -147,6 +147,9 @@ toast-library-removes-failed = Nie udało się usunąć z biblioteki { $count ->
         [many] { $count } pozycji
        *[other] { $count } pozycji
     }
+toast-library-offline = Brak połączenia. Bibliotekę zmienisz, gdy znów będziesz online.
+toast-library-not-ready = Biblioteka jeszcze się przygotowuje. Spróbuj ponownie za chwilę.
+toast-library-signed-out = Zaloguj się, aby zmieniać bibliotekę
 toast-library-added = Dodano do biblioteki
 toast-library-removed-one = Usunięto { $name } z biblioteki
 toast-library-songs-removed = Usunięto { $count ->

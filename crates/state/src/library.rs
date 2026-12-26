@@ -973,6 +973,9 @@ impl Library {
             return;
         }
         let Some(client) = self.session.read(cx).client_of(S::shelf(&id)) else {
+            if completion.is_none() {
+                self.refuse_unreached(S::shelf(&id), cx);
+            }
             finish_save(completion, false);
             return;
         };
@@ -2876,6 +2879,7 @@ impl Library {
                 continue;
             }
             let Some(client) = self.session.read(cx).client_of(shelf) else {
+                self.refuse_unreached(shelf, cx);
                 continue;
             };
             for (track, previous) in &changes {
@@ -3008,6 +3012,9 @@ impl Library {
             return;
         }
         let Some(editable) = self.feature::<dyn EditableLibrary>(shelf, cx) else {
+            if self.session.read(cx).client_of(shelf).is_none() {
+                self.refuse_unreached(shelf, cx);
+            }
             return;
         };
         let sweep = (!present).then(|| self.gather(gone.family(), cx));
@@ -5258,6 +5265,17 @@ impl Library {
             .open("toast-sign-in", Target::ProviderSettings);
         Toasts::post(toast, cx);
         true
+    }
+
+    fn refuse_unreached(&self, shelf: Shelf, cx: &mut Context<Self>) {
+        let state = self.session.read(cx).state();
+        let offline = matches!(state, SessionState::Offline(_)) || Network::lost(cx);
+        let key = match (shelf, state) {
+            (Shelf::Streaming, _) if offline => "toast-library-offline",
+            (Shelf::Local, _) | (_, SessionState::Restoring) => "toast-library-not-ready",
+            _ => "toast-library-signed-out",
+        };
+        Toasts::show(Outcome::Failed, key, cx);
     }
 
     fn insert_playlist(&mut self, playlist: Playlist, cx: &mut Context<Self>) {

@@ -133,6 +133,9 @@ toast-library-removes-failed = { $count ->
         [one] One item
        *[other] { $count } items
     } could not be removed from your library
+toast-library-offline = No connection. You can change your library once you are back online.
+toast-library-not-ready = Your library is still getting ready. Try again in a moment.
+toast-library-signed-out = Sign in to change your library
 toast-library-added = Added to your library
 toast-library-removed-one = Removed { $name } from your library
 toast-library-songs-removed = Removed { $count ->
