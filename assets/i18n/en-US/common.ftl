@@ -82,6 +82,7 @@ account-manage = Manage accounts
 account-all-services = All services in one
 account-all-services-note = Works today with songs from { $names }
 all-services-sign-in = Sign in to { $names } as well
+all-services-sign-in-first = Sign in to { $names } first. That switches Tafla to it and empties the queue
 all-services-switch = Switch to a service other than { $names } first
 all-services-alone = Sign in to another service and switch to it
 account-side-likes = Add { $name } likes to the queue

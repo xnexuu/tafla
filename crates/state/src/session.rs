@@ -649,7 +649,7 @@ impl Session {
                     pending: self.awaiting == Some(index),
                     error: match &self.error {
                         Some((failed, failure)) if *failed == index => Some(failure.clone()),
-                        _ => None,
+                        _ => self.side_lapse(index),
                     },
                 }
             },
@@ -1268,7 +1268,7 @@ impl Session {
             _ => None,
         };
         self.error = None;
-        self.release_side(index);
+        self.free_side(index);
         self.awaiting = Some(index);
         self.state = SessionState::Authorizing(None);
         cx.notify();
@@ -1570,6 +1570,11 @@ impl Session {
             return;
         }
         log::info!("session: offline mode is on, letting go of the account");
+        if matches!(self.state, SessionState::Restoring)
+            && let Some(index) = self.active
+        {
+            self.clients.give_up(&*self.providers[index]);
+        }
         self.task = None;
         self.watch = None;
         self.reconnect = None;
@@ -1620,6 +1625,9 @@ impl Session {
     }
 
     fn signed_in(&mut self, session: Arc<Live>, index: usize, cx: &mut Context<Self>) {
+        if self.joins_beside(&session, index, cx) {
+            return self.seat_beside(session, index, cx);
+        }
         let local = self.local_only;
         self.local_only = false;
         let location = self.providers[index].location();

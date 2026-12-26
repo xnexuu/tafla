@@ -190,7 +190,10 @@ impl SettingsView {
         Row::switch(t!("account-all-services"), switch)
             .detail(t!("account-all-services-note", names = &names))
             .disabled(!operable)
-            .when_some(crate::shared::together::blocked(reach, &names), Row::status)
+            .when_some(
+                crate::shared::together::blocked(reach, on, &names),
+                Row::status,
+            )
             .into_any_element()
     }
 
@@ -1028,15 +1031,18 @@ impl SettingsView {
                 hint: SignIn::offer(&options),
             },
         };
+        let lapsed = self.session.read(cx).side_refused(slug);
         // a guest already in use signs in to an account from its own card
         let press: Option<Press> = match (cancel, stored, active) {
             (true, ..) => None,
             (false, true, true) if !guest => None,
-            (false, true, false) => Some(Box::new(cx.listener(move |this, _, _, cx| {
-                this.chosen = Some(slug);
-                this.session
-                    .update(cx, |session, cx| session.switch(slug, cx));
-            }))),
+            (false, true, false) if !lapsed => {
+                Some(Box::new(cx.listener(move |this, _, _, cx| {
+                    this.chosen = Some(slug);
+                    this.session
+                        .update(cx, |session, cx| session.switch(slug, cx));
+                })))
+            }
             (false, ..) => Some(Box::new(cx.listener(move |this, _, _, cx| {
                 this.chosen = None;
                 this.start_sign_in(slug, name, &options, web_sign_in, guest, cx);

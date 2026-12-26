@@ -25,6 +25,11 @@ const EXPIRY_MARGIN: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(20);
 const CALLBACK_LIMIT: u64 = 8192;
+const WRITE_PAUSES: [Duration; 3] = [
+    Duration::from_millis(20),
+    Duration::from_millis(80),
+    Duration::from_millis(200),
+];
 
 const SCOPES: &[&str] = &[
     "app-remote-control",
@@ -653,7 +658,7 @@ impl OAuth {
         grant.pending = pending.filter(|next| *next != grant.refresh_token);
         if let Some(next) = &grant.pending {
             stored.refresh_token.clone_from(next);
-            match write(&self.path, &stored) {
+            match write_patiently(&self.path, &stored) {
                 Ok(()) => {
                     grant.refresh_token = stored.refresh_token;
                     grant.pending = None;
@@ -748,6 +753,17 @@ fn saved(path: &Path) -> Result<Option<Stored>> {
     }
 }
 
+fn write_patiently(path: &Path, stored: &Stored) -> Result<()> {
+    for pause in WRITE_PAUSES {
+        let Err(error) = write(path, stored) else {
+            return Ok(());
+        };
+        log::debug!("spotify: cannot save renewed grant yet: {error:#}");
+        std::thread::sleep(pause);
+    }
+    write(path, stored)
+}
+
 fn write(path: &Path, stored: &Stored) -> Result<()> {
     use std::io::Write as _;
 
@@ -823,6 +839,39 @@ mod tests {
             Ok::<_, anyhow::Error>(())
         })
         .await?
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_grant_file_held_for_a_moment_still_takes_the_rotation() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        const SHARE_READ: u32 = 1;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("grant.json");
+        let grant = Stored {
+            client_id: "client".into(),
+            username: "listener".into(),
+            refresh_token: "old".into(),
+            renewal: Renewal::Refresh,
+            device_id: String::new(),
+        };
+        write(&path, &grant)?;
+        let auth = OAuth::restore(path.clone(), "client")?.unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ)
+            .open(&path)?;
+        assert!(write(&path, &grant).is_err());
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            drop(held);
+        });
+        auth.keep_grant(Some("new"))?;
+        letting_go.join().unwrap();
+        assert_eq!(saved(&path)?.unwrap().refresh_token, "new");
+        assert!(auth.has_current_grant());
+        Ok(())
     }
 
     #[tokio::test]

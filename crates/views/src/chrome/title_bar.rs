@@ -632,7 +632,7 @@ impl TitleBar {
         let together = reach.in_menu(on).then(|| {
             let settings = self.settings.clone();
             let names = session.read(cx).side_services();
-            let text = crate::shared::together::blocked(reach, &names)
+            let text = crate::shared::together::blocked(reach, on, &names)
                 .unwrap_or_else(|| t!("account-all-services-note", names = names));
             let theme = cx.theme();
             let note = div()
