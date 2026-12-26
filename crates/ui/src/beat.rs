@@ -79,7 +79,7 @@ fn await_refresh(beat: Rc<RefCell<Beat>>, window: &Window) {
 }
 
 fn refreshed(beat: Rc<RefCell<Beat>>, window: &mut Window, cx: &mut App) {
-    let now = Instant::now();
+    let now = cx.background_executor().now();
     let due = {
         let mut beat = beat.borrow_mut();
         beat.refreshes += 1;
@@ -210,11 +210,10 @@ mod tests {
     }
 
     fn run(refresh: Duration, span: Duration, cx: &mut VisualTestContext) {
-        let started = Instant::now();
         let mut at = Duration::ZERO;
         while at < span {
             at += refresh;
-            std::thread::sleep(at.saturating_sub(started.elapsed()));
+            cx.executor().advance_clock(refresh);
             cx.update(|window, cx| window.simulate_next_frame(cx));
         }
     }
@@ -260,7 +259,7 @@ mod tests {
             cx,
         );
         let drawn = view.read_with(cx, |view, _| view.renders) - before;
-        assert!((40..=66).contains(&drawn), "{drawn} frames in a second");
+        assert!((58..=61).contains(&drawn), "{drawn} frames in a second");
     }
 
     #[gpui::test]
@@ -274,7 +273,7 @@ mod tests {
             }
         });
         for _ in 0..12 {
-            std::thread::sleep(Duration::from_millis(4));
+            cx.executor().advance_clock(Duration::from_millis(4));
             cx.update(|window, cx| window.simulate_next_frame(cx));
             let struck = struck.borrow().len();
             assert!(struck == 0 || struck == 3, "{struck} moved alone");
