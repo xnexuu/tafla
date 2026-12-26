@@ -8,6 +8,7 @@ common-not-available = Tidak tersedia
 common-unavailable = { $name } (tidak tersedia)
 common-cancel = Batal
 common-save = Simpan
+common-required = Wajib diisi
 common-delete = Hapus
 common-play = Putar
 common-more = Lainnya
@@ -45,21 +46,35 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } dtk
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Pemilih warna
+color-hue = Rona
+color-saturation = Saturasi
+color-lightness = Kecerahan
+color-hex = Kode warna
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds }d
 runtime-minutes = { $minutes }m { $seconds }d
 runtime-hours = { $hours }j { $minutes }m
 
 # navigation
+capsule-title = Navigasi
+capsule-home = Beranda
+capsule-now-playing = Sedang diputar
+capsule-library = Koleksi
 nav-history = Baru diputar
+nav-statistics = Statistik
 nav-home = Beranda
 nav-search = Cari
 nav-library = Koleksi Anda
-sidebar-library = Perpustakaan
+sidebar-library = Koleksi
 nav-settings = Pengaturan
 account-manage = Kelola akun
+account-spotify-web = Kelola akun Spotify Anda
 account-label-numbered = { $label } ({ $number })
 nav-songs = Lagu
 nav-albums = Album
@@ -103,7 +118,7 @@ downloads-left = { $count ->
    *[other] { $count } lagu tersisa
 }
 downloads-eta = Sekitar { $minutes } menit lagi
-downloads-paused = Dijeda oleh layanan, dilanjutkan dalam { $seconds } d
+downloads-paused = Dijeda oleh layanan, dilanjutkan dalam { $seconds } detik
 downloads-cancel = Batalkan unduhan
 downloads-cancel-all = Batalkan semua unduhan
 app-sign-out = Keluar
@@ -136,9 +151,10 @@ column-genre = Genre
 column-date-added = Ditambahkan
 column-date-liked = Tanggal disukai
 column-random = Acak
-column-added-by = Ditambahkan Oleh
+column-added-by = Ditambahkan oleh
 column-modified = Diubah
 column-length = Durasi
+column-own-plays = Pemutaran saya
 column-plays = Pemutaran
 column-name = Nama
 column-owner = Pemilik
@@ -154,13 +170,14 @@ history-clear-title = Hapus riwayat pemutaran
 history-clear-confirm = Seluruh riwayat pemutaran akan dihapus dari perangkat ini. Tindakan ini tidak dapat dibatalkan.
 filter-library = Filter koleksi Anda
 filter-album = Filter trek album
-filter-reset = Reset filter
+filter-reset = Atur ulang filter
 filter-duration = Durasi
 filter-year = Tahun
 filter-tracks = Trek
 filter-hide-explicit = Sembunyikan eksplisit
 filter-favorites = Hanya favorit
 filter-downloaded = Diunduh
+filter-repeated = Duplikat
 filter-owned = Dibuat oleh Anda
 filter-local-only = Hanya lokal
 filter-streaming-only = Hanya streaming
@@ -173,6 +190,12 @@ view-cards = Kisi
 tool-sort = Urutkan
 tool-filters = Filter
 tool-account = Akun
+sort-list-order = Urutan daftar
+
+list-search = Cari di daftar ini
+list-person-only = Tampilkan hanya lagu yang ditambahkan oleh { $name }
+list-person-clear = Menampilkan lagu yang ditambahkan oleh { $name }. Tampilkan lagu dari semua orang
+list-person-everyone = Tampilkan lagu dari semua orang
 
 # release kinds
 release-album = Album
@@ -232,6 +255,15 @@ month-9 = Sep
 month-10 = Okt
 month-11 = Nov
 month-12 = Des
+weekday-short = { $day ->
+    [1] Sen
+    [2] Sel
+    [3] Rab
+    [4] Kam
+    [5] Jum
+    [6] Sab
+   *[7] Min
+}
 
 nav-pin = Sematkan
 nav-nothing-pinned = Belum ada item yang disematkan
@@ -248,9 +280,14 @@ filter-stations = Filter stasiun radio
 stations-empty = Tambahkan stasiun melalui alamat streaming, atau impor playlist stasiun.
 stations-not-loaded = Stasiun radio tidak dapat dimuat.
 kind-station = Stasiun radio
+kind-provider-station = Stasiun
 count-stations =
     { $count ->
        *[other] { $count } stasiun
+    }
+count-themes =
+    { $count ->
+       *[other] { $count } tema
     }
 
 common-open-named = Buka { $name }
@@ -259,35 +296,93 @@ nav-releases = Rilisan Baru
 nav-new = Pilihan Editor
 panels-customize = Sesuaikan panel
 panels-title = Sesuaikan panel
+panels-hint = Seret item ke bilah atau klik di sini.
+panels-layouts = Tata letak
+panels-bars = Di bilah
 panels-offers = Item untuk ditambahkan
+panels-add = Tambahkan { $name }
+panels-goes-to = Tambahkan ke: { $slot }
+panels-placed-unseen = { $slot }, sedang tersembunyi
+panels-unseen = Sedang tersembunyi
+panels-empty = Kosong
+panels-added = { $name } ditambahkan ke: { $slot }
+panels-moved = { $name } dipindahkan ke: { $slot }
+panels-removed = { $name } dihapus
+panels-applied = Tata letak “{ $name }” diterapkan
+panels-saved = Tata letak “{ $name }” disimpan
+panels-undone = Diurungkan
+panels-redone = Diulangi
 panels-remove = Hapus { $name }
+panels-move-back = Majukan urutan
+panels-move-on = Mundurkan urutan
+panels-move-to = Pindahkan ke: { $slot }
+panels-take-out = Hapus dari bilah
+panels-redo = Ulangi
 panels-restore = Atur ulang
 panels-done = Selesai
+panels-group-pages = Halaman
+panels-group-playback = Pemutaran
+panels-group-side = Panel kanan
+panels-group-tools = Alat
+panels-layout-standard = Bawaan
+panels-layout-minimal = Minimal
+panels-layout-listening = Mendengarkan
+panels-layout-everything = Serba lengkap
+panels-layout-save = Simpan tata letak ini
+panels-layout-new = Tata letak saya { $number }
+panels-layout-name = Nama tata letak
+panels-layout-options = Opsi tata letak { $name }
+panels-layout-update = Simpan tata letak saat ini di sini
+panels-layout-rename = Ganti nama
+panels-layout-delete = Hapus tata letak
+panels-layout-taken = Anda sudah punya tata letak dengan nama ini
+panels-layout-replaces = Menggantikan tata letak Anda dengan nama ini
 panels-separator = Pemisah
+panels-like = Sukai lagu
+panels-dark-theme = Tema gelap
+panels-transitions-off = Transisi antarlagu: nonaktif
+panels-transitions-crossfade = Transisi antarlagu: crossfade
+panels-transitions-dj-mix = Transisi antarlagu: DJ mix
 toolbar-menu = Bilah alat
 toolbar-sidebar = Bilah sisi
 toolbar-sidebar-right = Lirik dan antrean
-panels-slot-title-start = Bilah judul, awal
-panels-slot-title-end = Bilah judul, akhir
+panels-slot-title-start = Bilah judul, kiri
+panels-slot-title-center = Bilah judul, tengah
+panels-slot-title-end = Bilah judul, kanan
 panels-slot-sidebar = Bilah sisi
 panels-slot-library = Koleksi bilah sisi
 panels-slot-player = Bilah pemutar
+panels-slot-player-end = Bilah pemutar, ujung
 kind-folder = Folder
 count-releases =
     { $count ->
-        [one] { $count } rilisan
        *[other] { $count } rilisan
     }
 count-playlists =
     { $count ->
-        [one] { $count } daftar putar
-       *[other] { $count } daftar putar
+       *[other] { $count } playlist
     }
 count-folders =
     { $count ->
-        [one] { $count } folder
        *[other] { $count } folder
     }
+count-plays =
+    { $count ->
+       *[other] { $count } pemutaran
+    }
 autostart-reason = Buka Tafla saat Anda masuk
+usage-title = Mau membantu Tafla berkembang?
+usage-detail = Tafla dapat menghitung jumlah penggunanya secara anonim. Identitas Anda dan apa yang Anda dengarkan tidak dikirim.
+usage-yes = Ya, saya bantu
+usage-no = Tidak, terima kasih
+usage-what = Apa saja yang dikirim?
+usage-sent-id = Nomor acak untuk instalasi ini, yang baru dibuat setelah Anda setuju
+usage-sent-version = Versi Tafla dan apakah Anda memakai Windows 10 atau 11
+usage-sent-version-only = Versi Tafla
+usage-sent-playing = Apakah musik sedang diputar
+usage-sent-style = Gaya yang dipilih: Panel atau Kapsul
+usage-sent-language = Bahasa aplikasi
+usage-sent-trouble = Jenis masalah saat musik tidak dapat diputar, misalnya tidak ada jaringan. Jika lagu Spotify tidak mau diputar, ini juga menunjukkan bahwa Anda memakai Spotify
+usage-rhythm = Kira-kira setiap 5 menit selama Tafla terbuka. Pilihan ini dapat diubah di pengaturan, pada bagian Umum.
 
 account-view = Lihat akun

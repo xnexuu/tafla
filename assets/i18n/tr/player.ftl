@@ -2,22 +2,41 @@
 queue-title = Sıra
 queue-history = Geçmiş
 queue-now-playing = Şimdi çalıyor
+playing-open-lyrics = Şarkı sözlerini aç
+lyrics-centre = Şarkı sözleri ortada
+lyrics-centre-leave = Kapağa dön
+friends-title = Arkadaş etkinliği
+friends-now = Şimdi
+friends-row = { $name }: { $title }, { $artists }
+friends-own-row = Sen, { $name }: { $title }, { $artists }
+friends-you = Sen
+friends-loading = Arkadaşlarının ne dinlediğine bakılıyor…
+friends-empty = Şu anda hiçbir arkadaşın etkin değil
+friends-empty-detail = Takip ettiğin kişiler, ne dinlediklerini paylaştıklarında burada görünür.
+friends-failed = Arkadaş etkinliği yüklenemedi
+friends-failed-detail = Müzik servisin bunu resmî olmayan yoldan sunuyor, bu yüzden her zaman çalışmayabilir.
 queue-from = Kaynak
 queue-from-radio = { $name } radyosu
 queue-next-in-queue = Sıradaki
 queue-up-next = Sırada
 queue-reset = Sıfırla
 queue-clear = Temizle
+queue-save = Çalma listesi olarak kaydet
+player-add-to-playlist = Çalma listesine ekle
 queue-added-by = Ekleyen: { $name }
 queue-empty = Sıran boş
 queue-similar = Benzer parçalar
 queue-radio = Benzer parçaları kendiliğinden çal
 queue-recommended = Akıllı karıştırma önerdi
 queue-return-playing = Çalana geri dön
+queue-peek-next = Sıradaki
+queue-peek-open = Sırayı aç
 
 # player bar
 player-nothing-playing = Çalan bir şey yok
 player-shuffle = Karıştır
+player-shuffle-on = Karıştırma açık
+player-shuffle-smart = Akıllı karıştırma
 player-repeat = Tekrarla
 player-repeat-all = Tümünü tekrarla
 player-repeat-one = Birini tekrarla
@@ -33,6 +52,9 @@ player-time-left = -{ $time }
 player-time-left-spoken = { $time } kaldı
 devices-this-computer = Bu bilgisayar
 devices-connecting = Bağlanılıyor…
+player-away = { $device } üzerinde çalıyor
+player-away-connecting = { $device } cihazına bağlanılıyor
+player-away-here = Burada çal
 devices-jam-join = Jam'e katıl…
 devices-jam-join-title = Jam'e katıl
 devices-jam-join-detail = Bir arkadaşının paylaştığı bağlantıyı yapıştır
@@ -83,6 +105,7 @@ devices-session-people = { $count ->
    *[other] Bu oturumda { $count } kişi var
     }
 fullscreen-artwork = Kapak
+fullscreen-lyrics-beside = Kapak ve şarkı sözleri
 fullscreen-panels = Şimdi çalıyor görünümleri
 
 # play button
@@ -184,4 +207,48 @@ likers-two = { $first } ve { $second } beğendi
 likers-more = { $first }, { $second } ve takip ettiğin { $others ->
     [one] bir kişi daha
    *[other] { $others } kişi daha
-} beğendi
+    } beğendi
+mini-player-title = Tafla mini oynatıcı
+mini-player-new = Mini oynatıcıyı aç
+mini-player-main = Ana pencereyi göster
+
+# the audio stream, as volume mixers list it
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }
+player-apple-title = Apple Music kumandası
+player-apple-waiting = Müziğin başlaması bekleniyor. Apple Music'te Çal'a bas.
+player-apple-connected = Bağlı
+player-apple-unavailable = Windows yanıt vermiyor. Yeniden deneniyor…
+player-apple-disconnect = Apple Music kumandasını gizle
+phone-connected = Bağlı
+phone-connecting = Bağlanılıyor…
+phone-lost = Bağlantı kesildi
+phone-retry = Yeniden dene
+phone-unpaired = Bu telefon eşleştirilmemiş
+phone-unpaired-detail = Bilgisayarında Tafla'nın ayarlarındaki kodu tara.
+phone-nothing = Çalan bir şey yok
+phone-play = Çal
+phone-pause = Duraklat
+phone-next = Sonraki
+phone-previous = Önceki
+phone-volume = Ses düzeyi
+phone-position = Konum
+phone-queue = Sıra
+phone-queue-empty = Sıra boş
+phone-queue-more = ve { $count } şarkı daha
+phone-busy = Çok fazla telefon bağlı
+phone-outdated = Bu sayfayı yenile
+phone-live = Canlı
+phone-now-playing = Şimdi çalıyor
+phone-library = Kitaplık
+phone-back = Geri
+phone-play-all = Çal
+phone-shuffle = Karıştır
+phone-loading = Yükleniyor…
+phone-failed = Yüklenemedi
+phone-library-empty = Henüz çalma listesi yok
+phone-list-empty = Burada şarkı yok
+phone-remote-title = Telefonundan denetle
+phone-remote-about = Telefonunun tarayıcısında, ne çaldığını görüp şarkı seçebileceğin bir sayfayı kendi ağın üzerinden açar. Bağlantı şifrelenmediği için herkese açık Wi-Fi ağlarında kapalı tut.
+phone-remote-turn-on = Aç
+phone-remote-settings = Kumanda ayarları

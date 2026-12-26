@@ -8,6 +8,7 @@ common-not-available = Nuk është i disponueshëm
 common-unavailable = { $name } (e padisponueshme)
 common-cancel = Anulo
 common-save = Ruaj
+common-required = E detyrueshme
 common-delete = Fshi
 common-play = Luaj
 common-more = Më shumë
@@ -17,11 +18,13 @@ common-dismiss = Mbyll
 common-clear = Pastro
 common-undo = Zhbëj
 common-redo = Ribëj
-common-cut = Pri
+common-cut = Prit
 common-copy = Kopjo
 common-paste = Ngjit
 common-show-all = Shfaq të gjitha
 common-show-less = Shfaq më pak
+common-open-named = Hap { $name }
+shelf-earlier = Më herët
 common-local-files = Skedarë lokalë
 common-server-address = Adresa e serverit
 common-api-key = Çelësi API
@@ -45,26 +48,44 @@ unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } s
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Zgjedhësi i ngjyrave
+color-hue = Nuanca
+color-saturation = Ngopja
+color-lightness = Ndriçimi
+color-hex = Kodi i ngjyrës
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } s
 runtime-minutes = { $minutes } min { $seconds } s
 runtime-hours = { $hours } orë { $minutes } min
 
 # navigation
+capsule-title = Navigimi
+capsule-home = Kryefaqja
+capsule-now-playing = Po luhet tani
+capsule-library = Biblioteka
 nav-history = Të fundit
+nav-statistics = Statistikat
+nav-releases = Publikime të reja
 nav-home = Kryefaqja
+nav-new = Zgjedhjet e redaksisë
 nav-search = Kërko
 nav-library = Biblioteka jote
 sidebar-library = Biblioteka
 nav-settings = Cilësimet
+account-view = Shiko llogarinë
 account-manage = Menaxho llogaritë
+account-spotify-web = Menaxho llogarinë tënde Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Këngë
 nav-albums = Albume
 nav-playlists = Lista luajtjeje
 nav-artists = Artistë
+nav-radio = Radio
 nav-local = Muzikë lokale
 nav-back = Mbrapa
 nav-forward = Përpara
@@ -74,6 +95,66 @@ nav-sidebar-right = Shfaq ose fshih tekstet dhe radhën
 nav-pinned = Të fiksuara
 nav-unpin = Hiq fiksimin
 nav-pin-hint = Lësho këtu për ta fiksuar
+
+panels-customize = Personalizo panelet
+panels-title = Personalizo panelet
+panels-hint = Tërhiqi elementet te shiritat ose kliko mbi to këtu.
+panels-layouts = Paraqitjet
+panels-bars = Në shirita
+panels-offers = Elementet
+panels-add = Shto { $name }
+panels-goes-to = Shto te: { $slot }
+panels-placed-unseen = { $slot }, tani nuk duket
+panels-unseen = Tani nuk duket
+panels-empty = Bosh
+panels-added = { $name } u shtua te: { $slot }
+panels-moved = { $name } u zhvendos te: { $slot }
+panels-removed = { $name } u hoq
+panels-applied = U zbatua paraqitja “{ $name }”
+panels-saved = U ruajt paraqitja “{ $name }”
+panels-undone = U zhbë
+panels-redone = U ribë
+panels-remove = Hiq { $name }
+panels-move-back = Zhvendos një vend para
+panels-move-on = Zhvendos një vend pas
+panels-move-to = Zhvendos te: { $slot }
+panels-take-out = Hiq nga shiriti
+panels-redo = Ribëj
+panels-restore = Rivendos
+panels-done = U krye
+panels-group-pages = Faqet
+panels-group-playback = Luajtja
+panels-group-side = Paneli i djathtë
+panels-group-tools = Mjetet
+panels-layout-standard = Parazgjedhur
+panels-layout-minimal = Minimale
+panels-layout-listening = Dëgjim
+panels-layout-everything = Gjithçka pranë
+panels-layout-save = Ruaj këtë paraqitje
+panels-layout-new = Paraqitja ime { $number }
+panels-layout-name = Emri i paraqitjes
+panels-layout-options = Opsionet e paraqitjes { $name }
+panels-layout-update = Ruaj këtu paraqitjen aktuale
+panels-layout-rename = Riemërto
+panels-layout-delete = Fshi paraqitjen
+panels-layout-taken = Ke tashmë një paraqitje me këtë emër
+panels-layout-replaces = Zëvendëson paraqitjen tënde me këtë emër
+panels-separator = Ndarës
+panels-like = Pëlqe këngën
+panels-dark-theme = Temë e errët
+panels-transitions-off = Kalimet mes këngëve: fikur
+panels-transitions-crossfade = Kalimet mes këngëve: shkrirje
+panels-transitions-dj-mix = Kalimet mes këngëve: miks DJ
+toolbar-menu = Shiriti i mjeteve
+toolbar-sidebar = Shiriti anësor
+toolbar-sidebar-right = Tekstet dhe radha
+panels-slot-title-start = Shiriti i titullit, majtas
+panels-slot-title-center = Shiriti i titullit, në mes
+panels-slot-title-end = Shiriti i titullit, djathtas
+panels-slot-sidebar = Shiriti anësor
+panels-slot-library = Biblioteka në shiritin anësor
+panels-slot-player = Shiriti i luajtësit
+panels-slot-player-end = Shiriti i luajtësit, në fund
 library-liked-songs = Të preferuarat
 library-no-songs = Ende asnjë e preferuar
 library-no-albums = Ende asnjë album i ruajtur
@@ -140,6 +221,7 @@ column-random = Rastësisht
 column-added-by = Shtuar nga
 column-modified = Ndryshuar
 column-length = Kohëzgjatja
+column-own-plays = Luajtjet e mia
 column-plays = Luajtje
 column-name = Emri
 column-owner = Pronari
@@ -150,18 +232,22 @@ column-tracks = Këngë
 filter-history = Filtro historikun e dëgjimit
 history-empty = Këngët që luan do të shfaqen këtu.
 history-not-loaded = Historiku i dëgjimit nuk mund të ngarkohej.
+filter-stations = Filtro stacionet e radios
+stations-empty = Shto një stacion me adresën e transmetimit të tij, ose importo një listë stacionesh.
+stations-not-loaded = Stacionet e radios nuk mund të ngarkoheshin.
 history-clear = Pastro historikun
 history-clear-title = Pastro historikun e dëgjimit
-history-clear-confirm = Çdo luajtje hiqet nga ky pajisje. Kjo nuk mund të zhbëhet.
+history-clear-confirm = Çdo luajtje hiqet nga kjo pajisje. Kjo nuk mund të zhbëhet.
 filter-library = Filtro bibliotekën
 filter-album = Filtro këngët e albumit
 filter-reset = Rivendos filtrat
 filter-duration = Kohëzgjatja
 filter-year = Viti
 filter-tracks = Këngë
-filter-hide-explicit = Fshih eksplicitet
+filter-hide-explicit = Fshih këngët eksplicite
 filter-favorites = Vetëm të preferuarat
 filter-downloaded = Të shkarkuara
+filter-repeated = Të përsëritura
 filter-owned = Nga ti
 filter-local-only = Vetëm lokale
 filter-streaming-only = Vetëm transmetim
@@ -174,6 +260,12 @@ view-cards = Rrjetë
 tool-sort = Rendit
 tool-filters = Filtra
 tool-account = Llogaria
+sort-list-order = Renditja e listës
+
+list-search = Kërko në këtë listë
+list-person-only = Shfaq vetëm këngët e shtuara nga { $name }
+list-person-clear = Po shfaqen këngët e shtuara nga { $name }. Shfaq këngët e të gjithëve
+list-person-everyone = Shfaq këngët e të gjithëve
 
 # release kinds
 release-album = Album
@@ -186,6 +278,9 @@ kind-song = Këngë
 kind-artist = Artist
 kind-album = Album
 kind-playlist = Listë luajtjeje
+kind-folder = Dosje
+kind-station = Stacion radioje
+kind-provider-station = Stacion
 
 # song languages
 language-ar = Arabisht
@@ -193,7 +288,7 @@ language-de = Gjermanisht
 language-en = Anglisht
 language-es = Spanjisht
 language-fr = Frëngjisht
-language-hi = Indisht
+language-hi = Hindisht
 language-it = Italisht
 language-ja = Japonisht
 language-ko = Koreanisht
@@ -210,10 +305,40 @@ count-songs =
         [one] { $count } këngë
        *[other] { $count } këngë
     }
+count-releases =
+    { $count ->
+        [one] { $count } publikim
+       *[other] { $count } publikime
+    }
 count-tracks =
     { $count ->
         [one] { $count } këngë
        *[other] { $count } këngë
+    }
+count-stations =
+    { $count ->
+        [one] { $count } stacion
+       *[other] { $count } stacione
+    }
+count-themes =
+    { $count ->
+        [one] { $count } temë
+       *[other] { $count } tema
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } listë luajtjeje
+       *[other] { $count } lista luajtjeje
+    }
+count-folders =
+    { $count ->
+        [one] { $count } dosje
+       *[other] { $count } dosje
+    }
+count-plays =
+    { $count ->
+        [one] { $count } luajtje
+       *[other] { $count } luajtje
     }
 
 # dates
@@ -237,6 +362,15 @@ month-9 = Sht
 month-10 = Tet
 month-11 = Nën
 month-12 = Dhj
+weekday-short = { $day ->
+    [1] Hën
+    [2] Mar
+    [3] Mër
+    [4] Enj
+    [5] Pre
+    [6] Sht
+   *[7] Die
+}
 
 nav-pin = Fikso
 nav-nothing-pinned = Asgjë këtu
@@ -247,3 +381,17 @@ nav-return-top = Kthehu lart
 
 # power
 wake-reason = Po luhet muzikë
+autostart-reason = Hap Tafla kur hyn në sistem
+usage-title = Do ta ndihmosh Tafla të rritet?
+usage-detail = Tafla mund të numërojë në mënyrë anonime sa njerëz e përdorin. Nuk dërgon se kush je apo çfarë dëgjon.
+usage-yes = Po, do të ndihmoj
+usage-no = Jo, faleminderit
+usage-what = Çfarë dërgon saktësisht?
+usage-sent-id = Një numër i rastësishëm për këtë instalim, i krijuar vetëm pasi të thuash po
+usage-sent-version = Versioni i Tafla dhe nëse ke Windows 10 apo 11
+usage-sent-version-only = Versioni i Tafla
+usage-sent-playing = Nëse po luhet muzikë tani
+usage-sent-style = Stili i zgjedhur: Panele ose Kapsulë
+usage-sent-language = Gjuha e aplikacionit
+usage-sent-trouble = Lloji i problemit kur muzika nuk mund të luhet, si mungesa e rrjetit. Nëse këngët e Spotify nuk luhen, kjo tregon edhe se përdor Spotify
+usage-rhythm = Rreth çdo 5 minuta ndërsa Tafla është e hapur. Mund të ndryshosh mendje te cilësimet, nën Të përgjithshme.

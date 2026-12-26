@@ -28,7 +28,7 @@ login-cookie-step-1 = Buka music.youtube.com dan pastikan Anda sudah masuk. Jend
 login-cookie-step-2 = Tekan F12, buka tab Network, lalu muat ulang halaman.
 login-cookie-step-3 = Pilih permintaan apa pun yang bernama "browse" atau "next".
 login-cookie-step-4 = Di bagian Headers, cari Cookie di bawah Request Headers, klik kanan, lalu salin nilainya.
-login-cookie-step-note = Pastikan untuk menyalin seluruh isinya, termasuk SAPISID dan __Secure-3PAPISID.
+login-cookie-step-note = Pastikan untuk menempel seluruh nilainya, termasuk SAPISID dan __Secure-3PAPISID.
 login-cookie-header-title = Tempel cookie { $provider } Anda untuk menyelesaikan proses masuk
 login-cookie-apple-step-3 = Pilih permintaan apa pun ke { $site }.
 login-cookie-apple-note = Pastikan untuk menempel seluruh nilainya, termasuk { $cookie }.
@@ -51,19 +51,27 @@ login-quick-connect = Masuk dengan Quick Connect
 login-username-hint = Nama pengguna
 login-password-hint = Kata sandi
 login-server-submit = Masuk
+login-server-edit-title = Edit server
+login-password-keep = Biarkan kosong untuk tetap memakai kata sandi saat ini.
+login-connection-name = Nama
+login-connection-name-hint = Server rumah
 login-account-title = Pilih akun
 login-account-detail = Sesi ini terhubung ke lebih dari satu akun Google. Pilih akun yang ingin digunakan Tafla.
 login-profile-title = Pilih profil
 login-profile-detail = Akun ini memiliki lebih dari satu profil. Pilih profil yang akan digunakan Tafla.
 login-server-pick-title = Pilih server
-login-server-pick-detail = Akun Plex ini dapat memakai lebih dari satu server. Pilih server yang akan diputar Tafla.
+login-server-pick-detail = Akun Plex ini dapat memakai lebih dari satu server. Pilih server yang akan digunakan Tafla untuk memutar musik.
 login-library-title = Pilih pustaka musik
 login-library-detail = Server ini memiliki lebih dari satu pustaka musik. Pilih pustaka yang akan ditampilkan Tafla.
 login-choose-title = Masuk ke { $provider }
-login-choose-detail = Pilih cara untuk Masuk ke { $provider }.
+login-choose-detail = Pilih cara untuk masuk ke { $provider }.
 login-providers = Layanan musik
 login-welcome-title = Selamat datang di Tafla
 login-welcome-detail = Anda dapat menambahkan layanan lain nanti di Pengaturan.
+login-headline = Semua musik Anda
+login-spotify-detail = Hubungkan akun Spotify Premium Anda. Proses masuk terbuka di peramban, di halaman milik Spotify sendiri.
+login-connect-spotify = Hubungkan Spotify
+login-other-services = Layanan lain
 login-or = atau
 login-offline-title = Offline
 login-offline-use = Lanjutkan offline
@@ -88,7 +96,7 @@ artist-releases = Rilisan
 artist-filter-all = Semua
 artist-filter-singles = Single
 artist-filter-eps = EP
-artist-appears-on = Muncul di
+artist-appears-on = Tampil di
 album-also-like = Anda mungkin juga suka
 album-label = ℗ { $label }
 
@@ -100,10 +108,16 @@ user-followers = { $count ->
 user-following = { $count ->
    *[other] { $value } mengikuti
 }
+user-follow = Ikuti
+user-followed = Mengikuti
+user-unfollow = Berhenti mengikuti
 user-playlists = Playlist publik
 user-playlists-empty = Belum ada playlist publik
 
 # home page
+home-greeting-morning = Selamat pagi
+home-greeting-afternoon = Selamat siang
+home-greeting-evening = Selamat malam
 home-quick-picks = Pilihan cepat
 home-quick-picks-empty = Sukai beberapa lagu dan rekomendasinya akan muncul di sini
 home-recently-added = Baru ditambahkan
@@ -118,6 +132,8 @@ home-collection-albums = Album dari koleksi Anda
 powerbar-title = Pencarian cepat
 powerbar-open = Buka
 powerbar-song = Buka lagu
+powerbar-mine = Di koleksi Anda
+powerbar-others = Di { $name }
 
 # search page
 search-placeholder = Apa yang ingin Anda dengarkan?
@@ -190,32 +206,24 @@ folder-missing = Folder ini tidak lagi ada di koleksi Anda
 release-countdown-heading = Hitung mundur rilisan
 release-countdown-left =
     Rilis dalam { $days ->
-        [one] { $days } hari
        *[other] { $days } hari
     }, { $hours ->
-        [one] { $hours } jam
        *[other] { $hours } jam
     }, { $minutes ->
-        [one] { $minutes } menit
        *[other] { $minutes } menit
     }, dan { $seconds ->
-        [one] { $seconds } detik
        *[other] { $seconds } detik
     }
 release-countdown-days = { $count ->
-        [one] Hari
        *[other] Hari
     }
 release-countdown-hours = { $count ->
-        [one] Jam
        *[other] Jam
     }
 release-countdown-minutes = { $count ->
-        [one] Menit
        *[other] Menit
     }
 release-countdown-seconds = { $count ->
-        [one] Detik
        *[other] Detik
     }
 album-more-by = Lainnya dari { $artist }
@@ -258,7 +266,7 @@ releases-eyebrow = Dari artis yang Anda ikuti
 releases-checking = Memeriksa { $done } dari { $total } artis
 releases-filters = Jenis rilisan
 releases-filter-albums = Album
-releases-filter-singles = Singel dan EP
+releases-filter-singles = Single dan EP
 releases-filter-compilations = Kompilasi
 releases-filter-appears-on = Tampil di
 releases-empty = Tidak ada rilisan dari artis yang Anda ikuti pada periode ini.
@@ -288,11 +296,138 @@ releases-guest = Rilisan Baru tidak tersedia dalam mode tamu. Tanpa akun yang ma
 releases-offline = Hubungkan kembali untuk menyelesaikan pemuatan rilisan baru.
 releases-incomplete = Rilisan beberapa artis tidak dapat dimuat.
 
+statistics-title = Statistik Anda
+statistics-periods = Periode
+statistics-period-week = Minggu
+statistics-period-month = Bulan
+statistics-period-year = Tahun
+statistics-period-all = Sepanjang waktu
+statistics-listened-week = Waktu mendengarkan minggu ini
+statistics-listened-month = Waktu mendengarkan bulan ini
+statistics-listened-year = Waktu mendengarkan tahun ini
+statistics-listened-all = Total waktu mendengarkan
+statistics-hours = { $hours } jam { $minutes } mnt
+statistics-minutes = { $minutes } mnt
+statistics-more = { $time } lebih banyak daripada periode yang sama { $period ->
+    [week] minggu lalu
+    [month] bulan lalu
+   *[year] tahun lalu
+}
+statistics-less = { $time } lebih sedikit daripada periode yang sama { $period ->
+    [week] minggu lalu
+    [month] bulan lalu
+   *[year] tahun lalu
+}
+statistics-same = Setara dengan periode yang sama { $period ->
+    [week] minggu lalu
+    [month] bulan lalu
+   *[year] tahun lalu
+}
+statistics-plays = { $count ->
+   *[other] pemutaran
+}
+statistics-songs = { $count ->
+   *[other] lagu berbeda
+}
+statistics-peak = Saat Anda paling banyak mendengarkan
+statistics-chart-days = Waktu mendengarkan per hari
+statistics-chart-months = Waktu mendengarkan per bulan
+statistics-chart-hours = Waktu mendengarkan menurut jam dalam sehari
+statistics-bar = { $when }: { $time }, { $plays }
+statistics-top-artists = Artis paling sering diputar
+statistics-top-songs = Lagu paling sering diputar
+statistics-top-albums = Album paling sering diputar
+statistics-empty = Belum cukup untuk dihitung
+statistics-empty-detail = Dengarkan beberapa lagu, lalu artis, lagu, dan album favorit Anda akan muncul di sini.
+statistics-not-loaded = Statistik tidak dapat dimuat.
+statistics-note = Statistik ini menghitung lagu yang Anda putar di Tafla. Pemutaran di perangkat lain hanya dihitung selama Tafla terbuka.
+statistics-note-since = { statistics-note } Dihitung sejak { $date }.
+statistics-estimated = Waktu mendengarkan hingga { $date } diperkirakan dari riwayat pemutaran Anda.
+statistics-earlier = Sebelumnya
+statistics-later = Berikutnya
+statistics-listened = Waktu mendengarkan
+statistics-listened-range = Waktu mendengarkan: { $range }
+statistics-day = { $weekday }, { $day } { $month }
+statistics-with-year = { $when } { $year }
+statistics-range-month = { $from }–{ $to } { $month }
+statistics-range-months = { $from } { $first } – { $to } { $last }
+statistics-range-full = { $from } – { $to }
+statistics-more-before = { $time } lebih banyak daripada { $period ->
+    [week] minggu
+    [month] bulan
+   *[year] tahun
+} sebelumnya
+statistics-less-before = { $time } lebih sedikit daripada { $period ->
+    [week] minggu
+    [month] bulan
+   *[year] tahun
+} sebelumnya
+statistics-same-before = Setara dengan { $period ->
+    [week] minggu
+    [month] bulan
+   *[year] tahun
+} sebelumnya
+statistics-share = { $percent }% dari { $period ->
+    [week] total seminggu
+    [month] total sebulan
+    [year] total setahun
+   *[all] semua yang Anda dengarkan
+}
+statistics-back = Kembali ke seluruh periode
+statistics-back-hours = Kembali ke semua jam
+statistics-day-ahead = Hari itu belum tiba
+statistics-month-ahead = Bulan itu belum tiba
+statistics-quiet = Sepi di sini
+statistics-quiet-day = Tidak ada yang diputar pada hari itu.
+statistics-quiet-then = Tidak ada yang diputar waktu itu.
+statistics-quiet-hour = Tidak ada yang diputar pada jam ini.
+statistics-quiet-yet = Belum ada yang diputar. Putar sesuatu, nanti akan muncul di sini.
+statistics-open-history = Membuka riwayat pemutaran Anda
+statistics-show-songs = Menampilkan seluruh peringkat lagu
+statistics-open-day = Menampilkan hari itu
+statistics-order = Urutan
+statistics-order-plays = Pemutaran
+statistics-order-time = Waktu
+statistics-long-artists = Artis yang paling lama Anda dengarkan
+statistics-long-songs = Lagu yang paling lama Anda dengarkan
+statistics-long-albums = Album yang paling lama Anda dengarkan
+statistics-show-all = Tampilkan semua ({ $count })
+statistics-play-top = Putar { $count } teratas
+statistics-save = Simpan sebagai playlist
+statistics-days = { $count ->
+   *[other] { $count } hari
+}
+statistics-streak = berturut-turut dengan musik, rekor Anda { $longest }
+statistics-streak-record = berturut-turut dengan musik, itu rekor Anda!
+statistics-streak-longest = berturut-turut adalah rentetan musik terpanjang Anda
+statistics-busiest = Hari Anda paling banyak mendengarkan: { $time }
+statistics-newcomers = { $count ->
+   *[other] artis yang baru pertama kali Anda dengar
+}
+
 members-listens-on = { $name }, mendengarkan di { $service }
+
+participants-title = Peserta
+participants-open = Tampilkan peserta
+participants-two = { $first } dan { $second }
+participants-more = { $first }, { $second }, dan { $others } lainnya
+participants-you = { $name } (Anda)
+participants-creator = Pembuat
+participants-contributor = Kontributor
+participants-viewer = Dapat mendengarkan
+participants-added = { $count ->
+    [0] Belum menambahkan lagu
+   *[other] { $count } lagu
+}
+participants-profile = Buka profil
+participants-incomplete = Orang yang belum menambahkan apa pun mungkin tidak tercantum di sini.
+participants-open-in = Buka di { $service }
+playlist-invite = Salin tautan undangan
+playlist-leave = Keluar dari playlist
 
 challenge-window-title = Tunjukkan ke { $provider } bahwa Anda bukan robot
 
-artist-playlists = Daftar putar
+artist-playlists = Playlist
 
 song-on-album = Di { $album }
 
@@ -303,21 +438,19 @@ song-waveform = Bentuk gelombang
 song-yours = Milik Anda
 
 song-yours-plays = { $count ->
-    [one] Diputar sekali
+    [1] Diputar sekali
    *[other] Diputar { $count } kali
 }
 
 song-yours-liked = Disukai pada { $date }
 
 song-yours-playlists = { $count ->
-    [one] Di daftar putar Anda
-   *[other] Di daftar putar Anda
+   *[other] Di playlist Anda
 }
 
 song-show-in-folder = Tampilkan di folder
 
 song-streams-count = { $count ->
-    [one] { $shown } pemutaran
    *[other] { $shown } pemutaran
 }
 
@@ -334,11 +467,10 @@ song-fans-first = Pertama
 song-fans-top-caption = Paling sering memutarnya
 
 song-fans-first-caption = Paling sering memutarnya dalam { $days ->
-    [one] hari pertama
+    [1] hari pertama
    *[other] { $days } hari pertama
 }
 
 song-fan-plays = { $count ->
-    [one] { $shown } pemutaran
    *[other] { $shown } pemutaran
 }

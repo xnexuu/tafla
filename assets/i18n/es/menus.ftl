@@ -1,5 +1,9 @@
 # track menu
 menu-new-playlist = Nueva lista de reproducción
+menu-remove-copies-from-playlist = { $count ->
+    [one] Quitar { $count } copia de la lista
+   *[other] Quitar las { $count } copias de la lista
+}
 menu-new-folder = Nueva carpeta
 menu-import-playlist = Importar lista…
 menu-playlist-from-folder = Crear lista desde una carpeta…
@@ -23,13 +27,20 @@ menu-downloading = Descargando. Haz clic para detener
 menu-start-radio = Iniciar radio
 menu-repost = Republicar
 menu-unrepost = Quitar republicación
+menu-follow-person = Seguir a esta persona
+menu-unfollow-person = Dejar de seguir a esta persona
+menu-follow-checking = Comprobando si sigues a esta persona…
 menu-go-to-album = Ir al álbum
 menu-go-to-artist = Ir al artista
 menu-go-to-folder = Ir a la carpeta
 menu-move-to-folder = Mover a una carpeta
 menu-folder-top = Sin carpeta
 menu-view-details = Ver detalles
+menu-open-in-apple-music = Abrir en Apple Music
 menu-copy-link = Copiar enlace
+menu-copy-link-universal = Tafla
+menu-copy-link-universal-hint = Se abre en cualquier servicio a través de sono.rs
+menu-copy-local-path = Ruta local
 menu-select-all = Seleccionar todo
 menu-remove-from-queue = Quitar de la cola
 menu-export-playlist = Exportar lista…
@@ -40,6 +51,7 @@ menu-make-playlist-private = Hacer privada
 menu-play-artist = Reproducir artista
 menu-play-album = Reproducir álbum
 menu-play-playlist = Reproducir lista
+menu-play-station = Reproducir estación
 
 # playlist editor
 menu-copy-link-none = No tiene ningún enlace para compartir
@@ -176,14 +188,93 @@ confirm-delete-track-files = { $count ->
    *[other] Los { $count } archivos se eliminarán del disco de forma permanente. Esta acción no se puede deshacer.
     }
 confirm-uninstall-widevine-title = ¿Desinstalar el módulo Widevine?
-confirm-uninstall-widevine = Tafla eliminará la copia que descargó de Google. Las pistas de Apple Music dejarán de reproducirse hasta que se vuelva a descargar.
+confirm-uninstall-widevine = Tafla eliminará la copia que descargó de Google. { -protected-tracks } dejarán de reproducirse hasta que se vuelva a descargar.
 confirm-remove-soloist-title = ¿Quitar Soloist?
 confirm-remove-soloist = Tafla eliminará el programa Soloist, tu clave de API y su inicio de sesión. Spotify volverá al reproductor integrado.
 confirm-remove-downloads-title = ¿Eliminar todas las descargas?
 confirm-remove-downloads = Todas las canciones que descargaste se eliminarán de este equipo, de todos los servicios. Volverán a reproducirse en streaming hasta que las descargues de nuevo.
 confirm-delete-named = ¿Eliminar “{ $name }”? Esta acción no se puede deshacer.
 confirm-delete-comment-title = ¿Eliminar este comentario?
-confirm-delete-comment = Desaparecerá de la canción para todos y no se puede deshacer.
+confirm-delete-comment = Desaparecerá de la canción para todo el mundo y no se puede deshacer.
 confirm-open-website-title = ¿Abrir un sitio web?
 confirm-open-website = Se abrirá { $url } en tu navegador.
 confirm-continue = Continuar
+confirm-leave-playlist-title = ¿Salir de esta lista?
+confirm-leave-playlist = Dejarás de participar en “{ $name }”. Solo podrás volver si alguien te invita de nuevo.
+
+# copying a playlist to another service
+menu-copy-to-service = Copiar a otro servicio
+transfer-title = Copiar a otro servicio
+transfer-choose = ¿Adónde quieres copiar “{ $name }”? Tafla busca allí cada canción y te muestra el resultado antes de crear nada.
+transfer-no-targets = Primero inicia sesión en otro servicio o añade una carpeta de música. Todavía no se puede copiar a Deezer.
+transfer-accounts = Ir a las cuentas
+transfer-opening = Preparando…
+transfer-looking = Buscando las canciones de “{ $name }” ({ $service })
+transfer-copying = Añadiendo canciones a “{ $name }” ({ $service })
+transfer-progress = { $done } de { $all }
+transfer-slowed = { $service } pidió una pausa, así que Tafla espera un momento.
+transfer-all = Todas { $count }
+transfer-found = Encontradas { $count }
+transfer-unsure = Dudosas { $count }
+transfer-missing = No encontradas { $count }
+transfer-left-out = Omitidas { $count }
+transfer-filter = Canciones que se muestran
+transfer-name = Nombre de la lista nueva
+transfer-review = Revisa las canciones antes de copiar “{ $name }” ({ $service }). Tu lista se queda como está.
+transfer-private = La lista nueva será privada.
+transfer-visibility = Tafla no puede definir quién ve las listas en { $service }, así que compruébalo allí después.
+transfer-single = Una canción repetida se añade allí una sola vez.
+transfer-unsure-note = { $count ->
+    [one] Tafla tiene dudas con una canción, que se omitirá si no la aceptas.
+   *[other] Tafla tiene dudas con { $count } canciones, que se omitirán si no las aceptas.
+}
+transfer-accept-unsure = Aceptar todas las dudosas
+transfer-create = { $count ->
+    [one] Crear una lista con { $count } canción
+   *[other] Crear una lista con { $count } canciones
+}
+transfer-accept = Usar esta canción
+transfer-other = Elegir otra coincidencia
+transfer-leave-out = Omitir
+transfer-bring-back = Recuperar
+transfer-nothing = No encontrada
+transfer-unchecked = No se pudo comprobar
+transfer-skipped = Omitida
+transfer-doubt-title = ¿otro título?
+transfer-doubt-artist = ¿otro artista?
+transfer-doubt-guest = ¿otros invitados?
+transfer-doubt-version = ¿otra versión?
+transfer-doubt-length = otra duración
+transfer-doubt-explicit = ¿explícita o no?
+transfer-picker = Elige una coincidencia para “{ $name }”
+transfer-search-placeholder = Buscar por artista y título
+transfer-search = Buscar
+transfer-search-empty = No se encontró nada. Prueba con otras palabras.
+transfer-choices = Canciones encontradas
+transfer-choose-this = Elegir
+transfer-chosen = Elegida
+transfer-back = Volver al listado
+transfer-hide = Continuar en segundo plano
+transfer-stop = Detener
+transfer-continue = Continuar
+transfer-end = Terminar aquí
+transfer-paused-busy = { $service } no acepta más solicitudes por ahora. Espera unos minutos y continúa.
+transfer-paused-offline = No se puede conectar con { $service }. Revisa tu conexión y continúa.
+transfer-paused-signed-out = { $service } te pide que inicies sesión de nuevo. Hazlo en los ajustes y continúa.
+transfer-paused-refused = { $service } rechazó la última solicitud, así que Tafla se detuvo.
+transfer-paused-empty = Aquí no hay canciones que copiar.
+transfer-paused-stopped = Detuviste la copia.
+transfer-paused-interrupted = Tafla se cerró antes de terminar la copia.
+transfer-kept = “{ $name }” ya tiene { $done } de { $all } canciones. Al continuar se añade solo el resto, sin repetir ninguna.
+transfer-done = { $count ->
+    [one] Se copió { $count } canción a “{ $name }” ({ $service }).
+   *[other] Se copiaron { $count } canciones a “{ $name }” ({ $service }).
+}
+transfer-refused = { $service } no aceptó: { $songs }
+transfer-refused-more = { $service } no aceptó { $songs } y { $count } más
+transfer-short = { $count ->
+    [one] { $service } muestra una canción menos de las que añadió Tafla. Revisa allí la lista.
+   *[other] { $service } muestra { $count } canciones menos de las que añadió Tafla. Revisa allí la lista.
+}
+transfer-exposed = Tafla no pudo hacer privada la lista. Comprueba quién la ve en { $service }.
+transfer-open = Abrir la lista

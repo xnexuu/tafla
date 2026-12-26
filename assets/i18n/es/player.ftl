@@ -2,18 +2,35 @@
 queue-title = Cola
 queue-history = Historial
 queue-now-playing = Sonando ahora
+playing-open-lyrics = Abrir la letra
+lyrics-centre = Letra en el centro
+lyrics-centre-leave = Volver a la portada
+friends-title = Actividad de amigos
+friends-now = Ahora
+friends-row = { $name }: { $title }, { $artists }
+friends-own-row = Tú, { $name }: { $title }, { $artists }
+friends-you = Tú
+friends-loading = Viendo qué escuchan tus amigos…
+friends-empty = No hay amigos activos ahora
+friends-empty-detail = Las personas que sigues aparecerán aquí cuando compartan lo que escuchan.
+friends-failed = No se pudo cargar la actividad de amigos
+friends-failed-detail = Tu servicio de música la ofrece de forma no oficial, así que puede que no siempre funcione.
 queue-from = De
 queue-from-radio = Radio de { $name }
 queue-next-in-queue = Siguiente en la cola
 queue-up-next = A continuación
 queue-reset = Restablecer
 queue-clear = Vaciar
+queue-save = Guardar como lista
+player-add-to-playlist = Añadir a una lista
 queue-added-by = Añadido por { $name }
 queue-empty = Tu cola está vacía
 queue-similar = Pistas similares
 queue-radio = Reproducir pistas similares automáticamente
 queue-recommended = Recomendada por el aleatorio inteligente
 queue-return-playing = Volver a lo que suena
+queue-peek-next = Siguiente
+queue-peek-open = Abrir la cola
 
 # player bar
 player-nothing-playing = No se está reproduciendo nada
@@ -35,6 +52,9 @@ player-time-left = -{ $time }
 player-time-left-spoken = Quedan { $time }
 devices-this-computer = Este equipo
 devices-connecting = Conectando…
+player-away = Reproduciendo en { $device }
+player-away-connecting = Conectando con { $device }
+player-away-here = Reproducir aquí
 devices-jam-join = Unirse a una Jam…
 devices-jam-join-title = Unirse a una Jam
 devices-jam-join-detail = Pega el enlace que te compartió un amigo
@@ -86,6 +106,7 @@ devices-session-people = { $count ->
    *[other] { $count } personas en esta Sesión
     }
 fullscreen-artwork = Portada
+fullscreen-lyrics-beside = Portada y letra
 fullscreen-panels = Vistas de Sonando ahora
 
 # play button
@@ -186,3 +207,50 @@ likers-more = Les gusta a { $first }, { $second } y { $others ->
     [one] una persona más que sigues
    *[other] { $others } personas más que sigues
 }
+
+mini-player-title = Minirreproductor de Tafla
+mini-player-new = Abrir el minirreproductor
+mini-player-main = Mostrar la ventana principal
+
+# the audio stream, as volume mixers list it
+output-stream-track = Tafla · { $title } - { $artists }
+output-stream-title = Tafla · { $title }
+
+player-apple-title = Control remoto de Apple Music
+player-apple-waiting = Esperando la reproducción. Pulsa reproducir en Apple Music.
+player-apple-connected = Conectado
+player-apple-unavailable = Windows no responde. Reintentando…
+player-apple-disconnect = Ocultar el control remoto de Apple Music
+
+phone-connected = Conectado
+phone-connecting = Conectando…
+phone-lost = Se perdió la conexión
+phone-retry = Reintentar
+phone-unpaired = Este móvil no está vinculado
+phone-unpaired-detail = Escanea el código en los ajustes de Tafla en tu equipo.
+phone-nothing = No se está reproduciendo nada
+phone-play = Reproducir
+phone-pause = Pausar
+phone-next = Siguiente
+phone-previous = Anterior
+phone-volume = Volumen
+phone-position = Posición
+phone-queue = Cola
+phone-queue-empty = La cola está vacía
+phone-queue-more = y { $count } más
+phone-busy = Hay demasiados móviles conectados
+phone-outdated = Vuelve a cargar esta página
+phone-live = En directo
+phone-now-playing = Sonando ahora
+phone-library = Biblioteca
+phone-back = Atrás
+phone-play-all = Reproducir
+phone-shuffle = Aleatorio
+phone-loading = Cargando…
+phone-failed = No se pudo cargar
+phone-library-empty = Todavía no hay listas
+phone-list-empty = Aquí no hay canciones
+phone-remote-title = Controlar desde el móvil
+phone-remote-about = Abre en el navegador del móvil una página donde ves qué suena y eliges canciones, a través de tu propia red. Es mejor no activarlo en redes wifi públicas, porque la conexión no está cifrada.
+phone-remote-turn-on = Activar
+phone-remote-settings = Ajustes del control remoto

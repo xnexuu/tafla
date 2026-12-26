@@ -8,6 +8,7 @@ common-not-available = Kullanılamıyor
 common-unavailable = { $name } (kullanılamıyor)
 common-cancel = Vazgeç
 common-save = Kaydet
+common-required = Zorunlu
 common-delete = Sil
 common-play = Çal
 common-more = Daha fazla
@@ -41,21 +42,34 @@ rail-forward = İleri kaydır
 number-group = { "." }
 
 # units
-unit-percent = { $value }%
+unit-percent = %{ $value }
 unit-db = { $value } dB
 unit-hz = { $value } Hz
 unit-khz = { $value } kHz
 unit-bpm = { $value } BPM
 unit-kbps = { $value } kbps
+unit-seconds = { $value } sn
 unit-gb = { $value } GB
 unit-mb = { $value } MB
 unit-px = { $value } px
+color-picker = Renk seçici
+color-hue = Ton
+color-saturation = Doygunluk
+color-lightness = Açıklık
+color-hex = Renk kodu
+color-hex-hint = #4fc3a1
+color-degrees = { $value }°
 runtime-seconds = { $seconds } sn
 runtime-minutes = { $minutes } dk { $seconds } sn
 runtime-hours = { $hours } sa { $minutes } dk
 
 # navigation
+capsule-title = Gezinme
+capsule-home = Ana sayfa
+capsule-now-playing = Şimdi çalıyor
+capsule-library = Kitaplık
 nav-history = Son çalınanlar
+nav-statistics = İstatistikler
 nav-releases = Yeni yayınlar
 nav-home = Ana sayfa
 nav-new = Editörün seçtikleri
@@ -65,6 +79,7 @@ sidebar-library = Kitaplık
 nav-settings = Ayarlar
 account-view = Hesabı görüntüle
 account-manage = Hesapları yönet
+account-spotify-web = Spotify hesabını yönet
 account-label-numbered = { $label } ({ $number })
 nav-songs = Şarkılar
 nav-albums = Albümler
@@ -84,20 +99,63 @@ nav-pin-hint = Sabitlemek için buraya bırak
 # customizing the bars
 panels-customize = Panelleri özelleştir
 panels-title = Panelleri özelleştir
+panels-hint = Öğeleri çubuklara sürükle ya da burada üzerlerine tıkla.
+panels-layouts = Düzenler
+panels-bars = Çubuklarda
 panels-offers = Eklenecek öğeler
+panels-add = { $name } öğesini ekle
+panels-goes-to = Şuraya ekle: { $slot }
+panels-placed-unseen = { $slot }, şu an gizli
+panels-unseen = Şu an gizli
+panels-empty = Boş
+panels-added = { $name } eklendi: { $slot }
+panels-moved = { $name } taşındı: { $slot }
+panels-removed = { $name } kaldırıldı
+panels-applied = “{ $name }” düzeni uygulandı
+panels-saved = “{ $name }” düzeni kaydedildi
+panels-undone = Geri alındı
+panels-redone = Yinelendi
 panels-remove = { $name } öğesini kaldır
+panels-move-back = Bir öne taşı
+panels-move-on = Bir arkaya taşı
+panels-move-to = Şuraya taşı: { $slot }
+panels-take-out = Çubuktan kaldır
+panels-redo = Yinele
 panels-restore = Sıfırla
 panels-done = Bitti
+panels-group-pages = Sayfalar
+panels-group-playback = Çalma
+panels-group-side = Sağ panel
+panels-group-tools = Araçlar
+panels-layout-standard = Varsayılan
+panels-layout-minimal = Minimal
+panels-layout-listening = Dinleme
+panels-layout-everything = Her şey elinin altında
+panels-layout-save = Bu düzeni kaydet
+panels-layout-new = Düzenim { $number }
+panels-layout-name = Düzen adı
+panels-layout-options = “{ $name }” düzeninin seçenekleri
+panels-layout-update = Geçerli düzeni buraya kaydet
+panels-layout-rename = Yeniden adlandır
+panels-layout-delete = Düzeni sil
+panels-layout-taken = Bu adda bir düzenin zaten var
+panels-layout-replaces = Aynı addaki düzeninin yerini alır
 panels-separator = Ayırıcı
+panels-like = Şarkıyı beğen
+panels-dark-theme = Koyu tema
+panels-transitions-off = Şarkılar arası geçiş: kapalı
+panels-transitions-crossfade = Şarkılar arası geçiş: çapraz geçiş
+panels-transitions-dj-mix = Şarkılar arası geçiş: DJ miksi
 toolbar-menu = Araç çubuğu
 toolbar-sidebar = Kenar çubuğu
 toolbar-sidebar-right = Şarkı sözleri ve sıra
-panels-slot-title-start = Başlık çubuğu, başlangıç
+panels-slot-title-start = Başlık çubuğu, sol
 panels-slot-title-center = Başlık çubuğu, orta
-panels-slot-title-end = Başlık çubuğu, son
+panels-slot-title-end = Başlık çubuğu, sağ
 panels-slot-sidebar = Kenar çubuğu
 panels-slot-library = Kenar çubuğu kitaplığı
 panels-slot-player = Oynatıcı çubuğu
+panels-slot-player-end = Oynatıcı çubuğu, son
 library-liked-songs = Favoriler
 library-no-songs = Henüz favori yok
 library-no-albums = Henüz kaydedilmiş albüm yok
@@ -164,6 +222,7 @@ column-random = Rastgele
 column-added-by = Ekleyen
 column-modified = Değiştirilme
 column-length = Süre
+column-own-plays = Dinlemelerim
 column-plays = Dinlenme
 column-name = Ad
 column-owner = Sahibi
@@ -189,6 +248,7 @@ filter-tracks = Parçalar
 filter-hide-explicit = Müstehcenleri gizle
 filter-favorites = Yalnızca favoriler
 filter-downloaded = İndirilenler
+filter-repeated = Yinelenenler
 filter-owned = Senin
 filter-local-only = Yalnızca yerel dosyalar
 filter-streaming-only = Yalnızca yayın
@@ -201,6 +261,11 @@ view-cards = Izgara
 tool-sort = Sırala
 tool-filters = Süzgeçler
 tool-account = Hesap
+sort-list-order = Liste sırası
+list-search = Bu listede ara
+list-person-only = Yalnızca { $name } kişisinin eklediği şarkıları göster
+list-person-clear = { $name } kişisinin eklediği şarkılar gösteriliyor. Herkesinkini göster
+list-person-everyone = Herkesin şarkılarını göster
 
 # release kinds
 release-album = Albüm
@@ -215,6 +280,7 @@ kind-album = Albüm
 kind-playlist = Çalma listesi
 kind-folder = Klasör
 kind-station = Radyo istasyonu
+kind-provider-station = İstasyon
 
 # song languages
 language-ar = Arapça
@@ -252,6 +318,11 @@ count-stations =
         [one] { $count } istasyon
        *[other] { $count } istasyon
     }
+count-themes =
+    { $count ->
+        [one] { $count } tema
+       *[other] { $count } tema
+    }
 count-playlists =
     { $count ->
         [one] { $count } çalma listesi
@@ -261,6 +332,11 @@ count-folders =
     { $count ->
         [one] { $count } klasör
        *[other] { $count } klasör
+    }
+count-plays =
+    { $count ->
+        [one] { $count } dinleme
+       *[other] { $count } dinleme
     }
 
 # dates
@@ -284,6 +360,15 @@ month-9 = Eyl
 month-10 = Eki
 month-11 = Kas
 month-12 = Ara
+weekday-short = { $day ->
+    [1] Pzt
+    [2] Sal
+    [3] Çar
+    [4] Per
+    [5] Cum
+    [6] Cmt
+   *[7] Paz
+}
 
 nav-pin = Sabitle
 nav-nothing-pinned = Burada bir şey yok
@@ -295,3 +380,16 @@ nav-return-top = Başa dön
 # power
 wake-reason = Müzik çalıyor
 autostart-reason = Bilgisayarında oturum açtığında Tafla'yı başlat
+usage-title = Tafla'nın gelişmesine yardım eder misin?
+usage-detail = Tafla, onu kaç kişinin kullandığını anonim olarak sayabilir. Kim olduğunu ya da ne dinlediğini göndermez.
+usage-yes = Tabii, yardım ederim
+usage-no = Hayır, teşekkürler
+usage-what = Tam olarak ne gönderiyor?
+usage-sent-id = Bu kuruluma ait rastgele bir numara, ancak sen kabul edince oluşturulur
+usage-sent-version = Tafla'nın sürümü ve Windows 10 mu, 11 mi kullandığın
+usage-sent-version-only = Tafla'nın sürümü
+usage-sent-playing = O anda müzik çalıp çalmadığı
+usage-sent-style = Seçtiğin stil: Paneller ya da Kapsül
+usage-sent-language = Uygulamanın dili
+usage-sent-trouble = Müzik çalınamadığında sorunun türü, örneğin ağ bağlantısı olmaması. Spotify şarkıları çalmıyorsa bu, Spotify kullandığını da gösterir
+usage-rhythm = Tafla açıkken yaklaşık 5 dakikada bir. Fikrini ayarların Genel bölümünden değiştirebilirsin.

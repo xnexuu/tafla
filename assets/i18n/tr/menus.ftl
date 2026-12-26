@@ -1,5 +1,9 @@
 # track menu
 menu-new-playlist = Yeni çalma listesi
+menu-remove-copies-from-playlist = { $count ->
+    [one] { $count } kopyayı çalma listesinden çıkar
+   *[other] { $count } kopyanın tümünü çalma listesinden çıkar
+}
 menu-new-folder = Yeni klasör
 menu-import-playlist = Çalma listesini içe aktar…
 menu-playlist-from-folder = Klasörden çalma listesi…
@@ -17,12 +21,16 @@ menu-downloading = İndiriliyor. Durdurmak için tıkla
 menu-start-radio = Radyo başlat
 menu-repost = Yeniden paylaş
 menu-unrepost = Yeniden paylaşımı kaldır
+menu-follow-person = Bu kişiyi takip et
+menu-unfollow-person = Bu kişiyi takip etmeyi bırak
+menu-follow-checking = Takip edip etmediğine bakılıyor…
 menu-go-to-album = Albüme git
 menu-go-to-artist = Sanatçıya git
 menu-go-to-folder = Klasöre git
 menu-move-to-folder = Klasöre taşı
 menu-folder-top = Klasör yok
 menu-view-details = Ayrıntıları gör
+menu-open-in-apple-music = Apple Music'te aç
 menu-copy-link = Bağlantıyı kopyala
 menu-copy-link-universal = Tafla
 menu-copy-link-universal-hint = sono.rs üzerinden herhangi bir serviste açılır
@@ -37,6 +45,7 @@ menu-make-playlist-private = Gizli yap
 menu-play-artist = Sanatçıyı çal
 menu-play-album = Albümü çal
 menu-play-playlist = Çalma listesini çal
+menu-play-station = İstasyonu çal
 
 # playlist editor
 menu-copy-link-none = Bunun paylaşılacak bir bağlantısı yok
@@ -116,7 +125,7 @@ playlist-edit-title = Çalma listesini düzenle
 playlist-cover-choose = Resim seç
 playlist-cover-remove = Kapağı kaldır
 playlist-cover-unopenable = Tafla bu dosyayı açamıyor
-playlist-cover-too-large = Bu resim 40 MB’tan büyük
+playlist-cover-too-large = Bu resim 40 MB'tan büyük
 playlist-cover-not-a-picture = Bu dosya JPEG, PNG veya WebP resmi değil
 
 # cover viewer
@@ -172,7 +181,7 @@ confirm-delete-track-files = { $count ->
    *[other] { $count } dosya diskten kalıcı olarak silinir. Bu işlem geri alınamaz.
     }
 confirm-uninstall-widevine-title = Widevine modülü kaldırılsın mı?
-confirm-uninstall-widevine = Tafla, Google'dan indirdiği kopyayı siler. Apple Music parçaları, modül yeniden indirilene kadar çalmaz.
+confirm-uninstall-widevine = Tafla, Google'dan indirdiği kopyayı siler. { -protected-tracks }, modül yeniden indirilene kadar çalmaz.
 confirm-remove-soloist-title = Soloist kaldırılsın mı?
 confirm-remove-soloist = Tafla, Soloist uygulamasını, API anahtarını ve Soloist oturumunu siler. Spotify yeniden yerleşik oynatıcıyı kullanır.
 confirm-remove-downloads-title = Tüm indirmeler kaldırılsın mı?
@@ -181,5 +190,84 @@ confirm-delete-named = “{ $name }” silinsin mi? Bu işlem geri alınamaz.
 confirm-delete-comment-title = Bu yorum silinsin mi?
 confirm-delete-comment = Yorum herkes için şarkıdan kaldırılır ve bu işlem geri alınamaz.
 confirm-open-website-title = Web sitesi açılsın mı?
-confirm-open-website = { $url } tarayıcınızda açılacak.
+confirm-open-website = { $url } tarayıcında açılacak.
 confirm-continue = Devam
+confirm-leave-playlist-title = Bu çalma listesinden ayrılınsın mı?
+confirm-leave-playlist = “{ $name }” listesine artık katkıda bulunamazsın. Yalnızca biri seni yeniden davet ederse dönebilirsin.
+
+# copying a playlist to another service
+menu-copy-to-service = Başka bir servise kopyala
+transfer-title = Başka bir servise kopyala
+transfer-choose = “{ $name }” nereye kopyalansın? Tafla her şarkıyı orada arar ve bir şey oluşturmadan önce sonucu sana gösterir.
+transfer-no-targets = Önce başka bir serviste oturum aç ya da bir müzik klasörü ekle. Deezer'a kopyalamak henüz mümkün değil.
+transfer-accounts = Hesapları aç
+transfer-opening = Hazırlanıyor…
+transfer-looking = “{ $name }” şarkıları aranıyor ({ $service })
+transfer-copying = Şarkılar “{ $name }” listesine ekleniyor ({ $service })
+transfer-progress = { $done } / { $all }
+transfer-slowed = { $service } ara verilmesini istedi, Tafla biraz bekliyor.
+transfer-all = Tümü { $count }
+transfer-found = Bulunan { $count }
+transfer-unsure = Belirsiz { $count }
+transfer-missing = Bulunamayan { $count }
+transfer-left-out = Atlanan { $count }
+transfer-filter = Gösterilecek şarkılar
+transfer-name = Yeni çalma listesinin adı
+transfer-review = “{ $name }” kopyalanmadan önce şarkıları gözden geçir ({ $service }). Kendi çalma listen olduğu gibi kalır.
+transfer-private = Yeni çalma listesi gizli olacak.
+transfer-visibility = Tafla, { $service } üzerindeki çalma listelerini kimlerin göreceğini ayarlayamıyor. Kopyaladıktan sonra bunu orada denetle.
+transfer-single = Yinelenen bir şarkı oraya yalnızca bir kez eklenir.
+transfer-unsure-note = { $count ->
+    [one] Tafla'nın emin olmadığı bir şarkı, sen kabul etmezsen atlanır.
+   *[other] Tafla'nın emin olmadığı { $count } şarkı, sen kabul etmezsen atlanır.
+}
+transfer-accept-unsure = Belirsizlerin tümünü kabul et
+transfer-create = { $count ->
+    [one] { $count } şarkılık çalma listesi oluştur
+   *[other] { $count } şarkılık çalma listesi oluştur
+}
+transfer-accept = Bu şarkıyı kullan
+transfer-other = Başka bir eşleşme seç
+transfer-leave-out = Atla
+transfer-bring-back = Geri getir
+transfer-nothing = Bulunamadı
+transfer-unchecked = Denetlenemedi
+transfer-skipped = Atlandı
+transfer-doubt-title = farklı başlık?
+transfer-doubt-artist = farklı sanatçı?
+transfer-doubt-guest = farklı konuklar?
+transfer-doubt-version = farklı sürüm?
+transfer-doubt-length = farklı süre
+transfer-doubt-explicit = sansürlü mü, değil mi?
+transfer-picker = “{ $name }” için bir eşleşme seç
+transfer-search-placeholder = Sanatçı ve başlığa göre ara
+transfer-search = Ara
+transfer-search-empty = Hiçbir şey bulunamadı. Başka sözcükler dene.
+transfer-choices = Bulunan şarkılar
+transfer-choose-this = Seç
+transfer-chosen = Seçildi
+transfer-back = Listeye dön
+transfer-hide = Arka planda sürdür
+transfer-stop = Durdur
+transfer-continue = Sürdür
+transfer-end = Burada bitir
+transfer-paused-busy = { $service } şimdilik yeni istek almıyor. Birkaç dakika bekleyip sürdür.
+transfer-paused-offline = { $service } servisine ulaşılamıyor. Bağlantını denetleyip sürdür.
+transfer-paused-signed-out = { $service } yeniden oturum açmanı istiyor. Ayarlardan oturum açıp sürdür.
+transfer-paused-refused = { $service } son isteği reddetti, bu yüzden Tafla durdu.
+transfer-paused-empty = Burada kopyalanacak şarkı yok.
+transfer-paused-stopped = Kopyalamayı durdurdun.
+transfer-paused-interrupted = Tafla, kopyalama bitmeden kapandı.
+transfer-kept = { $all } şarkıdan { $done } tanesi “{ $name }” listesinde. Sürdürdüğünde yalnızca kalanlar eklenir, hiçbiri iki kez eklenmez.
+transfer-done = { $count ->
+    [one] { $count } şarkı “{ $name }” listesine kopyalandı ({ $service }).
+   *[other] { $count } şarkı “{ $name }” listesine kopyalandı ({ $service }).
+}
+transfer-refused = { $service } şunları kabul etmedi: { $songs }
+transfer-refused-more = { $service } şunları kabul etmedi: { $songs } ve { $count } şarkı daha
+transfer-short = { $count ->
+    [one] { $service }, Tafla'nın eklediğinden bir şarkı eksik gösteriyor. Çalma listesini orada denetle.
+   *[other] { $service }, Tafla'nın eklediğinden { $count } şarkı eksik gösteriyor. Çalma listesini orada denetle.
+}
+transfer-exposed = Tafla, çalma listesini gizli yapamadı. Kimlerin gördüğünü { $service } üzerinde denetle.
+transfer-open = Çalma listesini aç

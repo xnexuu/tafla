@@ -10,7 +10,17 @@ toast-playlist-deleted = 播放列表已删除
 toast-local-delete-failed = 部分歌曲文件无法删除
 toast-playlist-added = 播放列表已添加到你的音乐库
 toast-playlist-removed = 播放列表已从你的音乐库中移除
+toast-playlist-left = 你已退出 { $name }
+toast-playlist-invite-copied = 已复制。7 天内，任何拥有此链接的人都可以添加歌曲
+toast-playlist-invite-failed = 无法创建邀请。未作任何更改
+toast-playlist-leave-unconfirmed = 无法确认你是否已退出 { $name }。请先检查，再重试
+toast-playlist-leave-refused = 该服务不允许你退出 { $name }
+toast-playlist-leave-failed = 无法退出 { $name }。未作任何更改
 toast-playlist-visibility = 播放列表可见性已更改
+toast-folder-created = 文件夹已创建
+toast-folder-renamed = 文件夹已重命名
+toast-folder-deleted = 文件夹已删除
+toast-folder-left = 已移出文件夹
 toast-track-added = 已添加到 { $name }
 toast-track-removed = 已从 { $name } 中移除
 toast-track-moved = 已移至 { $name }
@@ -22,12 +32,13 @@ toast-playlist-signed-out = 登录以更改播放列表
 toast-guest-refused = 登录你的 { $name } 账户后才能执行此操作
 toast-playlist-imported = 已导入 { $name }
 toast-playlist-imported-partly = 已导入 { $name }，跳过了 { $count ->
-        [one] { $count } 首
        *[other] { $count } 首
     }不在你的音乐库中的歌曲
 toast-playlist-import-empty = { $name } 中没有任何歌曲在你的音乐库中
+toast-playlist-folder-unscanned = { $name } 不在你的音乐文件夹中
 toast-playlist-exported = 播放列表已导出
 toast-file-dialog-failed = 无法打开文件对话框
+toast-background-image-failed = 无法将该图片显示为背景
 toast-queued-track = { $name } 已添加到播放队列
 toast-next-track = 接下来播放 { $name }
 toast-last-track = 最后播放 { $name }
@@ -51,6 +62,14 @@ toast-queue-removed-track = 已从播放队列中移除 { $name }
 toast-queue-removed-tracks = 已从播放队列中移除 { $count } 首歌曲
 toast-sleep-ended = 睡眠定时器已结束
 toast-radio-failed = 无法开启 { $name } 的电台
+toast-reposted = 已转发给你的关注者
+toast-repost-removed = 已取消转发
+toast-repost-failed = 无法更改转发
+toast-follow-failed = 无法关注 { $name }
+toast-unfollow-failed = 无法取消关注 { $name }
+toast-follow-unsure = 无法确认你是否关注了 { $name }
+toast-follow-elsewhere = 在 Spotify 中打开
+toast-comment-delete-failed = 无法删除评论
 toast-similar-failed = 找不到与 { $name } 相似的歌曲
 toast-open-failed = 无法打开 { $name }
 toast-open-unsupported = { $name } 不是 Tafla 可以播放的音频文件
@@ -58,21 +77,31 @@ toast-open-all-failed = { $count } 个文件无法打开
 toast-open-some-failed = 部分文件无法打开
 toast-keys-error = 播放密钥错误
 toast-keys-refused = Spotify 可能无法使用
+toast-keys-soloist = Spotify 不向内置播放器提供完整歌曲的密钥。Soloist 可以播放
 toast-why = 为什么？
 toast-soloist-refused = Soloist 已无法登录
 toast-soloist-remove-failed = Soloist 无法移除
 toast-sign-in-to-play = { $name } 仅向已登录用户播放
-toast-restore-failed = { $name } 无法重新登录，Tafla 已在没有它的情况下继续运行
+toast-plan-refused = 使用 { $name } 播放音乐需要付费订阅
+toast-plan-upgrade = 查看订阅方案
+toast-restore-failed = 无法重新登录 { $name }，Tafla 已在未连接该服务的情况下继续运行
 toast-session-invalidated = 你的 { $name } 会话已失效
 toast-sign-in = 登录
 toast-track-unplayable = { $name } 无法播放
+toast-track-unavailable = { $name } 无法串流
+toast-nothing-available = 这些歌曲都无法串流
 toast-playback-stopped = 连续多首歌曲无法播放，播放已停止
 toast-track-timed-out = { $name } 超时。请检查网络连接
 toast-playback-timed-out = 连续多首歌曲无法播放，播放已停止。最后一首超时了，请检查网络连接
+toast-track-unverified = SoundCloud 不允许 Tafla 在 Windows 或 macOS 上播放 { $name }
+toast-playback-unverified = 播放已停止。SoundCloud 不允许 Tafla 在 Windows 或 macOS 上播放这些歌曲
 toast-widevine-failed = 播放失败
 toast-widevine-borrowed = 请尝试更新 Widevine
 toast-throttled = { $name } 暂时限制了播放。稍后将重试
 toast-still-throttled = { $name } 仍在限制播放。按播放键重试
+toast-song-stuck = Spotify 没有发送这首歌曲的剩余部分。Tafla 会继续尝试
+toast-songs-stuck = Spotify 目前没有发送歌曲的剩余部分，可能是其服务出现故障。Tafla 会继续尝试
+toast-songs-still-stuck = Spotify 仍未发送完整歌曲，因此 Tafla 已暂停。按播放键重试
 toast-network-blocked = { $name } 拒绝来自你所在网络的连接。如果你在使用 VPN，请尝试更换服务器或将其关闭
 toast-subsonic-library-failed = 无法保存音乐库选择
 toast-library-add-failed = { $name } 无法添加到你的音乐库
@@ -80,36 +109,28 @@ toast-library-remove-failed = { $name } 无法从你的音乐库中移除
 toast-library-added = 已添加到你的音乐库
 toast-library-removed-one = 已从你的音乐库中移除 { $name }
 toast-library-songs-removed = 已从你的音乐库中移除 { $count ->
-        [one] { $count } 首歌曲
        *[other] { $count } 首歌曲
     }
 toast-library-albums-removed = 已从你的音乐库中移除 { $count ->
-        [one] { $count } 张专辑
        *[other] { $count } 张专辑
     }
 toast-playlists-removed = 已从你的音乐库中移除 { $count ->
-        [one] { $count } 个播放列表
        *[other] { $count } 个播放列表
     }
 toast-favorite-removed = 已从你的收藏中移除 { $name }
 toast-favorite-songs-removed = 已从你的收藏中移除 { $count ->
-        [one] { $count } 首歌曲
        *[other] { $count } 首歌曲
     }
 toast-favorite-albums-removed = 已从你的收藏中移除 { $count ->
-        [one] { $count } 张专辑
        *[other] { $count } 张专辑
     }
 toast-favorite-artists-removed = 已从你的收藏中移除 { $count ->
-        [one] { $count } 位歌手
        *[other] { $count } 位歌手
     }
 toast-tracks-removed = 已从 { $name } 中移除 { $count ->
-        [one] { $count } 首歌曲
        *[other] { $count } 首歌曲
     }
 toast-tracks-removed-unnamed = 已从播放列表中移除 { $count ->
-        [one] { $count } 首歌曲
        *[other] { $count } 首歌曲
     }
 toast-unpinned = 已取消固定 { $name }
@@ -126,10 +147,16 @@ toast-jam-failed = 无法发起或加入 Jam。
 toast-jam-ended = Jam 已结束
 toast-jam-left = 你已退出 Jam
 toast-jam-leave-failed = 无法结束或退出 Jam。
-toast-session-needs-provider = 登录一个串流服务即可发起一起听。
-toast-session-not-found = 没有使用该代码的一起听。
-toast-session-provider = 此一起听从 { $name } 播放。登录 { $name } 即可加入。
-toast-session-full = 该一起听已满员。
+toast-session-needs-provider = 登录一个流媒体服务即可发起一起听。
+toast-session-join-needs-provider = 登录一个流媒体服务即可加入一起听。
+toast-session-not-found = 该代码没有对应的一起听。
+toast-session-provider = 这场一起听通过 { $name } 播放。登录 { $name } 即可加入。
+toast-session-not-here = 此服务中没有 { $name }。播放会在此暂停，直到一起听切到下一首。
+toast-session-lookup-failed = 无法在此服务中查找 { $name }。播放会在此暂停，直到一起听切到下一首。
+toast-session-clean-only = 此服务中只有 { $name } 的洁净版，因此这里播放的是该版本。
+toast-session-track-failed = { $name } 无法在此播放。一起听仍停留在这首歌曲，此处将从下一首歌曲恢复播放。
+toast-session-unsupported = 这场一起听的成员使用不同的服务收听。请更新 Tafla 后再加入。
+toast-session-full = 这场一起听已满员。
 toast-session-rate-limited = 错误代码次数过多。请几分钟后重试。
 toast-session-too-many = 你的网络发起的一起听已达上限。结束一个后才能发起新的。
 toast-session-unreachable = 无法连接到 Tafla 一起听服务。请稍后重试。
@@ -142,6 +169,8 @@ toast-sessions-server-saved = 一起听服务器已保存
 toast-sessions-server-empty = 请先输入你的服务器地址
 toast-sessions-server-malformed = 这看起来不像服务器地址
 toast-sessions-server-silent = 此地址上没有 Tafla 一起听服务器响应，因此未保存
+toast-cover-server-saved = 封面服务器已保存
+toast-cover-server-empty = 请先输入你的封面服务器地址
 
 # trouble
 trouble-offline = 无网络连接
@@ -165,19 +194,29 @@ toast-downloads-started = { $count ->
 }
 toast-download-cancelled = 已取消下载 { $name }
 toast-downloads-cancelled = { $count ->
-    [one] 已取消下载 { $count } 首歌曲
    *[other] 已取消下载 { $count } 首歌曲
 }
 toast-settings-broken = 请修正 settings.toml 的第 { $name } 行以保存更改
+toast-settings-unmoved = 请修正 { $name } 并重启 Tafla，以保留你的设置
 toast-tray-unavailable = 没有可放置图标的系统托盘
+toast-autostart-failed = 无法更改“登录时启动”设置
 toast-link-copied = 链接已复制
+toast-path-copied = 路径已复制
+toast-share-failed = 服务器无法创建分享链接
+toast-universal-link-failed = sono.rs 找不到此内容
 toast-lyrics-copied = 歌词已复制
 toast-link-sign-in = 登录 { $name } 以打开此链接
+toast-downloads-locked = 你的下载内容已锁定。请重启 Tafla 并允许它使用系统钥匙串。
 toast-keybind-taken = { $name } 不再使用该快捷键
+toast-keybind-needs-modifier = 请同时按住 Ctrl、Alt 或 Windows 键
+toast-keybind-types = 在某些键盘上，Ctrl+Alt 加字母会输入特殊字符。请换一个快捷键。
+toast-system-key-taken = 其他应用已在使用快速搜索的快捷键。请在设置中换一个。
+toast-system-key-refused = Windows 无法使用为快速搜索选择的快捷键。请在设置中换一个。
 toast-link-unreadable = 该链接指向的内容 Tafla 无法打开
 toast-theme-link-unreadable = 该主题链接已损坏，或其中不是主题
 toast-theme-install-failed = 无法安装 { $name }
 toast-theme-delete-failed = 无法删除 { $name }
+toast-theme-save-failed = 无法保存 { $name }
 toast-code-copied = 代码已复制
 toast-settings-save-failed = 设置无法保存
 toast-settings-overwritten = settings.toml 已在磁盘上被修改，因此你的上一次更改未保存
@@ -185,7 +224,6 @@ toast-widevine-download-failed = Widevine 无法下载
 toast-widevine-install-failed = Widevine 无法安装
 toast-widevine-remove-failed = Widevine 无法移除
 toast-library-scanned = { $count ->
-    [one] 音乐库扫描完成，找到 { $count } 首歌曲
    *[other] 音乐库扫描完成，找到 { $count } 首歌曲
 }
 toast-scan-failed = 无法扫描你的音乐文件夹
@@ -194,8 +232,17 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = 已移除 { $name }
 toast-folder-missing = { $name } 已不在磁盘上
+toast-station-not-saved = 无法保存网络电台
+toast-station-not-removed = 无法移除网络电台
+toast-stations-imported = { $count ->
+   *[other] 已导入 { $count } 个网络电台
+}
+toast-stations-none-found = 此文件中未找到网络电台
+toast-stations-not-imported = 无法导入网络电台
+toast-stations-exported = 网络电台已导出
+toast-stations-not-exported = 无法导出网络电台
 toast-history-removed = { $count ->
-    [one] 已从历史记录中移除
+    [1] 已从历史记录中移除
    *[other] 已从历史记录中移除 { $count } 首歌曲
 }
 toast-history-remove-failed = 无法从历史记录中移除歌曲
@@ -223,3 +270,16 @@ toast-sample-save-failed-detail = 服务器返回了 503 Service Unavailable
 toast-sample-lasting = 此通知会一直保留，直到你关闭它
 toast-sample-burst = 第 { $name } 条通知
 toast-scrobble-key-refused = { $name } 拒绝了你的 API 密钥
+toast-scrobble-key-refused-note = 请在设置中重新连接，或使用你自己的 API 密钥。
+toast-apple-open-failed = 无法打开 Apple Music。请检查该应用是否已安装。
+toast-apple-command-failed = Apple Music 未接受该指令
+
+# copying a playlist to another service
+toast-playlist-copy-looking = 正在查找 { $name } 中的歌曲
+toast-playlist-copy-copying = 正在复制 { $name }
+toast-playlist-copy-review = { $name } 已就绪，请检查
+toast-playlist-copy-paused = 已停止复制 { $name }
+toast-playlist-copy-done = 已复制 { $name }
+toast-playlist-copy-show = 显示
+toast-playlist-copy-search-failed = 无法搜索其他匹配歌曲
+toast-phone-remote-unsaved = 无法保存新的二维码。请在 Tafla 重启后再次断开所有手机，然后重新扫码。
