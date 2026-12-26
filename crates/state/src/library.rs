@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
+use futures::future::{BoxFuture, join_all};
 use gpui::{App, Context, Entity, SharedString, Task};
 use music::features::{
     EditableLibrary, FolderEdits, Pins, PlaylistCovers, PlaylistFiles, PlaylistFolders,
@@ -55,11 +56,13 @@ const LOAD_PATIENCE: Duration = Duration::from_secs(60);
 /// How often a refresh waiting on a load looks whether that load has ended.
 const LOAD_CHECK: Duration = Duration::from_millis(250);
 const RECOVERY_PAUSE: Duration = Duration::from_secs(5 * 60);
+const QUIT_PATIENCE: Duration = Duration::from_secs(3);
 
 /// Lets a few playlists have their contents or mosaic covers read at a time. A library asks for
 /// all of its playlists at once. Each read holds every track of its playlist until it is cut down,
 /// and unchecked reads would spend the provider's request budget before the liked songs load.
 static READS: Semaphore = Semaphore::const_new(4);
+static SAVES: Semaphore = Semaphore::const_new(4);
 
 /// Which provider a library page, an id or a playlist belongs to. The streaming shelf follows
 /// the signed-in provider; the local shelf follows the imported folder.
@@ -537,6 +540,7 @@ struct PendingOrder {
     base: Vec<TrackId>,
     /// The order the listener left the page in.
     wanted: Vec<TrackId>,
+    order: Option<Arc<dyn PlaylistOrder>>,
 }
 
 /// What the edit dialog does to a playlist's cover.
@@ -717,6 +721,11 @@ struct Raised {
     gone: Vec<Removed>,
 }
 
+struct HeldBack {
+    go: oneshot::Sender<bool>,
+    client: Arc<dyn MusicApi>,
+}
+
 /// Rows taken out of a playlist that the provider has not dropped yet. Pages leave them out
 /// already, and an Undo shows them again without asking the provider anything.
 struct HeldRows {
@@ -730,6 +739,7 @@ struct HeldRows {
     /// The shelf's account epoch when the rows were removed. A removal from an account or
     /// folder set that has since gone is dropped unwritten.
     epoch: u64,
+    client: Arc<dyn MusicApi>,
     stage: Stage,
 }
 
@@ -969,7 +979,9 @@ impl Library {
         let shown = item.clone();
         let wait = (announce && !saved).then(|| {
             let (go, wait) = oneshot::channel();
-            self.held_back.insert((S::FAMILY, key), go);
+            let client = client.clone();
+            self.held_back
+                .insert((S::FAMILY, key), HeldBack { go, client });
             let sweep = self.gather(S::FAMILY, cx);
             self.answer(sweep, previous.clone().map(S::gone), cx);
             wait
@@ -1073,7 +1085,7 @@ impl Library {
     fn release(&mut self, family: Family, id: &Subject, go: bool) -> bool {
         self.held_back
             .remove(&(family, id.clone()))
-            .is_some_and(|sender| sender.send(go).is_ok())
+            .is_some_and(|held| held.go.send(go).is_ok())
     }
 
     /// Drops `ids` from the toast its family shows, closing the toast once nothing is left.
@@ -1812,7 +1824,7 @@ pub struct Library {
     pending_artists: HashMap<ItemId, Task<()>>,
     /// Favorite removals whose request waits for their toast to go, by id. Sending `false`
     /// takes one back before the provider hears of it.
-    held_back: HashMap<(Family, Subject), oneshot::Sender<bool>>,
+    held_back: HashMap<(Family, Subject), HeldBack>,
     /// Tracks and albums on their way into or out of the provider's own library, by id.
     pending_library: HashMap<Subject, Task<()>>,
     contents: HashMap<ItemId, Membership>,
@@ -1863,6 +1875,7 @@ impl Library {
     ) -> Self {
         cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::SignedIn => {
+                this.send_held_off(cx);
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
@@ -1896,13 +1909,13 @@ impl Library {
                 this.load(Shelf::Streaming, cx);
             }
             SessionEvent::SignedOut => {
+                this.send_held_off(cx);
                 this.epochs[Shelf::Streaming.slot()] += 1;
                 this.smart_opening += 1;
                 this.smart_editing = None;
                 this.sweeps.clear();
                 this.gathering.clear();
                 this.raised.clear();
-                this.held_back.clear();
                 if let Some(warming) = this.warming.take() {
                     warming.abort();
                 }
@@ -1959,6 +1972,12 @@ impl Library {
             if offline && matches!(this.held(Shelf::Streaming).state, LibraryState::Empty) {
                 this.prime(Shelf::Streaming, cx);
             }
+        })
+        .detach();
+
+        cx.on_app_quit(|this, _| {
+            this.settle_before_quitting();
+            std::future::ready(())
         })
         .detach();
 
@@ -2808,8 +2827,11 @@ impl Library {
                 let wait = previous.as_ref().and_then(|previous| {
                     let (go, wait) = oneshot::channel();
                     let id = track.id.clone()?;
-                    self.held_back
-                        .insert((Family::SavedTracks, Subject::Track(id)), go);
+                    let client = client.clone();
+                    self.held_back.insert(
+                        (Family::SavedTracks, Subject::Track(id)),
+                        HeldBack { go, client },
+                    );
                     let sweep = self.gather(Family::SavedTracks, cx);
                     self.answer(sweep, Some(Gone::SavedTrack(previous.clone())), cx);
                     Some(wait)
@@ -3957,11 +3979,11 @@ impl Library {
         if self.refuse_guest(shelf, cx) {
             return false;
         }
-        if self.session.read(cx).client_of(shelf).is_none() {
+        let Some(client) = self.session.read(cx).client_of(shelf) else {
             log::warn!("library: cannot remove tracks from a playlist while signed out");
             Toasts::show(Outcome::Failed, "toast-playlist-signed-out", cx);
             return false;
-        }
+        };
         let tracks = distinct(&rows);
         let dropped_count = rows.len() as u32;
         self.amend_playlist(
@@ -3978,7 +4000,7 @@ impl Library {
             playlist: playlist_id.clone(),
             tracks,
         });
-        self.hold_rows(playlist_id, rows, cx);
+        self.hold_rows(playlist_id, rows, client, cx);
         true
     }
 
@@ -3995,7 +4017,13 @@ impl Library {
 
     /// Holds `rows` back from the provider while a toast reports them. The toast still up for
     /// the same playlist counts these too, and its Undo takes all of them back.
-    fn hold_rows(&mut self, playlist_id: ItemId, rows: Vec<TrackId>, cx: &mut Context<Self>) {
+    fn hold_rows(
+        &mut self,
+        playlist_id: ItemId,
+        rows: Vec<TrackId>,
+        client: Arc<dyn MusicApi>,
+        cx: &mut Context<Self>,
+    ) {
         let up = self
             .held_rows
             .iter()
@@ -4006,6 +4034,7 @@ impl Library {
         let at = match joined {
             Some(at) => {
                 self.held_rows[at].rows.extend(rows);
+                self.held_rows[at].client = client;
                 at
             }
             None => {
@@ -4023,6 +4052,7 @@ impl Library {
                     epoch: self.epochs[Shelf::of(&playlist_id).slot()],
                     playlist: playlist_id,
                     rows,
+                    client,
                     stage: Stage::Waiting,
                 });
                 self.held_rows.len() - 1
@@ -4247,6 +4277,122 @@ impl Library {
         self.write_held_rows(cx);
     }
 
+    fn settle_before_quitting(&mut self) {
+        let sent = self.send_held(true);
+        self.held_rows.clear();
+        self.reorders.clear();
+        if sent.is_empty() {
+            return;
+        }
+        self.io.handle().block_on(async move {
+            let answers = join_all(sent.into_iter().map(join));
+            match tokio::time::timeout(QUIT_PATIENCE, answers).await {
+                Ok(answers) => {
+                    for error in answers.into_iter().filter_map(Result::err) {
+                        log::warn!("library: cannot save a change before quitting: {error:#}");
+                    }
+                }
+                Err(_) => log::warn!("library: quitting before the last changes were answered"),
+            }
+        });
+    }
+
+    fn send_held_off(&mut self, cx: &mut Context<Self>) {
+        let mut closed: Vec<usize> = self
+            .held_rows
+            .iter()
+            .filter(|held| !Shelf::of(&held.playlist).local())
+            .filter_map(|held| match held.stage {
+                Stage::Shown(toast) => Some(toast),
+                Stage::Waiting | Stage::Writing => None,
+            })
+            .collect();
+        for family in [
+            Family::SavedTracks,
+            Family::SavedAlbums,
+            Family::SavedArtists,
+        ] {
+            closed.extend(self.raised.remove(&family).map(|raised| raised.toast));
+        }
+        for toast in closed {
+            Toasts::close(toast, cx);
+        }
+        let sent = self.send_held(false);
+        if sent.is_empty() {
+            return;
+        }
+        cx.spawn(async move |_, cx| {
+            let mut refused = false;
+            for answer in join_all(sent.into_iter().map(join)).await {
+                if let Err(error) = answer {
+                    log::warn!("library: cannot save a change of the last account: {error:#}");
+                    refused = true;
+                }
+            }
+            if refused {
+                cx.update(|cx| Toasts::show(Outcome::Failed, "toast-playlist-failed", cx));
+            }
+        })
+        .detach();
+    }
+
+    fn send_held(&mut self, quitting: bool) -> Vec<JoinHandle<anyhow::Result<()>>> {
+        let mut sent = Vec::new();
+        for ((family, subject), HeldBack { client, .. }) in self.held_back.drain() {
+            sent.push(self.io.spawn(async move {
+                let _turn = SAVES.acquire().await;
+                let id = subject.to_string();
+                match family {
+                    Family::SavedAlbums => client.set_album_saved(&id, false).await,
+                    Family::SavedArtists => client.set_artist_saved(&id, false).await,
+                    _ => client.set_track_saved(&id, false).await,
+                }
+            }));
+        }
+
+        let goes = |id: &ItemId| quitting || !Shelf::of(id).local();
+        let mut edits: Vec<BoxFuture<'static, anyhow::Result<()>>> = Vec::new();
+        for held in &self.held_rows {
+            let current = self.epochs[Shelf::of(&held.playlist).slot()] == held.epoch;
+            if held.stage == Stage::Writing || !current || !goes(&held.playlist) {
+                continue;
+            }
+            let (client, playlist) = (held.client.clone(), held.playlist.clone());
+            let tracks = texts(&distinct(&held.rows));
+            edits.push(Box::pin(async move {
+                client
+                    .remove_tracks_from_playlist(playlist.as_str(), &tracks)
+                    .await
+            }));
+        }
+        for (playlist, pending) in &self.reorders {
+            let Some(order) = pending.order.clone() else {
+                continue;
+            };
+            if pending.base == pending.wanted || !goes(playlist) {
+                continue;
+            }
+            let playlist = playlist.clone();
+            let (base, wanted) = (texts(&pending.base), texts(&pending.wanted));
+            edits.push(Box::pin(async move {
+                order
+                    .reorder_playlist(playlist.as_str(), &base, &wanted)
+                    .await
+            }));
+        }
+        if !edits.is_empty() {
+            sent.push(self.io.spawn(async move {
+                let mut outcome = Ok(());
+                for edit in edits {
+                    let written = edit.await;
+                    outcome = outcome.and(written);
+                }
+                outcome
+            }));
+        }
+        sent
+    }
+
     /// Drops the streaming row removals as the account they were made under goes, so the next
     /// account never hears of them. A local write in flight went with the playlist task the
     /// caller dropped and goes again. With `signed_out`, the toasts of local removals go too,
@@ -4296,10 +4442,15 @@ impl Library {
     ) {
         self.forget_ahead(&playlist_id, cx);
         self.release_held_rows(&playlist_id, cx);
+        let order = self.feature::<dyn PlaylistOrder>(Shelf::of(&playlist_id), cx);
         self.reorders
             .entry(playlist_id)
             .and_modify(|pending| pending.wanted.clone_from(&wanted))
-            .or_insert(PendingOrder { base: seen, wanted });
+            .or_insert(PendingOrder {
+                base: seen,
+                wanted,
+                order,
+            });
         self.arm_reorders(REORDER_PAUSE, cx);
     }
 
@@ -4344,7 +4495,7 @@ impl Library {
             self.arm_reorders(REORDER_RETRY, cx);
             return;
         }
-        let Some(PendingOrder { base, wanted }) = self.reorders.remove(&id) else {
+        let Some(PendingOrder { base, wanted, .. }) = self.reorders.remove(&id) else {
             return;
         };
         if base == wanted {
