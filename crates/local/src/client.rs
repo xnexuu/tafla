@@ -334,20 +334,6 @@ impl LocalClient {
         })
     }
 
-    fn album_track_paths(&self, track_id: &str) -> Vec<PathBuf> {
-        let Some(album_id) = self
-            .track_by_id(track_id)
-            .and_then(|track| track.album_id.as_ref().map(ItemId::as_str))
-        else {
-            return Vec::new();
-        };
-
-        self.tracks_of(album_id)
-            .filter_map(|track| track.id.as_ref()?.local())
-            .map(Path::to_path_buf)
-            .collect()
-    }
-
     /// The library tracks `paths` name, each once and in order, and how many paths named a file
     /// the library does not hold. A path is matched as written first, then by where it really
     /// leads, so a `..` or a folder reached through a link still finds its file.
@@ -824,10 +810,10 @@ impl MusicApi for LocalClient {
         let scanned = &self.scanned;
         let mut genres = HashMap::new();
         for track in &scanned.tracks {
-            for tag in &track.meta.tags {
+            for tag in genre_names(track) {
                 let genre = genres.entry(tag.to_lowercase()).or_insert_with(|| Genre {
                     id: ItemId::local(format!("{LOCAL_GENRE_PREFIX}{}", tag.to_lowercase())),
-                    name: tag.clone(),
+                    name: tag.to_owned(),
                     cover: None,
                 });
                 if genre.cover.is_none() {
@@ -848,20 +834,14 @@ impl MusicApi for LocalClient {
         let tracks: Vec<&Track> = scanned
             .tracks
             .iter()
-            .filter(|track| {
-                track
-                    .meta
-                    .tags
-                    .iter()
-                    .any(|name| name.to_lowercase() == tag)
-            })
+            .filter(|track| genre_names(track).any(|name| name.to_lowercase() == tag))
             .collect();
         let name = tracks
             .iter()
-            .flat_map(|track| &track.meta.tags)
+            .flat_map(|track| genre_names(track))
             .find(|name| name.to_lowercase() == tag)
-            .cloned()
-            .unwrap_or_else(|| tag.to_owned());
+            .unwrap_or(tag)
+            .to_owned();
         let albums: HashSet<&str> = tracks
             .iter()
             .filter_map(|track| track.album_id.as_ref().map(ItemId::as_str))
@@ -1121,23 +1101,12 @@ impl TagEditing for LocalClient {
         let track_id = self.current_id(track_id);
         let path = wire::path_from_track_id(&track_id)
             .ok_or_else(|| anyhow!("{track_id} is not a local track id"))?;
-        let date_changed = tags::read(path)?.date != updated.date;
-        let album_tracks = date_changed.then(|| self.album_track_paths(&track_id));
 
         tags::rewrite(path, keep_dates, |path| tags::write(path, &updated))?;
-        let mut written = vec![path.to_path_buf()];
-        if let Some(album_tracks) = album_tracks {
-            for sibling in album_tracks.into_iter().filter(|sibling| sibling != path) {
-                tags::rewrite(&sibling, keep_dates, |sibling| {
-                    tags::write_date(sibling, &updated.date)
-                })?;
-                written.push(sibling);
-            }
-        }
         // A file written in place leaves its folder's time alone, and with `keep_dates` its own
         // time too, so the next scan would trust the old tags. Dropping the rows here is what
         // makes it read them again.
-        self.index.forget(&written);
+        self.index.forget(&[path.to_path_buf()]);
         Ok(())
     }
 }
@@ -1151,6 +1120,7 @@ impl FileDeletion for LocalClient {
 
         // a file that cannot be found may sit on an unplugged drive, so its references stay
         std::fs::remove_file(path).with_context(|| format!("cannot delete {}", path.display()))?;
+        self.index.retry(&[path.to_path_buf()]);
         self.store.forget_track(&self.aliases(&track_id, false))
     }
 }
@@ -1202,6 +1172,14 @@ impl PlaylistFiles for LocalClient {
     }
 }
 
+fn genre_names(track: &Track) -> impl Iterator<Item = &str> {
+    track
+        .genres
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+}
+
 /// Every music file under `folder`, those in folders inside it included, in path order. That
 /// order plays a folder of albums the way its files are laid out, and it uses the scan's own
 /// notion of a music file, so a file turned up here that the library does not hold is one the
@@ -1234,6 +1212,7 @@ fn gather(folder: &Path, found: &mut Vec<PathBuf>) {
     here.sort();
     for (path, folder) in here {
         match folder {
+            true if scan::is_bin(&path) => {}
             true => gather(&path, found),
             false if scan::is_audio_file(&path) => found.push(path),
             false => {}
@@ -1437,6 +1416,72 @@ mod tests {
             .collect();
         client.add_tracks_to_playlist(&id, &ids).await.unwrap();
         check(&id, &["local:existing", "local:a", "local:b"]).await;
+    }
+
+    #[tokio::test]
+    async fn the_genres_in_the_tags_can_be_browsed() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let db = Database::at(dir.join("state.sqlite"));
+        let index = Index::new(storage::Cache::at(dir.join("cache.sqlite")));
+        let mut tracks: Vec<Track> = [
+            ("a.flac", "GENRE=Synth-pop"),
+            ("b.flac", "GENRE=synth-pop"),
+            ("c.flac", "GENRE=Jazz"),
+        ]
+        .into_iter()
+        .map(|(name, genre)| {
+            let path = dir.join(name);
+            tags::tests::flac(&path, &[genre]);
+            wire::track_from_file(&path, None, None, dir).unwrap().track
+        })
+        .collect();
+        tracks[2].genres.push(" ".to_owned());
+        let scanned = Scanned {
+            tracks,
+            ..Scanned::default()
+        };
+        let client = LocalClient::new(scanned, db, index);
+
+        let genres = client.genres().await.unwrap();
+        let names: Vec<&str> = genres.iter().map(|genre| genre.name.as_str()).collect();
+        assert_eq!(names, ["Jazz", "Synth-pop"]);
+
+        let page = client.genre(genres[1].id.as_str()).await.unwrap();
+        assert_eq!(page.name, "Synth-pop");
+        let songs = page.sections.iter().map(|section| section.items.len());
+        assert_eq!(songs.sum::<usize>(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_new_year_is_written_to_the_edited_song_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let db = Database::at(dir.join("state.sqlite"));
+        let index = Index::new(storage::Cache::at(dir.join("cache.sqlite")));
+        let song = |name: &str, date: &str| {
+            let path = dir.join(name);
+            tags::tests::flac(&path, &["ALBUM=Mix", date]);
+            let track = wire::track_from_file(&path, None, None, dir).unwrap().track;
+            (path, track)
+        };
+        let (edited, first) = song("a.flac", "DATE=1999");
+        let (other, second) = song("b.flac", "DATE=1984-03-01");
+        assert_eq!(first.album_id, second.album_id);
+        let id = first.id.as_ref().unwrap().to_string();
+        let scanned = Scanned {
+            tracks: vec![first, second],
+            ..Scanned::default()
+        };
+        let client = LocalClient::new(scanned, db, index);
+
+        for date in ["2001", ""] {
+            let mut updated = client.track_tags(&id).await.unwrap();
+            updated.date = date.to_owned();
+            client.set_track_tags(&id, updated, false).await.unwrap();
+            assert_eq!(tags::read(&edited).unwrap().date, date);
+            assert_eq!(tags::read(&other).unwrap().date, "1984-03-01");
+        }
     }
 
     #[tokio::test]

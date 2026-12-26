@@ -230,25 +230,15 @@ Root: HKA; Subkey: "Software\Classes\Tafla.mka\shell\open\command"; ValueType: s
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: string; ValueName: ".mka"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Tafla\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mka"; ValueData: "Tafla.mka"; Flags: uninsdeletevalue
 ; .wv
-Root: HKA; Subkey: "Software\Classes\.wv"; Flags: uninsdeletekeyifempty
-Root: HKA; Subkey: "Software\Classes\.wv\OpenWithProgids"; Flags: uninsdeletekeyifempty
-Root: HKA; Subkey: "Software\Classes\.wv\OpenWithProgids"; ValueType: string; ValueName: "Tafla.wv"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\Tafla.wv"; ValueType: string; ValueName: ""; ValueData: "WavPack Audio"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\Tafla.wv"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
-Root: HKA; Subkey: "Software\Classes\Tafla.wv\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
-Root: HKA; Subkey: "Software\Classes\Tafla.wv\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: string; ValueName: ".wv"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Tafla\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wv"; ValueData: "Tafla.wv"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.wv\OpenWithProgids"; ValueType: none; ValueName: "Tafla.wv"; Flags: deletevalue
+Root: HKA; Subkey: "Software\Classes\Tafla.wv"; ValueType: none; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: none; ValueName: ".wv"; Flags: deletevalue
+Root: HKA; Subkey: "Software\Tafla\Capabilities\FileAssociations"; ValueType: none; ValueName: ".wv"; Flags: deletevalue
 ; .ape
-Root: HKA; Subkey: "Software\Classes\.ape"; Flags: uninsdeletekeyifempty
-Root: HKA; Subkey: "Software\Classes\.ape\OpenWithProgids"; Flags: uninsdeletekeyifempty
-Root: HKA; Subkey: "Software\Classes\.ape\OpenWithProgids"; ValueType: string; ValueName: "Tafla.ape"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\Tafla.ape"; ValueType: string; ValueName: ""; ValueData: "Monkey's Audio"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\Tafla.ape"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
-Root: HKA; Subkey: "Software\Classes\Tafla.ape\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"
-Root: HKA; Subkey: "Software\Classes\Tafla.ape\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
-Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: string; ValueName: ".ape"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Tafla\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ape"; ValueData: "Tafla.ape"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.ape\OpenWithProgids"; ValueType: none; ValueName: "Tafla.ape"; Flags: deletevalue
+Root: HKA; Subkey: "Software\Classes\Tafla.ape"; ValueType: none; Flags: deletekey
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"; ValueType: none; ValueName: ".ape"; Flags: deletevalue
+Root: HKA; Subkey: "Software\Tafla\Capabilities\FileAssociations"; ValueType: none; ValueName: ".ape"; Flags: deletevalue
 ; .m3u
 Root: HKA; Subkey: "Software\Classes\.m3u"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.m3u\OpenWithProgids"; Flags: uninsdeletekeyifempty

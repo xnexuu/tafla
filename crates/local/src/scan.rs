@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::Metadata;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::{ErrorKind, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
@@ -37,6 +37,16 @@ const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "m4a", "mp4", "aac", "ogg", "oga", "opus", "wav", "aiff", "aif", "aifc", "wv",
     "ape", "webm", "mka",
 ];
+
+const BINS: &[&str] = &[
+    "$recycle.bin",
+    "system volume information",
+    "#recycle",
+    "@recycle",
+    ".trash",
+    ".trashes",
+];
+const VOLUME_BIN: &str = ".trash-";
 
 #[derive(Default)]
 pub struct Scanned {
@@ -88,6 +98,12 @@ pub(super) struct Look {
     pub portrait: Option<String>,
     pub banner: Option<String>,
     pub fresh: bool,
+}
+
+struct Missed {
+    path: PathBuf,
+    issue: String,
+    refused: bool,
 }
 
 /// Scans every root and merges the results into one library: tracks are collected from all
@@ -148,6 +164,7 @@ fn scan_running(
     let mut unavailable = Vec::new();
     for root in roots {
         reached.push(root.clone());
+        let entered = folders.len();
         walk(
             root,
             &remembered,
@@ -156,11 +173,14 @@ fn scan_running(
             &progress,
             &mut unavailable,
         );
+        if folders.len() == entered {
+            scanned.report.away.push(root.clone());
+        }
     }
     let failed = |path: &Path| {
         unavailable
             .iter()
-            .any(|(folder, _)| path.starts_with(folder))
+            .any(|missed| path.starts_with(&missed.path))
     };
     files.retain(|file| !failed(&file.path));
     folders.retain(|folder| !failed(&folder.path));
@@ -253,11 +273,17 @@ fn scan_running(
             (to.len() == 1).then(|| (from, to.into_iter().next().expect("one album")))
         })
         .collect();
-    scanned.report.issues = unavailable.into_iter().map(|(_, issue)| issue).collect();
     let issues = issues
         .into_inner()
         .unwrap_or_else(|error| error.into_inner());
-    let failed_files: Vec<PathBuf> = issues.iter().map(|(path, _)| path.clone()).collect();
+    let again = one_per_folder(
+        unavailable
+            .iter()
+            .filter(|missed| !missed.refused)
+            .map(|missed| &missed.path)
+            .chain(issues.iter().map(|(path, _)| path)),
+    );
+    scanned.report.issues = unavailable.into_iter().map(|missed| missed.issue).collect();
     scanned
         .report
         .issues
@@ -277,7 +303,7 @@ fn scan_running(
     match index.keep_moves(&mut scanned.report) {
         Ok(()) => {
             index.save(&changes);
-            index.retry(&failed_files);
+            index.retry(&again);
             // a cover stops being used when a file changed or left, or ages out of a song's
             // use from outside the library, which changes nothing here
             if !changes.is_empty() || index.sweep_due(IDLE_SWEEP) {
@@ -405,20 +431,18 @@ fn read_one(path: &Path, roots: &[PathBuf], cache_dir: &Path) -> Option<Tagged> 
         .parent()
         .and_then(Path::parent)
         .filter(|dir| roots.iter().any(|root| dir.starts_with(root)))
-        .map(folder_name);
+        .map(|dir| wire::ArtistHint {
+            name: folder_name(dir),
+            root: roots.iter().any(|root| root == dir),
+        });
     let (album_hint, _) = path
         .parent()
         .map(|dir| dated(&folder_name(dir)))
         .unwrap_or_default();
     let album_hint = (!album_hint.is_empty()).then_some(album_hint);
 
-    wire::track_from_file(
-        path,
-        artist_hint.as_deref(),
-        album_hint.as_deref(),
-        cache_dir,
-    )
-    .filter(|tagged| tagged.readable)
+    wire::track_from_file(path, artist_hint.as_ref(), album_hint.as_deref(), cache_dir)
+        .filter(|tagged| tagged.readable)
 }
 
 /// Runs `work` over every item, a contiguous chunk to a thread, and returns what it kept in the
@@ -736,16 +760,17 @@ fn walk(
     files: &mut Vec<Found>,
     folders: &mut Vec<Folder>,
     progress: &progress::Scan,
-    unavailable: &mut Vec<(PathBuf, String)>,
+    unavailable: &mut Vec<Missed>,
 ) {
     let Some(mtime) = std::fs::metadata(dir)
         .ok()
         .and_then(|info| folder_stamp(&info))
     else {
-        unavailable.push((
-            dir.to_path_buf(),
-            format!("cannot access folder {}", dir.display()),
-        ));
+        unavailable.push(Missed {
+            path: dir.to_path_buf(),
+            issue: format!("cannot access folder {}", dir.display()),
+            refused: false,
+        });
         return;
     };
     // A folder the index still holds as it is gets listed from memory.
@@ -757,10 +782,11 @@ fn walk(
     let listing = match listing {
         Ok(listing) => listing,
         Err(error) => {
-            unavailable.push((
-                dir.to_path_buf(),
-                format!("cannot read folder {}: {error}", dir.display()),
-            ));
+            unavailable.push(Missed {
+                path: dir.to_path_buf(),
+                issue: format!("cannot read folder {}: {error}", dir.display()),
+                refused: error.kind() == ErrorKind::PermissionDenied,
+            });
             return;
         }
     };
@@ -790,10 +816,11 @@ fn walk(
                     },
                     None => {
                         let Some((mtime, size)) = stat(path) else {
-                            unavailable.push((
-                                path.clone(),
-                                format!("cannot access file {}", path.display()),
-                            ));
+                            unavailable.push(Missed {
+                                path: path.clone(),
+                                issue: format!("cannot access file {}", path.display()),
+                                refused: false,
+                            });
                             continue;
                         };
                         Found {
@@ -806,7 +833,7 @@ fn walk(
                 };
                 files.push(found);
             }
-            for child in &children.folders {
+            for child in children.folders.iter().filter(|child| !is_bin(child)) {
                 if !progress.live() {
                     return;
                 }
@@ -817,10 +844,11 @@ fn walk(
             let read = match listing.collect::<Result<Vec<_>, _>>() {
                 Ok(read) => read,
                 Err(error) => {
-                    unavailable.push((
-                        dir.to_path_buf(),
-                        format!("cannot read folder {}: {error}", dir.display()),
-                    ));
+                    unavailable.push(Missed {
+                        path: dir.to_path_buf(),
+                        issue: format!("cannot read folder {}: {error}", dir.display()),
+                        refused: error.kind() == ErrorKind::PermissionDenied,
+                    });
                     return;
                 }
             };
@@ -843,13 +871,16 @@ fn walk(
                     return;
                 }
                 if folder {
-                    walk(&path, remembered, files, folders, progress, unavailable);
+                    if !is_bin(&path) {
+                        walk(&path, remembered, files, folders, progress, unavailable);
+                    }
                 } else if is_audio_file(&path) {
                     let Some((mtime, size)) = stat(&path) else {
-                        unavailable.push((
-                            path.clone(),
-                            format!("cannot access file {}", path.display()),
-                        ));
+                        unavailable.push(Missed {
+                            path: path.clone(),
+                            issue: format!("cannot access file {}", path.display()),
+                            refused: false,
+                        });
                         continue;
                     };
                     let known = remembered
@@ -867,6 +898,14 @@ fn walk(
         }
     }
     progress.walking(files.len() + folders.len());
+}
+
+fn one_per_folder<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    paths
+        .filter(|path| seen.insert(path.parent()))
+        .cloned()
+        .collect()
 }
 
 /// Whether a listed entry is a folder, without a stat where the listing already said so. A
@@ -887,13 +926,11 @@ fn stat(path: &Path) -> Option<(i64, u64)> {
 }
 
 fn modified(metadata: &Metadata) -> Option<i64> {
-    let mtime = metadata
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    i64::try_from(mtime).ok()
+    let nanos = |span: Duration| i64::try_from(span.as_nanos()).unwrap_or(i64::MAX);
+    Some(match metadata.modified().ok()?.duration_since(UNIX_EPOCH) {
+        Ok(since) => nanos(since),
+        Err(before) => -nanos(before.duration()),
+    })
 }
 
 /// Detects Unix permission changes using the same metadata read that checks the folder.
@@ -993,6 +1030,13 @@ fn folder_name(dir: &Path) -> String {
     dir.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| dir.display().to_string())
+}
+
+pub(super) fn is_bin(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| {
+        let name = name.to_string_lossy().to_ascii_lowercase();
+        BINS.contains(&name.as_str()) || name.starts_with(VOLUME_BIN)
+    })
 }
 
 /// Whether the walk takes this file as music. A macOS resource fork beside a real file carries
@@ -1233,6 +1277,163 @@ mod tests {
         assert!(sidecar.exists());
     }
 
+    #[test]
+    fn a_folder_of_deleted_files_is_a_bin_and_an_album_is_not() {
+        for (name, expected) in [
+            ("$RECYCLE.BIN", true),
+            ("$Recycle.Bin", true),
+            ("System Volume Information", true),
+            ("#recycle", true),
+            ("@Recycle", true),
+            (".Trash-1000", true),
+            (".Trashes", true),
+            ("Recycler", false),
+            ("Trash", false),
+        ] {
+            assert_eq!(is_bin(&Path::new("music").join(name)), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn deleted_songs_stay_out_of_the_library_even_once_indexed() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        let bin = dir.join("$RECYCLE.BIN");
+        fs::create_dir_all(bin.join("S-1-5-21")).unwrap();
+        flac(&dir.join("kept.flac"), &["TITLE=Kept"]);
+        let deleted = bin.join("S-1-5-21/$RABCDEF.flac");
+        flac(&deleted, &["TITLE=Deleted"]);
+        let roots = std::slice::from_ref(&dir);
+
+        let listed = scan(roots, root.path(), &index);
+        assert_eq!(listed.tracks.len(), 1);
+        assert_eq!(listed.tracks[0].name, "Kept");
+
+        let chosen = scan(std::slice::from_ref(&bin), root.path(), &index);
+        assert_eq!(chosen.tracks.len(), 1);
+        assert!(index.load().files.contains_key(&deleted));
+
+        let cached = scan(roots, root.path(), &index);
+        assert_eq!(cached.tracks.len(), 1);
+        assert_eq!(cached.tracks[0].name, "Kept");
+        assert!(!index.load().files.contains_key(&deleted));
+    }
+
+    #[test]
+    fn a_folder_the_scan_could_not_reach_is_looked_for_again() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(dir.join("near")).unwrap();
+        fs::create_dir_all(dir.join("far")).unwrap();
+        flac(&dir.join("near/song.flac"), &["TITLE=Near"]);
+        let roots = std::slice::from_ref(&dir);
+        scan(roots, root.path(), &index);
+        assert!(index.load().folders.contains_key(&dir));
+
+        let lost = dir.join("far/lost");
+        rusqlite::Connection::open(root.path().join("index.sqlite"))
+            .unwrap()
+            .execute(
+                "INSERT INTO local_dirs (path, parent, mtime) VALUES (?, ?, 1)",
+                rusqlite::params![lost.to_string_lossy(), dir.join("far").to_string_lossy()],
+            )
+            .unwrap();
+        let missed = scan(roots, root.path(), &index);
+        assert_eq!(missed.tracks.len(), 1);
+        assert_eq!(missed.report.issues.len(), 1);
+        let remembered = index.load();
+        assert!(!remembered.folders.contains_key(&dir));
+        assert!(!remembered.folders.contains_key(&dir.join("far")));
+        assert!(remembered.folders.contains_key(&dir.join("near")));
+
+        let found = scan(roots, root.path(), &index);
+        assert_eq!(found.tracks.len(), 1);
+        assert_eq!(found.report.issues, Vec::<String>::new());
+        assert!(index.load().folders.contains_key(&dir));
+    }
+
+    #[test]
+    fn a_music_folder_that_does_not_answer_is_reported_away_until_it_is_back() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        let (shelf, disk) = (dir.join("shelf"), dir.join("disk"));
+        let unplugged = root.path().join("unplugged");
+        for folder in [&shelf, &disk] {
+            fs::create_dir_all(folder).unwrap();
+            flac(&folder.join("song.flac"), &["TITLE=Song"]);
+        }
+        let roots = [shelf, disk.clone()];
+        assert!(scan(&roots, root.path(), &index).report.away.is_empty());
+
+        fs::rename(&disk, &unplugged).unwrap();
+        let missed = scan(&roots, root.path(), &index);
+        assert_eq!(missed.report.away, [disk.clone()]);
+        let playable = |scanned: &Scanned| -> Vec<bool> {
+            scanned.tracks.iter().map(|track| track.playable).collect()
+        };
+        assert_eq!(playable(&missed), [false, true]);
+
+        fs::rename(&unplugged, &disk).unwrap();
+        let back = scan(&roots, root.path(), &index);
+        assert!(back.report.away.is_empty());
+        assert_eq!(playable(&back), [true, true]);
+    }
+
+    #[test]
+    fn a_song_dated_before_1970_is_in_the_library() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("song.flac");
+        flac(&song, &["TITLE=Song"]);
+        let file = fs::File::options().write(true).open(&song).unwrap();
+        file.set_modified(UNIX_EPOCH - Duration::from_secs(60 * 60))
+            .unwrap();
+        drop(file);
+
+        let roots = std::slice::from_ref(&dir);
+        for _ in 0..2 {
+            let scanned = scan(roots, root.path(), &index);
+            assert_eq!(scanned.tracks.len(), 1);
+            assert_eq!(scanned.report.issues, Vec::<String>::new());
+        }
+        assert!(index.load().files[&song].mtime < 0);
+    }
+
+    #[test]
+    fn a_deleted_song_leaves_even_when_its_folder_keeps_its_time() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(&dir).unwrap();
+        flac(&dir.join("kept.flac"), &["TITLE=Kept"]);
+        let roots = std::slice::from_ref(&dir);
+        scan(roots, root.path(), &index);
+
+        let deleted = dir.join("deleted.flac");
+        rusqlite::Connection::open(root.path().join("index.sqlite"))
+            .unwrap()
+            .execute(
+                "INSERT INTO local_files (path, parent, mtime, size, track)
+                 SELECT ?, parent, mtime, size, track FROM local_files",
+                rusqlite::params![deleted.to_string_lossy()],
+            )
+            .unwrap();
+        assert_eq!(scan(roots, root.path(), &index).tracks.len(), 2);
+
+        index.retry(std::slice::from_ref(&deleted));
+        assert_eq!(scan(roots, root.path(), &index).tracks.len(), 1);
+        assert!(!index.load().files.contains_key(&deleted));
+    }
+
+    #[test]
+    fn one_missed_path_stands_for_its_whole_folder() {
+        let paths = ["a/1.mp3", "a/2.mp3", "b/1.mp3", "a"].map(PathBuf::from);
+        assert_eq!(
+            one_per_folder(paths.iter()),
+            ["a/1.mp3", "b/1.mp3", "a"].map(PathBuf::from)
+        );
+    }
+
     /// A tag edit that keeps the file's dates is read on the next scan all the same, since the
     /// edit drops the file from the index instead of waiting for its time to move.
     #[test]
@@ -1336,6 +1537,18 @@ mod tests {
         let second = unused("second.jpg");
         scan(roots, root.path(), &index);
         assert!(second.exists());
+    }
+
+    #[test]
+    fn the_name_of_the_music_folder_does_not_replace_the_artist_in_a_file_name() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        fs::create_dir_all(dir.join("Downloads")).unwrap();
+        flac(&dir.join("Downloads/Queen - Innuendo.flac"), &[]);
+
+        let scanned = scan(std::slice::from_ref(&dir), root.path(), &index);
+        assert_eq!(scanned.tracks[0].name, "Innuendo");
+        assert_eq!(&*scanned.tracks[0].artists, "Queen");
     }
 
     #[test]

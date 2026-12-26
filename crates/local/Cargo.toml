@@ -30,7 +30,7 @@ tokio.workspace = true
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows.workspace = true
+windows = { workspace = true, features = ["Win32_Globalization"] }
 
 [lints]
 workspace = true

@@ -33,6 +33,12 @@ const BACKOFF: [Duration; 5] = [
     Duration::from_secs(60),
     Duration::from_secs(300),
 ];
+const FOLDER_CHECKS: [Duration; 4] = [
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(180),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
@@ -197,6 +203,7 @@ pub struct Session {
     local_playback: Option<Arc<dyn PlaybackFactory>>,
     local_features: Features,
     local_task: Option<Task<()>>,
+    local_watch: Option<Task<()>>,
     /// Protects a newer folder selection from a scan that was already finishing when cancelled.
     local_revision: u64,
     /// The scan warning for the current folder selection, withdrawn when that selection changes.
@@ -287,6 +294,7 @@ impl Session {
             local_playback,
             local_features: Features::default(),
             local_task: None,
+            local_watch: None,
             local_revision: 0,
             local_warning: None,
             scanning: false,
@@ -1777,19 +1785,24 @@ impl Session {
     /// Same as [`Session::add_local_folder`], for a batch picked in one native dialog.
     pub fn add_local_folders(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let mut folders = self.local_folders.clone();
+        let mut covered = None;
         for path in paths {
-            if folders.iter().any(|existing| overlaps(existing, &path)) {
+            if let Some(existing) = covering(&folders, &path) {
                 log::warn!(
                     "session: {} overlaps an already-added local folder",
                     path.display()
                 );
+                covered.get_or_insert_with(|| folder_name(existing));
                 continue;
             }
             self.local_order.retain(|existing| existing != &path);
-            self.local_order.push(path.clone());
-            folders.push(path);
+            replace_inside(&mut self.local_order, &path);
+            replace_inside(&mut folders, &path);
         }
-        if folders.len() == self.local_folders.len() {
+        if let Some(name) = covered {
+            Toasts::about(Outcome::Plain, "toast-folder-covered", name, cx);
+        }
+        if folders == self.local_folders {
             return;
         }
         self.set_local_folders(folders, ScanDepth::Changed, cx);
@@ -1883,6 +1896,7 @@ impl Session {
         self.local_revision = self.local_revision.wrapping_add(1);
         let revision = self.local_revision;
         self.local_task = None;
+        self.local_watch = None;
         self.local_folders = folders.clone();
         self.settings.update(cx, |settings, cx| {
             settings.set_local_folders(folders.clone(), cx)
@@ -1951,6 +1965,7 @@ impl Session {
                             ));
                         }
                         this.local_signed_in(session, cx);
+                        this.watch_local_folders(cx);
                         // the queue reads the fresh tags as it hears `LocalChanged`, which is
                         // handled before this, so the second copy of the library goes after it
                         let io = this.io.clone();
@@ -1981,6 +1996,32 @@ impl Session {
                 }
             })
             .ok();
+        }));
+    }
+
+    fn watch_local_folders(&mut self, cx: &mut Context<Self>) {
+        let away = std::mem::take(&mut self.local_report.away);
+        if away.is_empty() {
+            return;
+        }
+        let io = self.io.clone();
+        self.local_watch = Some(cx.spawn(async move |this, cx| {
+            let last = FOLDER_CHECKS[FOLDER_CHECKS.len() - 1];
+            for wait in FOLDER_CHECKS.into_iter().chain(std::iter::repeat(last)) {
+                cx.background_executor().timer(wait).await;
+                let folders = away.clone();
+                let back = io.spawn_blocking(move || {
+                    folders.iter().any(|folder| {
+                        std::fs::metadata(folder).is_ok() && std::fs::read_dir(folder).is_ok()
+                    })
+                });
+                if back.await.unwrap_or(false) {
+                    log::info!("session: a music folder is back, scanning it");
+                    this.update(cx, |this, cx| this.rescan_local(ScanDepth::Quick, cx))
+                        .ok();
+                    return;
+                }
+            }
         }));
     }
 
@@ -2048,12 +2089,88 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     a == b || a.starts_with(&b) || b.starts_with(&a)
 }
 
+fn covering<'a>(folders: &'a [PathBuf], path: &Path) -> Option<&'a PathBuf> {
+    folders.iter().find(|existing| {
+        overlaps(existing, path) && (*existing == path || !existing.starts_with(path))
+    })
+}
+
+fn replace_inside(folders: &mut Vec<PathBuf>, path: &Path) {
+    let at = folders
+        .iter()
+        .position(|existing| existing.starts_with(path))
+        .unwrap_or(folders.len());
+    folders.retain(|existing| !existing.starts_with(path));
+    folders.insert(at, path.to_path_buf());
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
     use anyhow::anyhow;
+    use gpui::{AppContext as _, TestAppContext};
     use music::{SignInFailure, SignInProblem};
 
-    use super::{Failure, held_up};
+    use super::{FOLDER_CHECKS, Failure, Session, covering, held_up, replace_inside};
+    use crate::playback::tests::Spotify;
+    use crate::{AppSettings, Io};
+
+    #[test]
+    fn a_wider_folder_takes_the_place_of_the_ones_inside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name);
+        for name in ["music/rock/live", "music/jazz", "other", "musical"] {
+            std::fs::create_dir_all(at(name)).unwrap();
+        }
+        let mut folders: Vec<PathBuf> = ["other", "music/rock", "musical", "music/jazz"]
+            .map(at)
+            .into();
+
+        for covered in ["music/rock", "music/rock/live"] {
+            assert_eq!(covering(&folders, &at(covered)), Some(&at("music/rock")));
+        }
+        assert_eq!(covering(&folders, &at("music")), None);
+
+        replace_inside(&mut folders, &at("music"));
+        assert_eq!(folders, ["other", "music", "musical"].map(at));
+        replace_inside(&mut folders, Path::new("elsewhere"));
+        assert_eq!(folders.last(), Some(&PathBuf::from("elsewhere")));
+    }
+
+    #[gpui::test]
+    fn a_music_folder_that_comes_back_is_scanned_once(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("music");
+        let io = Io::new().unwrap();
+        cx.update(|cx| cx.set_global(io.clone()));
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        let session = cx.new(|cx| Session::new(Vec::new(), Arc::new(Spotify), settings, io, cx));
+        session.update(cx, |session, cx| {
+            session.local_folders = vec![folder.clone()];
+            session.local_report.away = vec![folder.clone()];
+            session.watch_local_folders(cx);
+        });
+        let check = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(FOLDER_CHECKS[3]);
+            for _ in 0..10 {
+                cx.run_until_parked();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            session.read_with(cx, |session, _| session.local_revision)
+        };
+        assert_eq!(check(cx), 0);
+
+        std::fs::create_dir(&folder).unwrap();
+        let start = Instant::now();
+        while check(cx) == 0 {
+            assert!(start.elapsed() < Duration::from_secs(60));
+        }
+        assert_eq!(check(cx), 1);
+    }
 
     #[test]
     fn a_service_that_is_down_keeps_the_account_and_is_tried_again() {

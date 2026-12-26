@@ -356,6 +356,7 @@ pub struct ScanReport {
     pub moved_albums: Vec<(String, String)>,
     /// Original file IDs proving the folder scope of each durable album alias.
     pub album_move_paths: std::collections::HashMap<String, Vec<String>>,
+    pub away: Vec<std::path::PathBuf>,
 }
 
 /// A song or episode as a provider lists it. The default is an unplayable track with no id, so a

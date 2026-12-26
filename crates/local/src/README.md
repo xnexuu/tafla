@@ -6,7 +6,9 @@
    `(album_artist, name)` pair, or `(folder, name)` when the tags name no album artist.
 3. Metadata fallback, in order: tag (`lofty`) -> `symphonia` -> filesystem hint -> raw filename.
    Symphonia skips an ID3v2 frame it cannot parse and keeps the rest, so it recovers tags with a
-   malformed frame that `lofty` rejects whole.
+   malformed frame that `lofty` rejects whole. Without a title and an artist tag, a name such as
+   `Artist - Title` is read in that order. The folder above the album settles it when it equals one
+   side, and any other folder there but the music folder itself keeps `Title - Artist`.
 4. Cover art: embedded picture -> `.jpg`/`.png` etc. in the folder nearby.
 5. Artist portraits and banners: filesystem only, no tag equivalent. A scanned folder whose name
    normalizes to a resolved artist's name can hold a cover-like image (`artist.*`, `folder.*`,
@@ -24,7 +26,9 @@
    file whose time or size moved. Rescan reads every file's tags again. Refresh on a library page
    is Update metadata when every folder is on a local disk and a quick scan when any is on network
    storage, since a stat per file costs a round trip on a share. Folders are merged *before*
-   grouping, so an artist/album split across folders still merges into one entry.
+   grouping, so an artist/album split across folders still merges into one entry. Recycle bins are
+   never entered. A folder or file that could not be reached is looked for again on the next scan,
+   unless access to it was refused.
 
 ## Playback
 
@@ -49,7 +53,8 @@ file that has it, so a well-formed file keeps its LAME encoder delay/padding tri
 Playback → Lyrics providers. With it enabled it answers only for local tracks, from the first of
 these that has lyrics:
 
-1. A `Song.lrc` (or `Song.LRC`) beside `Song.flac`, read as UTF-8 with or without a BOM. It wins
+1. A `Song.lrc` (or `Song.LRC`) beside `Song.flac`, read as UTF-8, or as UTF-16 when it opens with
+   a BOM. On Windows anything else is read in the system's code page. It wins
    over the tags, since someone put it there for this track. A file that cannot be read or holds no
    timed line is logged and skipped, so the tags still get their turn.
 2. An ID3v2 `SYLT` frame (MP3 only), with millisecond stamps. A frame typed as chords, events or

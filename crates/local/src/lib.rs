@@ -11,6 +11,7 @@ mod remote;
 mod scan;
 mod store;
 mod tags;
+mod text;
 mod wire;
 
 use std::path::{Path, PathBuf};

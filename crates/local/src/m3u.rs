@@ -5,18 +5,25 @@ use std::path::{Component, Path, PathBuf};
 use music::{Track, TrackId};
 use percent_encoding::percent_decode_str;
 
+use super::text;
+
 const HEADER: &str = "#EXTM3U";
 const FILE_URL: &str = "file://";
-const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// The files an M3U playlist names, in its order. A relative entry is read against `folder`, the
 /// folder the playlist sits in, and a `file://` URL is turned back into a path. Comments, `#EXT`
 /// lines and web addresses are left out.
 pub fn read(bytes: &[u8], folder: &Path) -> Vec<PathBuf> {
-    decode(bytes)
-        .lines()
-        .filter_map(|line| entry(line.trim(), folder))
-        .collect()
+    match text::unicode(bytes) {
+        Some(text) => text
+            .lines()
+            .filter_map(|line| entry(line.trim(), folder))
+            .collect(),
+        None => bytes
+            .split(|&byte| byte == b'\n')
+            .filter_map(|line| legacy(line, folder))
+            .collect(),
+    }
 }
 
 /// `tracks` as an M3U8 playlist to be saved in `folder`. A track inside `folder` is written
@@ -43,13 +50,16 @@ pub fn write(tracks: &[Track], folder: &Path) -> String {
     text
 }
 
-/// The text of a playlist file. An `.m3u8` is UTF-8, with or without a byte order mark, while an
-/// older `.m3u` may be Latin-1, which is read byte for byte when the file is not valid UTF-8.
-fn decode(bytes: &[u8]) -> String {
-    let bytes = bytes.strip_prefix(BOM).unwrap_or(bytes);
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => bytes.iter().map(|&byte| char::from(byte)).collect(),
+fn legacy(line: &[u8], folder: &Path) -> Option<PathBuf> {
+    let latin1 = entry(text::latin1(line).trim(), folder);
+    if line.is_ascii() {
+        return latin1;
+    }
+    let system = text::system(line).and_then(|text| entry(text.trim(), folder));
+    match system {
+        Some(path) if path.exists() => Some(path),
+        Some(path) => latin1.filter(|other| other.exists()).or(Some(path)),
+        None => latin1,
     }
 }
 
@@ -93,4 +103,35 @@ fn separated(path: &str) -> PathBuf {
         .components()
         .filter(|component| !matches!(component, Component::CurDir))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_playlist_from_before_unicode_finds_the_file_that_is_there() {
+        let root = tempfile::tempdir().unwrap();
+        let song = root.path().join("Caf\u{e8}.mp3");
+        std::fs::write(&song, []).unwrap();
+
+        let listed = read(b"#EXTM3U\r\nplain.mp3\r\nCaf\xE8.mp3\r\n", root.path());
+        assert_eq!(listed, [root.path().join("plain.mp3"), song]);
+    }
+
+    #[test]
+    fn a_playlist_in_utf_16_is_read_by_its_mark() {
+        let mut bytes = b"\xFF\xFE".to_vec();
+        bytes.extend(
+            "\u{17b}\u{f3}\u{142}w.mp3\r\n"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        );
+
+        let folder = Path::new("music");
+        assert_eq!(
+            read(&bytes, folder),
+            [folder.join("\u{17b}\u{f3}\u{142}w.mp3")]
+        );
+    }
 }
