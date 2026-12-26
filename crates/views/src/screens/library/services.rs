@@ -213,9 +213,10 @@ impl LibraryView {
                 .text_color(theme.muted_foreground)
                 .child(
                     Label::new(named(trouble.key(), shelf.seat.name))
-                        .spoken("library-service-trouble"),
+                        .spoken("library-service-trouble")
+                        .min_w_0(),
                 )
-                .child(button.outline().small())
+                .child(button.outline().small().flex_none())
                 .into_any_element(),
         )
     }

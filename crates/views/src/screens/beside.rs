@@ -469,8 +469,8 @@ impl BesideView {
                 .items_center()
                 .gap(theme.metrics.pad)
                 .text_color(theme.muted_foreground)
-                .child(Label::new(said).spoken("beside-trouble"))
-                .child(self.retry("beside-partly-retry").small())
+                .child(Label::new(said).spoken("beside-trouble").min_w_0())
+                .child(self.retry("beside-partly-retry").small().flex_none())
                 .into_any_element(),
         )
     }
