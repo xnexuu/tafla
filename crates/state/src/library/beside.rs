@@ -38,10 +38,16 @@ struct Account {
     asked: HashMap<String, Instant>,
     missed: Option<Instant>,
     edits: HashMap<String, (bool, Instant)>,
+    pressed: HashMap<String, Before>,
     requests: HashMap<TrackId, Task<()>>,
     reading: Option<Task<()>>,
     _restoring: Option<Task<()>>,
     keeping: Option<Task<()>>,
+}
+
+struct Before {
+    liked: bool,
+    edit: Option<(bool, Instant)>,
 }
 
 struct Press {
@@ -62,6 +68,26 @@ impl Account {
     fn set(&mut self, id: &str, liked: bool, now: Instant) {
         self.mark(id, liked);
         self.edits.insert(id.to_owned(), (liked, now));
+    }
+
+    fn press(&mut self, id: &str, liked: bool, now: Instant) {
+        let before = Before {
+            liked: self.liked.contains(id),
+            edit: self.edits.get(id).copied(),
+        };
+        self.pressed.insert(id.to_owned(), before);
+        self.set(id, liked, now);
+    }
+
+    fn put_back(&mut self, id: &str) {
+        let Some(before) = self.pressed.remove(id) else {
+            return;
+        };
+        self.mark(id, before.liked);
+        match before.edit {
+            Some(edit) => self.edits.insert(id.to_owned(), edit),
+            None => self.edits.remove(id),
+        };
     }
 
     fn knows(&self, id: &str) -> bool {
@@ -87,6 +113,16 @@ impl Account {
 
     fn learn(&mut self, asked: &str, read: LikesRead, now: Instant) {
         self.missed = None;
+        for (id, before) in &mut self.pressed {
+            let told = match &read {
+                LikesRead::Song(liked) => (id == asked).then_some(*liked),
+                LikesRead::All(ids) => Some(ids.contains(id)),
+                LikesRead::Newest(ids) => ids.contains(id).then_some(true),
+            };
+            if let Some(liked) = told {
+                *before = Before { liked, edit: None };
+            }
+        }
         match read {
             LikesRead::Song(liked) => {
                 self.mark(asked, liked);
@@ -291,8 +327,7 @@ impl Library {
             return finish_save(completion, false);
         };
         let reign = account.reign;
-        let before = account.liked.contains(&press.song.id);
-        account.set(&press.song.id, press.liked, now);
+        account.press(&press.song.id, press.liked, now);
         let session = self.session.clone();
         let asked = id.clone();
         let task = cx.spawn(async move |this, cx| {
@@ -311,7 +346,7 @@ impl Library {
             };
             this.update(cx, |this, cx| {
                 let succeeded = matches!(answer, Some(Ok(())));
-                this.answered_beside(press, &asked, before, answer, cx);
+                this.answered_beside(press, &asked, answer, cx);
                 finish_save(completion, succeeded);
                 this.schedule_notify(cx);
             })
@@ -327,7 +362,6 @@ impl Library {
         &mut self,
         press: Press,
         id: &TrackId,
-        before: bool,
         answer: Option<Result<(), SideTrouble>>,
         cx: &mut Context<Self>,
     ) {
@@ -339,15 +373,16 @@ impl Library {
         let song = &press.song.id;
         match answer {
             Some(Ok(())) => {
+                account.pressed.remove(song);
                 account.set(song, press.liked, now);
                 if press.liked {
                     self.explain_beside(&press.song.slot, cx);
                 }
                 self.keep_likes(&press.song.slot, cx);
             }
-            None => account.set(song, before, now),
+            None => account.put_back(song),
             Some(Err(trouble)) => {
-                account.set(song, before, now);
+                account.put_back(song);
                 if trouble == SideTrouble::Unreachable {
                     account.doubt(song);
                 }

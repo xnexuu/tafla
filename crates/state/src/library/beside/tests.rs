@@ -480,6 +480,39 @@ fn the_playing_song_is_asked_about_once_and_never_in_a_burst(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_refused_press_leaves_the_heart_to_what_the_service_says(cx: &mut TestAppContext) {
+    let mut desk = Desk::knowing(LikesRead::All(vec!["1".to_owned()]), cx);
+    desk.cloud.fail(Fault::Refused);
+    desk.press(SIDE);
+    desk.answered();
+    assert!(!desk.saved(SIDE));
+    desk.rig.side_plays(0);
+    desk.until(|desk| desk.saved(SIDE));
+    assert_eq!(desk.cloud.told(), ["1 true", "read 1"]);
+
+    for (read, liked) in [
+        (LikesRead::Song(true), true),
+        (LikesRead::Song(false), false),
+        (LikesRead::Newest(vec!["2".to_owned()]), false),
+        (LikesRead::All(vec!["1".to_owned()]), true),
+    ] {
+        desk.leave();
+        desk.wait(SECOND);
+        desk.cloud.gate.forget_permits(OPEN);
+        desk.press(SIDE);
+        desk.act(|library, cx| {
+            let now = cx.background_executor().now();
+            library.beside.account(SLOT).unwrap().learn("1", read, now);
+        });
+        assert!(desk.saved(SIDE));
+        desk.cloud.fail(Fault::Refused);
+        desk.cloud.gate.add_permits(OPEN);
+        desk.answered();
+        assert_eq!(desk.saved(SIDE), liked);
+    }
+}
+
+#[gpui::test]
 fn an_answer_on_its_way_leaves_a_heart_pressed_meanwhile(cx: &mut TestAppContext) {
     let mut desk = Desk::new(cx);
     desk.cloud.gate.forget_permits(OPEN);
