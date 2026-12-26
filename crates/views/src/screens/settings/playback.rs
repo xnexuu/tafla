@@ -106,6 +106,7 @@ impl SettingsView {
     }
 
     pub(super) fn transition_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
         let playback = self.playback.read(cx);
         let (current, wait) = (playback.transition(), Wait::of(playback));
         let soloist = self.soloist_plays(cx);
@@ -128,30 +129,45 @@ impl SettingsView {
         )
         .name(t!("settings-transition"))
         .flex_none();
-        let control = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .when(wait == Wait::Pause, |this| {
-                this.child(
-                    Button::new("transition-apply")
-                        .label(t!("settings-transition-apply"))
-                        .small()
-                        .outline()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.playback
-                                .update(cx, |playback, cx| playback.apply_transition(cx));
-                            cx.notify();
-                        })),
+        let apply = (wait == Wait::Pause).then(|| {
+            Button::new("transition-apply")
+                .label(t!("settings-transition-apply"))
+                .small()
+                .outline()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.playback
+                        .update(cx, |playback, cx| playback.apply_transition(cx));
+                    cx.notify();
+                }))
+        });
+        let below = (!notes.is_empty()).then(|| {
+            let notes = SharedString::from(notes.join("\n"));
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .pb(theme.metrics.pad)
+                .child(
+                    div()
+                        .id("settings-transition-notes")
+                        .role(Role::Paragraph)
+                        .aria_label(notes.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(theme.text(Text::Small))
+                        .text_color(theme.muted_foreground)
+                        .child(notes),
                 )
-            })
-            .child(kinds);
-        let row = Row::new(t!("settings-transition"), control);
-        match notes.is_empty() {
-            true => row,
-            false => row.status(notes.join("\n").into()),
-        }
-        .into_any_element()
+                .children(apply)
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .child(Row::new(t!("settings-transition"), kinds))
+            .children(below)
+            .into_any_element()
     }
 
     pub(super) fn crossfade_length_row(&self, cx: &mut Context<Self>) -> AnyElement {
