@@ -950,6 +950,10 @@ pub enum PlaybackEvent {
     Throttled {
         id: Option<TrackId>,
     },
+    Unstartable {
+        id: Option<TrackId>,
+        error: String,
+    },
     /// Another app of the service asked this engine for `command`, which the app carries out
     /// as it does a command that reaches it over Connect. A start names the track the engine
     /// already plays, which it keeps playing once the queue loads it.
@@ -993,6 +997,7 @@ impl PlaybackEvent {
             | Self::Ended { id, .. }
             | Self::SteppedBack { id }
             | Self::Unavailable { id, .. }
+            | Self::Unstartable { id, .. }
             | Self::Throttled { id } => id.as_ref(),
             Self::Signal { id, .. } => Some(id),
             _ => None,

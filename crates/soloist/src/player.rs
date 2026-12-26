@@ -188,7 +188,8 @@ async fn drive(
         })
     });
     let (says, mut said) = mpsc::unbounded_channel();
-    let supervision = supervise(supervised, &launched, stalled, says);
+    let (fails, mut failed) = mpsc::unbounded_channel();
+    let supervision = supervise(supervised, &launched, stalled, says, fails);
     tokio::pin!(supervision);
     let mut socket: Option<Socket> = None;
     let mut opening: Option<BoxFuture<'static, Socket>> = None;
@@ -251,6 +252,7 @@ async fn drive(
                 desk.confirm(suspicion, outlet, quality, Instant::now());
             }
             Some(sound) = heard.recv() => desk.sound(sound),
+            Some(error) = failed.recv() => desk.unstartable(error),
             _ = ticks.tick() => desk.tick(),
         }
         if std::mem::take(&mut desk.stalled) {
@@ -322,14 +324,17 @@ fn send(
 }
 
 /// Restarts failed daemons, signalling each new launch, and rolls back after a playback stall.
+/// From the third failure in a row on, each one is told over `fails`.
 async fn supervise(
     supervised: Supervised<'_>,
     launched: &watch::Sender<u64>,
     mut stalls: mpsc::UnboundedReceiver<()>,
     says: mpsc::UnboundedSender<String>,
+    fails: mpsc::UnboundedSender<String>,
 ) {
     const RETRY_FIRST: Duration = Duration::from_secs(5);
     const RETRY_LAST: Duration = Duration::from_secs(60);
+    const FAILURES: u32 = 3;
 
     let Supervised {
         key: api_key,
@@ -357,6 +362,7 @@ async fn supervise(
     let mut delay = RETRY_FIRST;
     let mut refreshed = false;
     let mut refused_before = false;
+    let mut failures = 0;
     'launch: loop {
         let started = Instant::now();
         // a port left by an earlier run would point the connection at nothing
@@ -398,6 +404,7 @@ async fn supervise(
             delay = RETRY_FIRST;
             refreshed = false;
             refused_before = false;
+            failures = 0;
         }
         let refused = matches!(exit, Ok(None));
         if refused && refused_before {
@@ -411,19 +418,26 @@ async fn supervise(
             daemon.stop().await;
         }
         *child = None;
-        match exit {
+        let failure = match exit {
             Ok(Some(status)) if status.code() == Some(binary::EXPIRED) && !refreshed => {
                 match binary::fetch().await {
                     Ok(_) => {
                         refreshed = true;
                         continue;
                     }
-                    Err(error) => log::warn!("soloist: cannot update the daemon: {error:#}"),
+                    Err(error) => Some(format!("cannot update the daemon: {error:#}")),
                 }
             }
-            Ok(Some(status)) => log::warn!("soloist: the daemon stopped: {status}"),
-            Ok(None) => {}
-            Err(error) => log::warn!("soloist: {error:#}"),
+            Ok(Some(status)) => Some(format!("the daemon stopped: {status}")),
+            Ok(None) => None,
+            Err(error) => Some(format!("{error:#}")),
+        };
+        if let Some(failure) = failure {
+            log::warn!("soloist: {failure}");
+            failures += 1;
+            if failures >= FAILURES {
+                fails.send(failure).ok();
+            }
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(RETRY_LAST);

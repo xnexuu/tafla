@@ -1004,6 +1004,15 @@ impl Desk {
         }
     }
 
+    pub(crate) fn unstartable(&mut self, error: String) {
+        if let Some(want) = self.want.take_if(|want| want.playing) {
+            self.emit(PlaybackEvent::Unstartable {
+                id: Some(want.id),
+                error,
+            });
+        }
+    }
+
     /// Reads one message from Soloist.
     pub(crate) fn message(&mut self, text: &str) {
         log::trace!("soloist: heard {text}");
@@ -3022,6 +3031,36 @@ mod tests {
         desk.outbox.clear();
         wait(&mut desk, &mut now, 10);
         assert!(desk.outbox.is_empty());
+    }
+
+    #[test]
+    fn a_soloist_that_does_not_start_gives_the_song_back() {
+        let (events, mut received) = unbounded_channel();
+        let mut desk = Desk::new(events, Arc::new(ReplayBridge), 50);
+        let ask = |desk: &mut Desk, playing: bool| {
+            desk.order(Order::Load {
+                id: TrackId::Provider("current".to_owned()),
+                at: Duration::ZERO,
+                playing,
+            });
+        };
+        ask(&mut desk, false);
+        desk.unstartable("denied".to_owned());
+        assert!(desk.want.is_some(), "nobody asked it to play");
+        ask(&mut desk, true);
+        while received.try_recv().is_ok() {}
+        desk.unstartable("denied".to_owned());
+        assert!(matches!(
+            received.try_recv(),
+            Ok(PlaybackEvent::Unstartable { error, .. }) if error == "denied"
+        ));
+        desk.message(r#"{"type":"auth_state","logged_in":true}"#);
+        assert!(
+            desk.outbox
+                .iter()
+                .all(|command| command["command"] != "play"),
+            "the song started by itself"
+        );
     }
 
     #[test]

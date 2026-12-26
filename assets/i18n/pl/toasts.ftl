@@ -107,6 +107,7 @@ toast-keys-soloist = Spotify nie daje wbudowanemu odtwarzaczowi kluczy do całyc
 toast-why = Dlaczego?
 toast-soloist-refused = Soloist nie może się już zalogować
 toast-soloist-remove-failed = Nie udało się usunąć Soloist
+toast-soloist-unstartable = Odtwarzacz Spotify nie chce się uruchomić, więc Tafla robi pauzę. Naciśnij Odtwórz, żeby spróbować ponownie
 toast-sign-in-to-play = { $name } udostępnia muzykę tylko po zalogowaniu
 toast-plan-refused = { $name } odtwarza muzykę tylko w płatnym planie
 toast-plan-upgrade = Zobacz plany

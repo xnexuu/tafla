@@ -5318,6 +5318,17 @@ impl Playback {
                 cx.emit(PlaybackEvent::EndedPlayback);
             }
             BackendEvent::Blocked => self.network_blocked(cx),
+            BackendEvent::Unstartable { error, .. } => {
+                log::warn!("playback: the player does not start, waiting for play");
+                Toasts::with_detail(
+                    Outcome::Failed,
+                    "toast-soloist-unstartable",
+                    None,
+                    error,
+                    cx,
+                );
+                self.hold(self.position, cx);
+            }
         }
         cx.notify();
     }
@@ -6320,6 +6331,29 @@ pub(crate) mod tests {
         assert!(deck.calls().is_empty());
         deck.act(|playback, cx| playback.resume(cx));
         assert_eq!(deck.calls(), ["load c 8"]);
+    }
+
+    #[gpui::test]
+    fn a_player_that_does_not_start_pauses_the_song_and_says_so(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(true, &SONGS, cx);
+        deck.calls();
+        deck.hear(|id| BackendEvent::Unstartable {
+            id,
+            error: "denied".to_owned(),
+        });
+        assert_eq!(deck.state(), (PlaybackState::Paused, 0));
+        let toasts = deck.cx.update(Toasts::entity);
+        let said = deck.cx.read_entity(&toasts, |toasts, _| {
+            toasts
+                .shown()
+                .iter()
+                .any(|toast| toast.key.starts_with("toast-soloist-unstartable"))
+        });
+        assert!(said);
+        deck.wait(Duration::from_secs(3600));
+        assert!(deck.calls().is_empty());
+        deck.act(|playback, cx| playback.resume(cx));
+        assert_eq!(deck.calls(), ["load a 0"]);
     }
 
     #[gpui::test]
