@@ -269,16 +269,10 @@ impl MusicProvider for PlexProvider {
         auth::load(self.slug).map(|stored| stored.server.name)
     }
 
-    /// The host of the server's last address, since a self-hosted library has no address in common
-    /// with anyone else's.
+    /// The server's last address, since a self-hosted library has none in common with anyone
+    /// else's.
     fn reach(&self) -> Option<String> {
-        let uri = auth::load(self.slug)?.server.uri;
-        let host = uri.split_once("://").map_or(uri.as_str(), |(_, rest)| rest);
-        let host = match host.strip_prefix('[') {
-            Some(bracketed) => bracketed.split(']').next()?,
-            None => host.split(['/', ':', '?']).next()?,
-        };
-        (!host.is_empty()).then(|| host.to_owned())
+        auth::load(self.slug).map(|stored| stored.server.uri)
     }
 
     fn offline_playback(&self) -> Option<Arc<dyn PlaybackFactory>> {

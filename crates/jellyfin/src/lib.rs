@@ -230,15 +230,10 @@ impl MusicProvider for JellyfinProvider {
         })
     }
 
-    /// The configured server's host, since a self-hosted library has no address in common with
+    /// The configured server's address, since a self-hosted library has none in common with
     /// anyone else's.
     fn reach(&self) -> Option<String> {
-        let server = auth::load(self.slug)?.server;
-        let host = server
-            .split_once("://")
-            .map_or(server.as_str(), |(_, rest)| rest);
-        let host = host.split(['/', ':', '?']).next()?;
-        (!host.is_empty()).then(|| host.to_owned())
+        self.location()
     }
 
     /// Kept tracks are plain files, so they play from the stored sign-in alone.
