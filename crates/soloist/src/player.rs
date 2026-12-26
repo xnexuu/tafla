@@ -21,7 +21,6 @@ use super::desk::{Bridge, Desk, Order, Suspicion, Write, Written};
 use super::still::console;
 use super::{METERED, binary, data, key, prefs, recheck};
 use music::connect::{Collection, QueueWindow, Repeat};
-use music::output::{self, Lent};
 use music::takeover::{Takeover, Tools};
 use music::{
     Ear, Loudness, Outlet, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Quality,
@@ -110,14 +109,12 @@ pub fn start(
                 ]
                 .map(OsStr::new);
                 let mut child = None;
-                let mut lent = None;
                 let refused = drive(
                     Supervised {
                         key: &key,
                         data: &data,
                         flags: &flags,
                         child: &mut child,
-                        lent: &mut lent,
                         loudness: metered.as_ref(),
                         takeover: taken.as_ref(),
                         quality,
@@ -136,7 +133,6 @@ pub fn start(
                 if let Some(mut child) = child {
                     child.stop().await;
                 }
-                drop(lent);
             });
         });
     if let Err(error) = thread {
@@ -160,7 +156,6 @@ struct Supervised<'a> {
     data: &'a Path,
     flags: &'a [&'a OsStr],
     child: &'a mut Option<Daemon>,
-    lent: &'a mut Option<Lent>,
     loudness: Option<&'a Loudness>,
     takeover: Option<&'a Takeover>,
     quality: Quality,
@@ -328,6 +323,7 @@ fn send(
 }
 
 /// Restarts failed daemons, signalling each new launch, and rolls back after a playback stall.
+/// From the third failure in a row on, each one is told over `fails`.
 async fn supervise(
     supervised: Supervised<'_>,
     launched: &watch::Sender<u64>,
@@ -345,7 +341,6 @@ async fn supervise(
         data,
         flags,
         child,
-        lent,
         loudness,
         takeover,
         quality: _,
@@ -371,10 +366,6 @@ async fn supervise(
         let started = Instant::now();
         // a port left by an earlier run would point the connection at nothing
         std::fs::remove_file(data.join(PORT_FILE)).ok();
-        *lent = tokio::task::spawn_blocking(output::lend_default)
-            .await
-            .ok()
-            .flatten();
         let exit = match launch(api_key, data, flags).await {
             Ok(daemon) => {
                 launched.send_modify(|launches| *launches += 1);

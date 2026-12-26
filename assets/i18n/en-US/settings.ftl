@@ -483,7 +483,6 @@ settings-soloist-setting-up = Setting up…
 settings-soloist-ready = Version { $version }
 settings-soloist-unavailable = Unavailable with Soloist
 settings-soloist-local-only = Applies to local files only while Soloist plays Spotify
-settings-soloist-shares-output = While Soloist runs, Tafla shares this device with other apps, because direct output would silence Spotify
 settings-soloist-setup = Set up
 settings-soloist-remove = Remove
 soloist-setup-title = Turn on Spotify playback
