@@ -32,7 +32,7 @@
 //! Every chunk's nonce carries its index and whether it is the last, so a truncated, reordered or
 //! swapped entry fails to open rather than playing wrong.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -115,6 +115,7 @@ pub struct Vault {
     /// The tracks being downloaded, by shelf and id, with what to call a plain download's file.
     /// Whatever arrives for one of them goes to the downloads rather than the cache.
     wanted: Mutex<HashMap<(&'static str, String), Option<String>>>,
+    refused: Mutex<HashSet<(&'static str, String)>>,
 }
 
 impl fmt::Debug for Vault {
@@ -140,6 +141,7 @@ impl Vault {
             settled: watch::Sender::new(false),
             used: Mutex::new(None),
             wanted: Mutex::new(HashMap::new()),
+            refused: Mutex::new(HashSet::new()),
         }
     }
 
@@ -292,6 +294,10 @@ impl Vault {
 
     fn wanted(&self) -> std::sync::MutexGuard<'_, HashMap<(&'static str, String), Option<String>>> {
         self.wanted.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn refused(&self) -> std::sync::MutexGuard<'_, HashSet<(&'static str, String)>> {
+        self.refused.lock().unwrap_or_else(|held| held.into_inner())
     }
 
     /// Counts a new cache entry of `size` bytes and evicts the least recently played ones once
@@ -463,7 +469,14 @@ impl Shelf {
                 None
             }
         };
-        Recording { source, pending }
+        if place == Place::Pinned && pending.is_none() {
+            self.refuse(id);
+        }
+        Recording {
+            source,
+            pending,
+            pinned: (place == Place::Pinned).then(|| (self.clone(), id.to_owned())),
+        }
     }
 
     /// The download of track `id`, ready to be read anywhere in it, for a player that seeks in
@@ -473,9 +486,14 @@ impl Shelf {
         Some((kept.facts, kept.source.into_reader(kept.length)))
     }
 
+    pub fn can_keep(&self) -> bool {
+        self.plain || self.vault.unlocked()
+    }
+
     /// Marks track `id` as being downloaded, so the next fetch of it is kept as a download.
     /// `label` names the file when the download is plain, and `None` names it after a hash.
     pub fn want(&self, id: &str, label: Option<String>) {
+        self.vault.refused().remove(&(self.provider, id.to_owned()));
         self.vault
             .wanted()
             .insert((self.provider, id.to_owned()), label);
@@ -484,6 +502,19 @@ impl Shelf {
     /// Ends what [`want`](Self::want) started.
     pub fn unwant(&self, id: &str) {
         self.vault.wanted().remove(&(self.provider, id.to_owned()));
+        self.vault.refused().remove(&(self.provider, id.to_owned()));
+    }
+
+    fn refuse(&self, id: &str) {
+        if self.is_wanted(id) {
+            self.vault.refused().insert((self.provider, id.to_owned()));
+        }
+    }
+
+    pub fn refused(&self, id: &str) -> bool {
+        self.vault
+            .refused()
+            .contains(&(self.provider, id.to_owned()))
     }
 
     /// Whether track `id` has been downloaded. It answers no while the vault is still unlocking,
@@ -559,6 +590,18 @@ impl Shelf {
             Ok(()) => log::debug!("vault: removed a {} download", self.provider),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => log::warn!("vault: cannot remove a {} download: {error}", self.provider),
+        }
+    }
+
+    pub fn reject(&self, id: &str, variant: &str) {
+        if self.is_wanted(id) {
+            self.discard(id);
+        }
+        let Some(prk) = self.vault.keys.get() else {
+            return;
+        };
+        if let Some((_, path)) = self.spot(prk, Place::Cache, id, variant) {
+            fs::remove_file(path).ok();
         }
     }
 
@@ -855,6 +898,9 @@ impl Shelf {
             .split_first_chunk::<8>()
             .context("the entry's facts have no length")?;
         let length = u64::from_le_bytes(*length);
+        if length == 0 {
+            bail!("the entry holds no track");
+        }
         let facts = facts.to_vec();
         file.seek(SeekFrom::Start(SALT as u64))?;
         Ok(Kept {
@@ -1040,6 +1086,7 @@ pub struct Recording<S> {
     source: S,
     /// The entry being written, until it is kept or given up on.
     pending: Option<Pending>,
+    pinned: Option<(Shelf, String)>,
 }
 
 impl<S> Recording<S> {
@@ -1048,6 +1095,7 @@ impl<S> Recording<S> {
         Self {
             source,
             pending: None,
+            pinned: None,
         }
     }
 }
@@ -1062,7 +1110,12 @@ impl<S: Source> Source for Recording<S> {
             };
             match written {
                 Ok(pending) => self.pending = pending,
-                Err(error) => log::warn!("vault: cannot keep the track: {error:#}"),
+                Err(error) => {
+                    log::warn!("vault: cannot keep the track: {error:#}");
+                    if let Some((shelf, id)) = &self.pinned {
+                        shelf.refuse(id);
+                    }
+                }
             }
         }
         Ok(chunk)
@@ -1143,6 +1196,10 @@ impl Pending {
 
     /// Seals what is held as the last chunk, then the facts, and moves the entry into place.
     fn commit(mut self) -> Result<()> {
+        let start = self.key.as_ref().map_or(0, |_| SALT as u64);
+        if self.written == start {
+            bail!("the provider sent an empty track");
+        }
         let told = self
             .facts
             .take()
@@ -1517,5 +1574,73 @@ mod tests {
         assert_eq!(facts, b"new key");
         assert_eq!(read, b"fresh");
         assert!(!folder.path().join("cache").join("apple").exists());
+    }
+
+    fn unlocked(folder: &Path) -> Arc<Vault> {
+        let vault = Vault::new(folder.join("cache"), folder.join("downloads"), 1 << 20);
+        vault.unlock(&[7; MASTER]);
+        Arc::new(vault)
+    }
+
+    #[tokio::test]
+    async fn a_track_that_came_empty_is_not_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let vault = unlocked(folder.path());
+        for shelf in [vault.shelf("deezer"), vault.shelf("subsonic").plain()] {
+            drain(shelf.keep("1", "high", || Some(Vec::new()), Whole(None))).await;
+            assert!(shelf.find("1", "high").await.is_none());
+
+            shelf.want("1", None);
+            drain(shelf.keep("1", "high", || Some(Vec::new()), Whole(None))).await;
+            shelf.unwant("1");
+            assert!(!shelf.holds("1"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_download_that_cannot_be_kept_is_given_up_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let shelf = unlocked(folder.path()).shelf("deezer");
+        assert!(shelf.can_keep());
+        shelf.want("1", None);
+        assert!(!shelf.refused("1"));
+        drain(shelf.keep("1", "high", || None, whole(b"song"))).await;
+        assert!(shelf.refused("1"));
+        shelf.unwant("1");
+        assert!(!shelf.refused("1"));
+
+        let locked = Arc::new(Vault::new(
+            folder.path().join("cache"),
+            folder.path().join("downloads"),
+            1 << 20,
+        ));
+        locked.stay_locked();
+        assert!(!locked.shelf("deezer").can_keep());
+        assert!(locked.shelf("subsonic").plain().can_keep());
+    }
+
+    #[tokio::test]
+    async fn a_rejected_copy_is_fetched_again_but_a_download_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let vault = unlocked(folder.path());
+        let shelf = vault.shelf("subsonic").plain();
+        let facts = || Some(b"null".to_vec());
+
+        drain(shelf.keep("1", "high", facts, whole(b"{}"))).await;
+        assert!(shelf.find("1", "high").await.is_some());
+        shelf.reject("1", "high");
+        assert!(shelf.find("1", "high").await.is_none());
+
+        drain(shelf.keep("2", "high", facts, whole(b"{}"))).await;
+        shelf.want("2", None);
+        assert!(shelf.find("2", "high").await.is_some());
+        assert!(shelf.holds("2"));
+        shelf.reject("2", "high");
+        assert!(!shelf.holds("2"));
+
+        drain(shelf.keep("2", "high", facts, whole(b"song"))).await;
+        shelf.unwant("2");
+        shelf.reject("2", "high");
+        assert!(shelf.holds("2"));
     }
 }

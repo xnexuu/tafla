@@ -12,7 +12,9 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use engine::Loudness;
 use music::cover::{self, CoverLimits};
-use music::features::{CollectionRadio, IsrcLookup, PlaylistCovers, PlaylistOrder, Radio};
+use music::features::{
+    CollectionRadio, DealtPlaylists, IsrcLookup, PlaylistCovers, PlaylistOrder, Radio,
+};
 use music::{
     AccountChoice, Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile,
     ArtistRef, Encoding, Genre, GenreDetail, GenreItem, GenreSection, HomeFeed, Isrc, ItemId,
@@ -2005,6 +2007,12 @@ impl CollectionRadio for DeezerClient {
             .await
             .context("cannot load the artist radio")?;
         Ok((wire::track_list(&page), None))
+    }
+}
+
+impl DealtPlaylists for DeezerClient {
+    fn deals_anew(&self, playlist_id: &str) -> bool {
+        playlist_id.starts_with(wire::FLOW)
     }
 }
 

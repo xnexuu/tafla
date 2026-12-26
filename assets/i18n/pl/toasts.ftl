@@ -253,6 +253,7 @@ trouble-blocked-detail = Serwis odrzuca połączenia z twojej sieci. Jeśli uży
 trouble-failed-detail = Coś poszło nie tak po stronie serwisu. Spróbuj ponownie za chwilę.
 toast-offline = Brak połączenia. Nic nie zostanie odtworzone, dopóki nie wróci.
 toast-offline-unsupported = { $name } odtwarza pobrane utwory tylko w trybie online.
+toast-offline-missing = Brakuje pobranego pliku. Usuń utwór z pobranych i pobierz go ponownie, gdy będziesz online.
 toast-offline-mode = Jesteś offline. Przejdź do trybu online, aby streamować ten utwór.
 offline-title = Jesteś offline.
 offline-go-online = Przejdź do trybu online

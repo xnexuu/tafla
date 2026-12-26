@@ -1006,8 +1006,8 @@ fn track_tiles(
 
 /// The download tile, drawn the way a detail page's download button is. It shows the plain
 /// arrow until the download is asked for, then a ring that fills as it arrives, and a red ring
-/// once it failed. Picking it starts the download, or retries a failed one, and once the
-/// download is under way or in, picking it stops it and removes what arrived.
+/// once it failed. Picking it starts the download, or retries a failed one. While the download
+/// is under way picking it only stops what is still to come, and once it is in, removes it.
 fn download_tile(
     progress: Option<Progress>,
     done: Option<f32>,
@@ -1092,7 +1092,12 @@ fn track_download_tile(tracks: &[Track], ids: &[TrackId], cx: &App) -> Option<Ti
                 downloads.download_tracks(tracks.clone(), cx)
             })
         },
-        move |cx| removing.update(cx, |downloads, cx| downloads.remove_tracks(&ids, cx)),
+        move |cx| {
+            removing.update(cx, |downloads, cx| match progress {
+                Some(Progress::Waiting | Progress::Running) => downloads.stop_tracks(&ids, cx),
+                _ => downloads.remove_tracks(&ids, cx),
+            })
+        },
     ))
 }
 
@@ -1122,7 +1127,12 @@ fn set_download_tile(saved: Saved, cx: &App) -> Option<Tile> {
                 Saved::Playlist(playlist) => downloads.download_playlist_by_id(playlist, cx),
             })
         },
-        move |cx| removing.update(cx, |downloads, cx| downloads.remove_set(kind, &id, cx)),
+        move |cx| {
+            removing.update(cx, |downloads, cx| match progress {
+                Some(Progress::Waiting | Progress::Running) => downloads.stop_set(kind, &id, cx),
+                _ => downloads.remove_set(kind, &id, cx),
+            })
+        },
     ))
 }
 

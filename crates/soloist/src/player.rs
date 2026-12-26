@@ -22,6 +22,7 @@ use super::still::console;
 use super::{METERED, binary, data, key, prefs, recheck};
 use music::connect::{Collection, QueueWindow, Repeat};
 use music::takeover::{Takeover, Tools};
+use music::vault::Shelf;
 use music::{
     Ear, Loudness, Outlet, PlaybackConfig, PlaybackEvent, PlaybackEvents, Player, Quality,
     Spectrum, TrackId, Transition,
@@ -145,6 +146,7 @@ pub fn start(
         takeover,
         transition: config.tuning.transition,
         jam,
+        shelf: config.vault.as_ref().map(|vault| vault.shelf("spotify")),
         _stop: stop,
     };
     (Box::new(player), Box::new(Events(heard)))
@@ -510,6 +512,7 @@ struct Remote {
     takeover: Option<Takeover>,
     transition: Transition,
     jam: watch::Receiver<bool>,
+    shelf: Option<Shelf>,
     _stop: oneshot::Sender<()>,
 }
 
@@ -610,6 +613,23 @@ impl Player for Remote {
 
     fn spectrum(&self) -> Option<Spectrum> {
         self.spectrum.clone()
+    }
+
+    fn downloaded(&self, track_id: &TrackId) -> bool {
+        self.shelf
+            .as_ref()
+            .zip(track_id.provider())
+            .is_some_and(|(shelf, id)| shelf.holds(id))
+    }
+
+    fn plays_offline(&self, _track_id: &TrackId) -> bool {
+        false
+    }
+
+    fn discard(&self, track_id: &TrackId) {
+        if let (Some(shelf), Some(id)) = (&self.shelf, track_id.provider()) {
+            shelf.discard(id);
+        }
     }
 }
 

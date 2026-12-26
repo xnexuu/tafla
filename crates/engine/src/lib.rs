@@ -443,7 +443,7 @@ impl Player for Handle {
         };
         Box::pin(async move {
             sent?;
-            answer.await.context("the playback engine stopped")?
+            answer.await.context(music::Interrupted)?
         })
     }
 
@@ -1976,6 +1976,10 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
     if shelf.holds(&kept) {
         return Ok(());
     }
+    ensure!(
+        shelf.can_keep(),
+        "the vault is locked, so the download of {id} cannot be kept"
+    );
     let label = match shelf.keeps_plain() {
         true => fetch.label(id).await,
         false => None,
@@ -1990,6 +1994,8 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
             tokio::select! {
                 () = &mut arrived => break,
                 _ = ticks.tick() => {
+                    let refused = shelf.refused(&kept) && !shelf.holds(&kept);
+                    ensure!(!refused, "the download of {id} cannot be kept");
                     if let Some(fraction) = fetch.progress(&loaded) {
                         progress.set(fraction);
                     }
@@ -2206,6 +2212,31 @@ mod tests {
             fetch.loads_of(&two) == 2
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_download_lost_with_its_engine_is_told_from_one_that_never_reached_it() {
+        let vault = Arc::new(music::vault::Vault::new(
+            Default::default(),
+            Default::default(),
+            0,
+        ));
+        let (commands, mut taken) = unbounded_channel();
+        let handle = Handle {
+            commands,
+            spectrum: Spectrum::new(),
+            shelf: Some(vault.shelf("clips")),
+            offline: false,
+        };
+        let id = TrackId::from("one");
+
+        let download = handle.download(&id, Fraction::default());
+        drop(taken.recv().await);
+        assert!(download.await.unwrap_err().is::<music::Interrupted>());
+
+        drop(taken);
+        let refused = handle.download(&id, Fraction::default()).await;
+        assert!(!refused.unwrap_err().is::<music::Interrupted>());
     }
 
     /// A track lined up for a gapless join that broke before the join is not joined. The track

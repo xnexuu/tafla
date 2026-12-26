@@ -343,6 +343,7 @@ pub enum Unreachable {
     /// The track is downloaded, but the named provider opens its downloads only online, as
     /// Apple Music does.
     Download(SharedString),
+    Missing,
     /// Offline mode keeps Sonora from streaming.
     OfflineMode,
     /// The network is gone.
@@ -353,6 +354,7 @@ impl Unreachable {
     pub fn key(&self) -> &'static str {
         match self {
             Self::Download(_) => "toast-offline-unsupported",
+            Self::Missing => "toast-offline-missing",
             Self::OfflineMode => "toast-offline-mode",
             Self::Offline => "toast-offline",
         }
@@ -362,7 +364,7 @@ impl Unreachable {
     pub fn provider(&self) -> Option<&SharedString> {
         match self {
             Self::Download(provider) => Some(provider),
-            Self::OfflineMode | Self::Offline => None,
+            Self::Missing | Self::OfflineMode | Self::Offline => None,
         }
     }
 
@@ -4669,10 +4671,22 @@ impl Playback {
         }
     }
 
+    fn missing(&self, id: &str) -> bool {
+        let track = TrackId::Provider(id.to_owned());
+        self.vault.unlocked()
+            && self
+                .engine
+                .as_deref()
+                .is_some_and(|engine| !engine.downloaded(&track))
+    }
+
     /// Removes the download of a streaming track.
-    pub fn discard(&self, id: &str) {
+    pub fn discard(&self, id: &str, cx: &App) {
         if let Some(engine) = self.engine.as_deref() {
             engine.discard(&TrackId::Provider(id.to_owned()));
+        } else if let Some(slug) = self.session.read(cx).provider_slug() {
+            let shelf = self.vault.shelf(music::credentials::kind(slug));
+            shelf.discard(id);
         }
     }
 
@@ -5777,6 +5791,7 @@ impl Playback {
         }
         Some(
             match song.is_some_and(|song| crate::downloads::downloaded(song, cx)) {
+                true if song.is_some_and(|song| self.missing(song)) => Unreachable::Missing,
                 true => {
                     let provider = self.session.read(cx).provider_name();
                     Unreachable::Download(provider.unwrap_or("this provider").to_owned().into())

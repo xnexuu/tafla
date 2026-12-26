@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use async_trait::async_trait;
 use engine::Loudness;
 use futures::{StreamExt as _, stream};
@@ -52,6 +52,13 @@ const SCOPE_PAGES: i32 = 100;
 /// How long a read of the library's album ids stands before the next scoped artist call reads
 /// it again, so albums added on the server show up without a restart.
 const SCOPE_TTL: Duration = Duration::from_secs(10 * 60);
+const PAGES: [&str; 4] = [
+    "text/xml",
+    "application/xml",
+    "text/html",
+    "application/json",
+];
+const PAGE_READ: usize = 64 * 1024;
 const API_VERSION: &str = "1.16.1";
 const CLIENT_NAME: &str = "tafla";
 /// The first Navidrome that takes a playlist picture through its own API.
@@ -2253,14 +2260,19 @@ impl SubsonicClient {
             .client
             .stream_url(track_id, &options)
             .context("cannot build the stream url")?;
-        http.get(url)
+        let response = http
+            .get(url)
             .send()
             .await
             .map_err(reqwest::Error::without_url)
             .context("cannot stream the track")?
             .error_for_status()
             .map_err(reqwest::Error::without_url)
-            .context("the server refused the stream")
+            .context("the server refused the stream")?;
+        match is_page(&response) {
+            true => Err(refusal(response).await),
+            false => Ok(response),
+        }
     }
 
     /// The lyrics the server holds for a track, by the OpenSubsonic `songLyrics` extension. A
@@ -2429,6 +2441,43 @@ fn places_of<'a>(songs: impl Iterator<Item = &'a str>, wanted: &str) -> Vec<i32>
         .collect();
     places.reverse();
     places
+}
+
+fn is_page(response: &reqwest::Response) -> bool {
+    response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|kind| kind.to_str().ok())
+        .and_then(|kind| kind.split(';').next())
+        .is_some_and(|kind| {
+            PAGES
+                .iter()
+                .any(|page| kind.trim().eq_ignore_ascii_case(page))
+        })
+}
+
+async fn refusal(mut response: reqwest::Response) -> anyhow::Error {
+    let mut page = Vec::new();
+    while page.len() < PAGE_READ
+        && let Ok(Some(chunk)) = response.chunk().await
+    {
+        page.extend_from_slice(&chunk);
+    }
+    match complaint(&String::from_utf8_lossy(&page)) {
+        Some(complaint) => anyhow!("the server refused the stream: {complaint}"),
+        None => anyhow!("the server answered a page instead of the track"),
+    }
+}
+
+fn complaint(page: &str) -> Option<String> {
+    if let Ok(answer) = serde_json::from_str::<serde_json::Value>(page) {
+        let message = &answer["subsonic-response"]["error"]["message"];
+        return message.as_str().map(str::to_owned);
+    }
+    let (_, error) = page.split_once("<error")?;
+    let (_, message) = error.split_once("message=\"")?;
+    let (message, _) = message.split_once('"')?;
+    Some(message.to_owned())
 }
 
 /// The playlist's songs in the order `wanted`, once the server's listing is confirmed to be
@@ -2640,6 +2689,11 @@ mod tests {
     /// a server that cannot read its library: the scoped search fails with a real Subsonic
     /// error body.
     fn canned(endpoint: &str, target: &str) -> String {
+        if endpoint == "stream" {
+            return String::from(
+                r#"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": 70, "message": "data not found"}}}"#,
+            );
+        }
         if endpoint == "search3" && target.contains("musicFolderId=13") {
             return String::from(
                 r#"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": 0, "message": "cannot read the library"}}}"#,
@@ -2710,6 +2764,28 @@ mod tests {
         }
         whole.push_str("}}");
         whole
+    }
+
+    #[tokio::test]
+    async fn an_error_answered_in_place_of_a_track_is_not_a_track() {
+        let stub = Stub::start().await;
+        let client = stub.client(None);
+        let refused = client
+            .open_stream(&client.http, "s-1", Transcode::default())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "the server refused the stream: data not found"
+        );
+    }
+
+    #[test]
+    fn a_refusal_in_xml_names_its_reason() {
+        let page = r#"<subsonic-response status="failed" version="1.16.1"><error code="70" message="Song not found"/></subsonic-response>"#;
+        assert_eq!(complaint(page).as_deref(), Some("Song not found"));
+        assert_eq!(complaint("<html><body>Sign in</body></html>"), None);
+        assert_eq!(complaint("{}"), None);
     }
 
     /// The endpoint names a scoped client asked about, in order.

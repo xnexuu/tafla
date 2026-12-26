@@ -1299,6 +1299,17 @@ impl Throttled {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Interrupted;
+
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the playback engine stopped")
+    }
+}
+
+impl std::error::Error for Interrupted {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsure;
 
 impl std::fmt::Display for Unsure {
