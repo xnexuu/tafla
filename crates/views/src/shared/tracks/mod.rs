@@ -1102,9 +1102,16 @@ impl TableSource for TrackSource {
         }
     }
 
+    fn listed(&self, row: usize, cx: &App) -> bool {
+        let Some(sifts) = self.sifts else {
+            return true;
+        };
+        self.peek(row, cx).is_some_and(|track| sifts(track, cx))
+    }
+
     fn matches(&self, row: usize, query: &str, cx: &App) -> bool {
         self.peek(row, cx).is_some_and(|track| {
-            if !self.sieve.keeps(track) || !self.sifts.is_none_or(|sifts| sifts(track, cx)) {
+            if !self.sieve.keeps(track) {
                 return false;
             }
             if self.sieve.favorites && !self.starred(track, cx) {

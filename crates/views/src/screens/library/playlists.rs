@@ -164,14 +164,8 @@ impl PlaylistSource {
 
     fn keeps_listing(&self, listing: &SideListing, query: &str, cx: &App) -> bool {
         let sonora = Sonora::global(cx);
-        let picked = match sonora.side_shelves.read(cx).pick(SidePart::Lists) {
-            ShelfPick::All => true,
-            ShelfPick::Side(slot) => *listing.at.slot == *slot,
-            ShelfPick::Main | ShelfPick::Local => false,
-        };
         let service = || sonora.session.read(cx).service_name(&listing.at.slot);
-        picked
-            && (!self.owned || listing.owned)
+        (!self.owned || listing.owned)
             && self.reach.keeps_shelf(Shelf::Streaming)
             && !self.downloaded
             && self.spans(listing.count)
@@ -185,17 +179,17 @@ impl PlaylistSource {
             .is_none_or(|(low, high)| count > 0 && in_span(count as f32, low, high))
     }
 
-    fn picks(&self, id: &ItemId, cx: &App) -> bool {
-        match Sonora::global(cx)
+    fn picks(&self, row: usize, cx: &App) -> bool {
+        let pick = Sonora::global(cx)
             .side_shelves
             .read(cx)
-            .pick(SidePart::Lists)
-        {
-            ShelfPick::All => true,
-            ShelfPick::Main => !Shelf::of(id).local(),
-            ShelfPick::Local => Shelf::of(id).local(),
-            ShelfPick::Side(_) => false,
+            .pick(SidePart::Lists);
+        if let Some(listing) = self.listing(row, cx) {
+            return picked(pick, Err(&listing.at.slot));
         }
+        let folder = self.folder(row, cx).map(|folder| &folder.id);
+        let id = folder.or_else(|| Some(&self.playlist(row, cx)?.id));
+        id.is_none_or(|id| picked(pick, Ok(Shelf::of(id))))
     }
 
     fn listing_cell(
@@ -263,7 +257,6 @@ impl PlaylistSource {
     fn keeps(&self, playlist: &Playlist, query: &str, cx: &App) -> bool {
         (!self.owned || playlist.owned)
             && self.reach.keeps(&playlist.id)
-            && self.picks(&playlist.id, cx)
             && self.spans(playlist.track_count)
             && (!(self.downloaded || Network::downloads_only(Shelf::of(&playlist.id), cx))
                 || downloaded(&playlist.id, cx))
@@ -377,6 +370,9 @@ impl TableSource for PlaylistSource {
 
     /// A playlist inside a folder is listed on that folder's page instead.
     fn listed(&self, row: usize, cx: &App) -> bool {
+        if !self.picks(row, cx) {
+            return false;
+        }
         self.playlist(row, cx).is_none_or(|playlist| {
             !self
                 .library
@@ -396,7 +392,7 @@ impl TableSource for PlaylistSource {
 
     fn matches(&self, row: usize, query: &str, cx: &App) -> bool {
         if let Some(folder) = self.folder(row, cx) {
-            return self.picks(&folder.id, cx) && self.keeps_folder(folder, query, cx);
+            return self.keeps_folder(folder, query, cx);
         }
         if let Some(listing) = self.listing(row, cx) {
             return self.keeps_listing(listing, query, cx);
@@ -620,6 +616,16 @@ impl TableSource for PlaylistSource {
     }
 }
 
+fn picked(pick: ShelfPick, place: Result<Shelf, &str>) -> bool {
+    match (pick, place) {
+        (ShelfPick::All, _) => true,
+        (ShelfPick::Main, Ok(shelf)) => !shelf.local(),
+        (ShelfPick::Local, Ok(shelf)) => shelf.local(),
+        (ShelfPick::Side(slot), Err(own)) => slot == own,
+        _ => false,
+    }
+}
+
 fn in_span(count: f32, low: f32, high: f32) -> bool {
     count >= low - 0.5 && count <= high + 0.5
 }
@@ -631,4 +637,27 @@ fn downloaded(id: &ItemId, cx: &App) -> bool {
         .read(cx)
         .set(Collection::Playlist, id)
         .is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_chip_lists_only_what_is_of_that_service() {
+        let places = [
+            Ok(Shelf::Streaming),
+            Ok(Shelf::Local),
+            Err("soundcloud"),
+            Err("youtube"),
+        ];
+        for (pick, shown) in [
+            (ShelfPick::All, [true; 4]),
+            (ShelfPick::Main, [true, false, false, false]),
+            (ShelfPick::Local, [false, true, false, false]),
+            (ShelfPick::Side("youtube"), [false, false, false, true]),
+        ] {
+            assert_eq!(places.map(|place| picked(pick, place)), shown, "{pick:?}");
+        }
+    }
 }

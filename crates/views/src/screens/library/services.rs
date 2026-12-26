@@ -85,7 +85,7 @@ impl LibraryView {
         match self.offers_services(cx) {
             true => {
                 let metrics = cx.theme().metrics;
-                snapped(metrics.control_small + metrics.pad * 2., window)
+                snapped(metrics.control + metrics.pad * 2., window)
             }
             false => Pixels::ZERO,
         }

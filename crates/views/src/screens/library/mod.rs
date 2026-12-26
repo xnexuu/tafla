@@ -1468,8 +1468,10 @@ impl Render for LibraryView {
                 // Only the songs have a header, and a table that opens an unframed page meets
                 // its top edge
                 let header = section.listing();
+                let bar = self.bar_height(window, cx) > Pixels::ZERO;
+                let topped = header || bar || Page::framed(window, cx);
                 let page = Page::new("library-page", &self.scrollbar)
-                    .when(header || Page::framed(window, cx), |page| page.pt(inset))
+                    .when(topped, |page| page.pt(inset))
                     .pb(inset)
                     .when(header, |page| {
                         page.headed(

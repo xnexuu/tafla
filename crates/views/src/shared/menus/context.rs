@@ -1956,6 +1956,8 @@ fn listing_menu(listing: &SideListing, playback: Entity<Playback>, cx: &App) -> 
         MediaKind::Album => ("menu-play-album", "menu-go-to-album"),
         _ => ("menu-play-playlist", "menu-go-to-playlist"),
     };
+    let mut one = i18n::FluentArgs::new();
+    one.set("count", 1);
     let refusal = playback
         .read(cx)
         .side_refusal(cx)
@@ -1964,7 +1966,7 @@ fn listing_menu(listing: &SideListing, playback: Entity<Playback>, cx: &App) -> 
                  key,
                  icon,
                  act: fn(&mut Playback, &SideListing, &mut Context<Playback>)| {
-        let item = MenuItem::new(id, i18n::lookup(key, None)).icon(icon);
+        let item = MenuItem::new(id, i18n::lookup(key, Some(&one))).icon(icon);
         if let Some(reason) = refusal {
             return item.disabled().tooltip(reason);
         }
