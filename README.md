@@ -56,7 +56,8 @@ It plays **Spotify, YouTube Music, Apple Music, Tidal, Deezer, SoundCloud, Jelly
 - your library, playlists, playlist folders, liked songs and search, straight from your account
 - playlists with search, sorting, play counts, who added each song and a filter for repeated songs
 - a queue you reorder and save as a playlist, radio from a song, artist or playlist, and smart shuffle
-- **all services in one**, off until you turn it on: Spotify and SoundCloud songs in one queue (experimental)
+- **all services in one**, off until you turn it on (experimental): Spotify, SoundCloud and YouTube Music in one queue and one search, and playlists kept in Tafla with songs from all of them
+- a song Spotify cannot play, looked up on your other services when you ask, and only the same recording counts
 - internet radio stations, and music folders and M3U playlists from your computer
 - copying a playlist or your liked songs to another service, with every match shown to you first
 - offline mode, and downloads from your own servers
@@ -182,6 +183,6 @@ cargo run --locked --release --package sonora
 
 ## Origin and licence
 
-Tafla is a fork of [Sonora](https://github.com/sonorahq/sonora) and builds on the work of its authors. [Sonora's original readme](docs/SONORA-README.md) is kept here. The code is licensed under [GPL-3.0](COPYING), like the original.
+Tafla is based on [Sonora](https://github.com/sonorahq/sonora) and builds on the work of its authors. [Sonora's original readme](docs/SONORA-README.md) is kept here. The code is licensed under [GPL-3.0](COPYING), like the original.
 
 Tafla is not affiliated with or supported by Spotify, any other music service or the authors of Sonora. It is not made for copying music or getting around protection.
