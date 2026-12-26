@@ -833,7 +833,11 @@ impl Playback {
     pub(super) fn allow_sides(&mut self, allowed: bool, cx: &mut Context<Self>) {
         match (mem::replace(&mut self.sides.allowed, allowed), allowed) {
             (true, false) => self.drop_sides(|_| true, true, cx),
-            (false, true) => self.hold_what_came_back(cx),
+            (false, true) => {
+                self.sides.company = self.company(cx);
+                self.return_waiting(cx);
+                self.hold_what_came_back(cx);
+            }
             _ => {}
         }
     }
@@ -874,7 +878,11 @@ impl Playback {
         self.queue
             .update(cx, |queue, cx| queue.wait_again(waiting, cx));
         self.sides.company = self.company(cx);
-        if self.sides.company.is_none() {
+        self.return_waiting(cx);
+    }
+
+    fn return_waiting(&mut self, cx: &mut Context<Self>) {
+        if self.sides.allowed && self.sides.company.is_none() {
             self.queue
                 .update(cx, |queue, cx| queue.return_sides("side-back", cx));
         }
@@ -906,7 +914,7 @@ impl Playback {
     }
 
     fn bring_back(&mut self, company: SideRefusal, cx: &mut Context<Self>) {
-        if !self.queue.read(cx).waits() {
+        if !self.sides.allowed || !self.queue.read(cx).waits() {
             return;
         }
         let key = match company {
@@ -2448,6 +2456,49 @@ pub(crate) mod tests {
                     assert!(kept(&mut rig).unwrap().waiting.is_empty());
                 }
             }
+        }
+    }
+
+    #[gpui::test]
+    fn a_settings_file_that_cannot_be_read_costs_no_side_songs(cx: &mut TestAppContext) {
+        for (songs, together) in [
+            (["a", S1, "b"], false),
+            ([S1, "a", "b"], false),
+            ([S1, S1, S1], false),
+            (["a", S1, "b"], true),
+        ] {
+            let mut rig = Rig::new(&["a", S1], SideStatus::Asleep, cx);
+            keeps(&mut rig, &songs, 0);
+            rig.deck
+                .act(|playback, cx| playback.keep_together(together, cx));
+            let saved = kept(&mut rig).unwrap();
+            let queue = rig.deck.queue();
+            queue.update(rig.deck.cx, |queue, cx| {
+                queue.forget_waiting(|_| true, cx);
+            });
+            rig.deck.act(|playback, _| {
+                playback.in_company = false;
+                playback.sides.company = None;
+                playback.sides.allowed = false;
+            });
+            let (_, settings) = rig.deck.owners();
+            settings.update(rig.deck.cx, |settings, cx| {
+                settings.set_resume(Some(saved.clone()), cx);
+                settings.lock();
+            });
+            launches(&mut rig, false);
+            let read = |resume: &crate::queue::Resume| {
+                let held = serde_json::to_string(resume).unwrap();
+                held.matches("side:soundcloud").count()
+            };
+            let still = kept(&mut rig).unwrap();
+            assert_eq!(read(&still), read(&saved), "{songs:?} {together}");
+            assert_eq!(still.waiting.is_empty(), !together);
+
+            switches(&mut rig, true);
+            assert_eq!(rig.queue(), songs);
+            assert_eq!(rig.now(), Some(songs[0].into()));
+            assert!(kept(&mut rig).unwrap().waiting.is_empty());
         }
     }
 

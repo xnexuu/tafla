@@ -2042,6 +2042,11 @@ impl AppSettings {
         self.values.general.all_services
     }
 
+    #[cfg(test)]
+    pub(crate) fn lock(&mut self) {
+        self.writable = false;
+    }
+
     /// Whether the values come from a `settings.toml` Sonora can save to. It is false while the
     /// file cannot be read or does not parse, when defaults stand in for what the user chose.
     pub fn writable(&self) -> bool {

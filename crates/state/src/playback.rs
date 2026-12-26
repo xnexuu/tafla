@@ -3781,7 +3781,7 @@ impl Playback {
         else {
             return;
         };
-        let mut resume = match settings.all_services() {
+        let mut resume = match settings.all_services() || !settings.writable() {
             true => resume,
             false => resume.without_sides(slug),
         };
