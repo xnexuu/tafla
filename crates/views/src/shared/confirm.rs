@@ -27,6 +27,7 @@ pub(crate) enum Kind {
     LeavePlaylist(SharedString),
     PanelLayout(SharedString),
     PlaylistCopies(usize),
+    ThemeDraft(SharedString),
 }
 
 impl Kind {
@@ -42,6 +43,7 @@ impl Kind {
             Self::LeavePlaylist(_) => t!("confirm-leave-playlist-title"),
             Self::PanelLayout(_) => t!("panels-layout-delete"),
             Self::PlaylistCopies(_) => t!("confirm-remove-copies-title"),
+            Self::ThemeDraft(_) => t!("confirm-discard-theme-title"),
         }
     }
 
@@ -62,6 +64,7 @@ impl Kind {
             Self::Comment => t!("confirm-delete-comment"),
             Self::LeavePlaylist(ref name) => t!("confirm-leave-playlist", name = name.as_ref()),
             Self::PlaylistCopies(count) => t!("confirm-remove-copies", count = count),
+            Self::ThemeDraft(ref name) => t!("confirm-discard-theme", name = name.as_ref()),
         }
     }
 
@@ -84,6 +87,7 @@ impl Kind {
             Self::Website(_) => t!("confirm-continue"),
             Self::LeavePlaylist(_) => t!("playlist-leave"),
             Self::PlaylistCopies(_) => t!("confirm-remove-copies-all"),
+            Self::ThemeDraft(_) => t!("theme-draft-drop"),
         }
     }
 }

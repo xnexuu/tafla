@@ -507,6 +507,7 @@ impl SidebarLeft {
                 .tooltip("common-more")
                 .width(Picker::NARROW)
                 .tint(cx.theme().muted_foreground)
+                .on_open(|_, _, cx| panels::close_submenus(cx))
                 .items(items)
                 .into_any_element()
         })

@@ -33,6 +33,7 @@ use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsWindow;
 use crate::screens::statistics::StatisticsView;
+use crate::shared::adaptive;
 use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
@@ -452,7 +453,10 @@ impl Root {
                     ThemeKind::assume(reported);
                     settings.update(cx, |settings, cx| settings.set_system_theme(reported, cx));
                 }
-                if ThemeKind::from_id(settings.read(cx).theme()) != ThemeKind::System || !changed {
+                if ThemeKind::from_id(settings.read(cx).theme()) != ThemeKind::System
+                    || !changed
+                    || adaptive::staging(cx)
+                {
                     return;
                 }
                 let settings = settings.read(cx);

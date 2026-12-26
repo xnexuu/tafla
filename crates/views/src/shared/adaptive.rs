@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Hsla, Task};
+use router::Destination;
 use state::{AppSettings, Playback, QueuePosition, Reloaded, Sonora};
 use ui::{ActiveTheme as _, CoverPalette, CoverStrength, Look, Theme, ThemeKind, ThemeOverrides};
 
@@ -259,6 +260,11 @@ impl Adaptive {
             _task: task,
         });
     }
+}
+
+pub(crate) fn staging(cx: &App) -> bool {
+    router::trail(cx).read(cx).current() == Destination::Fullscreen
+        && Sonora::global(cx).settings.read(cx).ambient()
 }
 
 /// The theme fullscreen wears over the ambient background for a cover's `palette`, for a preview

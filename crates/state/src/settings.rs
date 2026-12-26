@@ -1410,6 +1410,7 @@ struct StateValues {
     system_theme: String,
     /// The variant last chosen in each theme family, by family id.
     theme_variants: HashMap<String, String>,
+    theme_left: Option<String>,
     /// The search results the listener chose, newest first, without repeats.
     picks: Vec<Picked>,
     filled: Vec<String>,
@@ -1459,6 +1460,7 @@ impl Default for StateValues {
             mini_player: None,
             system_theme: ThemeKind::Dark.id().to_owned(),
             theme_variants: HashMap::new(),
+            theme_left: None,
             picks: Vec::new(),
             filled: Vec::new(),
             silenced_requirements: Vec::new(),
@@ -2303,6 +2305,10 @@ impl AppSettings {
         &self.values.appearance.theme
     }
 
+    pub fn theme_left(&self) -> Option<&str> {
+        self.state.theme_left.as_deref()
+    }
+
     /// Every theme file, bundled first and then the user's, grouped into families. The built-in
     /// System, Dark and Light themes are not in it and stay in `ThemeKind::ALL`.
     pub fn theme_families(&self) -> &[ThemeFamily] {
@@ -2629,8 +2635,7 @@ impl AppSettings {
     }
 
     /// Writes the theme or family a link offered into the themes folder and selects it the way
-    /// choosing its card does, turning the adaptive theme off since only the neutral themes wear
-    /// it. Returns the family's id.
+    /// choosing its card does. Returns the family's id.
     pub fn install_theme(&mut self, offer: &ThemeOffer, cx: &mut Context<Self>) -> Result<String> {
         let directory = themes_path(&self.path);
         let id = themes::install(offer, &directory, &self.themes)?;
@@ -2646,9 +2651,6 @@ impl AppSettings {
         );
         self.families = themes::catalog(&loaded.themes);
         self.themes = loaded.themes;
-        if self.adaptive_theme() {
-            self.set_adaptive_theme(false, cx);
-        }
         self.set_theme_family(&id, cx);
         cx.notify();
         Ok(id)
@@ -3658,6 +3660,11 @@ impl AppSettings {
             self.schedule_state_save(cx);
         }
         self.schedule_save(cx);
+    }
+
+    pub fn leave_theme(&mut self, theme: impl Into<String>, cx: &mut Context<Self>) {
+        self.state.theme_left = Some(theme.into());
+        self.schedule_state_save(cx);
     }
 
     /// Selects the variant `family_variant` picks for `family`. Returns false and changes
@@ -4861,6 +4868,8 @@ fn place_lyrics_provider(
 mod tests {
     use super::*;
     use crate::queue::Stub;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use gpui::AppContext as _;
     use ui::PinKind;
 
@@ -5264,6 +5273,32 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn a_linked_theme_leaves_the_adaptive_theme_for_later(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let file = serde_json::json!({
+            "name": "Ocean",
+            "author": "Someone",
+            "version": 1,
+            "theme": { "background": "#10202c", "foreground": "#eef4f8" },
+        });
+        let payload = URL_SAFE_NO_PAD.encode(file.to_string());
+        let offer = read_theme_link(&format!("sonora://theme/{payload}")).unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+
+        settings.update(cx, |settings, cx| {
+            assert!(settings.adaptive_theme());
+            assert_eq!(settings.install_theme(&offer, cx).unwrap(), "ocean");
+            assert_eq!(settings.theme(), "ocean");
+            assert!(
+                !settings.adaptive_theme(),
+                "a theme file wears its own colours"
+            );
+            settings.set_theme("dark", cx);
+            assert!(settings.adaptive_theme(), "the cover is back as it was");
+        });
+    }
+
     #[test]
     fn a_theme_file_keeps_its_own_colours_over_the_live_field() {
         let nord = loaded("[appearance]\ntheme = \"nord\"\n");
@@ -5473,6 +5508,7 @@ mod tests {
         let state = StateValues {
             volume: 0.2,
             provider: Some("youtube".to_owned()),
+            theme_left: Some("nord".to_owned()),
             sidebar_right_open: false,
             pinned: vec![held("spotify", "album")],
             ..StateValues::default()
@@ -5487,6 +5523,7 @@ mod tests {
         assert_eq!(unread, None);
         assert_eq!(loaded.volume, 0.2);
         assert_eq!(loaded.provider.as_deref(), Some("youtube"));
+        assert_eq!(loaded.theme_left.as_deref(), Some("nord"));
         assert!(!loaded.sidebar_right_open);
         assert_eq!(loaded.pinned.len(), 1);
     }

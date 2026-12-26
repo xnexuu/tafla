@@ -14,7 +14,7 @@ use router::{
     Destination, EqualizerPage, LibraryTab, NavEntry, SettingsPage, navigate, open_settings,
 };
 use state::{Item, SideTab, Sleep as SleepTimer, Slot, Sonora, TransitionKind};
-use ui::{ActiveTheme as _, Menu, MenuItem};
+use ui::{Menu, MenuItem};
 
 use super::shade;
 use crate::chrome::SidebarRight;
@@ -730,7 +730,7 @@ impl Tool for DarkTheme {
     }
 
     fn on(&self, cx: &App) -> Option<bool> {
-        Some(cx.theme().is_dark())
+        Some(shade::dark(cx))
     }
 
     fn press(&self, _window: &mut Window, cx: &mut App) {

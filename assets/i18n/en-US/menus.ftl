@@ -210,6 +210,8 @@ confirm-remove-copies = { $count ->
    *[other] All { $count } copies of the songs you picked leave the playlist, not only the picked ones.
 }
 confirm-remove-copies-all = Remove all
+confirm-discard-theme-title = Discard the unsaved theme?
+confirm-discard-theme = Your changes to “{ $name }” will be lost.
 
 # copying a playlist to another service
 menu-copy-to-service = Copy to another service

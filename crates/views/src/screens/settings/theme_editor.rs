@@ -1,15 +1,21 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Hsla, SharedString, Window, div};
+use gpui::{AnyElement, App, Context, Entity, Global, Hsla, SharedString, Window, div};
 use i18n::t;
 use router::{Destination, SettingsPage, navigate};
-use state::{AppStyle, ThemeDraft};
+use state::{AppSettings, AppStyle, ThemeDraft};
 use ui::{
-    ActiveTheme as _, Button, FORM_CONTEXT, Label, NextField, PreviousField, Seed, Seeds, Submit,
-    Text, Theme, ThemeKind, ThemeOverrides, write_hex,
+    ActiveTheme as _, Button, FORM_CONTEXT, Label, Look, NextField, PreviousField, Seed, Seeds,
+    Submit, Text, Theme, ThemeKind, ThemeOverrides, write_hex,
 };
 
 use super::accent::{dot, framed};
 use super::{Group, Row, SettingsView, Slot};
+use crate::shared::confirm::{Confirm, Kind};
+
+#[derive(Default)]
+struct Kept(Option<Draft>);
+
+impl Global for Kept {}
 
 pub(super) struct Draft {
     id: Option<String>,
@@ -47,6 +53,18 @@ impl Draft {
     fn named(&self) -> bool {
         !self.name.trim().is_empty()
     }
+
+    fn edits(&self, id: &str) -> bool {
+        self.id.as_deref() == Some(id)
+    }
+
+    fn unsaved(&self) -> Option<SharedString> {
+        let name = match self.named() {
+            true => &self.name,
+            false => &self.named,
+        };
+        self.touched().then(|| name.clone().into())
+    }
 }
 
 fn seed_key(seed: Seed) -> &'static str {
@@ -70,13 +88,7 @@ impl SettingsView {
             Some((_, variant)) => variant.palette(),
             None => Theme::for_kind(ThemeKind::from_id(settings.theme()).resolved(cx)),
         };
-        match settings.accent() {
-            Some(accent) => Theme {
-                own_accent: None,
-                ..palette.accented(accent)
-            },
-            None => palette,
-        }
+        dressed(palette, settings.accent())
     }
 
     fn fresh_draft(&self, cx: &Context<Self>) -> Draft {
@@ -111,21 +123,65 @@ impl SettingsView {
         self.remeasure(cx);
     }
 
+    pub(super) fn pick_up_draft(&mut self, cx: &mut Context<Self>) {
+        if let Some(draft) = cx.default_global::<Kept>().0.take() {
+            self.take_draft(draft, cx);
+        }
+    }
+
+    pub(super) fn leave_draft(&mut self, cx: &mut App) {
+        cx.set_global(Kept(self.draft.take()));
+        stop_preview(&self.settings, cx);
+    }
+
+    fn replace_draft(
+        &mut self,
+        open: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = self.draft.as_ref().and_then(Draft::unsaved) else {
+            open(self, cx);
+            return;
+        };
+        let me = cx.weak_entity();
+        Confirm::ask(
+            Kind::ThemeDraft(name),
+            move |cx| {
+                me.update(cx, open).ok();
+            },
+            cx,
+        );
+    }
+
     pub(super) fn start_theme(&mut self, cx: &mut Context<Self>) {
-        let draft = self.fresh_draft(cx);
-        self.open_draft(draft, cx);
+        self.replace_draft(
+            |this, cx| {
+                let draft = this.fresh_draft(cx);
+                this.open_draft(draft, cx);
+            },
+            cx,
+        );
     }
 
     pub(super) fn edit_theme(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some((name, palette)) = self
+        if self.draft.as_ref().is_some_and(|draft| draft.edits(&id)) {
+            navigate(Destination::Settings(SettingsPage::ThemeEditor), cx);
+            return;
+        }
+        self.replace_draft(move |this, cx| this.open_theme(id, cx), cx);
+    }
+
+    fn open_theme(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(name) = self
             .settings
             .read(cx)
             .theme_variant()
             .filter(|(_, variant)| variant.id == id)
-            .map(|(_, variant)| (variant.title.clone(), variant.palette()))
+            .map(|(_, variant)| variant.title.clone())
         else {
             return;
         };
+        let palette = self.worn_palette(cx);
         self.open_draft(Draft::new(Some(id), name, &palette), cx);
     }
 
@@ -164,12 +220,7 @@ impl SettingsView {
     }
 
     fn clear_preview(&mut self, cx: &mut Context<Self>) {
-        let shown = self.settings.read(cx).previews_theme();
-        if shown {
-            self.settings
-                .update(cx, |settings, cx| settings.preview_theme(None, cx));
-            self.repaint(false, cx);
-        }
+        stop_preview(&self.settings, cx);
     }
 
     pub(super) fn rename_draft(&mut self, name: String, cx: &mut Context<Self>) {
@@ -418,6 +469,32 @@ impl SettingsView {
     }
 }
 
+fn stop_preview(settings: &Entity<AppSettings>, cx: &mut App) {
+    if !settings.read(cx).previews_theme() {
+        return;
+    }
+    let (look, overrides) = settings.update(cx, |settings, cx| {
+        settings.preview_theme(None, cx);
+        (settings.look(), settings.theme_overrides())
+    });
+    let look = Look {
+        tint: cx.theme().tint,
+        tint_secondary: cx.theme().tint_secondary,
+        ..look
+    };
+    Theme::set(look, &overrides, cx);
+}
+
+fn dressed(palette: Theme, accent: Option<Hsla>) -> Theme {
+    match accent {
+        Some(accent) => Theme {
+            own_accent: None,
+            ..palette.accented(accent)
+        },
+        None => palette,
+    }
+}
+
 fn free_title(wanted: &str, taken: &[&str]) -> String {
     let used = |title: &str| taken.contains(&title);
     if !used(wanted) {
@@ -450,6 +527,35 @@ mod tests {
         assert!(!draft.touched());
         draft.name = "  ".to_owned();
         assert!(draft.touched() && !draft.named());
+    }
+
+    #[test]
+    fn only_a_changed_draft_is_asked_about_by_name() {
+        let mut draft = Draft::new(
+            Some("own".to_owned()),
+            "Mój motyw".to_owned(),
+            &Theme::dark(),
+        );
+        assert!(draft.edits("own") && !draft.edits("nord"));
+        assert_eq!(draft.unsaved(), None);
+        draft.name = "Noc".to_owned();
+        assert_eq!(draft.unsaved(), Some(SharedString::from("Noc")));
+        draft.name = "  ".to_owned();
+        assert_eq!(draft.unsaved(), Some(SharedString::from("Mój motyw")));
+    }
+
+    #[test]
+    fn an_edited_theme_keeps_the_accent_worn_over_it() {
+        let accent = ui::read_hex("#4fc3a1");
+        let worn = dressed(Theme::dark(), accent);
+        let mut draft = Draft::new(Some("own".to_owned()), "Mój motyw".to_owned(), &worn);
+        assert!(!draft.touched());
+        draft
+            .seeds
+            .set(Seed::Background, ui::read_hex("#101820").unwrap());
+        let saved = ThemeOverrides::of(&draft.palette());
+        assert_eq!(saved.primary.as_deref(), Some("#4fc3a1"));
+        assert_eq!(dressed(Theme::dark(), None).primary, Theme::dark().primary);
     }
 
     #[test]

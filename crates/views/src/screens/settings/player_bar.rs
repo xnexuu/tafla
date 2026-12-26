@@ -108,6 +108,7 @@ impl SettingsView {
                     .enumerate()
                     .map(|(place, layout)| {
                         let held = island && layout == PlayerBarLayout::Compact;
+                        let floats = island && !held;
                         OptionCard::new(layout.id())
                             .choice(
                                 i18n::lookup(layout.key(), None),
@@ -116,7 +117,7 @@ impl SettingsView {
                                 PlayerBarLayout::ALL.len(),
                             )
                             .thumb_height(height)
-                            .thumb(sketch(layout, island && !held, transparent, height, cx))
+                            .thumb(sketch(layout, floats, transparent && floats, height, cx))
                             .label(i18n::lookup(layout.key(), None))
                             .selected(layout == chosen)
                             .disabled(held)
@@ -131,25 +132,28 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// Explains that transparency also moves the page behind the player bar. The switch stands
-    /// off and held while Blur UI is off, since the bar cannot be see-through without it.
+    /// Whether the page shows through the island. The switch stands off and held while Blur UI is
+    /// off or the bar never floats, since only a blurred island is see-through.
     pub(super) fn player_bar_transparent_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let settings = self.settings.read(cx);
         let on = settings.player_bar_transparent();
         let blur = settings.blur();
+        let island = settings.player_bar_island() != PlayerBarIsland::Off;
+        let able = blur && island;
         Row::switch(
             t!("settings-player-bar-transparent"),
-            Switch::new("player-bar-transparent", on && blur)
-                .disabled(!blur)
+            Switch::new("player-bar-transparent", on && able)
+                .disabled(!able)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings.update(cx, |settings, cx| {
                         settings.set_player_bar_transparent(!on, cx);
                     });
                 })),
         )
-        .detail(match blur {
-            true => t!("settings-player-bar-transparent-detail"),
-            false => t!("settings-player-bar-transparent-needs-blur"),
+        .detail(match (blur, island) {
+            (false, _) => t!("settings-player-bar-transparent-needs-blur"),
+            (true, false) => t!("settings-player-bar-transparent-needs-island"),
+            (true, true) => t!("settings-player-bar-transparent-detail"),
         })
         .into_any_element()
     }

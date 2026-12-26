@@ -226,6 +226,8 @@ confirm-remove-copies = { $count ->
    *[other] Z playlisty zniknie { $count } kopii wybranych utworów, nie tylko zaznaczone wiersze.
 }
 confirm-remove-copies-all = Usuń wszystkie
+confirm-discard-theme-title = Odrzucić niezapisany motyw?
+confirm-discard-theme = Zmiany w motywie „{ $name }” przepadną.
 
 # copying a playlist to another service
 menu-copy-to-service = Kopiuj do innego serwisu
