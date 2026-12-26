@@ -146,10 +146,11 @@ impl Reposts {
 
     /// Reads every track the listener reposted, where the streaming provider lets them repost.
     fn load(&mut self, cx: &mut Context<Self>) {
-        let Some(mut read) = self.ask(cx) else {
+        let Some(first) = self.ask(cx) else {
             return;
         };
         self.read = Some(cx.spawn(async move |this, cx| {
+            let mut read = first;
             for tried in 0_usize.. {
                 match join(read).await {
                     Ok(ids) => {
