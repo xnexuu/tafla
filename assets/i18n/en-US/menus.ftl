@@ -204,6 +204,12 @@ confirm-open-website = This opens { $url } in your browser.
 confirm-continue = Continue
 confirm-leave-playlist-title = Leave this playlist?
 confirm-leave-playlist = You stop taking part in “{ $name }”. You can only come back if someone invites you again.
+confirm-remove-copies-title = Remove every copy?
+confirm-remove-copies = { $count ->
+    [one] { $count } copy leaves the playlist, not only the ones you picked.
+   *[other] All { $count } copies of the songs you picked leave the playlist, not only the picked ones.
+}
+confirm-remove-copies-all = Remove all
 
 # copying a playlist to another service
 menu-copy-to-service = Copy to another service

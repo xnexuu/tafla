@@ -625,6 +625,18 @@ impl Detail {
         });
     }
 
+    pub fn copies_beyond(&self, picked: &[TrackId]) -> Option<usize> {
+        let ruled = self
+            .playlist
+            .as_ref()
+            .is_some_and(|playlist| playlist.read_only);
+        if ruled || !self.playlist_tracks_complete() {
+            return None;
+        }
+        let copies = copies(&self.tracks, picked);
+        (copies > picked.len()).then_some(copies)
+    }
+
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -1231,6 +1243,13 @@ impl Detail {
     }
 }
 
+fn copies(rows: &[Track], picked: &[TrackId]) -> usize {
+    let named: HashSet<&TrackId> = picked.iter().collect();
+    rows.iter()
+        .filter(|row| row.id.as_ref().is_some_and(|id| named.contains(id)))
+        .count()
+}
+
 fn album_header(album: &Album) -> Header {
     Header {
         kind: Collection::Album,
@@ -1349,6 +1368,21 @@ mod tests {
         let mut shared = playlist(false);
         shared.collaborative = true;
         assert_eq!(Reorder::of(Some(&shared), true, true), Reorder::On);
+    }
+
+    #[test]
+    fn a_removal_counts_every_copy_of_the_picked_songs() {
+        let rows = ["a", "b", "a", "c", "a"].map(|name| Track {
+            id: Some(TrackId::from(name)),
+            ..Track::default()
+        });
+        let picked = |names: &[&str]| -> Vec<TrackId> {
+            names.iter().map(|&name| TrackId::from(name)).collect()
+        };
+        assert_eq!(copies(&rows, &picked(&["b", "c"])), 2);
+        assert_eq!(copies(&rows, &picked(&["a"])), 3);
+        assert_eq!(copies(&rows, &picked(&["a", "a", "a"])), 3);
+        assert_eq!(copies(&rows, &picked(&["gone"])), 0);
     }
 
     #[test]
