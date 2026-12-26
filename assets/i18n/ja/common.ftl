@@ -238,6 +238,7 @@ stations-not-loaded = ラジオ局を読み込めませんでした。
 history-clear = 履歴をクリア
 history-clear-title = 再生履歴をクリア
 history-clear-confirm = このデバイスからすべての再生記録が削除されます。この操作は取り消せません。
+history-clear-statistics = このアカウントの再生統計もすべて消去されます。
 filter-library = ライブラリを絞り込む
 filter-album = アルバムの曲を絞り込む
 filter-reset = フィルターをリセット

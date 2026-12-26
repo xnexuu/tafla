@@ -235,6 +235,7 @@ transfer-review = Zkontroluj skladby, než se „{ $name }“ zkopíruje ({ $ser
 transfer-private = Nový playlist bude soukromý.
 transfer-visibility = Tafla nemůže nastavit, kdo uvidí playlisty ve službě { $service }, takže to tam potom zkontroluj.
 transfer-single = Skladba, která se opakuje, tam bude jen jednou.
+transfer-limit = Playlist ve službě { $service } pojme nejvýše tento počet skladeb: { $count }. Přidá se tedy jen prvních { $count }.
 transfer-unsure-note = { $count ->
     [one] Jedna skladba, kterou si Tafla není jistá, se vynechá, pokud ji nepřijmeš.
     [few] { $count } skladby, kterými si Tafla není jistá, se vynechají, pokud je nepřijmeš.

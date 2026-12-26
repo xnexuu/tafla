@@ -239,6 +239,7 @@ stations-not-loaded = Rádiové stanice se nepodařilo načíst.
 history-clear = Vymazat historii
 history-clear-title = Vymazat historii poslouchání
 history-clear-confirm = Z tohoto zařízení se odstraní všechna přehrání. Tuto akci nelze vzít zpět.
+history-clear-statistics = Smažou se tím také všechny statistiky poslechu tohoto účtu.
 filter-library = Filtrovat knihovnu
 filter-album = Filtrovat skladby alba
 filter-reset = Resetovat filtry

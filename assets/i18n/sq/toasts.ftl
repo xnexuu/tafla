@@ -97,6 +97,7 @@ toast-keys-soloist = Spotify nuk i jep luajtësit të integruar çelësa për k�
 toast-why = Pse?
 toast-soloist-refused = Soloist nuk mund të hyjë më
 toast-soloist-remove-failed = Soloist nuk mund të hiqej
+toast-soloist-unstartable = Luajtësi i Spotify nuk niset, prandaj Tafla e ndali përkohësisht luajtjen. Shtyp “Luaj” për të provuar përsëri
 toast-sign-in-to-play = { $name } transmeton vetëm pasi të hysh në llogari
 toast-plan-refused = { $name } luan muzikë vetëm me një plan me pagesë
 toast-plan-upgrade = Shiko planet
@@ -173,6 +174,7 @@ toast-jam-left = U largove nga Jam-i
 toast-jam-leave-failed = Përfundimi i Jam-it ose largimi nga ai dështoi.
 toast-session-needs-provider = Hyr në një shërbim transmetimi për të nisur një Seancë.
 toast-session-join-needs-provider = Hyr në një shërbim transmetimi për t'u bashkuar në një Seancë.
+toast-session-needs-server = Serveri zyrtar i Seancave është i çaktivizuar. Aktivizoje ose ruaj te cilësimet adresën e serverit tënd.
 toast-session-not-found = Asnjë Seancë nuk ka atë kod.
 toast-session-provider = Kjo Seancë luan nga { $name }. Hyr te { $name } për t'u bashkuar.
 toast-session-not-here = { $name } nuk është në këtë shërbim. Luajtja bën pauzë këtu derisa Seanca të kalojë më tej.
@@ -224,6 +226,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Rregullo rreshtin { $name } të settings.toml për të ruajtur ndryshimet
 toast-settings-unmoved = Rregullo { $name } dhe rinis Tafla për t'i ruajtur cilësimet
+toast-state-unread = Tafla nuk mundi të lexonte gjithçka që kishte ruajtur, si elementet e fiksuara ose radhën
 toast-tray-unavailable = Nuk ka shirit sistemi ku të vendoset ikona
 toast-autostart-failed = Hapja e Tafla pas hyrjes në sistem nuk mund të ndryshohej
 toast-link-copied = Lidhja u kopjua
@@ -308,6 +311,11 @@ toast-playlist-copy-copying = Duke kopjuar { $name }
 toast-playlist-copy-review = { $name } pret kontrollin tënd
 toast-playlist-copy-paused = Kopjimi i { $name } u ndal
 toast-playlist-copy-done = U kopjua { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] U kopjua { $name }, por mund të mos jetë private
+    [one] U kopjua { $name } pa një këngë
+   *[other] U kopjua { $name } pa { $count } këngë
+}
 toast-playlist-copy-show = Shfaq
 toast-playlist-copy-search-failed = Nuk mund të kërkohej një përputhje tjetër
 toast-phone-remote-unsaved = Kodi i ri nuk mund të ruhej. Pasi të riniset Tafla, shkëputi edhe një herë të gjithë telefonat dhe skanoje kodin përsëri.

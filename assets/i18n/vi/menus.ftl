@@ -219,6 +219,7 @@ transfer-review = Hãy kiểm tra các bài hát trước khi sao chép “{ $na
 transfer-private = Danh sách phát mới sẽ ở chế độ riêng tư.
 transfer-visibility = Tafla không thể đặt ai xem được danh sách phát trên { $service }, nên hãy kiểm tra ở đó sau khi sao chép.
 transfer-single = Ở đó, bài hát bị lặp chỉ được thêm một lần.
+transfer-limit = Một danh sách phát trên { $service } chứa tối đa { $count } bài hát, nên chỉ { $count } bài đầu tiên được thêm vào.
 transfer-unsure-note = { $count ->
    *[other] { $count } bài hát Tafla chưa chắc chắn sẽ bị bỏ qua, trừ khi bạn chấp nhận.
 }

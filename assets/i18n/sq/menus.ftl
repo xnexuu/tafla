@@ -224,6 +224,7 @@ transfer-review = Kontrollo këngët para se të kopjohet “{ $name }” ({ $se
 transfer-private = Lista e re e luajtjes do të jetë private.
 transfer-visibility = Tafla nuk mund të caktojë kush i sheh listat e luajtjes në { $service }, ndaj kontrolloje atje më pas.
 transfer-single = Një këngë që përsëritet shtohet atje vetëm një herë.
+transfer-limit = Një listë luajtjeje në { $service } mban më së shumti { $count } këngë, prandaj shtohen vetëm { $count } të parat.
 transfer-unsure-note = { $count ->
     [one] Një këngë për të cilën Tafla nuk është e sigurt lihet jashtë, përveç nëse e pranon.
    *[other] { $count } këngë për të cilat Tafla nuk është e sigurt lihen jashtë, përveç nëse i pranon.

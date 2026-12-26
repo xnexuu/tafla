@@ -226,6 +226,7 @@ transfer-review = Confira as músicas antes de copiar "{ $name }" ({ $service })
 transfer-private = A nova playlist será privada.
 transfer-visibility = O Tafla não consegue definir quem vê as playlists no { $service }, então confira isso lá depois.
 transfer-single = Uma música repetida entra lá só uma vez.
+transfer-limit = Uma playlist no { $service } comporta no máximo { $count } músicas, então só as primeiras { $count } entram.
 transfer-unsure-note = { $count ->
     [one] Uma música da qual o Tafla não tem certeza fica de fora, a menos que você a aceite.
    *[other] { $count } músicas das quais o Tafla não tem certeza ficam de fora, a menos que você as aceite.

@@ -239,6 +239,7 @@ stations-not-loaded = No s'han pogut carregar les emissores de ràdio.
 history-clear = Esborra l'historial
 history-clear-title = Esborra l'historial de reproducció
 history-clear-confirm = Se suprimiran totes les reproduccions d'aquest dispositiu. Aquesta acció no es pot desfer.
+history-clear-statistics = També s'esborraran totes les estadístiques d'escolta d'aquest compte.
 filter-library = Filtra la biblioteca
 filter-album = Filtra les pistes de l'àlbum
 filter-reset = Restableix els filtres

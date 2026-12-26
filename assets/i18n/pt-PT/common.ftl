@@ -239,6 +239,7 @@ stations-not-loaded = Não foi possível carregar as estações de rádio.
 history-clear = Limpar histórico
 history-clear-title = Limpar histórico de reprodução
 history-clear-confirm = Todas as reproduções serão removidas deste dispositivo. Isto não pode ser anulado.
+history-clear-statistics = Todas as estatísticas de reprodução desta conta também são apagadas.
 filter-library = Filtrar a sua biblioteca
 filter-album = Filtrar faixas do álbum
 filter-reset = Repor filtros

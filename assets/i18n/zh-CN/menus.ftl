@@ -220,6 +220,7 @@ transfer-review = 复制“{ $name }”之前，请检查歌曲（{ $service }�
 transfer-private = 新播放列表将设为私密。
 transfer-visibility = Tafla 无法设置谁能看到 { $service } 上的播放列表，请在复制后前往那里检查。
 transfer-single = 重复的歌曲在那里只会添加一次。
+transfer-limit = { $service } 上的播放列表最多容纳 { $count } 首歌曲，因此只会添加前 { $count } 首。
 transfer-unsure-note = { $count ->
    *[other] Tafla 对 { $count } 首歌曲不确定，除非你接受，否则不会复制。
 }
