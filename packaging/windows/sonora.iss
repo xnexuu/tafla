@@ -58,6 +58,8 @@ pl.Shortcuts=Skróty:
 en.Shortcuts=Additional shortcuts:
 pl.Launch=Uruchom Taflę
 en.Launch=Launch Tafla
+pl.Running=Tafla jest jeszcze włączona, być może w zasobniku obok zegara. Wybierz tam „Zakończ”, a potem spróbuj ponownie.
+en.Running=Tafla is still running, maybe in the tray next to the clock. Choose Quit there, then try again.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Shortcuts}"
@@ -314,13 +316,19 @@ end;
 
 const
   SonoraLinks = 'Software\Classes\sonora';
+  RunAtLogin = 'Software\Microsoft\Windows\CurrentVersion\Run';
 
-function OwnsSonoraLinks: Boolean;
+function StartsTafla(const RootKey: Integer; const Key, Name: String): Boolean;
 var
   Command: String;
 begin
-  Result := RegQueryStringValue(HKA, SonoraLinks + '\shell\open\command', '', Command)
+  Result := RegQueryStringValue(RootKey, Key, Name, Command)
     and (Pos(Lowercase(ExpandConstant('{app}\{#AppExeName}')), Lowercase(Command)) > 0);
+end;
+
+function OwnsSonoraLinks: Boolean;
+begin
+  Result := StartsTafla(HKA, SonoraLinks + '\shell\open\command', '');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -334,8 +342,36 @@ begin
   end;
 end;
 
+function StillRunning: Boolean;
+var
+  Held: TFileStream;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant('{app}\{#AppExeName}')) then
+    Exit;
+  try
+    Held := TFileStream.Create(ExpandConstant('{app}\{#AppExeName}'), fmOpenReadWrite or fmShareDenyNone);
+    Held.Free;
+  except
+    Result := True;
+  end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if UninstallSilent then
+    Exit;
+  while Result and StillRunning do
+    Result := MsgBox(CustomMessage('Running'), mbError, MB_RETRYCANCEL) = IDRETRY;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if (CurUninstallStep = usUninstall) and OwnsSonoraLinks then
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  if OwnsSonoraLinks then
     RegDeleteKeyIncludingSubkeys(HKA, SonoraLinks);
+  if StartsTafla(HKCU, RunAtLogin, '{#AppName}') then
+    RegDeleteValue(HKCU, RunAtLogin, '{#AppName}');
 end;
