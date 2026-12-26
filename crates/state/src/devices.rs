@@ -159,6 +159,7 @@ struct Connecting {
     /// Whether the device has to report playing to have taken it, which it only does for
     /// playback that played when it was handed.
     playing: bool,
+    paused: Option<TrackId>,
     /// Gives up on the handoff after `CONNECT_LIMIT`.
     _limit: Task<()>,
 }
@@ -652,6 +653,9 @@ impl Devices {
         let Some(link) = self.link.clone() else {
             return;
         };
+        let loaded = self.elsewhere().is_some() || self.queue.read(cx).current().is_some();
+        let silent = loaded && !link.answers_transfers();
+        let mut paused = None;
         match self.mode {
             // Soloist plays for this app, or nothing plays. A transfer from Soloist would carry
             // only what Soloist holds, so the device starts this app's queue and this app pauses.
@@ -662,6 +666,7 @@ impl Devices {
                         preserve_queue: true,
                         restart: true,
                     };
+                    paused = self.current_id(cx).filter(|_| state.playing);
                     self.here(cx, |playback, cx| playback.pause(cx));
                     link.send(Request::Control(device.to_owned(), Command::Start(start)));
                 }
@@ -685,7 +690,11 @@ impl Devices {
         let limit = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(CONNECT_LIMIT).await;
             this.update(cx, |this, cx| {
-                this.connecting = None;
+                let asked = this.connecting.take().map(|connecting| connecting.device);
+                let playing = this.roster.elsewhere.as_ref().map(|now| &now.device.id);
+                if silent && playing != asked.as_ref() {
+                    Toasts::show(Outcome::Failed, "toast-transfer-failed", cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -693,6 +702,7 @@ impl Devices {
         self.connecting = Some(Connecting {
             device: device.to_owned(),
             playing: self.sent.as_ref().is_some_and(|sent| sent.playing),
+            paused,
             _limit: limit,
         });
         cx.notify();
@@ -1249,8 +1259,13 @@ impl Devices {
                     cx.notify();
                 }
                 Event::TransferFailed(device) => {
-                    if self.connecting() == Some(device.as_str()) {
-                        self.connecting = None;
+                    let failed = self
+                        .connecting
+                        .take_if(|connecting| connecting.device == device);
+                    if let Some(failed) = failed {
+                        if failed.paused.is_some() && failed.paused == self.current_id(cx) {
+                            self.here(cx, |playback, cx| playback.resume(cx));
+                        }
                         cx.notify();
                     }
                     Toasts::show(Outcome::Failed, "toast-transfer-failed", cx);
@@ -2268,4 +2283,93 @@ fn jumped(state: &Snapshot, row: &QueuedTrack, forward: bool) -> Option<Snapshot
     jump.index = None;
     jump.playing = true;
     Some(seeked(&jump, Duration::ZERO))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::playback::tests::Deck;
+
+    fn linked(
+        deck: &mut Deck,
+        mode: Mode,
+        answers: bool,
+        root: &tempfile::TempDir,
+    ) -> (Entity<Devices>, UnboundedReceiver<Request>) {
+        deck.cx.executor().allow_parking();
+        let (session, settings) = deck.owners();
+        let (playback, queue) = (deck.playback.clone(), deck.queue());
+        let cache = storage::Cache::at(root.path().join("cache.sqlite"));
+        let devices = deck.cx.update(|cx| {
+            let io = Io::global(cx);
+            let library = cx.new(|cx| Library::new(session.clone(), io.clone(), cache, cx));
+            cx.new(|cx| Devices::new(playback, queue, library, settings, session, io, cx))
+        });
+        let (connect, asked, _) = Connect::new("here".to_owned());
+        let connect = match answers {
+            true => connect.with_transfer_answers(),
+            false => connect,
+        };
+        devices.update(deck.cx, |devices, _| {
+            devices.link = Some(Arc::new(connect));
+            devices.mode = mode;
+        });
+        (devices, asked)
+    }
+
+    fn says_refused(deck: &mut Deck) -> bool {
+        let toasts = deck.cx.update(Toasts::entity);
+        deck.cx.read_entity(&toasts, |toasts, _| {
+            toasts
+                .shown()
+                .iter()
+                .any(|toast| toast.key.starts_with("toast-transfer-failed"))
+        })
+    }
+
+    #[gpui::test]
+    fn music_goes_on_here_when_the_device_refuses_it(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let mut deck = Deck::new(true, &["one", "two"], cx);
+        deck.plays(10);
+        let (devices, mut asked) = linked(&mut deck, Mode::Observe, false, &root);
+        deck.calls();
+
+        devices.update(deck.cx, |devices, cx| devices.transfer("speaker", cx));
+        deck.wait(Duration::ZERO);
+        assert!(matches!(
+            asked.try_recv(),
+            Ok(Request::Control(device, Command::Start(_))) if device == "speaker"
+        ));
+        assert_eq!(deck.calls(), ["pause"]);
+
+        devices.update(deck.cx, |devices, cx| {
+            let refused = Event::TransferFailed("speaker".to_owned());
+            devices.on_events(std::iter::once(refused), cx);
+            assert!(devices.connecting().is_none());
+        });
+        deck.wait(Duration::ZERO);
+        assert_eq!(deck.calls(), ["play"]);
+        assert!(says_refused(&mut deck));
+    }
+
+    #[gpui::test]
+    fn a_device_that_never_takes_the_music_is_told(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        for (songs, answers, told) in [
+            (&["one", "two"][..], false, true),
+            (&["one", "two"][..], true, false),
+            (&[][..], false, false),
+        ] {
+            let mut deck = Deck::new(true, songs, cx);
+            let (devices, _asked) = linked(&mut deck, Mode::Publish, answers, &root);
+            devices.update(deck.cx, |devices, cx| devices.transfer("speaker", cx));
+            deck.wait(CONNECT_LIMIT - Duration::from_millis(1));
+            assert!(!says_refused(&mut deck));
+            deck.wait(Duration::from_millis(1));
+            assert_eq!(says_refused(&mut deck), told, "{songs:?} {answers}");
+        }
+    }
 }
