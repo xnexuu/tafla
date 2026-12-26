@@ -193,6 +193,13 @@ impl DiscordName {
         }
     }
 
+    pub fn without_details(self) -> Self {
+        match self {
+            Self::Sonora | Self::Provider | Self::Music => self,
+            Self::Title | Self::Artist | Self::AlbumArtist | Self::ArtistTitle => Self::Music,
+        }
+    }
+
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|name| name.id() == id)
     }

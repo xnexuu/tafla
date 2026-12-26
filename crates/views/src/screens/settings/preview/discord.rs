@@ -213,7 +213,11 @@ pub(in crate::screens::settings) fn preview(
     }
     .filter(|_| session.features_of(Shelf::Streaming).has::<PublicService>());
 
-    let listening: SharedString = match name {
+    let shown_name = match hidden {
+        true => name.without_details(),
+        false => name,
+    };
+    let listening: SharedString = match shown_name {
         DiscordName::Sonora => SONORA.into(),
         DiscordName::Provider => provider
             .map(|(_, _, listening)| SharedString::from(listening))

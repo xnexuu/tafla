@@ -434,12 +434,16 @@ impl Discord {
         }
 
         let provider = track.id.as_ref().and_then(|id| session.provider_for(id));
+        let hidden = settings.discord_without_details();
+        let name = match hidden {
+            true => settings.discord_name().without_details(),
+            false => settings.discord_name(),
+        };
         let named = listening(
-            settings.discord_name(),
+            name,
             track,
             provider.map(|provider| provider.listening_to()),
         );
-        let hidden = settings.discord_without_details();
         let badge = self.badge(settings.discord_badge(), track, provider, hidden, cx);
         if hidden {
             return Shown::On(Box::new(Presence {
@@ -1052,5 +1056,19 @@ mod tests {
         let name = listening(DiscordName::Artist, &track, None);
         assert_eq!(name.as_deref(), Some("Bobby West"));
         assert_eq!(listening(DiscordName::Provider, &track, None), None);
+    }
+
+    #[test]
+    fn hidden_details_keep_the_track_out_of_the_name() {
+        let track = track("New Order, Arthur Baker", "New Order");
+        for name in DiscordName::ALL {
+            let said = listening(name.without_details(), &track, Some("Spotify"));
+            let expected = match name {
+                DiscordName::Sonora => SONORA,
+                DiscordName::Provider => "Spotify",
+                _ => MUSIC,
+            };
+            assert_eq!(said.as_deref(), Some(expected), "{}", name.id());
+        }
     }
 }
