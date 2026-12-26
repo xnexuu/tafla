@@ -289,9 +289,16 @@ fn forget(
             return;
         }
         let detail = detail.clone();
-        let copies = detail.read(cx).copies_beyond(&ids);
+        let (shown, copies) = {
+            let detail = detail.read(cx);
+            (detail.id().cloned(), detail.copies_beyond(&ids))
+        };
         let remove = move |cx: &mut App| {
-            detail.update(cx, |detail, cx| detail.remove_tracks_from_playlist(ids, cx));
+            detail.update(cx, |detail, cx| {
+                if detail.id() == shown.as_ref() {
+                    detail.remove_tracks_from_playlist(ids, cx);
+                }
+            });
         };
         match copies {
             Some(copies) => Confirm::ask(Kind::PlaylistCopies(copies), remove, cx),
