@@ -74,6 +74,17 @@ impl SearchView {
             .is_empty();
         let chosen = self.chosen(cx);
 
+        let ahead = 1 + usize::from(main.is_some());
+        let shown = match chosen {
+            None => 0,
+            Some(HitSource::Main) => 1,
+            Some(HitSource::Side(slot)) => {
+                let mut slots = asked.iter().map(|side| side.seat.slot);
+                ahead + slots.position(|named| *named == **slot).unwrap_or(0)
+            }
+            Some(HitSource::Local) => ahead + asked.len(),
+        };
+
         let all = tab("all".into(), t!("search-services-all"), chosen.is_none())
             .on_click(cx.listener(|this, _, _, cx| this.choose_source(None, cx)));
         let main = main.map(|(name, slug)| {
@@ -142,6 +153,7 @@ impl SearchView {
                     TabBar::new("search-services")
                         .name(t!("search-services"))
                         .items(tabs)
+                        .reveal(Some(shown))
                         .max_w_full(),
                 )
                 .into_any_element(),

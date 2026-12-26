@@ -558,4 +558,48 @@ mod tests {
         assert_eq!(side.right(), PAGE);
         assert!(side.top() < bar.bottom() && side.left() > bar.right());
     }
+
+    struct Narrow(Rc<Cell<Vec<Bounds<Pixels>>>>);
+
+    impl Render for Narrow {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let seen = self.0.clone();
+            let names = [
+                "All",
+                "Spotify",
+                "SoundCloud",
+                "YouTube Music",
+                "Local files",
+            ];
+            let segments = names.map(|name| Button::new(name).label(name).small().ghost());
+            div().w(PAGE / 2.).flex().flex_col().child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .min_w_0()
+                    .on_children_prepainted(move |bounds, _, _| seen.set(bounds))
+                    .child(
+                        TabBar::new("services")
+                            .items(segments)
+                            .reveal(Some(4))
+                            .max_w_full(),
+                    ),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_capped_bar_stays_within_a_narrow_page(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Theme::dark()));
+        let seen = Rc::new(Cell::new(Vec::new()));
+        let bounds = seen.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Narrow(bounds));
+        cx.simulate_resize(size(px(400.), px(600.)));
+        cx.run_until_parked();
+        let seen = seen.take();
+        let [bar] = seen[..] else {
+            panic!("the row drew {} children", seen.len());
+        };
+        assert_eq!(bar.size.width, PAGE / 2., "{bar:?}");
+    }
 }
