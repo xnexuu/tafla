@@ -71,6 +71,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Sounds with their own filters open straight in Advanced.
 - The equalizer page is calmer: one card shows the sound as Simple, Bands or Advanced.
 - Headphones, effects and device rules open on pages of their own.
 - Edits of a built-in equalizer sound go to one unsaved sound, which joins yours once you save it.

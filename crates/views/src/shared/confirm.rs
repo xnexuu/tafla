@@ -20,6 +20,7 @@ pub(crate) enum Kind {
     Downloads,
     /// An equalizer profile, by its stored name.
     EqualizerProfile(SharedString),
+    OwnFilters,
     /// A web page that opens in the browser, by its address.
     Website(SharedString),
     /// A comment the listener wrote, which goes for everyone.
@@ -38,6 +39,7 @@ impl Kind {
             Self::Soloist => t!("confirm-remove-soloist-title"),
             Self::Downloads => t!("confirm-remove-downloads-title"),
             Self::EqualizerProfile(_) => t!("equalizer-delete"),
+            Self::OwnFilters => t!("equalizer-unfit-title"),
             Self::Website(_) => t!("confirm-open-website-title"),
             Self::Comment => t!("confirm-delete-comment-title"),
             Self::LeavePlaylist(_) => t!("confirm-leave-playlist-title"),
@@ -53,6 +55,7 @@ impl Kind {
             Self::Widevine => t!("confirm-uninstall-widevine"),
             Self::Soloist => t!("confirm-remove-soloist"),
             Self::Downloads => t!("confirm-remove-downloads"),
+            Self::OwnFilters => t!("equalizer-unfit-detail"),
             Self::EqualizerProfile(ref name) => {
                 let name = equalizer_profile_label(name);
                 t!("confirm-delete-named", name = &name)
@@ -70,7 +73,14 @@ impl Kind {
 
     /// Whether the action destroys something, which paints its button red.
     fn destructive(&self) -> bool {
-        !matches!(self, Self::Website(_))
+        !matches!(self, Self::Website(_) | Self::OwnFilters)
+    }
+
+    fn other(&self) -> Option<gpui::SharedString> {
+        match self {
+            Self::OwnFilters => Some(t!("equalizer-unfit-flat")),
+            _ => None,
+        }
     }
 
     fn action(&self) -> gpui::SharedString {
@@ -85,6 +95,7 @@ impl Kind {
                 t!("common-delete")
             }
             Self::Website(_) => t!("confirm-continue"),
+            Self::OwnFilters => t!("equalizer-convert"),
             Self::LeavePlaylist(_) => t!("playlist-leave"),
             Self::PlaylistCopies(_) => t!("confirm-remove-copies-all"),
             Self::ThemeDraft(_) => t!("theme-draft-drop"),
@@ -97,6 +108,7 @@ type Apply = Box<dyn FnOnce(&mut App)>;
 struct Pending {
     kind: Kind,
     apply: Apply,
+    other: Option<Apply>,
 }
 
 /// The one confirmation dialog of the app, drawn over every screen while an action waits for an
@@ -128,6 +140,24 @@ impl Confirm {
             this.pending = Some(Pending {
                 kind,
                 apply: Box::new(apply),
+                other: None,
+            });
+            cx.notify();
+        });
+    }
+
+    pub fn choose(
+        kind: Kind,
+        apply: impl FnOnce(&mut App) + 'static,
+        other: impl FnOnce(&mut App) + 'static,
+        cx: &mut App,
+    ) {
+        let confirm = Self::entity(cx);
+        confirm.update(cx, |this, cx| {
+            this.pending = Some(Pending {
+                kind,
+                apply: Box::new(apply),
+                other: Some(Box::new(other)),
             });
             cx.notify();
         });
@@ -218,6 +248,15 @@ impl Confirm {
         (pending.apply)(cx);
         cx.notify();
     }
+
+    fn apply_other(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(other) = self.pending.take().and_then(|pending| pending.other) else {
+            return;
+        };
+        self.focus.release(window, cx);
+        other(cx);
+        cx.notify();
+    }
 }
 
 impl Overlay for Confirm {
@@ -237,6 +276,7 @@ impl Render for Confirm {
         let detail = pending.kind.detail();
         let action = pending.kind.action();
         let destructive = pending.kind.destructive();
+        let other = pending.kind.other();
 
         Modal::new("confirm-remove", title)
             .focus(self.focus.handle())
@@ -247,6 +287,14 @@ impl Render for Confirm {
                     .label(t!("common-cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
             )
+            .when_some(other, |modal, label| {
+                modal.action(
+                    Button::new("other-confirm")
+                        .ghost()
+                        .label(label)
+                        .on_click(cx.listener(|this, _, window, cx| this.apply_other(window, cx))),
+                )
+            })
             .action(
                 Button::new("apply-confirm")
                     .map(|button| match destructive {

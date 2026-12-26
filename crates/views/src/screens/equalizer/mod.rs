@@ -39,6 +39,7 @@ use rows::{Fields, figure, figure_cell};
 use sliders::Sliders;
 use tempo::TempoSliders;
 use turntable::Turntable;
+use view::Opened;
 
 mod actions;
 mod bands;
@@ -101,6 +102,7 @@ pub(crate) struct EqualizerView {
     preamp: Entity<Input>,
     rows: Vec<Fields>,
     sliders: Sliders,
+    opened: Opened,
     soloist: Entity<Soloist>,
     name: Entity<Input>,
     /// What the name dialog is open for, while it is.
@@ -225,6 +227,7 @@ impl EqualizerView {
         let spectrum = cx.new(|cx| EqualizerSpectrum::new(signal.clone(), cx));
 
         cx.observe(&equalizer, |this, _, cx| {
+            this.follow_sound(cx);
             this.show_curve(cx);
             this.redraw(cx);
         })
@@ -283,6 +286,7 @@ impl EqualizerView {
             preamp,
             rows,
             sliders: Sliders::default(),
+            opened: Opened::default(),
             soloist,
             name: cx.new(|cx| Input::new("equalizer-profile-name-hint", cx)),
             naming: None,
@@ -329,6 +333,7 @@ impl EqualizerView {
         })
         .detach();
         view.watch_hold(window, cx);
+        view.follow_sound(cx);
         view.show_curve(cx);
         view.drawn = Some(view.drawing(cx));
         view
