@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
@@ -159,6 +160,27 @@ impl Cache {
             )
             .context("cannot drop cached values")?;
         Ok(())
+    }
+
+    pub fn trim(&self, prefix: &str, spared: &HashSet<String>, keep: usize) -> Result<()> {
+        let mut connection = self.open()?;
+        let keys = connection
+            .prepare("SELECT key FROM snapshots WHERE key LIKE ? || '%' ORDER BY rowid DESC")
+            .and_then(|mut statement| {
+                statement
+                    .query_map(params![prefix], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .context("cannot list cached values")?;
+        let transaction = connection
+            .transaction()
+            .context("cannot start trimming cached values")?;
+        for key in keys.iter().filter(|key| !spared.contains(*key)).skip(keep) {
+            transaction
+                .execute("DELETE FROM snapshots WHERE key = ?", params![key])
+                .context("cannot trim cached values")?;
+        }
+        transaction.commit().context("cannot trim cached values")
     }
 
     /// The lyrics stored under `key` by format `version`, as the json they were written in.

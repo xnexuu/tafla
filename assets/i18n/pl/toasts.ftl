@@ -254,6 +254,7 @@ toast-downloads-cancelled = { $count ->
 }
 toast-settings-broken = Popraw wiersz { $name } w settings.toml, aby zapisać zmiany
 toast-settings-unmoved = Popraw { $name } i uruchom Taflę ponownie, aby zachować ustawienia
+toast-state-unread = Tafla nie odczytała wszystkiego, co miała zapisane, na przykład przypiętych pozycji lub kolejki
 toast-tray-unavailable = Brak zasobnika systemowego, w którym można umieścić ikonę
 toast-autostart-failed = Nie udało się zmienić uruchamiania Tafli po zalogowaniu
 toast-link-copied = Skopiowano link

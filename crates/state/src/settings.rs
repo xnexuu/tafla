@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -51,7 +52,7 @@ use crate::pins::PinSort;
 use crate::queue::{Resume, gap_target};
 use crate::transition::{CROSSFADE_SECONDS, TransitionKind};
 use crate::updates::{Channel, updates_itself};
-use crate::{Hit, Outcome, Repeat, Shuffle, Sonora, Toasts};
+use crate::{Hit, Outcome, Repeat, Shuffle, Sonora, Toast, Toasts};
 
 /// How Sonora is named on the device list of the provider's apps. `Both` is the app's name with
 /// the computer's in brackets, so two machines on one account tell apart.
@@ -407,6 +408,7 @@ fn system_font() -> String {
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 /// The `app_state` row of the runtime state.
 const RUNTIME: &str = "runtime";
+const RUNTIME_UNREAD: &str = "runtime-unread";
 /// The `app_state` row of the resumed track's position, newer than the runtime state's own.
 const RESUME_POSITION: &str = "resume_position";
 const SAVE_RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -1390,6 +1392,13 @@ struct StateStore {
     connection: Mutex<Option<rusqlite::Connection>>,
     /// What no writer has taken yet.
     staged: Mutex<Staged>,
+    unread: AtomicBool,
+}
+
+#[derive(Default)]
+struct Loaded {
+    state: StateValues,
+    unread: Option<String>,
 }
 
 /// The state waiting to be written: the encoded runtime state, and the position the resumed
@@ -1424,6 +1433,7 @@ impl StateStore {
             database,
             connection: Mutex::new(None),
             staged: Mutex::new(Staged::default()),
+            unread: AtomicBool::new(false),
         }
     }
 
@@ -1444,7 +1454,17 @@ impl StateStore {
 
     /// The runtime state, with the resumed track at the position saved after it. A database
     /// from before the position had a row of its own has the position in the blob alone.
-    fn load(&self) -> Result<Option<StateValues>> {
+    fn load(&self) -> Loaded {
+        let loaded = self.read().unwrap_or_else(|error| Loaded {
+            unread: Some(format!("{error:#}")),
+            ..Loaded::default()
+        });
+        self.unread
+            .store(loaded.unread.is_some(), Ordering::Relaxed);
+        loaded
+    }
+
+    fn read(&self) -> Result<Loaded> {
         let (encoded, position): (Option<String>, Option<String>) = self.with(|connection| {
             let value = |key: &str| {
                 connection
@@ -1459,17 +1479,22 @@ impl StateStore {
             Ok((value(RUNTIME)?, value(RESUME_POSITION)?))
         })?;
         let Some(encoded) = encoded else {
-            return Ok(None);
+            return Ok(Loaded::default());
         };
-        let mut state: StateValues =
-            serde_json::from_str(&encoded).context("cannot decode app state")?;
+        let (mut state, unread) = match serde_json::from_str::<StateValues>(&encoded) {
+            Ok(state) => (state, None),
+            Err(error) => (
+                legible_state(&encoded),
+                Some(format!("cannot decode app state: {error}")),
+            ),
+        };
         if let (Some(resume), Some(position)) = (
             state.resume.as_mut(),
             position.and_then(|position| position.parse().ok()),
         ) {
             resume.position = position;
         }
-        Ok(Some(state))
+        Ok(Loaded { state, unread })
     }
 
     /// Encodes `state` as the next value to write, replacing one no writer has taken yet. It
@@ -1496,9 +1521,11 @@ impl StateStore {
             if staged.is_empty() {
                 return Ok(());
             }
-            let written = write_state(connection, &staged);
+            let written = write_state(connection, &staged, self.unread.load(Ordering::Relaxed));
             if written.is_err() {
                 lock(&self.staged).restore(staged);
+            } else if staged.runtime.is_some() {
+                self.unread.store(false, Ordering::Relaxed);
             }
             written.context("cannot save app state")
         })
@@ -1545,6 +1572,7 @@ pub struct AppSettings {
     /// Whether the `settings.json` of an older Sonora could not be moved over, which leaves the
     /// settings read-only until a launch where it can.
     unmoved: bool,
+    unread: Option<String>,
     /// The watch on the config folder. Dropping it ends the watch.
     watcher: Option<RecommendedWatcher>,
     reload: Option<Task<()>>,
@@ -1574,18 +1602,15 @@ impl AppSettings {
         )
     }
 
-    /// A missing or unreadable `state.sqlite` row yields the default runtime state. Without a
-    /// `settings.toml`, the `settings.json` an older Sonora kept beside it is moved over once,
-    /// and without either a file holding only the header is made, so there is one to edit.
+    /// A missing `state.sqlite` row yields the default runtime state, and an unreadable one the
+    /// defaults with whatever of it still reads. Without a `settings.toml`, the `settings.json`
+    /// an older Sonora kept beside it is moved over once, and without either a file holding only
+    /// the header is made, so there is one to edit.
     fn load_from(path: PathBuf, store: StateStore) -> Self {
-        let mut state = match store.load() {
-            Ok(Some(saved)) => saved,
-            Ok(None) => StateValues::default(),
-            Err(error) => {
-                log::warn!("settings: cannot load app state: {error:#}");
-                StateValues::default()
-            }
-        };
+        let Loaded { mut state, unread } = store.load();
+        if let Some(error) = &unread {
+            log::warn!("settings: cannot load the whole app state: {error}");
+        }
         let (bytes, writable) = match fs::read(&path) {
             Ok(bytes) => (Some(bytes), true),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, true),
@@ -1681,6 +1706,7 @@ impl AppSettings {
             disk,
             broken,
             unmoved,
+            unread,
             watcher: None,
             reload: None,
             failing: false,
@@ -1689,9 +1715,9 @@ impl AppSettings {
     }
 
     /// Tells the user that `settings.toml` does not read, or that an older `settings.json` could
-    /// not be moved over, and that changes are not saved until it does. Does nothing while the
-    /// files are fine.
-    pub fn report_broken(&self, cx: &mut App) {
+    /// not be moved over, and that changes are not saved until it does. A saved app state that did
+    /// not read whole is told once. Does nothing while the files are fine.
+    pub fn report_broken(&mut self, cx: &mut App) {
         if let Some(line) = self.broken {
             Toasts::about(
                 Outcome::Failed,
@@ -1706,6 +1732,12 @@ impl AppSettings {
                 legacy::LEGACY_FILE.to_owned(),
                 cx,
             );
+        }
+        if let Some(error) = self.unread.take() {
+            let toast = Toast::new(Outcome::Failed, "toast-state-unread")
+                .detail(error)
+                .lasting();
+            Toasts::post(toast, cx);
         }
     }
 
@@ -3886,14 +3918,24 @@ impl AppSettings {
         self.store.clone()
     }
 
-    /// Writes any runtime state not yet on disk before the app exits, waiting for a write
-    /// already under way.
+    /// Writes any runtime state, preferences and equalizer profiles not yet on disk before the
+    /// app exits, waiting for a state write already under way.
     pub fn save_state_on_quit(&mut self, cx: &mut Context<Self>) {
-        cx.on_app_quit(|this, _| {
+        cx.on_app_quit(|this, cx| {
             this.write_state_now();
+            this.write_settings_now(cx);
             std::future::ready(())
         })
         .detach();
+    }
+
+    fn write_settings_now(&mut self, cx: &mut App) {
+        if self.save.take().is_some() {
+            self.save_now(cx);
+        }
+        if self.save_profiles.take().is_some() {
+            self.sync_profiles();
+        }
     }
 
     fn write_state_now(&mut self) {
@@ -4448,10 +4490,31 @@ fn write_settings(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn legible_state(encoded: &str) -> StateValues {
+    let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_str(encoded) else {
+        return StateValues::default();
+    };
+    let reads = |key: &str, value: &serde_json::Value| {
+        serde_json::from_value::<StateValues>(serde_json::json!({ key: value })).is_ok()
+    };
+    fields.retain(|key, value| {
+        if let serde_json::Value::Array(items) = value {
+            items.retain(|item| reads(key, &serde_json::json!([item])));
+        }
+        reads(key, value)
+    });
+    serde_json::from_value(serde_json::Value::Object(fields)).unwrap_or_default()
+}
+
 /// Writes the staged runtime state and position in one transaction. The runtime state carries
 /// the position it was encoded with, so it drops the position's own row, and a position staged
-/// after it goes over it.
-fn write_state(connection: &rusqlite::Connection, staged: &Staged) -> rusqlite::Result<()> {
+/// after it goes over it. An `unread` runtime state is copied to a row of its own before it is
+/// replaced, unless SQLite finds that row damaged itself.
+fn write_state(
+    connection: &rusqlite::Connection,
+    staged: &Staged,
+    unread: bool,
+) -> rusqlite::Result<()> {
     let transaction = connection.unchecked_transaction()?;
     let put = |key: &str, value: &str| {
         transaction.execute(
@@ -4461,6 +4524,21 @@ fn write_state(connection: &rusqlite::Connection, staged: &Staged) -> rusqlite::
         )
     };
     if let Some(runtime) = &staged.runtime {
+        if unread {
+            let copied = transaction.execute(
+                "INSERT OR REPLACE INTO app_state (key, value)
+                 SELECT ?, value FROM app_state WHERE key = ?",
+                params![RUNTIME_UNREAD, RUNTIME],
+            );
+            match copied {
+                Err(error)
+                    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseCorrupt) =>
+                {
+                    log::warn!("settings: cannot keep the unread app state: {error}");
+                }
+                copied => _ = copied?,
+            }
+        }
         put(RUNTIME, runtime)?;
         transaction.execute(
             "DELETE FROM app_state WHERE key = ?",
@@ -4730,6 +4808,17 @@ mod tests {
         let settings = AppSettings::scratch(root.path());
         assert!(settings.announcement_closed("outage-1"));
         assert!(!settings.announcement_closed("outage-2"));
+    }
+
+    #[gpui::test]
+    fn a_change_made_just_before_quitting_is_kept(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+        settings.update(cx, |settings, cx| {
+            settings.set_announcements(false, cx);
+            settings.write_settings_now(cx);
+        });
+        assert!(!AppSettings::scratch(root.path()).announcements());
     }
 
     #[gpui::test]
@@ -5167,12 +5256,64 @@ mod tests {
         };
 
         store.save(&state).expect("state saves");
-        let loaded = store.load().expect("state loads").expect("state exists");
+        let Loaded {
+            state: loaded,
+            unread,
+        } = store.load();
 
+        assert_eq!(unread, None);
         assert_eq!(loaded.volume, 0.2);
         assert_eq!(loaded.provider.as_deref(), Some("youtube"));
         assert!(!loaded.sidebar_right_open);
         assert_eq!(loaded.pinned.len(), 1);
+    }
+
+    #[test]
+    fn a_state_that_does_not_read_whole_keeps_the_rest_and_a_copy() {
+        let mut newer = serde_json::to_value(StateValues {
+            volume: 0.2,
+            pinned: vec![held("spotify", "a"), held("spotify", "b")],
+            ..StateValues::default()
+        })
+        .unwrap();
+        newer["sidebar_right_tab"] = "hologram".into();
+        newer["pinned"][0]["kind"] = "hologram".into();
+        let newer = newer.to_string();
+        let torn = newer.replacen(':', " ", 1);
+
+        for (stored, volume, pinned) in [
+            (newer.as_str(), 0.2, vec!["b"]),
+            (torn.as_str(), DEFAULT_VOLUME, vec![]),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let database = Database::at(root.path().join("state.sqlite"));
+            let connection = database.open().unwrap();
+            connection
+                .execute(
+                    "INSERT INTO app_state (key, value) VALUES (?, ?)",
+                    params![RUNTIME, stored],
+                )
+                .unwrap();
+
+            let settings = AppSettings::scratch(root.path());
+            assert!(settings.unread.is_some());
+            assert_eq!(settings.state.volume, volume);
+            assert_eq!(settings.state.sidebar_right_tab, SideTab::default());
+            assert_eq!(ids(&settings.state.pinned), pinned);
+
+            for _ in 0..2 {
+                settings.store.save(&settings.state).unwrap();
+                let copy: String = connection
+                    .query_row(
+                        "SELECT value FROM app_state WHERE key = ?",
+                        params![RUNTIME_UNREAD],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(copy, stored);
+            }
+            assert!(AppSettings::scratch(root.path()).unread.is_none());
+        }
     }
 
     /// A first launch remembers no provider, and saving that writes no `provider` key, so an

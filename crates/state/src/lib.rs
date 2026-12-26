@@ -563,7 +563,10 @@ pub fn init(
     let soloist = cx.new(|cx| Soloist::new(session.clone(), settings.clone(), io.clone(), cx));
     let updates = cx.new(|cx| Updates::new(settings.clone(), io.clone(), cx));
     let announcements = cx.new(|cx| {
-        cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session, |this: &mut Announcements, _, cx| {
+            this.recheck_account(cx)
+        })
+        .detach();
         let session = session.clone();
         let signed_in = move |kind: &str, cx: &App| session.read(cx).has_account(kind);
         Announcements::new(settings.clone(), signed_in, io.clone(), cx)
