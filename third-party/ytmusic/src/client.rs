@@ -28,6 +28,7 @@ const CONTENT_BINDING: &str = "html5_generate_content_po_token";
 const FLAGS_KEEP: Duration = Duration::from_secs(60 * 60);
 /// How long a failed reading of the flags stands before the page is tried again.
 const FLAGS_RETRY: Duration = Duration::from_secs(60);
+const DATA_SYNC_RETRY: Duration = Duration::from_secs(60);
 /// How long a player script that could not be read is taken as still current before YouTube
 /// is asked again which player it serves.
 const PLAYER_RECHECK: Duration = Duration::from_secs(10 * 60);
@@ -117,9 +118,8 @@ pub struct YtMusic {
     page_id: Option<String>,
     pub(crate) resolve_cache: crate::dedup::ResolveCache,
     pub(crate) po_tokens: crate::potoken::PoTokens,
-    /// The account's data sync id, once it has been looked for. The inner `None` records a
-    /// look that found nothing, so a signed-in run asks Google for it exactly once.
-    data_sync: RwLock<Option<Option<String>>>,
+    /// The account's data sync id, once it has been looked for.
+    data_sync: RwLock<Option<DataSync>>,
     /// The last reading of the YouTube Music page's experiment flags.
     flags: RwLock<Option<Flags>>,
     hl: String,
@@ -133,6 +133,12 @@ pub struct YtMusic {
 struct Flags {
     content_bound: bool,
     read: bool,
+    at: Instant,
+}
+
+#[derive(Clone)]
+struct DataSync {
+    id: Option<String>,
     at: Instant,
 }
 
@@ -638,12 +644,16 @@ impl YtMusic {
     /// The account's data sync id, read once out of the signed-in home page and kept for the
     /// life of the client. It changes only when the account does, and a client signs in once.
     async fn data_sync_id(&self) -> Option<String> {
-        if let Some(ready) = self.data_sync.read().await.clone() {
-            return ready;
+        if let Some(ready) = self.data_sync.read().await.as_ref()
+            && ready.settled()
+        {
+            return ready.id.clone();
         }
         let mut slot = self.data_sync.write().await;
-        if let Some(ready) = slot.clone() {
-            return ready;
+        if let Some(ready) = slot.as_ref()
+            && ready.settled()
+        {
+            return ready.id.clone();
         }
         let found = match fetch_data_sync_id(self).await {
             Ok(found) => Some(found),
@@ -652,7 +662,10 @@ impl YtMusic {
                 None
             }
         };
-        *slot = Some(found.clone());
+        *slot = Some(DataSync {
+            id: found.clone(),
+            at: Instant::now(),
+        });
         found
     }
 
@@ -757,6 +770,12 @@ impl Flags {
             false => FLAGS_RETRY,
         };
         self.at.elapsed() < keep
+    }
+}
+
+impl DataSync {
+    fn settled(&self) -> bool {
+        self.id.is_some() || self.at.elapsed() < DATA_SYNC_RETRY
     }
 }
 
@@ -921,5 +940,34 @@ mod tests {
         );
         assert!(auth.starts_with("SAPISIDHASH "));
         assert_eq!(auth.split('_').nth(1).map(str::len), Some(40));
+    }
+
+    #[tokio::test]
+    async fn a_failed_reading_of_the_account_id_is_tried_again() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut api = YtMusic::with_cookies("SAPISID=abc");
+        api.authed.as_mut().unwrap().http = reqwest::Client::builder()
+            .no_proxy()
+            .resolve("www.youtube.com", closed)
+            .build()
+            .unwrap();
+        assert_eq!(api.data_sync_id().await, None);
+        let failed = |ago: Duration| DataSync {
+            id: None,
+            at: Instant::now() - ago,
+        };
+        assert!(api.data_sync.read().await.as_ref().unwrap().settled());
+        assert!(failed(Duration::ZERO).settled());
+        assert!(!failed(DATA_SYNC_RETRY).settled());
+        let read = DataSync {
+            id: Some("id".to_string()),
+            ..failed(DATA_SYNC_RETRY)
+        };
+        assert!(read.settled());
+        *api.data_sync.write().await = Some(read);
+        assert_eq!(api.data_sync_id().await.as_deref(), Some("id"));
     }
 }

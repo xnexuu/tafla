@@ -9,7 +9,11 @@ It comes from <https://github.com/sonorahq/ytmusic-rs> at revision
 
 ## What differs from upstream
 
-Nothing yet but this file.
+- `src/library.rs` keeps no "this video has no song" for a search that failed, which it wrote to
+  disk for good. Once the network answers nothing, or after three failures,
+  the rest of the list is not searched for.
+- `src/client.rs` reads the account's data sync id again a minute after a reading that failed,
+  rather than never.
 
 ## Moving to a new revision
 

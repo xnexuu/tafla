@@ -1,8 +1,10 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::browse::MAX_PAGES;
-use crate::client::YtMusic;
+use crate::client::{NetworkBlocked, YtMusic};
 use crate::context::Client;
 use crate::dedup;
 use crate::models::{Album, Identity, Playlist, Profile, Track, TrackKind};
@@ -13,6 +15,7 @@ pub const LIKED_SONGS: &str = "LM";
 const LIBRARY_ALBUMS: &str = "FEmusic_liked_albums";
 const LIBRARY_PLAYLISTS: &str = "FEmusic_liked_playlists";
 const RESOLVE_CONCURRENCY: usize = 6;
+const RESOLVE_FAILURES: usize = 3;
 
 impl YtMusic {
     pub async fn liked_songs(&self) -> Result<Vec<Track>> {
@@ -50,24 +53,17 @@ impl YtMusic {
     pub async fn swap_playable(self: &std::sync::Arc<Self>, tracks: Vec<Track>) -> Vec<Track> {
         use tokio::sync::Semaphore;
         let limit = std::sync::Arc::new(Semaphore::new(RESOLVE_CONCURRENCY));
+        let failed = std::sync::Arc::new(AtomicUsize::new(0));
         let mut tasks = tokio::task::JoinSet::new();
         for (index, mut track) in tracks.into_iter().enumerate() {
             let api = self.clone();
             let limit = limit.clone();
+            let failed = failed.clone();
             tasks.spawn(async move {
                 let Some(video_id) = track.video_id.clone().filter(|_| track.is_video()) else {
                     return (index, track);
                 };
-                let song = match api.resolve_cache.get(&video_id).await {
-                    Some(cached) => cached,
-                    None => {
-                        let _permit = limit.acquire().await;
-                        let resolved = api.resolve_song(&track).await.ok().flatten();
-                        api.resolve_cache.put(video_id, resolved.clone()).await;
-                        resolved
-                    }
-                };
-                if let Some(song) = song {
+                if let Some(song) = api.song_behind(video_id, &track, &limit, &failed).await {
                     track.video_id = song.video_id;
                     if song.duration.is_some() {
                         track.duration = song.duration;
@@ -94,10 +90,12 @@ impl YtMusic {
     pub async fn resolve_videos(self: &std::sync::Arc<Self>, tracks: Vec<Track>) -> Vec<Track> {
         use tokio::sync::Semaphore;
         let limit = std::sync::Arc::new(Semaphore::new(RESOLVE_CONCURRENCY));
+        let failed = std::sync::Arc::new(AtomicUsize::new(0));
         let mut tasks = tokio::task::JoinSet::new();
         for (index, track) in tracks.into_iter().enumerate() {
             let api = self.clone();
             let limit = limit.clone();
+            let failed = failed.clone();
             tasks.spawn(async move {
                 if !track.is_video() {
                     return (index, track);
@@ -105,13 +103,8 @@ impl YtMusic {
                 let Some(video_id) = track.video_id.clone() else {
                     return (index, track);
                 };
-                if let Some(cached) = api.resolve_cache.get(&video_id).await {
-                    return (index, cached.unwrap_or(track));
-                }
-                let _permit = limit.acquire().await;
-                let resolved = api.resolve_song(&track).await.ok().flatten();
-                api.resolve_cache.put(video_id, resolved.clone()).await;
-                (index, resolved.unwrap_or(track))
+                let song = api.song_behind(video_id, &track, &limit, &failed).await;
+                (index, song.unwrap_or(track))
             });
         }
         let mut resolved: Vec<(usize, Track)> = Vec::new();
@@ -123,6 +116,37 @@ impl YtMusic {
         self.resolve_cache.flush().await;
         resolved.sort_by_key(|(index, _)| *index);
         resolved.into_iter().map(|(_, track)| track).collect()
+    }
+
+    async fn song_behind(
+        &self,
+        video_id: String,
+        video: &Track,
+        limit: &tokio::sync::Semaphore,
+        failed: &AtomicUsize,
+    ) -> Option<Track> {
+        if let Some(known) = self.resolve_cache.get(&video_id).await {
+            return known;
+        }
+        let _permit = limit.acquire().await;
+        if failed.load(Ordering::Relaxed) >= RESOLVE_FAILURES {
+            return None;
+        }
+        match self.resolve_song(video).await {
+            Ok(song) => {
+                self.resolve_cache.put(video_id, song.clone()).await;
+                song
+            }
+            Err(error) => {
+                log::debug!("resolve: cannot search for the song behind {video_id}: {error:#}");
+                let weight = match out_of_reach(&error) {
+                    true => RESOLVE_FAILURES,
+                    false => 1,
+                };
+                failed.fetch_add(weight, Ordering::Relaxed);
+                None
+            }
+        }
     }
 
     pub async fn library_albums(&self) -> Result<Vec<Album>> {
@@ -247,6 +271,10 @@ impl YtMusic {
     }
 }
 
+fn out_of_reach(error: &anyhow::Error) -> bool {
+    error.is::<NetworkBlocked>() || error.chain().any(|cause| cause.is::<reqwest::Error>())
+}
+
 fn identity(item: &Value) -> Identity {
     Identity {
         profile: profile(item),
@@ -298,4 +326,79 @@ fn grid_continuation(response: &Value) -> Option<String> {
         .into_iter()
         .chain(parse::find_renderers(response, "gridContinuation"))
         .find_map(parse::shelf_continuation)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::models::ArtistRef;
+
+    fn videos(count: usize) -> Vec<Track> {
+        (0..count)
+            .map(|at| Track {
+                video_id: Some(format!("video-{at}")),
+                title: format!("Song {at}"),
+                artists: vec![ArtistRef {
+                    name: "Artist".to_string(),
+                    id: None,
+                    channel: false,
+                }],
+                kind: TrackKind::Video,
+                ..Track::default()
+            })
+            .collect()
+    }
+
+    fn hanging_up() -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let heard = calls.clone();
+        std::thread::spawn(move || {
+            for call in server.incoming() {
+                heard.fetch_add(1, Ordering::SeqCst);
+                drop(call);
+            }
+        });
+        (address, calls)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_search_is_not_kept_and_ends_the_searching() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("resolved.json");
+        let (address, calls) = hanging_up();
+        let mut api = YtMusic::anonymous().cache_resolutions(file.clone());
+        api.http = reqwest::Client::builder()
+            .no_proxy()
+            .resolve("music.youtube.com", address)
+            .resolve("www.youtube.com", address)
+            .build()
+            .unwrap();
+        api.adopt_visitor("guest".to_string()).await;
+        let api = Arc::new(api);
+        api.resolve_cache.put("video-0".to_string(), None).await;
+
+        let read = api.resolve_videos(videos(100)).await;
+        assert_eq!(read.len(), 100);
+        assert_eq!(read[99].video_id.as_deref(), Some("video-99"));
+        assert!(calls.load(Ordering::SeqCst) <= RESOLVE_CONCURRENCY * 2);
+        let read = api.swap_playable(videos(100)).await;
+        assert!(read.iter().all(Track::is_video));
+        assert!(calls.load(Ordering::SeqCst) <= RESOLVE_CONCURRENCY * 4);
+
+        let kept: serde_json::Map<String, Value> =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept.keys().collect::<Vec<_>>(), ["video-0"]);
+    }
+
+    #[test]
+    fn only_a_network_that_answers_nothing_ends_the_searching() {
+        assert!(out_of_reach(
+            &anyhow::Error::new(NetworkBlocked).context("search")
+        ));
+        assert!(!out_of_reach(&anyhow::anyhow!("search failed (400)")));
+    }
 }
