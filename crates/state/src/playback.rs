@@ -943,6 +943,7 @@ pub struct Playback {
     fails: u64,
     /// The track given up on last, which a Sonora Session matches against the song it plays.
     given_up: Option<TrackId>,
+    stops: u64,
     /// How many times something was started or asked for, so work that gathers tracks for a
     /// while can tell whether the listener moved on before it finished.
     starts: u64,
@@ -1169,6 +1170,7 @@ impl Playback {
             ends: 0,
             fails: 0,
             given_up: None,
+            stops: 0,
             lead_in: None,
             gather: Gather::default(),
             unsent: None,
@@ -3765,6 +3767,13 @@ impl Playback {
         }
     }
 
+    pub(crate) fn let_go(&mut self, cx: &mut Context<Self>) {
+        if self.wants_playing() {
+            self.stops += 1;
+        }
+        self.pause(cx);
+    }
+
     fn halt(&mut self, cx: &mut Context<Self>) {
         if self.steer_playing(false, cx) {
             return;
@@ -3823,10 +3832,8 @@ impl Playback {
     /// paused, and says so on a toast. It counts as a pause press, so the play a gapless join
     /// already sent for the next track is dropped rather than reported as a new listen.
     fn doze(&mut self, cx: &mut Context<Self>) {
-        Toasts::show(Outcome::Info, "toast-sleep-ended", cx);
-        self.sleep = None;
-        self.sleep_task = None;
-        self.doze_fade(cx);
+        self.end_track_sleep(cx);
+        self.stops += 1;
         self.intent = Intent::Pause;
         self.pressed = Some(Instant::now());
         self.fetch = None;
@@ -3839,9 +3846,16 @@ impl Playback {
         self.prepare_resume(cx);
     }
 
+    pub(crate) fn end_track_sleep(&mut self, cx: &mut Context<Self>) {
+        Toasts::show(Outcome::Info, "toast-sleep-ended", cx);
+        self.sleep = None;
+        self.sleep_task = None;
+        self.doze_fade(cx);
+    }
+
     /// Moves to the next playable track and holds it paused without fetching it, so play loads
     /// it then. Leaves nothing loaded when the queue has run out.
-    fn hold_next(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn hold_next(&mut self, cx: &mut Context<Self>) {
         self.fetch = None;
         self.track = self.playable_next(cx);
         if self.track.is_some() {
@@ -3856,6 +3870,9 @@ impl Playback {
         self.mend = None;
         self.awaiting_network = false;
         self.network_wait = NetworkWait::default();
+        if self.intent == Intent::Play {
+            self.stops += 1;
+        }
         self.intent = Intent::Pause;
         self.state = PlaybackState::Paused;
         self.position = at;
@@ -4297,6 +4314,10 @@ impl Playback {
     /// The track given up on last after it failed to load.
     pub fn given_up(&self) -> Option<&TrackId> {
         self.given_up.as_ref()
+    }
+
+    pub(crate) fn stops(&self) -> u64 {
+        self.stops
     }
 
     /// How many starts and fetches were asked for since launch.
@@ -5781,6 +5802,7 @@ impl Playback {
     fn gate(&mut self, cx: &mut Context<Self>) {
         let first = self.refused.is_none();
         self.refused = Some(Refusal::SignIn);
+        self.stops += 1;
         self.track = None;
         self.blocked_until = None;
         let provider = self
@@ -5812,6 +5834,7 @@ impl Playback {
     fn unsubscribed(&mut self, upgrade: &'static str, cx: &mut Context<Self>) {
         let first = self.refused.is_none();
         self.refused = Some(Refusal::Plan(upgrade));
+        self.stops += 1;
         self.track = None;
         self.blocked_until = None;
         let provider = self
@@ -5896,6 +5919,7 @@ impl Playback {
     fn refuse(&mut self, cx: &mut Context<Self>) {
         let first = self.refused.is_none();
         self.refused = Some(Refusal::Keys);
+        self.stops += 1;
         self.track = None;
         self.blocked_until = None;
         self.state = PlaybackState::Failed(
@@ -7358,6 +7382,32 @@ pub(crate) mod tests {
         deck.hear(paused);
         assert_eq!(deck.calls(), ["start", "hold a 20"]);
         assert!(!deck.waits());
+    }
+
+    #[gpui::test]
+    fn only_a_stop_nobody_pressed_is_counted(cx: &mut TestAppContext) {
+        type Act = fn(&mut Deck);
+        let acts: [(u64, Act); 6] = [
+            (0, |deck| deck.act(|playback, cx| playback.pause(cx))),
+            (0, |deck| {
+                deck.act(|playback, cx| playback.locally(cx, |playback, cx| playback.pause(cx)))
+            }),
+            (0, |deck| deck.fails_to_load()),
+            (1, |deck| deck.hear(|_| BackendEvent::Blocked)),
+            (1, |deck| deck.hear(|_| BackendEvent::Refused)),
+            (1, |deck| {
+                deck.act(|playback, cx| playback.let_go(cx));
+                deck.act(|playback, cx| playback.let_go(cx));
+            }),
+        ];
+        for (stops, act) in acts {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            deck.plays(10);
+            act(&mut deck);
+            deck.cx.read_entity(&deck.playback, |playback, _| {
+                assert_eq!(playback.stops(), stops);
+            });
+        }
     }
 
     #[gpui::test]

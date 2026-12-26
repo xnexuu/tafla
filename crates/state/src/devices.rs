@@ -16,7 +16,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::queue::Reach;
 use crate::{
     AppSettings, ConnectName, Io, Library, Origin, Outcome, Playback, Queue, QueueKind,
-    QueuePosition, QueueSections, Session, SessionEvent, Shelf, Toasts, Whence,
+    QueuePosition, QueueSections, Session, SessionEvent, Shelf, Sleep, Toasts, Whence,
 };
 
 /// How far the clock may stray from the last report before a position report is passed on,
@@ -40,6 +40,7 @@ const SHIFT_HOLD: Duration = Duration::from_secs(10);
 const SEEK_MATCH: Duration = Duration::from_secs(2);
 /// How long a handoff to another device may take before the app stops showing it under way.
 const CONNECT_LIMIT: Duration = Duration::from_secs(20);
+const LAST_STRETCH: Duration = Duration::from_secs(15);
 /// How often the views are told that another device's playback moved on while it plays.
 const TICK: Duration = Duration::from_millis(500);
 /// What a start loads: the collection to play, where in it, its origin, the queue window to
@@ -667,7 +668,7 @@ impl Devices {
                         restart: true,
                     };
                     paused = self.current_id(cx).filter(|_| state.playing);
-                    self.here(cx, |playback, cx| playback.pause(cx));
+                    self.here(cx, |playback, cx| playback.let_go(cx));
                     link.send(Request::Control(device.to_owned(), Command::Start(start)));
                 }
             }
@@ -1335,6 +1336,11 @@ impl Devices {
             .and_then(|elsewhere| elsewhere.state.track.as_ref())
             .map(|track| &track.id);
         let moved = wanted != had;
+        let dozes = self.playback.read(cx).sleep() == Some(Sleep::EndOfTrack)
+            && self.available()
+            && self
+                .elsewhere()
+                .is_some_and(|before| played_out(before, roster.elsewhere.as_ref()));
         let started =
             roster.elsewhere.as_ref().is_some_and(|now| {
                 now.state.playing
@@ -1376,7 +1382,7 @@ impl Devices {
         let jamming = switched && self.roster.elsewhere.as_ref().is_some_and(|now| now.ours);
         if released || jamming {
             self.claimed = false;
-            self.here(cx, |playback, cx| playback.pause(cx));
+            self.here(cx, |playback, cx| playback.let_go(cx));
         }
         // what failed to read is asked for again once the other device plays something else
         if moved {
@@ -1402,6 +1408,19 @@ impl Devices {
                 Some((id.to_owned(), track.clone()))
             });
             self.listed.extend(held);
+        }
+        if dozes {
+            let playing = self
+                .roster
+                .elsewhere
+                .as_ref()
+                .filter(|now| now.state.playing)
+                .map(|now| now.device.id.clone());
+            if let Some(device) = playing {
+                self.set_playing(&device, false, cx);
+            }
+            self.playback
+                .update(cx, |playback, cx| playback.end_track_sleep(cx));
         }
         self.list(cx);
         self.tick(cx);
@@ -1575,7 +1594,7 @@ impl Devices {
                 self.changing = None;
                 self.filling = None;
                 self.claimed = false;
-                self.here(cx, |playback, cx| playback.pause(cx));
+                self.here(cx, |playback, cx| playback.let_go(cx));
                 self.publish(cx);
             }
         }
@@ -2209,6 +2228,16 @@ fn current_id(state: &Snapshot) -> Option<&str> {
     state.track.as_ref().map(|track| track.id.as_str())
 }
 
+fn played_out(before: &Elsewhere, now: Option<&Elsewhere>) -> bool {
+    let state = &before.state;
+    let left = state.duration.saturating_sub(state.live_position());
+    state.playing
+        && left <= LAST_STRETCH
+        && now.is_none_or(|now| {
+            now.device.id == before.device.id && current_id(&now.state) != current_id(state)
+        })
+}
+
 /// `state` playing from `at`, measured now.
 fn seeked(state: &Snapshot, at: Duration) -> Snapshot {
     Snapshot {
@@ -2291,6 +2320,7 @@ fn jumped(state: &Snapshot, row: &QueuedTrack, forward: bool) -> Option<Snapshot
 #[cfg(test)]
 mod tests {
     use gpui::{AppContext as _, TestAppContext};
+    use music::connect;
 
     use super::*;
     use crate::playback::tests::Deck;
@@ -2330,6 +2360,55 @@ mod tests {
                 .iter()
                 .any(|toast| toast.key.starts_with("toast-transfer-failed"))
         })
+    }
+
+    fn elsewhere(song: &str, position: u64) -> Event {
+        let device = connect::Device {
+            id: "phone".to_owned(),
+            name: "Phone".to_owned(),
+            kind: connect::DeviceKind::Phone,
+            volume: 1.,
+        };
+        let state = Snapshot {
+            track: Some(QueuedTrack::new(song.to_owned(), false)),
+            playing: true,
+            position: Duration::from_secs(position),
+            duration: Duration::from_secs(180),
+            stamp: Some(SystemTime::now()),
+            ..Snapshot::default()
+        };
+        Event::Roster(Roster {
+            devices: vec![device.clone()],
+            elsewhere: Some(Elsewhere {
+                device,
+                ours: false,
+                state: Arc::new(state),
+            }),
+        })
+    }
+
+    #[gpui::test]
+    fn another_device_stops_once_the_song_it_plays_is_over(cx: &mut TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        for (reached, stops) in [(60, false), (170, true)] {
+            let mut deck = Deck::new(false, &[], cx);
+            let (devices, mut asked) = linked(&mut deck, Mode::Publish, false, &root);
+            deck.act(|playback, cx| playback.set_sleep(Some(Sleep::EndOfTrack), cx));
+            for (song, at) in [("a", 0), ("a", reached), ("b", 1)] {
+                devices.update(deck.cx, |devices, cx| {
+                    devices.on_events(std::iter::once(elsewhere(song, at)), cx)
+                });
+                deck.wait(Duration::ZERO);
+            }
+            let paused = matches!(
+                asked.try_recv(),
+                Ok(Request::Control(device, Command::Pause)) if device == "phone"
+            );
+            assert_eq!(paused, stops);
+            deck.cx.read_entity(&deck.playback, |playback, _| {
+                assert_eq!(playback.sleep().is_none(), stops);
+            });
+        }
     }
 
     #[gpui::test]
