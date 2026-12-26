@@ -19,7 +19,7 @@ use music::{
     PinTargetKind, Playlist, PlaylistDetail, SavedArtist, ScanDepth, Shape, Track, TrackId,
 };
 use tokio::sync::{Semaphore, oneshot};
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::outline::{Filed, Outline, OutlineChange};
 use crate::session::folder_name;
@@ -1786,6 +1786,7 @@ pub struct Library {
     reading: HashMap<ItemId, Rc<Task<()>>>,
     mosaics: mosaic::Tasks,
     snapshots: Snapshots,
+    forgetting: Option<JoinHandle<()>>,
     /// The read of every streaming playlist ahead of time, stopped when another starts.
     warming: Option<AbortHandle>,
     priming: [Option<Task<()>>; 2],
@@ -1871,7 +1872,8 @@ impl Library {
                 if let Some(warming) = this.warming.take() {
                     warming.abort();
                 }
-                this.forget(Shelf::Streaming, cx);
+                this.priming[Shelf::Streaming.slot()] = None;
+                this.primed[Shelf::Streaming.slot()] = true;
                 this.pin_task = None;
                 this.pin_targets_task = None;
                 this.pin_targets = None;
@@ -1891,6 +1893,9 @@ impl Library {
                 // once every entity has let go of the account's rows, the heap is handed back
                 let io = this.io.clone();
                 cx.defer(move |_| io.trim_heap_after_burst());
+                if matches!(session.read(cx).state(), SessionState::Offline(_)) {
+                    this.prime(Shelf::Streaming, cx);
+                }
                 cx.notify();
             }
             // What was loaded stays up, read through the downloads filter.
@@ -1913,6 +1918,9 @@ impl Library {
         // An account kept offline never signs in, whether at launch or after a switch, so its shelf
         // starts from what the last run kept the moment the session settles there.
         cx.observe(&session, |this, session, cx| {
+            for provider in session.update(cx, |session, _| session.take_forgotten()) {
+                this.forget(provider);
+            }
             let offline = matches!(session.read(cx).state(), SessionState::Offline(_));
             if offline && matches!(this.held(Shelf::Streaming).state, LibraryState::Empty) {
                 this.prime(Shelf::Streaming, cx);
@@ -1943,6 +1951,7 @@ impl Library {
             reading: HashMap::new(),
             mosaics: HashMap::new(),
             snapshots: Snapshots::new(cache),
+            forgetting: None,
             warming: None,
             priming: [None, None],
             primed: [true, true],
@@ -1987,8 +1996,15 @@ impl Library {
 
         let snapshots = self.snapshots.clone();
         let io = self.io.clone();
+        let forgetting = match shelf {
+            Shelf::Streaming => self.forgetting.take(),
+            Shelf::Local => None,
+        };
         self.primed[shelf.slot()] = false;
         self.priming[shelf.slot()] = Some(cx.spawn(async move |this, cx| {
+            if let Some(forgetting) = forgetting {
+                forgetting.await.ok();
+            }
             let remembered = io
                 .spawn_blocking(move || snapshots.restore(provider))
                 .await
@@ -2098,14 +2114,17 @@ impl Library {
     }
 
     /// Drops what a shelf remembered, so signing out of a provider takes its library with it.
-    fn forget(&mut self, shelf: Shelf, cx: &App) {
-        let Some(provider) = self.provider_of(shelf, cx) else {
-            return;
-        };
-        self.priming[shelf.slot()] = None;
-        self.primed[shelf.slot()] = true;
+    fn forget(&mut self, provider: &'static str) {
         let snapshots = self.snapshots.clone();
-        drop(self.io.spawn_blocking(move || snapshots.forget(provider)));
+        let earlier = self.forgetting.take();
+        self.forgetting = Some(self.io.spawn(async move {
+            if let Some(earlier) = earlier {
+                earlier.await.ok();
+            }
+            tokio::task::spawn_blocking(move || snapshots.forget(provider))
+                .await
+                .ok();
+        }));
     }
 
     /// The provider whose name a shelf's snapshots are filed under.
