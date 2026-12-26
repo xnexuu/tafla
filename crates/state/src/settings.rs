@@ -2553,8 +2553,7 @@ impl AppSettings {
     }
 
     /// Writes the theme or family a link offered into the themes folder and selects it the way
-    /// choosing its card does, turning the adaptive theme off since only the neutral themes wear
-    /// it. Returns the family's id.
+    /// choosing its card does. Returns the family's id.
     pub fn install_theme(&mut self, offer: &ThemeOffer, cx: &mut Context<Self>) -> Result<String> {
         let directory = themes_path(&self.path);
         let id = themes::install(offer, &directory, &self.themes)?;
@@ -2570,9 +2569,6 @@ impl AppSettings {
         );
         self.families = themes::catalog(&loaded.themes);
         self.themes = loaded.themes;
-        if self.adaptive_theme() {
-            self.set_adaptive_theme(false, cx);
-        }
         self.set_theme_family(&id, cx);
         cx.notify();
         Ok(id)
@@ -4794,6 +4790,8 @@ fn place_lyrics_provider(
 mod tests {
     use super::*;
     use crate::queue::Stub;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use gpui::AppContext as _;
     use ui::PinKind;
 
@@ -5055,6 +5053,32 @@ mod tests {
             assert!(!settings.delete_theme("nord", cx), "bundled themes stay");
             assert!(settings.delete_theme(&id, cx));
             assert_eq!(settings.theme(), "dark");
+            assert!(settings.adaptive_theme(), "the cover is back as it was");
+        });
+    }
+
+    #[gpui::test]
+    fn a_linked_theme_leaves_the_adaptive_theme_for_later(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let file = serde_json::json!({
+            "name": "Ocean",
+            "author": "Someone",
+            "version": 1,
+            "theme": { "background": "#10202c", "foreground": "#eef4f8" },
+        });
+        let payload = URL_SAFE_NO_PAD.encode(file.to_string());
+        let offer = read_theme_link(&format!("sonora://theme/{payload}")).unwrap();
+        let settings = cx.new(|_| AppSettings::scratch(root.path()));
+
+        settings.update(cx, |settings, cx| {
+            assert!(settings.adaptive_theme());
+            assert_eq!(settings.install_theme(&offer, cx).unwrap(), "ocean");
+            assert_eq!(settings.theme(), "ocean");
+            assert!(
+                !settings.adaptive_theme(),
+                "a theme file wears its own colours"
+            );
+            settings.set_theme("dark", cx);
             assert!(settings.adaptive_theme(), "the cover is back as it was");
         });
     }
