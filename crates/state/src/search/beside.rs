@@ -189,11 +189,14 @@ impl Search {
         let Hit::Song(track) = hit else {
             return None;
         };
-        if track.playable {
+        let main = |track: &Track| track.id.as_ref().is_some_and(TrackId::of_main);
+        if track.playable && main(track) {
             return None;
         }
-        let copies = self.copies(track);
-        let copy = copies.into_iter().find(|copy| copy.playable)?;
+        let copies = || self.copies(track).into_iter().filter(|copy| copy.playable);
+        let copy = copies()
+            .find(|copy| main(copy))
+            .or_else(|| copies().next().filter(|_| !track.playable))?;
         Some(Hit::Song(Box::new(copy.clone())))
     }
 
@@ -1006,6 +1009,40 @@ pub(crate) mod tests {
         let best = bench.best().unwrap();
         assert!(best.starts_with("song:side:"), "{best}");
         assert!(bench.read(Search::best_stands_apart));
+    }
+
+    #[gpui::test]
+    fn a_shared_song_plays_from_the_main_service_whoever_answered_first(cx: &mut TestAppContext) {
+        for playable in [true, false] {
+            let own = Track {
+                playable,
+                ..dawn("dawn")
+            };
+            let stock = [
+                stocked("m", &[(1, own)]),
+                stocked("o", &[(2, dawn("a"))]),
+                shop("t", 25),
+            ];
+            let mut bench = Bench::with(stock, cx);
+            shut(&bench.main);
+            bench.ask("dawn night");
+            bench.deck.wait(HOLD);
+            bench.until(Search::side_landed);
+            let before = bench.songs();
+            assert!(before.contains(&"side:one:a".to_owned()));
+            open(&bench.main);
+            bench.settle();
+            let after = bench.songs();
+            assert!(after.starts_with(&before), "{after:?}");
+            assert!(!after.contains(&"dawn".to_owned()), "{after:?}");
+            let starts = bench.read(|search| {
+                let mut hits = search.hits().iter();
+                let shown = hits.find(|hit| hit.id().as_deref() == Some("side:one:a"));
+                search.stand_in(shown.unwrap()).map(|hit| hit.key())
+            });
+            let main = playable.then(|| "song:dawn".to_owned());
+            assert_eq!(starts, main);
+        }
     }
 
     #[gpui::test]
