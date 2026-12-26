@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod keeping;
+
 use gpui::prelude::*;
 use gpui::{App, ClickEvent, Entity, Pixels, SharedString, Window, div, px};
 use i18n::t;
@@ -11,8 +13,8 @@ use music::features::{
 };
 use music::universal::Lookup;
 use music::{
-    Album, Contributor, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, Route,
-    SavedArtist, SongRef, Station, Track, TrackId,
+    Album, Contributor, Filed, GenreItem, ItemId, MediaKind, Playlist, RadioSeed, SavedArtist,
+    SongRef, Station, Track, TrackId,
 };
 use router::{Destination, navigate};
 use state::{
@@ -170,6 +172,7 @@ pub(crate) struct ItemMenu {
     playlist_search: MenuSearch,
     folder_search: MenuSearch,
     recent: Rc<RefCell<Vec<String>>>,
+    picked: Rc<RefCell<Option<keeping::Picked>>>,
 }
 
 fn recent_playlists(cx: &App) -> Vec<String> {
@@ -193,6 +196,7 @@ impl ItemMenu {
             playlist_search: MenuSearch::new("menu-search-playlists", cx),
             folder_search: MenuSearch::new("menu-search-folders", cx),
             recent: Rc::new(RefCell::new(recent_playlists(cx))),
+            picked: Rc::default(),
         }
     }
 
@@ -204,6 +208,7 @@ impl ItemMenu {
         self.artist_submenu.reset();
         self.link_submenu.reset();
         *self.recent.borrow_mut() = recent_playlists(cx);
+        self.picked.borrow_mut().take();
         self.playlist_scrollbar
             .read(cx)
             .scroll()
@@ -315,24 +320,10 @@ impl ItemMenu {
         left_out: usize,
         cx: &App,
     ) -> Menu {
-        let library = Sonora::global(cx).library.clone();
-        let mut playlists: Vec<Playlist> = library
-            .read(cx)
-            .state(shelf)
-            .playlists()
-            .iter()
-            .filter(|playlist| playlist.takes_tracks())
-            .cloned()
-            .collect();
-        let recent = self.recent.borrow();
-        playlists.sort_by_key(|playlist| {
-            let id = playlist.id.text();
-            let known = recent.iter().position(|known| known.as_str() == &*id);
-            known.unwrap_or(usize::MAX)
-        });
-        let ids = addition.ids(Sonora::global(cx).session.read(cx));
-        let album = matches!(addition, Addition::Album(_));
+        let playlists = self.fillable(shelf, cx);
+        let ids: Rc<[TrackId]> = addition.ids(Sonora::global(cx).session.read(cx)).into();
         let created = addition.clone();
+        let addition = Rc::new(addition);
         let new_playlist = MenuItem::new("new-playlist", t!("menu-new-playlist"))
             .icon("icons/plus.svg")
             .on_click(move |_, window, cx| {
@@ -376,70 +367,30 @@ impl ItemMenu {
                         MenuItem::new("no-matching-playlists", t!("search-no-matches")).disabled(),
                     )
                 })
-                .items(found.into_iter().map(|playlist| {
-                    let held = !ids.is_empty()
-                        && ids
-                            .iter()
-                            .all(|id| library.read(cx).holds(&playlist.id, id).unwrap_or(false));
-                    let item =
-                        MenuItem::new(format!("playlist-{}", playlist.id), playlist.name.clone())
-                            .artwork(playlist.cover.clone())
-                            .checked(held)
-                            .when(!album, MenuItem::stays_open);
-                    if album {
-                        let library = library.clone();
-                        let addition = addition.clone();
-                        return item.on_click(move |_, _, cx| {
-                            library.update(cx, |library, cx| {
-                                library.add_tracks_to_playlist(
-                                    playlist.id.clone(),
-                                    addition.clone(),
-                                    cx,
-                                )
-                            });
-                            remember_filled(&playlist.id, cx);
-                        });
-                    }
-                    match ids.is_empty() {
-                        true => item.disabled(),
-                        false => {
-                            let library = library.clone();
-                            let track_ids = ids.clone();
-                            item.on_click(move |_, _, cx| {
-                                tell_left_out(left_out, cx);
-                                if held {
-                                    library.update(cx, |library, cx| {
-                                        library.remove_tracks_from_playlist(
-                                            playlist.id.clone(),
-                                            track_ids.clone(),
-                                            cx,
-                                        )
-                                    });
-                                    return;
-                                }
-                                let missing: Vec<TrackId> = track_ids
-                                    .iter()
-                                    .filter(|id| {
-                                        !library.read(cx).holds(&playlist.id, id).unwrap_or(false)
-                                    })
-                                    .cloned()
-                                    .collect();
-                                if missing.is_empty() {
-                                    return;
-                                }
-                                library.update(cx, |library, cx| {
-                                    library.add_tracks_to_playlist(
-                                        playlist.id.clone(),
-                                        Addition::Tracks(missing),
-                                        cx,
-                                    )
-                                });
-                                remember_filled(&playlist.id, cx);
-                            })
-                        }
-                    }
-                }))
+                .items(
+                    found
+                        .into_iter()
+                        .map(|playlist| playlist_item(playlist, &addition, &ids, left_out, cx)),
+                )
         }
+    }
+
+    fn fillable(&self, shelf: Shelf, cx: &App) -> Vec<Playlist> {
+        let library = Sonora::global(cx).library.read(cx);
+        let mut playlists: Vec<Playlist> = library
+            .state(shelf)
+            .playlists()
+            .iter()
+            .filter(|playlist| playlist.takes_tracks())
+            .cloned()
+            .collect();
+        let recent = self.recent.borrow();
+        playlists.sort_by_key(|playlist| {
+            let id = playlist.id.text();
+            let known = recent.iter().position(|known| known.as_str() == &*id);
+            known.unwrap_or(usize::MAX)
+        });
+        playlists
     }
 
     /// The Copy link submenu of one song. A station gets the plain Copy link item, since
@@ -456,16 +407,6 @@ impl ItemMenu {
             ),
             None => copy_link_item("copy-track-link", MediaKind::Track, target, cx),
         }
-    }
-
-    pub(crate) fn playlists_for(&self, track: &Track, cx: &App) -> Option<Menu> {
-        let id = track.id.clone()?;
-        let shelf = match id.route() {
-            Route::Main => Shelf::Streaming,
-            Route::Local if id.is_local() => Shelf::Local,
-            Route::Local | Route::Side(_) => return None,
-        };
-        Some(self.playlist_rows(Addition::Tracks(vec![id]), shelf, Vec::new(), 0, cx))
     }
 
     /// The state of the Copy link submenu, for a menu built outside this one such as an
@@ -649,25 +590,17 @@ impl ItemMenu {
             groups.push(trailing.into_iter().collect());
             return sections(pin_shell("track-context-menu", pinnable, cx), groups);
         }
-        let add_to_playlist = match ids.is_empty() {
-            true => None,
-            false => Some(
-                MenuItem::new(
-                    "add-to-playlist",
-                    t!("menu-add-to-playlist", count = own.len()),
-                )
-                .icon("icons/square-plus.svg")
-                .submenu(
-                    self.playlist_rows(
-                        Addition::Tracks(ids.clone()),
-                        shelf,
-                        Vec::new(),
-                        left_out,
-                        cx,
-                    ),
-                    self.playlist_submenu.clone(),
-                ),
+        let songs = match self.picked_songs(tracks, cx) {
+            Some(_) => count,
+            None => own.len(),
+        };
+        let add_to_playlist = match self.song_rows(tracks, &ids, shelf, left_out, cx) {
+            Some(rows) => Some(
+                MenuItem::new("add-to-playlist", t!("menu-add-to-playlist", count = songs))
+                    .icon("icons/square-plus.svg")
+                    .submenu(rows, self.playlist_submenu.clone()),
             ),
+            None => keeping::refused_item(track, cx).filter(|_| !many),
         };
         // a song of a provider that lets the listener repost goes to their followers from here
         let reposts = Sonora::global(cx).reposts.clone();
@@ -711,6 +644,52 @@ impl ItemMenu {
             ],
         )
     }
+}
+
+fn playlist_item(
+    playlist: Playlist,
+    addition: &Rc<Addition>,
+    ids: &Rc<[TrackId]>,
+    left_out: usize,
+    cx: &App,
+) -> MenuItem {
+    let library = Sonora::global(cx).library.clone();
+    let album = matches!(**addition, Addition::Album(_));
+    let holds = |library: &Library, id: &TrackId| library.holds(&playlist.id, id).unwrap_or(false);
+    let held = !ids.is_empty() && ids.iter().all(|id| holds(library.read(cx), id));
+    let item = MenuItem::new(format!("playlist-{}", playlist.id), playlist.name.clone())
+        .artwork(playlist.cover.clone())
+        .checked(held)
+        .when(!album, MenuItem::stays_open);
+    if ids.is_empty() && !album {
+        return item.disabled();
+    }
+    let (addition, ids) = (addition.clone(), ids.clone());
+    item.on_click(move |_, _, cx| {
+        tell_left_out(left_out, cx);
+        if held {
+            library.update(cx, |library, cx| {
+                library.remove_tracks_from_playlist(playlist.id.clone(), ids.to_vec(), cx)
+            });
+            return;
+        }
+        let addition = match &*addition {
+            Addition::Tracks(_) => {
+                let library = library.read(cx);
+                let held = |id: &&TrackId| library.holds(&playlist.id, id).unwrap_or(false);
+                let missing: Vec<TrackId> = ids.iter().filter(|id| !held(id)).cloned().collect();
+                Addition::Tracks(missing)
+            }
+            whole => whole.clone(),
+        };
+        if addition.is_empty() {
+            return;
+        }
+        library.update(cx, |library, cx| {
+            library.add_tracks_to_playlist(playlist.id.clone(), addition, cx)
+        });
+        remember_filled(&playlist.id, cx);
+    })
 }
 
 /// A queue item for the playable tracks of a selection, on one placement path for one song and
@@ -1241,13 +1220,7 @@ pub(crate) fn album_menu(
     )
     .icon("icons/square-plus.svg")
     .submenu(
-        menus.playlist_rows(
-            Addition::Album(album_id.clone()),
-            Shelf::of(&album_id),
-            Vec::new(),
-            0,
-            cx,
-        ),
+        menus.album_rows(&album_id, cx),
         menus.playlist_submenu.clone(),
     );
 

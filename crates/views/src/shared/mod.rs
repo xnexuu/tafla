@@ -19,6 +19,7 @@ pub(crate) mod equalizer;
 pub(crate) mod format;
 pub(crate) mod hero;
 pub(crate) mod hits;
+pub(crate) mod kept;
 pub(crate) mod likers;
 pub(crate) mod list_bar;
 pub(crate) mod local;

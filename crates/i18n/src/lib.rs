@@ -372,6 +372,30 @@ mod tests {
     }
 
     #[test]
+    fn polish_declines_soundcloud_in_every_sentence_about_kept_songs() {
+        let cases = [
+            ("menu-service-playlists", "Playlisty SoundClouda"),
+            ("menu-service-playlists-detail", "z SoundClouda"),
+            ("menu-new-service-playlist", "na SoundCloudzie"),
+            ("playlist-create-on-service", "na SoundCloudzie"),
+            ("kept-unnamed", "z SoundClouda"),
+            ("kept-away-signed-out", "do SoundClouda"),
+            ("kept-why-switch-off", "Z SoundClouda"),
+            ("kept-why-signed-out", "do SoundClouda"),
+            ("kept-why-gone", "na SoundCloudzie"),
+        ];
+        for (key, expected) in cases {
+            for count in [1, 2, 5] {
+                let mut args = FluentArgs::new();
+                args.set("name", "SoundCloud");
+                args.set("count", count);
+                let text = format(Language::Polish, key, Some(&args)).unwrap();
+                assert!(text.contains(expected), "{key}: {text}");
+            }
+        }
+    }
+
+    #[test]
     fn translate_resolves_known_key_or_preserves_literal() {
         assert_eq!(translate("home-quick-picks"), "Quick picks");
         assert_eq!(translate("home-recently-added"), "Recently added");
