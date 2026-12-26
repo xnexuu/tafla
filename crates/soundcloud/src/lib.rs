@@ -21,8 +21,8 @@ use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
     AccountPages, ArtistBios, CollectionRadio, CommentLikes, CommentWriting, Comments, FixedCovers,
-    Playcounts, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistOrder, PlaylistVisibility,
-    Qualities, Radio, Reposts, ServerShares, TrackOpensDetails, Waveforms,
+    Playcounts, PlaylistArrival, PlaylistBatch, PlaylistCovers, PlaylistLimit, PlaylistOrder,
+    PlaylistVisibility, Qualities, Radio, Reposts, ServerShares, TrackOpensDetails, Waveforms,
 };
 use music::{
     Arrival, Features, InputSource, MusicProvider, PromptSink, ProviderSession, Shape, SignIn,
@@ -41,6 +41,7 @@ const COOKIE_DOMAIN: &str = "soundcloud.com";
 /// Shows the sign-in form alone, filling the window, rather than the web player's page under it.
 const SIGN_IN_STYLE: &str = include_str!("signin.css");
 const PLAYLIST_BATCH: usize = 500;
+const PLAYLIST_LIMIT: usize = 500;
 
 pub struct SoundCloudProvider;
 
@@ -114,6 +115,7 @@ fn session(client: SoundCloudClient, profile: music::UserProfile) -> ProviderSes
             // a playlist's rows carry no date, and new tracks go to the end
             .fact(PlaylistArrival(Arrival::OldestFirst))
             .fact(PlaylistBatch(PLAYLIST_BATCH))
+            .fact(PlaylistLimit(PLAYLIST_LIMIT))
             // anyone can upload, so every account's page is an artist page
             .fact(AccountPages::Artists)
             .fact(wire::BANNER_SHAPE)

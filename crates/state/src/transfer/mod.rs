@@ -265,6 +265,10 @@ impl Transfer {
             .is_some_and(|place| place.hides_playlists())
     }
 
+    pub fn playlist_limit(&self) -> Option<usize> {
+        self.place.as_ref().and_then(|place| place.playlist_limit())
+    }
+
     pub fn keeps_single_copies(&self) -> bool {
         self.place
             .as_ref()
@@ -384,7 +388,9 @@ impl Transfer {
         if self.stage != Some(TransferStage::Review) {
             return;
         }
-        let (Some(plan), Some(target)) = (self.draft.confirm(name), self.target.clone()) else {
+        let limit = self.playlist_limit().unwrap_or(usize::MAX);
+        let plan = self.draft.confirm(name).map(|plan| plan.within(limit));
+        let (Some(plan), Some(target)) = (plan, self.target.clone()) else {
             return;
         };
         self.seeking = None;

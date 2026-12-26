@@ -4,7 +4,7 @@ use std::time::Duration;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use logic::transfer::Rhythm;
 use logic::transfer::shop::{Fault, Shop, numbered};
-use music::features::PlaylistBatch;
+use music::features::{PlaylistBatch, PlaylistLimit};
 use music::{
     Features, InputSource, ItemId, MusicProvider, PromptSink, ProviderSession, Shape, SignIn,
     UserProfile,
@@ -29,12 +29,17 @@ struct Service {
     slug: &'static str,
     shop: Arc<Shop>,
     batch: usize,
+    limit: Option<usize>,
     stored: bool,
 }
 
 impl Service {
     fn features(&self) -> Features {
-        Features::default().fact(PlaylistBatch(self.batch))
+        let features = Features::default().fact(PlaylistBatch(self.batch));
+        match self.limit {
+            Some(limit) => features.fact(PlaylistLimit(limit)),
+            None => features,
+        }
     }
 }
 
@@ -107,6 +112,10 @@ struct Bench {
 
 impl Bench {
     fn new(songs: usize, batch: usize, cx: &mut TestAppContext) -> Self {
+        Self::limited(songs, batch, None, cx)
+    }
+
+    fn limited(songs: usize, batch: usize, limit: Option<usize>, cx: &mut TestAppContext) -> Self {
         rustls::crypto::ring::default_provider()
             .install_default()
             .ok();
@@ -130,6 +139,7 @@ impl Bench {
                 slug,
                 shop: shop.clone(),
                 batch,
+                limit,
                 stored,
             })
         };
@@ -296,6 +306,21 @@ fn the_copy_waits_for_the_listener_and_then_keeps_the_order(cx: &mut TestAppCont
     assert_eq!(bench.mine.count("create"), 0);
     let store = Store::new(bench.database.clone());
     bench.until(cx, |_| store.read().unwrap().is_none());
+}
+
+#[gpui::test]
+fn a_playlist_that_cannot_hold_every_song_takes_the_first_ones(cx: &mut TestAppContext) {
+    let bench = Bench::limited(6, 3, Some(4), cx);
+    bench.start(cx);
+    bench.reviewed(cx);
+    bench.update(cx, |transfer, cx| {
+        assert_eq!(transfer.playlist_limit(), Some(4));
+        transfer.leave_out(1, cx);
+        transfer.confirm("Road trip", cx);
+        assert_eq!(transfer.progress().1, 4);
+    });
+    bench.finished(cx);
+    assert_eq!(bench.copied(), ["t0", "t2", "t3", "t4"]);
 }
 
 #[gpui::test]

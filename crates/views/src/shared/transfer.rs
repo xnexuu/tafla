@@ -266,6 +266,9 @@ impl TransferWindow {
         let (done, all) = transfer.progress();
         let slowed = transfer.slowed();
         let opening = *stage == TransferStage::Opening;
+        let limit = transfer
+            .playlist_limit()
+            .filter(|limit| *stage == TransferStage::Looking && all > *limit);
         let said = match stage {
             TransferStage::Looking => t!("transfer-looking", name = &name, service = &service),
             TransferStage::Copying => t!("transfer-copying", name = &name, service = &service),
@@ -321,6 +324,9 @@ impl TransferWindow {
                         )
                         .child(note("transfer-count", count, cx))
                     })
+                    .when_some(limit, |this, limit| {
+                        this.child(limited(&service, limit, cx))
+                    })
                     .when(slowed, |this| {
                         this.child(note(
                             "transfer-slowed",
@@ -343,6 +349,9 @@ impl TransferWindow {
         let tally = transfer.tally();
         let all = transfer.draft().rows().len();
         let single = transfer.keeps_single_copies();
+        let limit = transfer
+            .playlist_limit()
+            .filter(|limit| tally.found > *limit);
         let hidden = transfer.hides_playlist();
         let local = transfer.target().is_some_and(|target| target.local);
         let shown: Vec<usize> = transfer
@@ -455,6 +464,9 @@ impl TransferWindow {
             .when_some(privacy, |modal, privacy| {
                 modal.child(note("transfer-privacy", privacy, cx))
             })
+            .when_some(limit, |modal, limit| {
+                modal.child(limited(&service, limit, cx))
+            })
             .when(single, |modal| {
                 modal.child(note("transfer-single", t!("transfer-single"), cx))
             })
@@ -465,7 +477,7 @@ impl TransferWindow {
             .action(
                 Button::new("transfer-create")
                     .primary()
-                    .label(t!("transfer-create", count = tally.found))
+                    .label(t!("transfer-create", count = limit.unwrap_or(tally.found)))
                     .disabled(tally.found == 0 || unnamed)
                     .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
             )
@@ -859,6 +871,11 @@ fn note(id: &'static str, text: SharedString, cx: &App) -> ui::SpokenLabel {
         .spoken(id)
         .text_size(theme.text(Text::Small))
         .text_color(theme.muted_foreground)
+}
+
+fn limited(service: &SharedString, limit: usize, cx: &App) -> ui::SpokenLabel {
+    let said = t!("transfer-limit", service = service, count = limit);
+    note("transfer-limit", said, cx)
 }
 
 fn quiet_line(text: SharedString, cx: &App) -> AnyElement {

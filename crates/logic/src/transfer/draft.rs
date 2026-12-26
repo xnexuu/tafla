@@ -266,4 +266,10 @@ impl Plan {
     pub fn is_empty(&self) -> bool {
         self.songs.is_empty()
     }
+
+    pub fn within(mut self, limit: usize) -> Self {
+        self.songs.truncate(limit);
+        self.titles.truncate(limit);
+        self
+    }
 }
