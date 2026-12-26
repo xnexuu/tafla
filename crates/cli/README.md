@@ -271,7 +271,7 @@ can reach it:
 |---|---|
 | Linux | `$XDG_RUNTIME_DIR/tafla.sock`, or `$XDG_RUNTIME_DIR/app/<id>/` in Flatpak |
 | macOS | the per-user temporary folder |
-| Windows | the named pipe `tafla.sock`, open to your account only |
+| Windows | the named pipe `tafla.sock-<SID>`, named after your account and open to it only |
 
 A debug build uses `tafla-dev.sock`, so it never talks to an installed Tafla.
 

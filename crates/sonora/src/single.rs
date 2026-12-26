@@ -250,7 +250,11 @@ fn socket_path() -> io::Result<std::path::PathBuf> {
 fn name() -> io::Result<Name<'static>> {
     use interprocess::local_socket::{GenericNamespaced, ToNsName as _};
 
-    SOCKET.to_ns_name::<GenericNamespaced>()
+    let name = match user_sid() {
+        Ok(sid) => format!("{SOCKET}-{sid}"),
+        Err(_) => SOCKET.to_owned(),
+    };
+    name.to_ns_name::<GenericNamespaced>()
 }
 
 /// The user's runtime folder, which the session manager creates readable by this user alone. A
