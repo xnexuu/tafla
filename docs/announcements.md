@@ -50,7 +50,7 @@ An announcement held back by `provider` or the versions is kept and judged again
 
 An announcement with `update_below` is drawn as its own card: the heading "Zaktualizuj Taflę" from the app's own words, the announcement's `text` as the reason and one button, "Zaktualizuj teraz". The `title` and the `link` of the answer are not shown. A nightly counts as the release it is built on, so `1.13.0-nightly.20261224` is not below `1.13.0`.
 
-The button does what the update card does and nothing else: it installs the update that is ready, or looks on GitHub, downloads the release there, checks it against the release's `SHA256SUMS` and installs it. A copy from a package manager gets the usual card that leads to the release notes. Nothing in the announcement says where an update comes from, and the app never updates, restarts or stops playback because of one.
+The button does what the update card does and nothing else: it looks on GitHub, downloads the newest release there unless it is already downloaded, checks it against the release's `SHA256SUMS` and installs it. When GitHub cannot be reached, it installs the update that is ready. A copy from a package manager gets the usual card that leads to the release notes. Nothing in the announcement says where an update comes from, and the app never updates, restarts or stops playback because of one.
 
 Closing the card hides it until Tafla is started again. The choice is kept in memory only, so the `id` is not added to the closed announcements.
 
