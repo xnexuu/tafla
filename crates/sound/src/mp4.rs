@@ -62,6 +62,14 @@ impl Remote {
         self
     }
 
+    pub fn address(&self, name: &'static str, http: reqwest::Client) -> Address {
+        let authorization = self
+            .authorization
+            .iter()
+            .map(|value| (AUTHORIZATION, value.clone()));
+        Address::new(name, http, self.url.to_string()).headers(authorization.collect())
+    }
+
     /// What a seek past `main`, the download of track `id`, fetches the file through, with the
     /// credentials of the range requests. `None` for a file no seek can enter part way.
     pub fn file(
@@ -71,14 +79,8 @@ impl Remote {
         http: reqwest::Client,
         main: &Stream,
     ) -> Option<Arc<File>> {
-        let reach = Reach::new(name, id, move |_| {
-            let authorization = self
-                .authorization
-                .iter()
-                .map(|value| (AUTHORIZATION, value.clone()));
-            let address = Address::new(name, http.clone(), self.url.to_string());
-            (address.headers(authorization.collect()), Plain)
-        });
+        let address = self.address(name, http);
+        let reach = Reach::new(name, id, move |_| (address.clone(), Plain));
         File::detect(main, reach)
     }
 
