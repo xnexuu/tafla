@@ -38,6 +38,7 @@ login-problem-network = Tafla could not reach the music service. Check your inte
 login-problem-blocked = The music service is refusing connections from your network. If you use a VPN, try another server or turn it off.
 login-problem-cancelled = The sign-in was not approved in the browser, or ran out of time. Start again to finish.
 login-problem-refused = Spotify turned down the sign-in. Wait a moment and try again.
+login-problem-window = The sign-in window could not open. It needs Microsoft Edge WebView2. Install or update WebView2 from Microsoft's website, or choose to paste cookies manually.
 login-problem-premium = Tafla streams through Spotify Premium, and this account does not have it. Sign in with a Premium account to continue.
 login-problem-subscription = No active subscription on this Apple ID.
 login-subscription-check = Check Apple Music

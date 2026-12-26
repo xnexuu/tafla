@@ -174,5 +174,6 @@ fn reason(problem: SignInProblem) -> &'static str {
         SignInProblem::Blocked => "login-problem-blocked",
         SignInProblem::Cancelled => "login-problem-cancelled",
         SignInProblem::Refused => "login-problem-refused",
+        SignInProblem::Window => "login-problem-window",
     }
 }

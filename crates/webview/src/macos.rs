@@ -126,6 +126,10 @@ impl Window {
         }
     }
 
+    pub(crate) fn failure(&self) -> Option<String> {
+        None
+    }
+
     pub(crate) fn host(&self) -> Option<String> {
         let url = unsafe { self.view.URL() }?;
         url.host().map(|host| host.to_string())

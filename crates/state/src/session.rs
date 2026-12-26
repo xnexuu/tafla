@@ -1345,7 +1345,7 @@ impl Session {
                 // task on its own; this runs inside that task, so it must not drop it here.
                 self.task = None;
                 self.input = None;
-                return self.failed(&error, cx);
+                return self.failed(&unopened(error), cx);
             }
         }
         self.window_task = Some(cx.spawn(async move |this, cx| {
@@ -1358,8 +1358,16 @@ impl Session {
                     match login.poll() {
                         webview::Poll::Pending => true,
                         webview::Poll::Closed => {
+                            let failure = login.failure();
                             this.window = None;
-                            this.cancel_sign_in(cx);
+                            match failure {
+                                Some(reason) => {
+                                    this.task = None;
+                                    this.input = None;
+                                    this.failed(&unopened(Error::msg(reason)), cx);
+                                }
+                                None => this.cancel_sign_in(cx),
+                            }
                             false
                         }
                         webview::Poll::Cookies(header) => {
@@ -1418,10 +1426,7 @@ impl Session {
             Ok(page) => self.window = Some(page),
             Err(error) => {
                 log::warn!("session: cannot open the sign-in window: {error:#}");
-                cx.open_url(&url);
-                self.state = SessionState::Authorizing(Some(SignInPrompt::Url(url)));
-                cx.notify();
-                return;
+                return self.leave_for_browser(url, cx);
             }
         }
         self.window_task = Some(cx.spawn(async move |this, cx| {
@@ -1434,8 +1439,12 @@ impl Session {
                     match page.poll() {
                         webview::Poll::Pending => true,
                         webview::Poll::Closed => {
+                            let failed = page.failure().is_some();
                             this.window = None;
-                            this.cancel_sign_in(cx);
+                            match failed {
+                                true => this.leave_for_browser(url.clone(), cx),
+                                false => this.cancel_sign_in(cx),
+                            }
                             false
                         }
                         webview::Poll::Cookies(_) => {
@@ -1449,6 +1458,12 @@ impl Session {
                 }
             }
         }));
+    }
+
+    fn leave_for_browser(&mut self, url: String, cx: &mut Context<Self>) {
+        cx.open_url(&url);
+        self.state = SessionState::Authorizing(Some(SignInPrompt::Url(url)));
+        cx.notify();
     }
 
     pub fn submit_input(&mut self, text: String, cx: &mut Context<Self>) {
@@ -2026,6 +2041,13 @@ fn held_up(error: Error) -> Error {
     let unnamed = error.downcast_ref::<SignInFailure>().is_none();
     match unnamed && music::trouble::passing(&format!("{error:#}")) {
         true => error.context(SignInFailure(SignInProblem::Network)),
+        false => error,
+    }
+}
+
+fn unopened(error: Error) -> Error {
+    match cfg!(windows) {
+        true => error.context(SignInFailure(SignInProblem::Window)),
         false => error,
     }
 }

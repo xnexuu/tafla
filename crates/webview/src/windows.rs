@@ -42,6 +42,7 @@ pub(crate) fn supported() -> bool {
 thread_local! {
     /// Controllers are keyed by their host window so the Win32 callback can resize them.
     static CONTROLLERS: RefCell<HashMap<isize, ICoreWebView2Controller>> = RefCell::new(HashMap::new());
+    static FAILURES: RefCell<HashMap<isize, String>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) struct Window {
@@ -89,6 +90,13 @@ impl Window {
     /// True once the user closed and destroyed the host window.
     pub(crate) fn closed(&self) -> bool {
         !unsafe { IsWindow(Some(self.hwnd)) }.as_bool()
+    }
+
+    pub(crate) fn failure(&self) -> Option<String> {
+        FAILURES
+            .try_with(|failures| failures.borrow_mut().remove(&key(self.hwnd)))
+            .ok()
+            .flatten()
     }
 
     pub(crate) fn host(&self) -> Option<String> {
@@ -200,6 +208,7 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         self.close();
+        self.failure();
     }
 }
 
@@ -396,6 +405,13 @@ fn inject(view: &ICoreWebView2, script: &str) -> Result<()> {
 /// Closes an unusable host after an asynchronous setup failure.
 fn fail(hwnd: HWND, error: anyhow::Error) {
     log::error!("webview: cannot prepare the sign-in window: {error:#}");
+    if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        FAILURES.with(|failures| {
+            failures
+                .borrow_mut()
+                .insert(key(hwnd), format!("{error:#}"))
+        });
+    }
     let _ = unsafe { DestroyWindow(hwnd) };
 }
 

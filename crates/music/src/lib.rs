@@ -1273,6 +1273,7 @@ pub enum SignInProblem {
     Blocked,
     Cancelled,
     Refused,
+    Window,
 }
 
 /// A provider refusing for now because too much was asked of it too quickly. Whoever asked can
@@ -1379,6 +1380,7 @@ impl std::fmt::Display for SignInFailure {
             SignInProblem::Blocked => "the provider refuses requests from this network",
             SignInProblem::Cancelled => "authorization was cancelled in the browser",
             SignInProblem::Refused => "Spotify refused the session",
+            SignInProblem::Window => "the sign-in window could not be opened",
         };
         write!(f, "{reason}")
     }

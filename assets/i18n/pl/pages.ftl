@@ -39,6 +39,7 @@ login-problem-network = Tafla nie mogła połączyć się z serwisem muzycznym. 
 login-problem-blocked = Serwis muzyczny odrzuca połączenia z twojej sieci. Jeśli używasz VPN, wybierz inny serwer albo go wyłącz.
 login-problem-cancelled = Logowanie nie zostało zatwierdzone w przeglądarce albo upłynął czas. Zacznij od nowa, aby je dokończyć.
 login-problem-refused = Spotify odrzucił logowanie. Odczekaj chwilę i spróbuj ponownie.
+login-problem-window = Okno logowania nie mogło się otworzyć. Potrzebuje składnika Microsoft Edge WebView2. Zainstaluj go lub zaktualizuj ze strony Microsoftu albo wybierz ręczne wklejenie plików cookie.
 login-problem-premium = Tafla odtwarza muzykę przez Spotify Premium, a to konto go nie ma. Zaloguj się na konto z Premium, aby kontynuować.
 login-problem-subscription = Ten Apple ID nie ma aktywnej subskrypcji.
 login-subscription-check = Sprawdź Apple Music
