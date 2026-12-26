@@ -458,6 +458,11 @@ pub trait PlainLists: Send + Sync {
 }
 
 #[async_trait]
+pub trait PlainSearch: Send + Sync {
+    async fn plain_search(&self, query: &str) -> Result<Vec<Track>>;
+}
+
+#[async_trait]
 pub trait FriendFeed: Send + Sync {
     async fn friend_activity(&self) -> Result<Vec<FriendActivity>>;
 
@@ -611,6 +616,7 @@ impl Feature for dyn Reposts {}
 impl Feature for dyn Waveforms {}
 impl Feature for dyn SongPages {}
 impl Feature for dyn PlainLists {}
+impl Feature for dyn PlainSearch {}
 impl Feature for dyn FriendFeed {}
 impl Feature for dyn UserFollows {}
 impl Feature for dyn Canvases {}

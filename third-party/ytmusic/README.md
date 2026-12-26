@@ -16,6 +16,8 @@ It comes from <https://github.com/sonorahq/ytmusic-rs> at revision
   rather than never.
 - `src/client.rs` hands the cookies it stores to a `CookieFile` rather than to a path. The app can
   then refuse those of an account that has signed out, and hand back what another client stored.
+- `src/client.rs` keeps the status of a refused request in the error, as `Refused`, and reads an
+  answer in `read_answer`, which the app's own tests can call.
 
 ## Moving to a new revision
 

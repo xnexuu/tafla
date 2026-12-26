@@ -69,6 +69,17 @@ impl std::fmt::Display for NetworkBlocked {
 
 impl std::error::Error for NetworkBlocked {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused(pub reqwest::StatusCode);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "youtube refused the request with {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// What the client knows about the deobfuscator: nothing yet, a running solver, or a player
 /// script that could not be read and when that was last checked.
 enum Deobf {
@@ -327,31 +338,7 @@ impl YtMusic {
             client.name(),
             body.len()
         );
-        let Ok(value) = serde_json::from_slice::<Value>(&body) else {
-            let text = String::from_utf8_lossy(&body);
-            if SORRY.iter().any(|mark| text.contains(mark)) {
-                let refused = format!("{endpoint} answered {status} with google's sorry page");
-                log::warn!("{refused}");
-                return Err(anyhow::Error::new(NetworkBlocked).context(refused));
-            }
-            log::warn!(
-                "{endpoint} non-json body: {}",
-                String::from_utf8_lossy(&body[..body.len().min(600)])
-            );
-            bail!("{endpoint} returned non-json response with status {status}");
-        };
-        if let Some(error) = value.get("error") {
-            log::warn!("{endpoint} error body: {error}");
-            let message = error
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown error");
-            bail!("{endpoint} failed ({status}): {message}");
-        }
-        if !status.is_success() {
-            bail!("{endpoint} failed with status {status}");
-        }
-        Ok(value)
+        read_answer(endpoint, status, &body)
     }
 
     /// Sends a signed-in GET to `url` as the YouTube Music web player, for a tracking ping whose
@@ -683,6 +670,40 @@ impl YtMusic {
     pub fn region(&self) -> &str {
         &self.gl
     }
+}
+
+pub fn read_answer(endpoint: &str, status: reqwest::StatusCode, body: &[u8]) -> Result<Value> {
+    let failed = |said: String| match status.is_success() {
+        true => anyhow::Error::msg(said),
+        false => anyhow::Error::new(Refused(status)).context(said),
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        let text = String::from_utf8_lossy(body);
+        if SORRY.iter().any(|mark| text.contains(mark)) {
+            let refused = format!("{endpoint} answered {status} with google's sorry page");
+            log::warn!("{refused}");
+            return Err(anyhow::Error::new(NetworkBlocked).context(refused));
+        }
+        log::warn!(
+            "{endpoint} non-json body: {}",
+            String::from_utf8_lossy(&body[..body.len().min(600)])
+        );
+        return Err(failed(format!(
+            "{endpoint} returned non-json response with status {status}"
+        )));
+    };
+    if let Some(error) = value.get("error") {
+        log::warn!("{endpoint} error body: {error}");
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error");
+        return Err(failed(format!("{endpoint} failed ({status}): {message}")));
+    }
+    if !status.is_success() {
+        return Err(failed(format!("{endpoint} failed with status {status}")));
+    }
+    Ok(value)
 }
 
 async fn fetch_visitor(http: &reqwest::Client) -> Result<String> {

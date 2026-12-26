@@ -8,7 +8,7 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, NewReleases, PlainLists, PlaylistCovers, PlaylistOrder,
+    CollectionRadio, Comments, NewReleases, PlainLists, PlainSearch, PlaylistCovers, PlaylistOrder,
     PlaylistVisibility, Radio, SkipSegments, SongPages,
 };
 use music::{
@@ -657,6 +657,14 @@ impl PlainLists for YouTubeClient {
     async fn plain_continuation(&self, continuation: &str) -> Result<(Vec<Track>, Option<String>)> {
         let page = self.api.playlist_continuation(continuation).await?;
         Ok(wire::playlist_page(page))
+    }
+}
+
+#[async_trait]
+impl PlainSearch for YouTubeClient {
+    async fn plain_search(&self, query: &str) -> Result<Vec<Track>> {
+        let songs = search::songs(&self.api, query).await?;
+        Ok(songs.into_iter().map(wire::track).collect())
     }
 }
 

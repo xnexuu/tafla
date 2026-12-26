@@ -31,13 +31,13 @@ use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
     AiMarks, ArtistBios, CollectionRadio, Comments, Downloads, Keeps, NewReleases, PlainLists,
-    PlaylistArrival, PlaylistCovers, PlaylistOrder, PlaylistVisibility, PublicService, Qualities,
-    Radio, ServiceIds, SingleCopies, SkipSegments, SongArrival, SongPages,
+    PlainSearch, PlaylistArrival, PlaylistCovers, PlaylistOrder, PlaylistVisibility, PublicService,
+    Qualities, Radio, ServiceIds, SingleCopies, SkipSegments, SongArrival, SongPages,
 };
 use music::{
     AccountChoices, AccountKind, Arrival, Features, Identity, InputSource, MusicProvider,
     PlaybackFactory, PromptSink, ProviderSession, RadioSeed, Shape, SignIn, SignInFailure,
-    SignInProblem, SignInPrompt, UserProfile, WebSignIn, credentials,
+    SignInProblem, SignInPrompt, Throttled, UserProfile, WebSignIn, credentials,
 };
 use serde::{Deserialize, Serialize};
 use ytmusic::YtMusic;
@@ -406,6 +406,9 @@ impl YouTubeProvider {
             Err(error) if error.is::<ytmusic::NetworkBlocked>() => {
                 Err(error.context(SignInFailure(SignInProblem::Blocked)))
             }
+            Err(error) if music::trouble::busy(&format!("{error:#}")) => {
+                Err(error.context(Throttled))
+            }
             Err(error) => {
                 log::warn!("youtube: the cached cookies are no longer usable: {error:#}");
                 Ok(None)
@@ -466,6 +469,7 @@ fn features(client: &Arc<YouTubeClient>) -> Features {
         .with::<dyn Comments>(client.clone())
         .with::<dyn SongPages>(client.clone())
         .with::<dyn PlainLists>(client.clone())
+        .with::<dyn PlainSearch>(client.clone())
         .fact(Keeps)
         .fact(Downloads)
         .fact(Qualities(playback::QUALITIES))

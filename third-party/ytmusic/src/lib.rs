@@ -16,7 +16,7 @@ pub mod search;
 pub mod stream;
 pub mod util;
 
-pub use client::{CookieFile, NetworkBlocked, YtMusic};
+pub use client::{CookieFile, NetworkBlocked, Refused, YtMusic};
 pub use context::Client;
 pub use models::*;
 pub use player::SignInRequired;
