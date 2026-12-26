@@ -875,6 +875,28 @@ fn covers_outlast_a_short_absence_of_the_only_phone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_change_one_phone_asks_about_reaches_the_other_too(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let library = room.library.clone();
+    library.update(room.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    let (line, _) = room.pair();
+    let line = room.say(line, json!({"type": "library"}));
+    let (line, _) = room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().len() == 3
+    });
+    let (_other, _) = room.pair();
+
+    let session = room.session.clone();
+    session.update(room.deck.cx, |session, cx| session.sign_out(cx));
+    room.ask(|phone, cx| phone.browse(2, Browse::Library, cx));
+    room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().is_empty()
+    });
+}
+
+#[gpui::test]
 fn a_lost_network_never_moves_the_remote_to_a_virtual_one(cx: &mut TestAppContext) {
     let mut room = Room::new(&["one"], cx);
     let real = room.networks.lock().unwrap().clone();

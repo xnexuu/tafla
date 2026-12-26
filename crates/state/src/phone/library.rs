@@ -277,10 +277,12 @@ impl Phone {
                 if std::mem::replace(&mut visitor.browses, true) {
                     self.retry_library(cx);
                 }
-                self.read_library(cx);
-                let told = self.books.told.clone();
-                self.books.tell(phone, told);
-                self.refresh(false, cx);
+                let before = self.books.told.clone();
+                self.tell_library(cx);
+                if self.books.told == before {
+                    self.books.tell(phone, before);
+                    self.refresh(false, cx);
+                }
             }
             Browse::Open { id, offset } => self.open(phone, id, offset, cx),
             Browse::PlayList { id, shuffle } => {
