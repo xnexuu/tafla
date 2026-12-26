@@ -771,7 +771,7 @@ impl Playback {
         if mem::replace(&mut self.sides.told_out, true) {
             return;
         }
-        match self.lost(cx) {
+        match self.lost(cx) && !self.main_out(cx) {
             true => Unreachable::Offline.toast(cx),
             false => {
                 let name = self.service_name(cx);
@@ -790,7 +790,8 @@ impl Playback {
                 false => {
                     self.tell_out(cx);
                     let id = self.track.as_ref().and_then(|track| track.id.clone());
-                    if !self.lost(cx) && self.other_ahead(Some(&Service::Side(slot)), cx) {
+                    let answers = !self.lost(cx) || self.main_out(cx);
+                    if answers && self.other_ahead(Some(&Service::Side(slot)), cx) {
                         log::info!("playback: only this service is out of reach, moving on");
                         self.postpone(id.as_ref(), cx);
                         self.pass_side(id, cx);
@@ -1349,7 +1350,11 @@ impl Playback {
                 && !(refused && track.id.as_ref().is_some_and(TrackId::of_main))
                 && !self.out(track, cx)
         };
-        let out = !lost && !self.sides.unused() && holds(&near);
+        let reached = |track: &Track| track.is_side() && near(track);
+        let out = match lost {
+            true => holds(&reached),
+            false => !self.sides.unused() && holds(&near),
+        };
         Passes { main, out }
     }
 
@@ -1429,7 +1434,7 @@ impl Playback {
         let lost = self.lost(cx) && !self.switched_off(cx);
         Passes {
             main: self.refused.is_some() || lost && self.main_out(cx),
-            out: !lost,
+            out: !lost || self.main_out(cx),
         }
     }
 

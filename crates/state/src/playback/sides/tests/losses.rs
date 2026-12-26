@@ -105,6 +105,10 @@ impl MusicProvider for Host {
 enum Loss {
     Main,
     Side,
+    Tube,
+    Sides,
+    MainAndSide,
+    MainAndTube,
     Both,
 }
 
@@ -113,6 +117,10 @@ impl Loss {
         match self {
             Self::Main => [true, false, false],
             Self::Side => [false, true, false],
+            Self::Tube => [false, false, true],
+            Self::Sides => [false, true, true],
+            Self::MainAndSide => [true, true, false],
+            Self::MainAndTube => [true, false, true],
             Self::Both => [true, true, true],
         }
     }
@@ -695,5 +703,130 @@ fn offline_mode_holds_a_queue_of_both_services(cx: &mut TestAppContext) {
         );
         assert_eq!(world.rig.queue(), queued(&songs));
         assert_eq!(world.asks(), asked);
+    }
+}
+
+#[gpui::test]
+fn one_of_three_services_or_two_of_them_lost_in_the_middle_of_a_song(cx: &mut TestAppContext) {
+    let table = [
+        (Loss::Tube, [T1, S1, M1], S1, false),
+        (Loss::Tube, [T1, M1, S1], M1, false),
+        (Loss::Side, [S1, T1, M1], T1, false),
+        (Loss::Main, [M1, T1, S1], T1, true),
+        (Loss::Sides, [T1, S1, M1], M1, false),
+        (Loss::Sides, [S1, T1, M1], M1, false),
+        (Loss::MainAndSide, [M1, S1, T1], T1, true),
+        (Loss::MainAndTube, [M1, T1, S1], S1, true),
+        (Loss::MainAndTube, [T1, M1, S1], S1, true),
+        (Loss::MainAndSide, [S1, M1, T1], T1, true),
+    ];
+    for (loss, songs, plays, gone) in table {
+        let case = format!("{loss:?} lost during {}", songs[0]);
+        let mut world = World::new(&songs, true, cx);
+        world.reaches(40);
+        world.cuts(loss, true);
+        world.breaks_off();
+        world.passes(MINUTE + Duration::from_secs(30));
+        let playing = (plays.to_owned(), PlaybackState::Playing);
+        assert_eq!(world.shown(), playing, "{case}");
+        assert_eq!(world.gone(), gone, "{case}");
+        world.passes(5 * MINUTE);
+        assert!(world.loads < 16, "{case}: {} loads", world.loads);
+        world.cuts(loss, false);
+        world.passes(MINUTE);
+        assert_eq!(world.shown(), playing, "{case}");
+        assert!(!world.gone(), "{case}");
+        let mut rest = world.plays_out();
+        rest.sort();
+        let mut left: Vec<String> = queued(&songs);
+        left.retain(|id| id != plays);
+        left.sort();
+        assert_eq!(rest, left, "{case}");
+    }
+}
+
+#[gpui::test]
+fn a_queue_of_three_services_plays_on_without_the_lost_ones(cx: &mut TestAppContext) {
+    let songs = [M1, S1, T1, M2, S2, T2];
+    for (loss, during) in [
+        (Loss::Tube, &[S1, M2, S2][..]),
+        (Loss::Side, &[T1, M2, T2]),
+        (Loss::Main, &[S1, T1, S2, T2]),
+        (Loss::Sides, &[M2]),
+        (Loss::MainAndTube, &[S1, S2]),
+        (Loss::MainAndSide, &[T1, T2]),
+    ] {
+        for awake in [true, false] {
+            let case = format!("{loss:?} lost, awake {awake}");
+            let mut world = World::new(&songs, awake, cx);
+            world.played.clear();
+            world.cuts(loss, true);
+            if !awake && loss.takes()[0] {
+                world.passes(MINUTE);
+            }
+            assert_eq!(world.plays_out(), *during, "{case}");
+            assert_eq!(world.shown().1, PlaybackState::Loading, "{case}");
+            world.loads = 0;
+            world.passes(3 * MINUTE);
+            assert!(world.loads <= 6, "{case}: {} loads", world.loads);
+            world.cuts(loss, false);
+            world.passes(MINUTE);
+            assert_eq!(world.shown().1, PlaybackState::Playing, "{case}");
+            let mut played = std::mem::take(&mut world.played);
+            played.extend(world.plays_out());
+            played.sort();
+            let mut left = queued(&songs[1..]);
+            left.retain(|id| !during.contains(&id.as_str()));
+            left.sort();
+            assert_eq!(played, left, "{case}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_first_of_three_services_to_come_back_plays_on_alone(cx: &mut TestAppContext) {
+    for songs in [[M1, S1, T1], [S1, T1, M1], [T1, M1, S1]] {
+        for (back, plays) in [(Loss::Main, M1), (Loss::Side, S1), (Loss::Tube, T1)] {
+            let case = format!("{back:?} back first during {}", songs[0]);
+            let mut world = World::new(&songs, true, cx);
+            world.reaches(40);
+            world.cuts(Loss::Both, true);
+            world.breaks_off();
+            world.passes(2 * MINUTE);
+            assert_eq!(world.shown().1, PlaybackState::Loading, "{case}");
+            world.cuts(back, false);
+            world.passes(2 * MINUTE);
+            let playing = (plays.to_owned(), PlaybackState::Playing);
+            assert_eq!(world.shown(), playing, "{case}");
+            world.cuts(Loss::Both, false);
+            world.passes(MINUTE);
+            assert_eq!(world.shown(), playing, "{case}");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_repeated_queue_of_three_services_goes_round_on_those_left(cx: &mut TestAppContext) {
+    for (loss, plays) in [
+        (Loss::Tube, &[M1, S1][..]),
+        (Loss::Main, &[S1, T1]),
+        (Loss::Sides, &[M1]),
+        (Loss::MainAndSide, &[T1]),
+    ] {
+        let mut world = World::new(&[M1, S1, T1], true, cx);
+        world
+            .rig
+            .deck
+            .act(|playback, cx| playback.set_repeat(Repeat::All, cx));
+        world.cuts(loss, true);
+        let played = world.plays_out();
+        let (_, late) = played.split_at(played.len().min(3));
+        let case = format!("{loss:?}: {played:?}");
+        assert!(late.iter().all(|id| plays.contains(&id.as_str())), "{case}");
+        assert!(
+            plays.iter().all(|id| late.iter().any(|late| late == id)),
+            "{case}"
+        );
+        assert!(world.loads < 40, "{case}: {} loads", world.loads);
     }
 }
