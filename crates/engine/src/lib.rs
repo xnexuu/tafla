@@ -1990,7 +1990,8 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
             tokio::select! {
                 () = &mut arrived => break,
                 _ = ticks.tick() => {
-                    ensure!(!shelf.refused(&kept), "the download of {id} cannot be kept");
+                    let refused = shelf.refused(&kept) && !shelf.holds(&kept);
+                    ensure!(!refused, "the download of {id} cannot be kept");
                     if let Some(fraction) = fetch.progress(&loaded) {
                         progress.set(fraction);
                     }
