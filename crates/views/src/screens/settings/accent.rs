@@ -197,6 +197,7 @@ impl SettingsView {
         .when(!works, |bar| bar.opacity(0.4));
 
         Row::tabs(t!("settings-cover-strength"), choices)
+            .detail(t!("settings-cover-strength-detail"))
             .disabled(!works)
             .when_some(
                 (!works).then(|| t!("settings-cover-strength-off")),
