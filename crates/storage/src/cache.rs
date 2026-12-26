@@ -164,10 +164,7 @@ impl Cache {
 
     pub fn trim(&self, prefix: &str, spared: &HashSet<String>, keep: usize) -> Result<()> {
         let mut connection = self.open()?;
-        let transaction = connection
-            .transaction()
-            .context("cannot start trimming cached values")?;
-        let keys = transaction
+        let keys = connection
             .prepare("SELECT key FROM snapshots WHERE key LIKE ? || '%' ORDER BY rowid DESC")
             .and_then(|mut statement| {
                 statement
@@ -175,6 +172,9 @@ impl Cache {
                     .collect::<rusqlite::Result<Vec<_>>>()
             })
             .context("cannot list cached values")?;
+        let transaction = connection
+            .transaction()
+            .context("cannot start trimming cached values")?;
         for key in keys.iter().filter(|key| !spared.contains(*key)).skip(keep) {
             transaction
                 .execute("DELETE FROM snapshots WHERE key = ?", params![key])
