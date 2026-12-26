@@ -463,7 +463,14 @@ impl Shelf {
                 None
             }
         };
-        Recording { source, pending }
+        if place == Place::Pinned && pending.is_none() {
+            self.unwant(id);
+        }
+        Recording {
+            source,
+            pending,
+            wanted: (place == Place::Pinned).then(|| (self.clone(), id.to_owned())),
+        }
     }
 
     /// The download of track `id`, ready to be read anywhere in it, for a player that seeks in
@@ -471,6 +478,10 @@ impl Shelf {
     pub fn open_pinned(&self, id: &str) -> Option<(Vec<u8>, StoredReader)> {
         let kept = self.find_download(id)?;
         Some((kept.facts, kept.source.into_reader(kept.length)))
+    }
+
+    pub fn can_keep(&self) -> bool {
+        self.plain || self.vault.unlocked()
     }
 
     /// Marks track `id` as being downloaded, so the next fetch of it is kept as a download.
@@ -481,7 +492,8 @@ impl Shelf {
             .insert((self.provider, id.to_owned()), label);
     }
 
-    /// Ends what [`want`](Self::want) started.
+    /// Ends what [`want`](Self::want) started. The vault ends it by itself once the download
+    /// cannot be written.
     pub fn unwant(&self, id: &str) {
         self.vault.wanted().remove(&(self.provider, id.to_owned()));
     }
@@ -1055,6 +1067,7 @@ pub struct Recording<S> {
     source: S,
     /// The entry being written, until it is kept or given up on.
     pending: Option<Pending>,
+    wanted: Option<(Shelf, String)>,
 }
 
 impl<S> Recording<S> {
@@ -1063,6 +1076,7 @@ impl<S> Recording<S> {
         Self {
             source,
             pending: None,
+            wanted: None,
         }
     }
 }
@@ -1077,7 +1091,12 @@ impl<S: Source> Source for Recording<S> {
             };
             match written {
                 Ok(pending) => self.pending = pending,
-                Err(error) => log::warn!("vault: cannot keep the track: {error:#}"),
+                Err(error) => {
+                    log::warn!("vault: cannot keep the track: {error:#}");
+                    if let Some((shelf, id)) = &self.wanted {
+                        shelf.unwant(id);
+                    }
+                }
             }
         }
         Ok(chunk)
@@ -1557,6 +1576,25 @@ mod tests {
             shelf.unwant("1");
             assert!(!shelf.holds("1"));
         }
+    }
+
+    #[tokio::test]
+    async fn a_download_that_cannot_be_kept_is_given_up_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let shelf = unlocked(folder.path()).shelf("deezer");
+        assert!(shelf.can_keep());
+        shelf.want("1", None);
+        drain(shelf.keep("1", "high", || None, whole(b"song"))).await;
+        assert!(!shelf.is_wanted("1"));
+
+        let locked = Arc::new(Vault::new(
+            folder.path().join("cache"),
+            folder.path().join("downloads"),
+            1 << 20,
+        ));
+        locked.stay_locked();
+        assert!(!locked.shelf("deezer").can_keep());
+        assert!(locked.shelf("subsonic").plain().can_keep());
     }
 
     #[tokio::test]

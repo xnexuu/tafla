@@ -1972,6 +1972,10 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
     if shelf.holds(&kept) {
         return Ok(());
     }
+    ensure!(
+        shelf.can_keep(),
+        "the vault is locked, so the download of {id} cannot be kept"
+    );
     let label = match shelf.keeps_plain() {
         true => fetch.label(id).await,
         false => None,
@@ -1986,6 +1990,7 @@ async fn download<F: Fetch>(fetch: &F, id: &TrackId, ask: Ask, progress: &Fracti
             tokio::select! {
                 () = &mut arrived => break,
                 _ = ticks.tick() => {
+                    ensure!(shelf.is_wanted(&kept), "the download of {id} cannot be kept");
                     if let Some(fraction) = fetch.progress(&loaded) {
                         progress.set(fraction);
                     }
