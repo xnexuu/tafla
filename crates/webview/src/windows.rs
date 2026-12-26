@@ -25,10 +25,11 @@ use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetForegroundWindow, IsWindow,
-    MINMAXINFO, PostMessageW, RegisterClassW, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-    ShowWindow, USER_DEFAULT_SCREEN_DPI, WINDOW_EX_STYLE, WM_CLOSE, WM_DPICHANGED,
-    WM_GETMINMAXINFO, WM_NCDESTROY, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetForegroundWindow,
+    GetSystemMetrics, IsWindow, MINMAXINFO, PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow, USER_DEFAULT_SCREEN_DPI,
+    WINDOW_EX_STYLE, WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCDESTROY, WM_SIZE, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{GUID, Interface as _, PCWSTR, PWSTR, w};
 
@@ -426,7 +427,7 @@ fn create_window(title: &str) -> Result<HWND> {
     };
     unsafe { RegisterClassW(&class) };
 
-    let (dpi, work) = screen()?;
+    let (dpi, work) = screen();
     let mut frame = RECT {
         left: 0,
         top: 0,
@@ -462,22 +463,31 @@ fn create_window(title: &str) -> Result<HWND> {
         )
     }
     .context("cannot create the sign-in window")?;
+    FAILURES.with(|failures| failures.borrow_mut().remove(&key(hwnd)));
     Ok(hwnd)
 }
 
-fn screen() -> Result<(u32, RECT)> {
+fn screen() -> (u32, RECT) {
     let monitor = unsafe { MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY) };
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    unsafe { GetMonitorInfoW(monitor, &mut info) }
-        .ok()
-        .context("cannot measure the screen")?;
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        info.rcWork = RECT {
+            left: 0,
+            top: 0,
+            right: unsafe { GetSystemMetrics(SM_CXSCREEN) },
+            bottom: unsafe { GetSystemMetrics(SM_CYSCREEN) },
+        };
+    }
     let (mut across, mut down) = (USER_DEFAULT_SCREEN_DPI, USER_DEFAULT_SCREEN_DPI);
-    unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut across, &mut down) }
-        .context("cannot read the scale of the screen")?;
-    Ok((across, info.rcWork))
+    if let Err(error) =
+        unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut across, &mut down) }
+    {
+        log::warn!("webview: cannot read the scale of the screen: {error}");
+    }
+    (across.max(USER_DEFAULT_SCREEN_DPI), info.rcWork)
 }
 
 fn scaled(size: i32, dpi: u32) -> i32 {
