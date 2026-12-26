@@ -259,8 +259,9 @@ fn millis(value: u32) -> Duration {
     Duration::from_millis(u64::from(value))
 }
 
-/// Writes the editor's tags. The date is written only when it differs from the one the editor was
-/// shown, so a more precise date in a secondary tag survives an edit of another field.
+/// Writes the editor's tags. The date and the track and disc numbers are written only where they
+/// differ from what the editor was shown or where a tag has none, so a more precise date in a
+/// secondary tag or a number such as `A1` survives an edit of another field.
 pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
     let before = read(path)?;
     let date_changed = before.date != tags.date;
@@ -287,11 +288,11 @@ pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
         set(tag, ItemKey::Lyrics, &tags.lyrics);
 
         for (key, shown, wanted) in numbers {
-            if shown != wanted {
+            if shown != wanted || tag.get_string(key).is_none() {
                 counted(tag, key, wanted);
             }
         }
-        if date_changed {
+        if date_changed || tag.date().is_none() {
             set_date(tag, &tags.date);
         }
     })
@@ -727,6 +728,43 @@ pub(super) mod tests {
             assert_eq!(tag.get_string(ItemKey::TrackNumber), Some("7"));
             assert_eq!(tag.get_string(ItemKey::DiscNumber), Some(disc));
         }
+    }
+
+    #[test]
+    fn a_first_main_tag_takes_the_numbers_and_the_date_with_it() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("song.wav");
+        let mut info = b"INFO".to_vec();
+        for (key, value) in [("INAM", "Song"), ("IPRT", "5\0"), ("ICRD", "1999")] {
+            info.extend_from_slice(key.as_bytes());
+            info.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            info.extend_from_slice(value.as_bytes());
+        }
+        let format: [u8; 16] = [1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0];
+        let mut chunks = b"WAVE".to_vec();
+        for (name, body) in [
+            ("fmt ", &format[..]),
+            ("LIST", &info[..]),
+            ("data", &[0; 4][..]),
+        ] {
+            chunks.extend_from_slice(name.as_bytes());
+            chunks.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            chunks.extend_from_slice(body);
+        }
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&chunks);
+        std::fs::write(&path, bytes).unwrap();
+
+        let mut tags = read(&path).unwrap();
+        assert_eq!((&*tags.track_number, &*tags.date), ("5", "1999"));
+        tags.title = "Renamed".to_owned();
+        write(&path, &tags).unwrap();
+
+        assert_eq!(stored(&path).tag_type(), lofty::tag::TagType::Id3v2);
+        let saved = read(&path).unwrap();
+        assert_eq!(saved.title, "Renamed");
+        assert_eq!((&*saved.track_number, &*saved.date), ("5", "1999"));
     }
 
     #[test]
