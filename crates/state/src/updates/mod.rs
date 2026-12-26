@@ -455,7 +455,7 @@ impl Updates {
     }
 
     fn settle(&self, cx: &mut Context<Self>) {
-        if !Install::current().restarts_unseen() {
+        if !updates_itself() {
             return;
         }
         let Some(home) = quiet::home() else {
