@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 use futures::{SinkExt as _, StreamExt as _};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use logic::transfer::shop::{Fault, Shop, numbered};
-use music::{Features, ItemId, TrackId};
+use music::{Features, ItemId, Track, TrackId};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
@@ -19,7 +19,7 @@ use super::server::{Event, Limits, Place, Server};
 use super::token::{Token, TokenFile};
 use super::wire::{Browse, Can, Command, Moment, Shown};
 use super::{
-    LOOK_AFTER_TROUBLE, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
+    COVERS_KEPT, LOOK_AFTER_TROUBLE, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
     covers::Picture, newest,
 };
 use crate::playback::tests::Deck;
@@ -464,9 +464,7 @@ async fn a_promised_cover_is_fetched_once_it_is_asked_for() {
 async fn a_cover_nobody_waits_for_any_more_is_dropped() {
     let desk = Desk::open(Limits::default()).await;
     let address = desk.server.address();
-    let silent = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
+    let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let source = format!("http://{}/cover", silent.local_addr().unwrap());
     let key = desk.server.hub.covers().promise(&source).unwrap();
 
@@ -828,6 +826,112 @@ fn a_phone_browses_playlists_and_plays_from_one(cx: &mut TestAppContext) {
     });
     let line = room.say(line, json!({"type": "play_list", "id": mix}));
     room.message(line, "list", |list| list["failed"] == true);
+}
+
+#[gpui::test]
+fn a_list_opens_again_once_the_only_phone_is_back(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let library = room.library.clone();
+    library.update(room.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    let (line, _) = room.pair();
+    let line = room.say(line, json!({"type": "library"}));
+    let (line, library) = room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().len() == 3
+    });
+    let mix = library["items"][1]["id"].clone();
+    drop(line);
+    room.until("the phone is gone", |phone| phone.phones() == 0);
+
+    let (line, _) = room.pair();
+    let line = room.say(line, json!({"type": "library"}));
+    let line = room.say(line, json!({"type": "open", "id": mix, "offset": 0}));
+    let (_line, page) = room.message(line, "list", |list| list["loading"] == false);
+    assert_eq!(
+        (&page["failed"], &page["total"]),
+        (&json!(false), &json!(250))
+    );
+}
+
+#[gpui::test]
+fn covers_outlast_a_short_absence_of_the_only_phone(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let (line, _) = room.pair();
+    let hub = room.ask(|phone, _| phone.server.as_ref().unwrap().hub.clone());
+    let picture = Picture {
+        kind: "image/png",
+        bytes: b"picture"[..].into(),
+    };
+    let key = hub.covers().keep("source".into(), picture).unwrap();
+    drop(line);
+    room.until("the phone is gone", |phone| phone.phones() == 0);
+    assert_eq!(hub.covers().key_of("source"), Some(key));
+
+    room.deck.wait(COVERS_KEPT);
+    assert_eq!(hub.covers().key_of("source"), None);
+}
+
+#[gpui::test]
+fn a_change_one_phone_asks_about_reaches_the_other_too(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let library = room.library.clone();
+    library.update(room.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    let (line, _) = room.pair();
+    let line = room.say(line, json!({"type": "library"}));
+    let (line, _) = room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().len() == 3
+    });
+    let (_other, _) = room.pair();
+
+    let session = room.session.clone();
+    session.update(room.deck.cx, |session, cx| session.sign_out(cx));
+    room.ask(|phone, cx| phone.browse(2, Browse::Library, cx));
+    room.message(line, "library", |library| {
+        library["items"].as_array().unwrap().is_empty()
+    });
+}
+
+#[gpui::test]
+fn a_cover_that_could_not_be_fetched_is_tried_again(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let shop = room.run(async { TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap() });
+    let source = format!("http://{}/cover", shop.local_addr().unwrap());
+    let song = Track {
+        id: Some(TrackId::Provider("two".into())),
+        name: "two".into(),
+        cover: Some(source.into()),
+        duration: Duration::from_secs(180),
+        playable: true,
+        ..Track::default()
+    };
+    room.deck
+        .act(|playback, cx| playback.start(vec![song], 0, None, cx));
+    let (line, told) = room.pair();
+    assert_eq!(told[1]["track"]["cover"], Value::Null);
+
+    room.run(async move {
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(8, 8)
+            .write_to(&mut picture, image::ImageFormat::Png)
+            .unwrap();
+        for (status, body) in [
+            ("404 Not Found", Vec::new()),
+            ("200 OK", picture.into_inner()),
+        ] {
+            let (mut asked, _) = shop.accept().await.unwrap();
+            assert!(asked.read(&mut [0; 2048]).await.unwrap() > 0);
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            asked.write_all(head.as_bytes()).await.unwrap();
+            asked.write_all(&body).await.unwrap();
+        }
+    });
+    room.state(line, |state| state["track"]["cover"].is_string());
 }
 
 #[gpui::test]

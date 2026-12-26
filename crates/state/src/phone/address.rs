@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use if_addrs::{IfAddr, IfOperStatus};
@@ -62,6 +64,7 @@ struct Found {
     address: Ipv4Addr,
     direct: bool,
     routed: bool,
+    bridged: bool,
 }
 
 impl Found {
@@ -69,9 +72,8 @@ impl Found {
         let name = self.name.to_lowercase();
         let address = self.address;
         let starts = |list: &[&str]| list.iter().any(|start| name.starts_with(start));
-        let bridged = name.starts_with(SWITCH) && self.routed;
-        let made =
-            !bridged && (VIRTUAL.iter().any(|part| name.contains(part)) || starts(&VIRTUAL_START));
+        let made = !self.bridged
+            && (VIRTUAL.iter().any(|part| name.contains(part)) || starts(&VIRTUAL_START));
         let mut rank = match address.octets() {
             [192, 168, ..] => 20,
             [10, ..] => 10,
@@ -95,11 +97,30 @@ impl Found {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Bridges(Mutex<HashSet<(String, Ipv4Addr)>>);
+
+impl Bridges {
+    fn mark(&self, found: &mut [Found]) {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for found in found {
+            if !found.name.to_lowercase().starts_with(SWITCH) {
+                continue;
+            }
+            let place = (found.name.clone(), found.address);
+            found.bridged = found.routed || known.contains(&place);
+            if found.bridged {
+                known.insert(place);
+            }
+        }
+    }
+}
+
 pub(super) fn is_near(address: Ipv4Addr) -> bool {
     address.is_private() || address.is_link_local() || address.is_loopback()
 }
 
-pub(super) fn find() -> Result<Vec<PhoneNetwork>> {
+pub(super) fn find(bridges: &Bridges) -> Result<Vec<PhoneNetwork>> {
     let interfaces = if_addrs::get_if_addrs().context("cannot list the networks")?;
     let routed = routed();
     let found = interfaces.into_iter().filter_map(|interface| {
@@ -116,9 +137,12 @@ pub(super) fn find() -> Result<Vec<PhoneNetwork>> {
             address,
             direct: interface.is_p2p,
             routed: routed == Some(address),
+            bridged: false,
         })
     });
-    Ok(ranked(found.collect()))
+    let mut found: Vec<Found> = found.collect();
+    bridges.mark(&mut found);
+    Ok(ranked(found))
 }
 
 fn ranked(mut found: Vec<Found>) -> Vec<PhoneNetwork> {
@@ -174,11 +198,14 @@ mod tests {
             address: address.into(),
             direct: false,
             routed: false,
+            bridged: false,
         }
     }
 
     fn first(found: &[Found]) -> String {
-        ranked(found.to_vec())[0].name.clone()
+        let mut found = found.to_vec();
+        Bridges::default().mark(&mut found);
+        ranked(found)[0].name.clone()
     }
 
     #[test]
@@ -265,6 +292,34 @@ mod tests {
         assert_eq!(step(&[&wifi]).as_deref(), Some("Wi-Fi"));
         assert_eq!(step(&[&work]).as_deref(), Some("Work"));
         assert_eq!(step(&[&work, &wifi]).as_deref(), Some("Wi-Fi"));
+    }
+
+    #[test]
+    fn a_vpn_does_not_take_the_remote_off_a_card_behind_a_switch() {
+        let wsl = found("vEthernet (WSL)", [172, 28, 80, 1]);
+        let card = found("vEthernet (External)", [192, 168, 1, 20]);
+        let moved = found("vEthernet (External)", [172, 20, 0, 1]);
+        let vpn = found("Mullvad", [10, 64, 0, 2]);
+        let routed = |found: &Found| Found {
+            routed: true,
+            ..found.clone()
+        };
+        let bridges = Bridges::default();
+        let chosen = |mut found: Vec<Found>| {
+            bridges.mark(&mut found);
+            choose(&ranked(found), None, Some(card.address)).map(|network| network.name.clone())
+        };
+
+        assert_eq!(chosen(vec![wsl.clone(), card.clone()]), None);
+        assert_eq!(
+            chosen(vec![wsl.clone(), routed(&card)]).as_deref(),
+            Some("vEthernet (External)")
+        );
+        assert_eq!(
+            chosen(vec![wsl.clone(), card.clone(), routed(&vpn)]).as_deref(),
+            Some("vEthernet (External)")
+        );
+        assert_eq!(chosen(vec![wsl, moved]), None);
     }
 
     #[test]
