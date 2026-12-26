@@ -388,14 +388,12 @@ fn insert(
 fn update(connection: &Connection, key: &Key, heard: &Heard) -> Result<()> {
     connection
         .prepare_cached(
-            "UPDATE listens SET heard_ms = ?5, ended_at = ?6
-             WHERE scope = ?1 AND provider = ?2 AND track_id = ?3 AND started_at = ?4",
+            "UPDATE listens SET heard_ms = ?3, ended_at = ?4
+             WHERE scope = ?1 AND started_at = ?2",
         )
         .and_then(|mut statement| {
             statement.execute(params![
                 key.scope,
-                key.provider,
-                key.track_id,
                 key.started_at,
                 millis(heard.heard),
                 heard.ended_at,
@@ -592,6 +590,23 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_listen_goes_on_when_the_file_of_its_song_is_moved_meanwhile() {
+        let home = Home::new();
+        home.heard("old", MINUTE, 10);
+        home.log
+            .open()
+            .unwrap()
+            .execute("UPDATE listens SET track_id = 'new'", [])
+            .unwrap();
+        home.log.write(vec![Write::Heard {
+            key: key("old", MINUTE),
+            heard: heard("old", MINUTE, 40),
+        }]);
+        let plays = home.log.plays(SCOPE, 0).unwrap();
+        assert_eq!((plays.get("old"), plays.get("new")), (None, Some(&1)));
     }
 
     #[test]
