@@ -1888,6 +1888,7 @@ impl Desk {
             }
             (false, true, _) if !changed_context => Some(Command::Next),
             (false, _, Some(uid)) => Some(Command::SelectQueue(uid.clone())),
+            (false, _, None) if crosses => Some(Command::Next),
             _ => return self.hand(heard),
         };
         self.drift = Some(Drift {
@@ -3655,6 +3656,34 @@ mod tests {
             before_another_service(false, 68_000),
             (Outcome::Ended, true)
         );
+    }
+
+    #[test]
+    fn a_skip_elsewhere_before_another_services_song_keeps_the_queue() {
+        for (source, context, cut, expected) in [
+            ("context", "playlist", true, Outcome::Next),
+            ("autoplay", "station", true, Outcome::Next),
+            ("context", "station", true, Outcome::HandedOver),
+            ("context", "playlist", false, Outcome::HandedOver),
+        ] {
+            let (mut desk, mut received) = playing("current", &[], 30_000);
+            let lineup = QueueWindow {
+                cut,
+                ..desk.lineup.clone()
+            };
+            desk.order(Order::Lineup(lineup));
+            queue(&mut desk, &[("other", source)]);
+            report(&mut desk, "other", context);
+            let case = format!("{source} {context} {cut}");
+            assert_eq!(outcome(&mut received), expected, "{case}");
+            desk.outbox.clear();
+            desk.order(Order::GiveWay);
+            let paused = desk
+                .outbox
+                .iter()
+                .any(|command| command["command"] == "pause");
+            assert!(paused, "{case}");
+        }
     }
 
     #[test]
