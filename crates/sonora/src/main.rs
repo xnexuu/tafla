@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use cli::commands::CommandType;
 use gpui::{
-    App, AppContext as _, Bounds, Pixels, QuitMode, Size, TitlebarOptions, WindowBounds,
+    App, AppContext as _, Bounds, DisplayId, Pixels, QuitMode, Size, TitlebarOptions, WindowBounds,
     WindowKind, WindowOptions, point, px, size,
 };
 use music::link::Linked;
@@ -639,7 +639,7 @@ fn open_mini_player(cx: &mut App) {
             #[cfg(target_os = "macos")]
             keep_over_other_apps(window);
             state::attach_remote(platform_handle(window), cx);
-            state::remember_mini_player(window, cx);
+            state::remember_mini_player(window, display_under, cx);
             cx.new(|cx| MiniPlayer::new(window, cx))
         },
     );
@@ -735,7 +735,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             }
             #[cfg(windows)]
             window_title::install(window.window_handle(), cx);
-            state::remember_window(window, cx);
+            state::remember_window(window, display_under, cx);
             cx.new(|cx| Root::new(session, library, playback, queue, window, cx))
         },
     );
@@ -968,6 +968,25 @@ unsafe extern "system" fn work_area(
 #[cfg(not(target_os = "windows"))]
 fn platform_handle(_window: &gpui::Window) -> Option<*mut std::ffi::c_void> {
     None
+}
+
+#[cfg(target_os = "windows")]
+fn display_under(window: &gpui::Window, _cx: &App) -> Option<DisplayId> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+
+    let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+    else {
+        return None;
+    };
+    let handle = handle.hwnd.get() as *mut std::ffi::c_void;
+    let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST) };
+    Some(DisplayId::new(monitor as u64))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn display_under(window: &gpui::Window, cx: &App) -> Option<DisplayId> {
+    window.display(cx).map(|display| display.id())
 }
 
 #[cfg(test)]

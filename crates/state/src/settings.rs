@@ -28,8 +28,8 @@ use anyhow::{Context as _, Result};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::WindowDecorations;
 use gpui::{
-    App, Bounds, Context, DisplayId, EventEmitter, Hsla, Pixels, Size, Subscription, Task, Window,
-    WindowBounds, point, px, size,
+    App, Bounds, Context, DisplayId, EventEmitter, Hsla, Pixels, Point, Size, Subscription, Task,
+    Window, WindowBounds, point, px, size,
 };
 use lyrics::LOCAL;
 use music::{Codec, Quality, Transcode, Transition, WritingSystem};
@@ -40,6 +40,7 @@ use storage::Database;
 use ui::{
     Layout, Look, Mode, Pace, Pin, Rounding, RowSize, Sorting, Stillness, ThemeKind, ThemeOverrides,
 };
+use uuid::Uuid;
 
 use self::effects::Effects;
 use self::equalizer::{Profile, ProfileFiles};
@@ -367,10 +368,13 @@ struct Frame {
     width: f32,
     height: f32,
     maximized: bool,
+    display: Option<Uuid>,
 }
 
+pub type DisplayUnder = fn(&Window, &App) -> Option<DisplayId>;
+
 impl Frame {
-    fn of(window: &Window) -> Self {
+    fn of(window: &Window, under: DisplayUnder, cx: &App) -> Self {
         let placement = window.window_bounds();
         let bounds = placement.get_bounds();
         Self {
@@ -379,6 +383,9 @@ impl Frame {
             width: bounds.size.width / px(1.),
             height: bounds.size.height / px(1.),
             maximized: matches!(placement, WindowBounds::Maximized(_)),
+            display: under(window, cx)
+                .and_then(|id| cx.find_display(id))
+                .and_then(|display| display.uuid().ok()),
         }
     }
 
@@ -404,6 +411,81 @@ impl Frame {
             true => WindowBounds::Maximized(bounds),
             false => WindowBounds::Windowed(bounds),
         }
+    }
+
+    fn screen(self, center: Point<Pixels>, screens: &[Screen]) -> Option<Screen> {
+        let around = |screen: &&Screen| screen.bounds.contains(&center);
+        screens
+            .iter()
+            .filter(around)
+            .find(|screen| screen.uuid.is_some() && screen.uuid == self.display)
+            .or_else(|| screens.iter().find(around))
+            .copied()
+    }
+
+    fn restored(
+        self,
+        least: Size<Pixels>,
+        screens: &[Screen],
+    ) -> Option<(WindowBounds, DisplayId)> {
+        let placement = self.placement(least);
+        let bounds = placement.get_bounds();
+        let screen = self.screen(bounds.center(), screens)?;
+        let in_sight = [
+            bounds.origin,
+            bounds.top_right(),
+            bounds.bottom_left(),
+            bounds.bottom_right(),
+        ]
+        .iter()
+        .all(|corner| screens.iter().any(|screen| screen.reaches(corner)));
+        let placement = match (in_sight, self.maximized) {
+            (true, _) => placement,
+            (false, true) => WindowBounds::Maximized(screen.hold(bounds)),
+            (false, false) => WindowBounds::Windowed(screen.hold(bounds)),
+        };
+        Some((placement, screen.id))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Screen {
+    id: DisplayId,
+    uuid: Option<Uuid>,
+    bounds: Bounds<Pixels>,
+    area: Bounds<Pixels>,
+}
+
+impl Screen {
+    fn all(cx: &App) -> Vec<Self> {
+        cx.displays()
+            .iter()
+            .map(|display| Self {
+                id: display.id(),
+                uuid: display.uuid().ok(),
+                bounds: display.bounds(),
+                area: display.visible_bounds(),
+            })
+            .collect()
+    }
+
+    fn reaches(&self, corner: &Point<Pixels>) -> bool {
+        self.bounds.dilate(px(1.)).contains(corner)
+    }
+
+    fn hold(&self, mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let area = self.area;
+        bounds.size.width = bounds.size.width.min(area.size.width);
+        bounds.size.height = bounds.size.height.min(area.size.height);
+        bounds.origin.x = bounds.origin.x.clamp(
+            area.origin.x,
+            (area.right() - bounds.size.width).max(area.origin.x),
+        );
+        bounds.origin.y = bounds.origin.y.clamp(
+            area.origin.y,
+            (area.bottom() - bounds.size.height).max(area.origin.y),
+        );
+        bounds
     }
 }
 
@@ -3829,15 +3911,20 @@ impl AppSettings {
     }
 
     /// Saves the window frame now and on every move or resize.
-    pub fn watch_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.keep_frame(window, cx);
-        self.watch = Some(cx.observe_window_bounds(window, |this, window, cx| {
-            this.keep_frame(window, cx);
+    pub fn watch_window(
+        &mut self,
+        window: &mut Window,
+        under: DisplayUnder,
+        cx: &mut Context<Self>,
+    ) {
+        self.keep_frame(window, under, cx);
+        self.watch = Some(cx.observe_window_bounds(window, move |this, window, cx| {
+            this.keep_frame(window, under, cx);
         }));
     }
 
-    fn keep_frame(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let frame = Frame::of(window);
+    fn keep_frame(&mut self, window: &Window, under: DisplayUnder, cx: &mut Context<Self>) {
+        let frame = Frame::of(window, under, cx);
         if !frame.sane() || self.state.window == Some(frame) {
             return;
         }
@@ -3847,15 +3934,20 @@ impl AppSettings {
     }
 
     /// Saves the mini player's frame separately from the main window.
-    pub fn watch_mini_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.keep_mini_frame(window, cx);
-        self.mini_watch = Some(cx.observe_window_bounds(window, |this, window, cx| {
-            this.keep_mini_frame(window, cx);
+    pub fn watch_mini_player(
+        &mut self,
+        window: &mut Window,
+        under: DisplayUnder,
+        cx: &mut Context<Self>,
+    ) {
+        self.keep_mini_frame(window, under, cx);
+        self.mini_watch = Some(cx.observe_window_bounds(window, move |this, window, cx| {
+            this.keep_mini_frame(window, under, cx);
         }));
     }
 
-    fn keep_mini_frame(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let frame = Frame::of(window);
+    fn keep_mini_frame(&mut self, window: &Window, under: DisplayUnder, cx: &mut Context<Self>) {
+        let frame = Frame::of(window, under, cx);
         if !frame.sane() || self.state.mini_player == Some(frame) {
             return;
         }
@@ -4269,18 +4361,13 @@ pub fn window_placement(least: Size<Pixels>, cx: &App) -> Option<(WindowBounds, 
         return None;
     }
 
-    let placement = frame.placement(least);
-    let bounds = placement.get_bounds();
-    cx.displays()
-        .iter()
-        .find(|display| display.bounds().contains(&bounds.center()))
-        .map(|display| (placement, display.id()))
+    frame.restored(least, &Screen::all(cx))
 }
 
 /// Starts saving the window frame for the next launch.
-pub fn remember_window(window: &mut Window, cx: &mut App) {
+pub fn remember_window(window: &mut Window, under: DisplayUnder, cx: &mut App) {
     let settings = Sonora::global(cx).settings.clone();
-    settings.update(cx, |settings, cx| settings.watch_window(window, cx));
+    settings.update(cx, |settings, cx| settings.watch_window(window, under, cx));
 }
 
 /// Restores the mini player on a connected display, keeping its frame inside the usable area.
@@ -4289,29 +4376,17 @@ pub fn mini_player_placement(least: Size<Pixels>, cx: &App) -> Option<(WindowBou
     if !frame.sane() {
         return None;
     }
-    let mut bounds = frame.placement(least).get_bounds();
-    let display = cx
-        .displays()
-        .into_iter()
-        .find(|display| display.bounds().contains(&bounds.center()))?;
-    let area = display.visible_bounds();
-    bounds.size.width = bounds.size.width.min(area.size.width);
-    bounds.size.height = bounds.size.height.min(area.size.height);
-    bounds.origin.x = bounds.origin.x.clamp(
-        area.origin.x,
-        (area.right() - bounds.size.width).max(area.origin.x),
-    );
-    bounds.origin.y = bounds.origin.y.clamp(
-        area.origin.y,
-        (area.bottom() - bounds.size.height).max(area.origin.y),
-    );
-    Some((WindowBounds::Windowed(bounds), display.id()))
+    let bounds = frame.placement(least).get_bounds();
+    let screen = frame.screen(bounds.center(), &Screen::all(cx))?;
+    Some((WindowBounds::Windowed(screen.hold(bounds)), screen.id))
 }
 
 /// Starts saving the mini player's position and size for the next launch.
-pub fn remember_mini_player(window: &mut Window, cx: &mut App) {
+pub fn remember_mini_player(window: &mut Window, under: DisplayUnder, cx: &mut App) {
     let settings = Sonora::global(cx).settings.clone();
-    settings.update(cx, |settings, cx| settings.watch_mini_player(window, cx));
+    settings.update(cx, |settings, cx| {
+        settings.watch_mini_player(window, under, cx)
+    });
 }
 
 /// Whether reloading `current` from disk would replace `ours`. A file that does not read is left
@@ -4800,6 +4875,112 @@ mod tests {
         let store = StateStore::new(Database::at(root.path().join("state.sqlite")));
         let settings = AppSettings::load_from(path, store);
         assert!(!settings.taskbar_progress());
+    }
+
+    fn screen(id: u64, x: f32, y: f32, width: f32, height: f32) -> Screen {
+        let bounds = Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
+        Screen {
+            id: DisplayId::new(id),
+            uuid: Some(Uuid::from_u128(id.into())),
+            bounds,
+            area: Bounds {
+                size: size(bounds.size.width, bounds.size.height - px(48.)),
+                ..bounds
+            },
+        }
+    }
+
+    fn frame(x: f32, y: f32, width: f32, height: f32) -> Frame {
+        Frame {
+            x,
+            y,
+            width,
+            height,
+            ..Frame::default()
+        }
+    }
+
+    const LEAST: Size<Pixels> = size(px(480.), px(400.));
+
+    #[test]
+    fn a_window_returns_to_the_display_it_was_left_on() {
+        let screens = [
+            screen(1, 0., 0., 1920., 1080.),
+            screen(2, 960., 0., 1920., 1080.),
+        ];
+        let left = frame(1100., 200., 920., 640.);
+        let placed = |frame: Frame| frame.restored(LEAST, &screens).map(|(_, id)| id);
+        assert_eq!(placed(left), Some(DisplayId::new(1)));
+        let on = |screen: &Screen| Frame {
+            display: screen.uuid,
+            ..left
+        };
+        assert_eq!(placed(on(&screens[0])), Some(DisplayId::new(1)));
+        assert_eq!(placed(on(&screens[1])), Some(DisplayId::new(2)));
+        let unplugged = Frame {
+            display: Some(Uuid::from_u128(7)),
+            ..left
+        };
+        assert_eq!(placed(unplugged), Some(DisplayId::new(1)));
+        let moved = Frame {
+            x: 0.,
+            ..on(&screens[1])
+        };
+        assert_eq!(placed(moved), Some(DisplayId::new(1)));
+    }
+
+    #[test]
+    fn a_window_left_over_the_edge_of_a_smaller_display_comes_back_whole() {
+        let laptop = [screen(1, 0., 0., 1536., 864.)];
+        let restored = |frame: Frame| frame.restored(LEAST, &laptop).map(|(placed, _)| placed);
+        let pulled = Bounds::new(point(px(616.), px(176.)), size(px(920.), px(640.)));
+        assert_eq!(
+            restored(frame(820., 400., 920., 640.)),
+            Some(WindowBounds::Windowed(pulled))
+        );
+        assert_eq!(
+            restored(Frame {
+                maximized: true,
+                ..frame(820., 400., 920., 640.)
+            }),
+            Some(WindowBounds::Maximized(pulled))
+        );
+        assert_eq!(
+            restored(frame(200., 100., 2100., 1250.)),
+            Some(WindowBounds::Windowed(laptop[0].area))
+        );
+    }
+
+    #[test]
+    fn a_window_across_two_displays_stays_where_it_was() {
+        let screens = [
+            screen(1, 0., 0., 1920., 1080.),
+            screen(2, 1920., 0., 1920., 1080.),
+        ];
+        let across = frame(1300., 100., 920., 640.);
+        assert_eq!(
+            across.restored(LEAST, &screens),
+            Some((across.placement(LEAST), DisplayId::new(1)))
+        );
+    }
+
+    #[test]
+    fn a_frame_saved_before_displays_were_kept_still_reads() {
+        let old = r#"{"x":10.0,"y":20.0,"width":920.0,"height":640.0,"maximized":true}"#;
+        let read: Frame = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            read,
+            Frame {
+                maximized: true,
+                ..frame(10., 20., 920., 640.)
+            }
+        );
+        let kept = Frame {
+            display: Some(Uuid::from_u128(1)),
+            ..read
+        };
+        let written = serde_json::to_string(&kept).unwrap();
+        assert_eq!(serde_json::from_str::<Frame>(&written).unwrap(), kept);
     }
 
     #[gpui::test]
