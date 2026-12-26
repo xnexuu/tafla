@@ -23,6 +23,7 @@ use crate::{Io, Network, Outcome, Scan, Shelf, Target, Toast, Toasts, join};
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 const RESTORE_PATIENCE: Duration = Duration::from_secs(60);
+const RESTORE_LIMIT: Duration = Duration::from_secs(300);
 /// How often the sign-in window is asked whether the user is through.
 const WINDOW_POLL: Duration = Duration::from_millis(300);
 const BACKOFF: [Duration; 5] = [
@@ -1984,9 +1985,10 @@ impl Session {
 }
 
 async fn reopen(provider: Arc<dyn MusicProvider>) -> anyhow::Result<Option<ProviderSession>> {
-    let work = tokio::spawn(async move { provider.restore().await });
+    let work = async move { provider.restore().await };
+    let work = tokio::spawn(tokio::time::timeout(RESTORE_LIMIT, work));
     let answer = match tokio::time::timeout(RESTORE_PATIENCE, work).await {
-        Ok(answer) => answer?,
+        Ok(answer) => answer??,
         Err(_) => Err(anyhow::anyhow!("opening the stored account timed out")),
     };
     answer.map_err(held_up)
