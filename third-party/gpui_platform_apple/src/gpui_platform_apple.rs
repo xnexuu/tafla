@@ -7,10 +7,15 @@
 
 mod dispatcher;
 pub mod display_link;
+#[allow(dead_code)]
+#[path = "../../gpui_renderer_d3d11/src/glyphs.rs"]
+mod glyphs;
 pub mod keychain;
 mod metal_atlas;
 pub mod metal_renderer;
 pub mod process_info;
+#[cfg(test)]
+mod retired_glyph_tests;
 
 #[cfg(feature = "font-kit")]
 mod open_type;
@@ -20,6 +25,7 @@ mod text_system;
 use objc2::MainThreadMarker;
 
 pub use dispatcher::{AppleActivity, AppleDispatcher};
+pub use glyphs::{on_crowded_glyphs, renew_glyphs};
 #[cfg(feature = "font-kit")]
 pub use text_system::AppleTextSystem;
 

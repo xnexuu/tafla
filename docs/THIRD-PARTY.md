@@ -31,6 +31,8 @@ available from the upstream repositories linked below and from <https://crates.i
 
 GPUI's Direct3D 11 renderer (Apache-2.0) is built from `third-party/gpui_renderer_d3d11`, modified
 to redraw only the part of a window that changed.
+GPUI's Metal renderer (Apache-2.0) is built from
+`third-party/gpui_platform_apple`, modified to give back the memory of glyphs no longer used.
 
 Where a dependency offers a choice of licenses, Sonora relies on the permissive
 option: Apache-2.0 for `self_cell`, MPL-2.0 for `priority-queue`.

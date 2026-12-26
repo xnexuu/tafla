@@ -1,3 +1,4 @@
+use crate::glyphs::{Glyphs, renewals, report_crowded};
 use anyhow::{Context as _, Result, ensure};
 use etagere::AtlasAllocator;
 use gpui::{
@@ -10,7 +11,7 @@ use objc2_metal::{
     MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 use parking_lot::Mutex;
-use std::{borrow::Cow, ptr::NonNull, sync::Arc};
+use std::{borrow::Cow, mem, ptr::NonNull, sync::Arc, time::Instant};
 
 const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
     width: DevicePixels(1024),
@@ -43,6 +44,7 @@ impl Drop for MetalAtlasFrameGuard {
 pub struct MetalAtlas {
     state: Mutex<AtlasState<MetalAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
+    glyphs: Mutex<Glyphs>,
 }
 
 impl MetalAtlas {
@@ -59,11 +61,38 @@ impl MetalAtlas {
             next_frame_id: 0,
             in_flight_frames: Vec::new(),
             pending_deallocations: Vec::new(),
+            retiring: false,
+            retired: Vec::new(),
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         MetalAtlas {
             state: Mutex::new(state),
             glyphs_invalidated,
+            glyphs: Mutex::new(Glyphs::new()),
+        }
+    }
+
+    pub(crate) fn drop_retired_glyphs(&self, now: Instant) {
+        let mut glyphs = self.glyphs.lock();
+        if glyphs.settle(now) {
+            let textures = &mut self.state.lock().backend;
+            textures.drop_retired();
+            glyphs.dropped_to(textures.glyph_bytes());
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn glyph_bytes(&self) -> usize {
+        self.state.lock().backend.glyph_bytes()
+    }
+
+    fn retire_glyphs(&self) {
+        let mut state = self.state.lock();
+        state.backend.retiring = true;
+        state.remove_where(|key| matches!(key, AtlasKey::Glyph(_)));
+        state.backend.retiring = false;
+        for texture in state.backend.shared_textures_mut() {
+            texture.retired = true;
         }
     }
 
@@ -113,6 +142,8 @@ struct MetalAtlasTextures {
     next_frame_id: u64,
     in_flight_frames: Vec<u64>,
     pending_deallocations: Vec<PendingTileDeallocation>,
+    retiring: bool,
+    retired: Vec<AtlasTile>,
 }
 
 impl PlatformAtlas for MetalAtlas {
@@ -121,7 +152,16 @@ impl PlatformAtlas for MetalAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
-        self.state.lock().get_or_insert_with(key, build)
+        if !matches!(key, AtlasKey::Glyph(_)) {
+            return self.state.lock().get_or_insert_with(key, build);
+        }
+        let mut glyphs = self.glyphs.lock();
+        let mut state = self.state.lock();
+        let tile = state.get_or_insert_with(key, build);
+        if glyphs.weigh(state.backend.glyph_bytes()) {
+            report_crowded();
+        }
+        tile
     }
 
     fn remove(&self, key: &AtlasKey) {
@@ -137,6 +177,9 @@ impl PlatformAtlas for MetalAtlas {
     }
 
     fn take_glyphs_invalidated(&self) -> bool {
+        if self.glyphs.lock().start_frame(renewals(), Instant::now()) {
+            self.retire_glyphs();
+        }
         self.glyphs_invalidated.take()
     }
 }
@@ -159,6 +202,10 @@ impl AtlasBackend for MetalAtlasTextures {
     }
 
     fn remove(&mut self, tile: AtlasTile) {
+        if self.retiring {
+            self.retired.push(tile);
+            return;
+        }
         let id = tile.texture_id;
         let required_frame = self.in_flight_frames.last().copied();
 
@@ -278,7 +325,9 @@ impl MetalAtlasTextures {
             if let Some(tile) = textures
                 .iter_mut()
                 .rev()
-                .filter(|texture| !texture.dedicated && texture.is_image == is_image)
+                .filter(|texture| {
+                    !texture.dedicated && !texture.retired && texture.is_image == is_image
+                })
                 .find_map(|texture| texture.allocate(size))
             {
                 return Ok(tile);
@@ -369,9 +418,35 @@ impl MetalAtlasTextures {
             metal_texture,
             live_atlas_keys: 0,
             allocated_tiles: 0,
+            retired: false,
         };
 
         Ok(texture_list.textures[index].insert(atlas_texture))
+    }
+
+    fn glyph_bytes(&self) -> usize {
+        [&self.monochrome_textures, &self.polychrome_textures]
+            .into_iter()
+            .flat_map(|list| list.textures.iter().flatten())
+            .filter(|texture| !texture.is_image)
+            .map(|texture| texture.byte_size)
+            .sum()
+    }
+
+    fn shared_textures_mut(&mut self) -> impl Iterator<Item = &mut MetalAtlasTexture> {
+        [&mut self.monochrome_textures, &mut self.polychrome_textures]
+            .into_iter()
+            .flat_map(|list| list.textures.iter_mut().flatten())
+            .filter(|texture| !texture.is_image)
+    }
+
+    fn drop_retired(&mut self) {
+        for tile in mem::take(&mut self.retired) {
+            self.remove(tile);
+        }
+        for texture in self.shared_textures_mut() {
+            texture.retired = false;
+        }
     }
 
     fn texture(&self, id: AtlasTextureId) -> Option<&MetalAtlasTexture> {
@@ -394,6 +469,7 @@ struct MetalAtlasTexture {
     metal_texture: Retained<ProtocolObject<dyn MTLTexture>>,
     live_atlas_keys: u32,
     allocated_tiles: u32,
+    retired: bool,
 }
 
 impl MetalAtlasTexture {

@@ -713,7 +713,9 @@ impl MetalRenderer {
     /// Frees offscreen targets that no frame has drawn through for `IDLE_RELEASE`. Every frame
     /// checks this itself, so a caller only needs it for a window that has stopped drawing.
     pub fn release_idle_targets(&mut self) {
-        self.release_targets_idle_at(Instant::now());
+        let now = Instant::now();
+        self.release_targets_idle_at(now);
+        self.sprite_atlas.drop_retired_glyphs(now);
     }
 
     /// Drops every offscreen target that no frame has drawn through within `IDLE_RELEASE` of
@@ -879,6 +881,7 @@ impl MetalRenderer {
         let instance_buffer_pool = self.instance_buffer_pool.clone();
         let used = writer.offset;
         let atlas_frame = self.sprite_atlas.begin_frame();
+        self.sprite_atlas.drop_retired_glyphs(self.frame_time);
         let frame_resources = Cell::new(Some((writer.finish(), surface_textures, atlas_frame)));
         instance_buffer_pool.lock().settle(used);
         let block = RcBlock::new(
