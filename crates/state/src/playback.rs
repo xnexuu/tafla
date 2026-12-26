@@ -3770,14 +3770,15 @@ impl Playback {
         if self.steer_playing(false, cx) {
             return;
         }
+        let waiting = self.awaiting_network || self.awaiting_reconnect;
+        self.awaiting_network = false;
+        self.awaiting_reconnect = false;
         if !self.listen_mode().holds_place() {
             return self.stop_live(cx);
         }
         self.take_over(cx);
         self.intent = Intent::Pause;
         self.pressed = Some(Instant::now());
-        let waiting = self.awaiting_network || self.awaiting_reconnect;
-        self.awaiting_reconnect = false;
         if let Some(engine) = self.active_engine() {
             engine.pause();
             cx.notify();
@@ -4167,7 +4168,8 @@ impl Playback {
             Unplayable::Failed => lost,
             Unplayable::Unverified => false,
         };
-        if !unplugged || self.track.is_none() || self.local_active() || self.switched_off(cx) {
+        let streams = !self.local_active() || lost && self.listen_mode().live();
+        if !unplugged || !streams || self.track.is_none() || self.switched_off(cx) {
             return false;
         }
         let verdict = self
@@ -4217,12 +4219,17 @@ impl Playback {
             return;
         };
         let at = self.position;
-        let restoring = matches!(
-            self.session.read(cx).state(),
-            SessionState::Offline(_) | SessionState::Restoring
-        );
+        let restoring = !self.local_active()
+            && matches!(
+                self.session.read(cx).state(),
+                SessionState::Offline(_) | SessionState::Restoring
+            );
         if restoring && !self.lost(cx) {
-            return self.await_network(at, cx);
+            let now = cx.background_executor().now();
+            return match self.network_wait.failed(true, now) {
+                Verdict::Wait { .. } => self.await_network(at, cx),
+                Verdict::Pause | Verdict::Blame => self.hold(at, cx),
+            };
         }
         self.mend = None;
         self.load_from(&track, at, Start::Retry, cx);
@@ -4232,7 +4239,7 @@ impl Playback {
         if self.awaits_network() {
             return self.ask_again(cx);
         }
-        if self.recovery.unplugged() && self.mend.is_some() {
+        if self.mend.is_some() && self.recovery.plugged_in() {
             self.recover(Step::Again, self.position, cx);
         }
     }
@@ -5711,7 +5718,7 @@ impl Playback {
             return;
         }
         self.track = Some(track.clone());
-        if self.switched_off(cx) {
+        if self.switched_off(cx) || self.active_engine().is_none() {
             return self.hold(at, cx);
         }
         self.intent = Intent::Play;
@@ -6804,6 +6811,27 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    fn a_station_waits_only_for_a_network_known_to_be_gone(cx: &mut TestAppContext) {
+        for (gone, state) in [(true, PlaybackState::Loading), (false, PlaybackState::Idle)] {
+            let mut deck = Deck::new(false, &["a"], cx);
+            let network = deck.network();
+            let station = TrackId::Station("radio".into());
+            deck.shows(station.clone(), PlaybackState::Loading);
+            if gone {
+                deck.goes_offline(&network);
+            }
+            deck.act(|playback, cx| {
+                let failed = BackendEvent::Unavailable {
+                    id: Some(station),
+                    cause: Unplayable::Unreachable,
+                };
+                playback.on_backend_event(failed, true, cx);
+            });
+            assert_eq!(deck.state().0, state);
+        }
+    }
+
+    #[gpui::test]
     fn play_pressed_while_offline_is_kept_for_later(cx: &mut TestAppContext) {
         let mut deck = Deck::new(false, &SONGS, cx);
         let network = deck.network();
@@ -6900,6 +6928,13 @@ pub(crate) mod tests {
         session.update(deck.cx, |_, cx| cx.emit(SessionEvent::Reconnected));
         deck.wait(Duration::ZERO);
         assert_eq!(deck.calls(), ["start", "hold a 0"]);
+
+        deck.shows(TrackId::Station("radio".into()), PlaybackState::Loading);
+        deck.act(|playback, cx| {
+            playback.awaiting_reconnect = true;
+            playback.pause(cx);
+            assert!(!playback.awaiting_reconnect);
+        });
     }
 
     #[gpui::test]

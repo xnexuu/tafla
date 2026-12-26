@@ -161,8 +161,8 @@ impl Recovery {
         }
     }
 
-    pub(crate) fn unplugged(&self) -> bool {
-        self.unplugged
+    pub(crate) fn plugged_in(&mut self) -> bool {
+        std::mem::take(&mut self.unplugged)
     }
 
     pub(crate) fn passed_over(&mut self, now: Instant) {
@@ -440,6 +440,17 @@ mod tests {
         let nearly = now + NETWORK_PATIENCE - Duration::from_secs(1);
         assert_eq!(wait.failed(true, nearly), Verdict::Wait { first: false });
         assert_eq!(wait.failed(true, now + NETWORK_PATIENCE), Verdict::Pause);
+    }
+
+    #[test]
+    fn a_song_stuck_without_a_network_is_asked_for_once_when_it_is_back() {
+        let mut recovery = Recovery::default();
+        let now = Instant::now();
+        recovery.stalled(now, true, false);
+        assert!(recovery.plugged_in());
+        assert!(!recovery.plugged_in());
+        recovery.stalled(now, true, true);
+        assert!(!recovery.plugged_in());
     }
 
     #[test]
