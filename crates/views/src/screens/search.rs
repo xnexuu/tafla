@@ -20,7 +20,7 @@ use ui::Input;
 use ui::{
     Activate, Button, Card, Cascade, Deck, Deselect, Dismiss, Dropdown, FocusFallback, InlineLinks,
     Label, Pinnable, Popup, Room, Scrollbar, Scroller, SelectLeft, SelectNext, SelectPrevious,
-    SelectRight, Separator, Submit, Text, Unfold, VAST, scrolled, snapped,
+    SelectRight, Separator, Spinner, Submit, Text, Unfold, VAST, scrolled, snapped,
 };
 
 use crate::chrome::panels::{self, Look};
@@ -408,14 +408,30 @@ impl SearchView {
     }
 
     fn search_text(&mut self, query: &str, cx: &mut Context<Self>) {
+        if self.search.read(cx).query() != query.trim() {
+            for bar in [&self.songs, &self.artists, &self.albums, &self.mixed] {
+                bar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+            }
+        }
         let suggestions = self.suggestions.clone();
         self.search
             .update(cx, |search, cx| search.ask_after(query, &suggestions, cx));
         self.close_panel(cx);
     }
 
+    fn unsearchable_link(&self, cx: &App) -> Option<Offer> {
+        let suggestions = self.suggestions.read(cx);
+        let link = !suggestions.is_loading()
+            && suggestions.linked_query().is_none()
+            && Sonora::global(cx)
+                .links
+                .read(cx)
+                .recognizes(&self.typed, cx);
+        link.then(|| Offer::Link(self.typed.trim().to_owned()))
+    }
+
     /// Enter in the field: the panel row the arrow keys are on, or else a full search for what
-    /// is typed.
+    /// is typed, or the link itself when it is one that cannot be searched for by name.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         let picked = self
             .pick
@@ -427,6 +443,9 @@ impl SearchView {
                 let query = self.typed.clone();
                 if query.trim().is_empty() {
                     return;
+                }
+                if let Some(link) = self.unsearchable_link(cx) {
+                    return self.take(link, cx);
                 }
                 self.run(&query, cx);
                 // Opening the page through the shortcut's action keeps the keyboard in the field.
@@ -648,6 +667,9 @@ impl SearchView {
             .h(cx.theme().metrics.field)
             .disabled(self.typed.trim().is_empty())
             .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(link) = this.unsearchable_link(cx) {
+                    return this.take(link, cx);
+                }
                 let query = this.typed.clone();
                 this.run(&query, cx);
             }));
@@ -1075,12 +1097,16 @@ impl SearchView {
         )
     }
 
-    /// The page search shows in place of its results. Nothing here works without the network,
-    /// so the No connection state covers the whole screen the moment it is gone, and a failed
-    /// search or a failed browse shows its own reason otherwise. Asking again is the retry,
-    /// since neither loader counts a failure as served.
+    /// The page search shows in place of its results when it has none to show. The No connection
+    /// state covers it while the network is gone, and a failed search or a failed browse shows
+    /// its own reason otherwise. Matches from the library and the local files need no network,
+    /// so they stay up under [`Self::shortfall`]. Asking again is the retry, since neither loader
+    /// counts a failure as served.
     fn failure(&self, asked: bool, gutter: Sides, cx: &Context<Self>) -> Option<AnyElement> {
         if Sonora::global(cx).session.read(cx).local_only() {
+            return None;
+        }
+        if asked && !self.search.read(cx).hits().is_empty() {
             return None;
         }
         let offline = Network::lost(cx);
@@ -1091,9 +1117,8 @@ impl SearchView {
                     false => Some(self.search.read(cx).error()?.to_owned()),
                 };
                 let search = self.search.clone();
-                let query = search.read(cx).query().to_owned();
                 let retry: Box<dyn Fn(&mut App)> = Box::new(move |cx| {
-                    search.update(cx, |search, cx| search.ask(&query, cx));
+                    search.update(cx, |search, cx| search.retry(cx));
                 });
                 ("search-lost", reason, retry)
             }
@@ -1120,6 +1145,31 @@ impl SearchView {
             )
             .flex_1()
             .min_h_0()
+            .map(|this| gutter.pad(this))
+            .into_any_element(),
+        )
+    }
+
+    fn shortfall(&self, asked: bool, gutter: Sides, cx: &Context<Self>) -> Option<AnyElement> {
+        let search = self.search.read(cx);
+        let local = Sonora::global(cx).session.read(cx).local_only();
+        if !asked || local || search.hits().is_empty() {
+            return None;
+        }
+        let reason = match Network::lost(cx) {
+            true => None,
+            false => Some(search.error()?.to_owned()),
+        };
+        let search = self.search.clone();
+
+        Some(
+            trouble::partial(
+                "search-partial",
+                t!("trouble-not-loaded"),
+                reason.as_deref(),
+                move |_, _, cx| search.update(cx, |search, cx| search.retry(cx)),
+                cx,
+            )
             .map(|this| gutter.pad(this))
             .into_any_element(),
         )
@@ -1272,10 +1322,20 @@ impl SearchView {
         let seats = self.seats(only, cx);
         let combined = only == Kind::ALL;
         if seats.is_empty() {
-            let empty = Label::new(t!("search-no-matches"))
-                .vacant()
-                .flex_none()
-                .status(SharedString::from(format!("{id}-empty")));
+            let empty = match self.search.read(cx).is_loading() {
+                true => div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .p(cx.theme().metrics.pad * 2.)
+                    .child(Spinner::new(SharedString::from(format!("{id}-loading"))))
+                    .into_any_element(),
+                false => Label::new(t!("search-no-matches"))
+                    .vacant()
+                    .flex_none()
+                    .status(SharedString::from(format!("{id}-empty")))
+                    .into_any_element(),
+            };
             return match lead {
                 Some(lead) => div()
                     .flex()
@@ -1285,7 +1345,7 @@ impl SearchView {
                     .child(lead)
                     .child(empty)
                     .into_any_element(),
-                None => empty.into_any_element(),
+                None => empty,
             };
         }
 
@@ -1580,6 +1640,7 @@ impl Render for SearchView {
         };
         let settings = Sonora::global(cx).settings.read(cx);
         let in_title_bar = search_in_bar(settings);
+        let shortfall = self.shortfall(asked, gutter, cx);
         let results = match self.failure(asked, gutter, cx) {
             Some(failure) => failure,
             None => match (asked, stacked) {
@@ -1610,6 +1671,7 @@ impl Render for SearchView {
                 this.child(self.field(Some(lane), window, cx))
                     .children(self.hit_menu(cx))
             })
+            .children(shortfall)
             .when(!stacked, |this| {
                 this.children(
                     self.best(cx)

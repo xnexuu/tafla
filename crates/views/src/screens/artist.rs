@@ -166,9 +166,8 @@ impl ArtistView {
 
         cx.subscribe(&detail, |_, _, event, cx| {
             let state::ArtistDetailEvent::Gone(id) = event;
-            if router::trail(cx).read(cx).current() == router::Destination::Artist(id.text().into())
-            {
-                router::replace(
+            if router::trail(cx).read(cx).page() == router::Destination::Artist(id.text().into()) {
+                router::replace_page(
                     router::Destination::Library(router::LibraryTab::Artists),
                     cx,
                 );

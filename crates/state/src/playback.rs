@@ -2597,6 +2597,15 @@ impl Playback {
                     None => log::debug!("playback: cannot fetch a collection ahead: {error:#}"),
                     Some(_) if self.has_active_playback() => {
                         log::error!("playback: cannot load context: {error:#}");
+                        crate::noted(&error, cx);
+                        let key = match origin.whence {
+                            Whence::Radio | Whence::CollectionRadio(_) => "toast-radio-failed",
+                            _ => "toast-open-failed",
+                        };
+                        match origin.name {
+                            Some(name) => Toasts::about(Outcome::Failed, key, name, cx),
+                            None => Toasts::show(Outcome::Failed, "trouble-not-loaded", cx),
+                        }
                         cx.notify();
                     }
                     Some(_) => {
@@ -2687,12 +2696,10 @@ impl Playback {
                     None => "no tracks are available to stream".to_owned(),
                 };
                 self.failed(problem, cx);
-                match name {
-                    Some(name) => {
-                        Toasts::about(Outcome::Failed, "toast-track-unavailable", name, cx)
-                    }
-                    None => Toasts::show(Outcome::Failed, "toast-nothing-available", cx),
-                }
+            }
+            match name {
+                Some(name) => Toasts::about(Outcome::Failed, "toast-track-unavailable", name, cx),
+                None => Toasts::show(Outcome::Failed, "toast-nothing-available", cx),
             }
             return false;
         };
@@ -2704,7 +2711,7 @@ impl Playback {
     /// Starts the queue from a collection, keeping the continuation if it is a station. Tracks
     /// fetched ahead by `warm_origin` start it at once, and a fetch still running is waited on
     /// rather than repeated. Shows Loading only when nothing plays yet, so a failure
-    /// mid-playback is logged rather than shown.
+    /// mid-playback shows as a toast and leaves the song that plays alone.
     fn gather(&mut self, origin: Origin, shuffled: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client_for(origin.shelf(), cx) else {
             return;
@@ -6575,6 +6582,34 @@ pub(crate) mod tests {
             assert_eq!(playback.sought_origin(), None);
         });
         assert_eq!(heard.get(), 1);
+    }
+
+    #[gpui::test]
+    fn a_press_that_loads_nothing_says_so_over_the_song_that_plays(cx: &mut TestAppContext) {
+        let album = || Origin::album(ItemId::provider("album")).named("Album");
+        let radio = Origin::collection_radio(RadioSeed::Album, ItemId::provider("album"));
+        let refused = || Err(anyhow::anyhow!("refused"));
+        let empty = Ok((Vec::new(), None));
+        let mut deck = Deck::new(false, &["one"], cx);
+        deck.plays(0);
+        for (origin, loaded, expected) in [
+            (album(), refused(), "toast-open-failed"),
+            (radio.named("Album"), refused(), "toast-radio-failed"),
+            (Origin::saved(), refused(), "trouble-not-loaded"),
+            (album(), empty, "toast-track-unavailable"),
+        ] {
+            deck.act(|playback, cx| {
+                playback.sought = Some((origin.clone(), false));
+                playback.fetch = Some(Task::ready(()));
+                playback.collected(origin, loaded, cx);
+            });
+            let toasts = deck.cx.update(Toasts::entity);
+            let said = deck.cx.read_entity(&toasts, |toasts, _| {
+                toasts.shown().last().map(|toast| toast.key.to_string())
+            });
+            assert_eq!(said.as_deref(), Some(expected));
+            assert_eq!(deck.state().0, PlaybackState::Playing);
+        }
     }
 
     #[gpui::test]
