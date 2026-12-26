@@ -378,11 +378,25 @@ impl Session {
     /// Starts a local-only run and remembers it without opening a streaming session.
     pub fn use_local(&mut self, cx: &mut Context<Self>) {
         self.release(cx);
-        self.active = None;
-        self.local_only = true;
         self.settings.update(cx, |settings, cx| {
             settings.set_provider(Some(self.local_slug()), cx);
         });
+        self.go_local(cx);
+    }
+
+    pub fn play_files_signed_out(&mut self, cx: &mut Context<Self>) {
+        let signed_out = matches!(
+            self.state,
+            SessionState::SignedOut | SessionState::Failed(_)
+        );
+        if signed_out && !self.providers.iter().any(|provider| provider.stored()) {
+            self.go_local(cx);
+        }
+    }
+
+    fn go_local(&mut self, cx: &mut Context<Self>) {
+        self.active = None;
+        self.local_only = true;
         self.state = SessionState::SignedIn(self.local_profile());
         cx.notify();
         cx.emit(SessionEvent::SignedIn);

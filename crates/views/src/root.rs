@@ -24,9 +24,9 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Busy, Chrome, JamCode, JamInvite, JamJoin, PhoneRemote, PlayerBar, SessionCode,
-    SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar,
-    Tooled, Wallpaper, foot_radius,
+    AppNotice, Busy, Chrome, Footing, JamCode, JamInvite, JamJoin, PhoneRemote, PlayerBar,
+    SessionCode, SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack,
+    Toolbar, Tooled, Wallpaper, foot_radius,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -1703,6 +1703,7 @@ impl Render for Root {
             RootView::Fullscreen => self.shells.fullscreen.clone().into_any_element(),
         };
         let footing = match self.view {
+            _ if show_sign_in => Footing::open(Pixels::ZERO),
             RootView::Workspace => self.shells.workspace.read(cx).footing(window, cx),
             RootView::Fullscreen => self.shells.fullscreen.read(cx).footing(window, cx),
         };
@@ -2020,6 +2021,14 @@ impl Render for Root {
                             .top(bar_height)
                             .left_0()
                             .child(self.login_notice.clone()),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .child(deferred(self.toasts.clone()).with_priority(TOAST_LAYER)),
                     )
             })
             .children(strip_bar)

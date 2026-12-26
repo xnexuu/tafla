@@ -378,6 +378,8 @@ fn follow(items: &[String], tail: bool, cx: &mut App) {
         router::navigate(Destination::Fullscreen, cx);
     }
     if !paths.is_empty() {
+        let session = Sonora::global(cx).session.clone();
+        session.update(cx, |session, cx| session.play_files_signed_out(cx));
         let playback = Sonora::global(cx).playback.clone();
         playback.update(cx, |playback, cx| playback.open_paths(paths, tail, cx));
     }
