@@ -5697,7 +5697,7 @@ impl Playback {
         let provider = self.service_name(cx);
         log::warn!("playback: {provider} refuses requests from this network, waiting for play");
         Toasts::about(Outcome::Failed, "toast-network-blocked", provider, cx);
-        if self.leave_service(cx) {
+        if self.leave_blocked(cx) {
             return;
         }
         self.hold(self.position, cx);

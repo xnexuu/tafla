@@ -347,8 +347,12 @@ impl Session {
         let index = match self.position(slot).filter(|_| known) {
             Some(index) => index,
             None => {
+                let providers = &self.providers;
+                self.sides
+                    .retain(|side| providers[side.index].slug() != slot);
                 self.providers.insert(0, provider);
                 self.active = self.active.map(|index| index + 1);
+                self.sides.iter_mut().for_each(|side| side.index += 1);
                 0
             }
         };

@@ -24,7 +24,8 @@ pub(super) const BARRED: Duration = Duration::from_secs(60);
 pub(super) const COMMAND_GRACE: Duration = Duration::from_secs(5);
 pub(super) const QUIET_PATIENCE: Duration = Duration::from_millis(1500);
 const QUIET_GLANCE: Duration = Duration::from_millis(20);
-const LEAPS: u8 = 2;
+const LEAPS: usize = 2;
+const BLOCKS: u8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SideRefusal {
@@ -85,6 +86,7 @@ pub(super) enum Reach {
 
 enum Bar {
     Asleep { _lift: Task<()> },
+    Blocked { _lift: Task<()> },
     Refused,
 }
 
@@ -95,6 +97,7 @@ struct SideEngine {
     task: Option<Task<()>>,
     bar: Option<Bar>,
     revived: Option<TrackId>,
+    blocks: u8,
 }
 
 impl SideEngine {
@@ -116,7 +119,7 @@ pub(super) struct Sides {
     lingering: Option<Instant>,
     yielded: Option<Instant>,
     main_silent: bool,
-    leaps: u8,
+    leaps: usize,
     allowed: bool,
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
@@ -205,6 +208,7 @@ impl Sides {
                     task: None,
                     bar: None,
                     revived: None,
+                    blocks: 0,
                 });
                 self.engines.len() - 1
             }
@@ -412,8 +416,10 @@ impl Playback {
                 self.sides.main_silent = true;
             }
             BackendEvent::Playing { .. } => {
-                if *from == Service::Main {
-                    self.sides.main_silent = false;
+                match from {
+                    Service::Main => self.sides.main_silent = false,
+                    Service::Side(slot) => self.sides.entry(slot).blocks = 0,
+                    Service::Local => {}
                 }
                 let active = self.service().unwrap_or(Service::Main);
                 if active != *from
@@ -661,18 +667,45 @@ impl Playback {
         log::warn!("playback: {slot} cannot play now, passing over its songs");
         let named = side.slot.clone();
         side.bar = Some(Bar::Asleep {
-            _lift: cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(BARRED).await;
-                this.update(cx, |this, _| this.lift_bar(&named, None)).ok();
-            }),
+            _lift: Self::lift_later(named, cx),
         });
+    }
+
+    fn lift_later(slot: Arc<str>, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(BARRED).await;
+            this.update(cx, |this, _| this.lift_bar(&slot, None)).ok();
+        })
+    }
+
+    pub(super) fn leave_blocked(&mut self, cx: &mut Context<Self>) -> bool {
+        let service = self.service();
+        let blocks = match &service {
+            Some(Service::Side(slot)) => {
+                let side = self.sides.entry(slot);
+                side.blocks = side.blocks.saturating_add(1);
+                side.blocks
+            }
+            _ => 0,
+        };
+        let leaves = self.leave_service(cx);
+        if let Some(Service::Side(slot)) = service
+            && leaves
+            && blocks >= BLOCKS
+        {
+            log::warn!("playback: {slot} is blocked, passing over its songs for a while");
+            let _lift = Self::lift_later(slot.clone(), cx);
+            self.sides.entry(&slot).bar = Some(Bar::Blocked { _lift });
+        }
+        leaves
     }
 
     fn lift_bar(&mut self, slot: &str, live: Option<Arc<dyn PlaybackFactory>>) {
         let side = self.sides.entry(slot);
         let lifted = match &side.bar {
             Some(Bar::Asleep { .. }) => true,
-            Some(Bar::Refused) => live.is_some_and(|live| {
+            Some(Bar::Blocked { .. }) if live.is_none() => true,
+            Some(Bar::Blocked { .. } | Bar::Refused) => live.is_some_and(|live| {
                 side.factory
                     .as_ref()
                     .is_none_or(|known| !Arc::ptr_eq(known, &live))
@@ -1141,9 +1174,22 @@ impl Playback {
     }
 
     pub(super) fn may_leave(&self, service: &Service, cx: &App) -> bool {
-        self.intent == Intent::Play
-            && self.sides.leaps < LEAPS
-            && self.other_ahead(Some(service), cx)
+        self.intent == Intent::Play && self.leaps_left(cx) && self.other_ahead(Some(service), cx)
+    }
+
+    fn leaps_left(&self, cx: &App) -> bool {
+        if self.sides.leaps < LEAPS {
+            return true;
+        }
+        let queue = self.queue.read(cx);
+        let mut services = Vec::new();
+        for id in queue.tracks().filter_map(|track| track.id.as_ref()) {
+            let route = id.route();
+            if route != Route::Local && !services.contains(&route) {
+                services.push(route);
+            }
+        }
+        self.sides.leaps < services.len()
     }
 
     pub(super) fn carry_on(&mut self, service: &Service, cx: &mut Context<Self>) -> bool {
@@ -1248,9 +1294,52 @@ pub(crate) mod tests {
         fn sign_out(&self) {}
     }
 
+    pub(crate) const OTHER: &str = "soundcloud-2";
+
+    pub(crate) struct Tube;
+
+    #[async_trait::async_trait]
+    impl MusicProvider for Tube {
+        fn name(&self) -> &'static str {
+            "YouTube Music"
+        }
+
+        fn slug(&self) -> &'static str {
+            OTHER
+        }
+
+        fn kind(&self) -> &'static str {
+            SLOT
+        }
+
+        fn sign_in_options(&self) -> Vec<SignIn> {
+            Vec::new()
+        }
+
+        fn stored(&self) -> bool {
+            true
+        }
+
+        async fn restore(&self) -> anyhow::Result<Option<ProviderSession>> {
+            std::future::pending().await
+        }
+
+        async fn sign_in(
+            &self,
+            _: SignIn,
+            _: PromptSink,
+            _: InputSource,
+        ) -> anyhow::Result<ProviderSession> {
+            anyhow::bail!("nothing to sign in to")
+        }
+
+        fn sign_out(&self) {}
+    }
+
     pub(crate) struct Rig<'a> {
         pub(crate) deck: Deck<'a>,
         voice: Voice,
+        other: Voice,
         gains: Gains,
     }
 
@@ -1291,8 +1380,12 @@ pub(crate) mod tests {
             let mut rig = Self {
                 deck,
                 voice: Voice::default(),
+                other: Voice::default(),
                 gains: Gains::default(),
             };
+            if songs.iter().any(|id| id.contains(OTHER)) {
+                rig.seat_other(status);
+            }
             rig.seat(status);
             let songs = songs.iter().map(|id| song(id)).collect();
             rig.deck
@@ -1302,9 +1395,23 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn seat(&mut self, status: SideStatus) {
+            self.seat_as(Arc::new(Cloud), "side ", self.voice.clone(), status);
+        }
+
+        pub(crate) fn seat_other(&mut self, status: SideStatus) {
+            self.seat_as(Arc::new(Tube), "tube ", self.other.clone(), status);
+        }
+
+        fn seat_as(
+            &mut self,
+            provider: Arc<dyn MusicProvider>,
+            named: &'static str,
+            voice: Voice,
+            status: SideStatus,
+        ) {
             let maker = Arc::new(Maker {
-                named: "side ",
-                voice: Some(self.voice.clone()),
+                named,
+                voice: Some(voice),
                 joins: self.deck.joins.clone(),
                 gains: self.gains.clone(),
                 calls: self.deck.log.clone(),
@@ -1314,7 +1421,7 @@ pub(crate) mod tests {
             let live = (status == SideStatus::Live).then_some(maker as Arc<dyn PlaybackFactory>);
             let (session, _) = self.deck.owners();
             session.update(self.deck.cx, |session, cx| {
-                session.seat_side(Arc::new(Cloud), status, live, cx)
+                session.seat_side(provider, status, live, cx)
             });
             self.deck.cx.run_until_parked();
         }
@@ -1342,11 +1449,13 @@ pub(crate) mod tests {
         }
 
         fn says(&mut self, event: impl FnOnce(Option<TrackId>) -> BackendEvent) {
-            let id = self
-                .now()
-                .and_then(|id| Some(TrackId::Provider(id.side()?.id.clone())));
-            let sent = self
-                .voice
+            let side = self.now().and_then(|id| id.side().cloned());
+            let voice = match side.as_ref().is_some_and(|side| &*side.slot == OTHER) {
+                true => &self.other,
+                false => &self.voice,
+            };
+            let id = side.map(|side| TrackId::Provider(side.id));
+            let sent = voice
                 .lock()
                 .unwrap()
                 .as_ref()
@@ -1817,6 +1926,148 @@ pub(crate) mod tests {
         rig.deck.act(|playback, _| playback.blocked_until = None);
         rig.wait(SECOND);
         assert_eq!(rig.now(), Some(S1.into()));
+    }
+
+    const T1: &str = "side:soundcloud-2:1";
+    const T2: &str = "side:soundcloud-2:2";
+
+    #[gpui::test]
+    fn a_queue_goes_through_three_services_and_back(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1, T1, S2, "b"], SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck.calls();
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["side load 1 0"]);
+        rig.side_plays(0);
+        rig.says(ended);
+        rig.wait(SECOND);
+        let calls = rig.deck.calls();
+        let quiet = calls.iter().position(|call| call == "side pause");
+        let loud = calls.iter().position(|call| call == "tube load 1 0");
+        assert!(quiet.is_some() && quiet < loud, "{calls:?}");
+        rig.side_plays(0);
+        assert_eq!(rig.shows(), (T1.to_owned(), PlaybackState::Playing, 0));
+
+        rig.deck
+            .act(|playback, cx| playback.seek(Duration::from_secs(9), cx));
+        rig.says(|id| BackendEvent::Seeked {
+            id,
+            at: Duration::from_secs(9),
+        });
+        rig.deck.act(|playback, cx| playback.pause(cx));
+        assert_eq!(rig.deck.calls(), ["tube seek 9", "tube pause"]);
+        rig.deck.act(|playback, cx| playback.resume(cx));
+        rig.side_plays(9);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["side load 2 0"]);
+        rig.side_plays(0);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["load b 0"]);
+        assert_eq!(rig.now(), Some("b".into()));
+    }
+
+    #[gpui::test]
+    fn two_services_that_fail_still_leave_the_third(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&[T1, S1, T2, "a", S2], SideStatus::Live, cx);
+        rig.deck.calls();
+        rig.says(|_| BackendEvent::Blocked);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["side load 1 0"]);
+        for _ in 0..=super::super::THROTTLE_LIMIT {
+            rig.says(|id| BackendEvent::Throttled { id });
+        }
+        rig.deck.act(|playback, _| playback.blocked_until = None);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some(T2.into()));
+        rig.says(|_| BackendEvent::Blocked);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("a".into()));
+        assert_ne!(rig.shows().1, PlaybackState::Paused);
+    }
+
+    #[gpui::test]
+    fn barring_one_service_leaves_the_other_playing(cx: &mut TestAppContext) {
+        let queue = [T1, S1, T2, "a", S2];
+        let mut rig = Rig::new(&queue, SideStatus::Live, cx);
+        rig.says(|_| BackendEvent::Gated);
+        rig.wait(SECOND);
+        rig.side_plays(0);
+        rig.deck.calls();
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["load a 0"]);
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(Duration::from_secs(2));
+        assert_eq!(rig.loads(), ["side load 2 0"]);
+        assert_eq!(rig.queue(), queue);
+    }
+
+    #[gpui::test]
+    fn a_service_blocked_twice_in_a_row_rests_for_a_while(cx: &mut TestAppContext) {
+        let queue = ["a", T1, "b", T2, "c", T1, "d", T2, "e"];
+        let mut rig = Rig::new(&queue, SideStatus::Live, cx);
+        let over = |rig: &mut Rig| {
+            rig.deck.plays(0);
+            rig.deck.hear(ended);
+            rig.wait(Duration::from_secs(2));
+        };
+        for left in ["b", "c"] {
+            over(&mut rig);
+            assert!(rig.now().is_some_and(|id| id.side().is_some()));
+            rig.says(|_| BackendEvent::Blocked);
+            rig.wait(SECOND);
+            assert_eq!(rig.now(), Some(left.into()));
+        }
+        let (session, _) = rig.deck.owners();
+        session.update(rig.deck.cx, |_, cx| cx.notify());
+        over(&mut rig);
+        assert_eq!(rig.now(), Some("d".into()));
+        rig.wait(BARRED);
+        over(&mut rig);
+        assert_eq!(rig.now(), Some(T2.into()));
+    }
+
+    #[gpui::test]
+    fn a_service_that_played_in_between_is_not_put_to_rest(cx: &mut TestAppContext) {
+        let queue = ["a", T1, "b", T2, T1, "c", T2];
+        let mut rig = Rig::new(&queue, SideStatus::Live, cx);
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(Duration::from_secs(2));
+        rig.says(|_| BackendEvent::Blocked);
+        rig.wait(SECOND);
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(Duration::from_secs(2));
+        rig.side_plays(0);
+        rig.says(ended);
+        rig.wait(SECOND);
+        rig.says(|_| BackendEvent::Blocked);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("c".into()));
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(Duration::from_secs(2));
+        assert_eq!(rig.now(), Some(T2.into()));
+    }
+
+    #[gpui::test]
+    fn a_blocked_song_with_nothing_after_it_can_be_tried_again(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&[T1], SideStatus::Live, cx);
+        rig.deck.calls();
+        for _ in 0..3 {
+            rig.says(|_| BackendEvent::Blocked);
+            rig.wait(SECOND);
+            assert_eq!(rig.shows(), (T1.to_owned(), PlaybackState::Paused, 0));
+            rig.deck.act(|playback, cx| playback.resume(cx));
+            rig.wait(SECOND);
+            assert_eq!(rig.now(), Some(T1.into()));
+            assert!(!rig.deck.calls().is_empty());
+        }
     }
 
     #[gpui::test]
