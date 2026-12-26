@@ -3,8 +3,10 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Entity, SharedString, Window, div};
 use i18n::{FluentArgs, Value as _, t};
 use music::{Track, TrackId};
-use state::{Outcome, Search, Shelf, SideNote, Sonora, Toast, Toasts};
-use ui::{ActiveTheme as _, Badge, Button, Perch, Pin, PinKind, Spinner, Tipped as _, Vacancy};
+use state::{Hit, Outcome, Search, Shelf, SideNote, Sonora, Toast, Toasts};
+use ui::{
+    ActiveTheme as _, Badge, Button, Card, Perch, Pin, PinKind, Spinner, Tipped as _, Vacancy,
+};
 
 use crate::shared::marks::ProviderMark;
 
@@ -42,6 +44,17 @@ impl RenderOnce for ServiceMark {
             .size(cx.theme().metrics.control_small)
             .child(Badge::icon(self.icon))
             .tip_label(self.label, Perch::Above)
+    }
+}
+
+pub(crate) fn marked(card: Card, hit: &Hit, cx: &App) -> Card {
+    let mark = match hit {
+        Hit::Song(track) => ServiceMark::of(track, cx),
+        _ => None,
+    };
+    match mark {
+        Some(mark) => card.mark(mark.icon, mark.label),
+        None => card,
     }
 }
 

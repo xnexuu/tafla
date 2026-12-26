@@ -372,6 +372,26 @@ mod tests {
     }
 
     #[test]
+    fn polish_declines_soundcloud_in_the_texts_of_a_search() {
+        let cases = [
+            ("search-service-asking", "w SoundCloudzie…"),
+            ("search-service-lost", "z SoundCloudem."),
+            ("search-service-found", "SoundCloud: 22 utwory."),
+            ("search-service-checked", "SoundCloud chce"),
+            ("side-checked", "SoundCloud chce"),
+            ("side-resting", "SoundCloud prosi"),
+        ];
+        for (key, expected) in cases {
+            let mut args = FluentArgs::new();
+            args.set("name", "SoundCloud");
+            args.set("count", 22);
+            let text = format(Language::Polish, key, Some(&args)).unwrap();
+            let text = text.replace(['\u{2068}', '\u{2069}'], "");
+            assert!(text.contains(expected), "{key}: {text}");
+        }
+    }
+
+    #[test]
     fn translate_resolves_known_key_or_preserves_literal() {
         assert_eq!(translate("home-quick-picks"), "Quick picks");
         assert_eq!(translate("home-recently-added"), "Recently added");

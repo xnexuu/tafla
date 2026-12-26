@@ -13,8 +13,8 @@ use input::{OpenSearch, SEARCH_CONTEXT, SearchQueue};
 use music::{Album, Playlist, SavedArtist, Station, Track};
 use router::Destination;
 use state::{
-    AlbumHit, AppSettings, AppStyle, ArtistHit, Genres, Hit, Kind, Listed, Network, Playback,
-    PlaylistHit, QueuePlacement, Search, SideNote, SideSet, Slot, Sonora,
+    AlbumHit, AppSettings, AppStyle, ArtistHit, Genres, Hit, HitSource, Kind, Listed, Network,
+    Playback, PlaylistHit, QueuePlacement, Search, SideNote, SideSet, Slot, Sonora,
 };
 use ui::ActiveTheme as _;
 use ui::Input;
@@ -37,6 +37,8 @@ use crate::shared::pins::Pinned as _;
 use crate::shared::shelves;
 use crate::shared::station_menu::station_menu;
 use crate::shared::trouble;
+
+mod services;
 
 const RAIL: Pixels = gpui::px(12.);
 const LANE: Pixels = gpui::px(720.);
@@ -147,6 +149,8 @@ pub(crate) struct SearchView {
     cursor: Option<(usize, usize)>,
     rows: [usize; 3],
     lead: Rc<Cell<Pixels>>,
+    source: Option<HitSource>,
+    moves: usize,
 }
 
 /// Where a result row stands in its list, which screen readers announce, and whether the
@@ -240,12 +244,16 @@ impl SearchView {
         })
         .detach();
 
-        cx.observe(&search, |this, _, cx| {
-            this.track_menu.reset(cx);
-            this.context_menu = None;
-            this.cursor = None;
-            this.on_best = false;
-            this.rows = [0; 3];
+        cx.observe(&search, |this, search, cx| {
+            let search = search.read(cx);
+            let moves = search.moves();
+            let still = !search.asked().is_empty() && this.moves == moves;
+            this.moves = moves;
+            if !still {
+                this.track_menu.reset(cx);
+                this.context_menu = None;
+                this.rest();
+            }
             cx.notify();
         })
         .detach();
@@ -292,6 +300,8 @@ impl SearchView {
             cursor: None,
             rows: [0; 3],
             lead: Rc::new(Cell::new(Pixels::ZERO)),
+            source: None,
+            moves: 0,
         }
     }
 
@@ -302,6 +312,12 @@ impl SearchView {
         self.pick = None;
         self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
+    }
+
+    fn rest(&mut self) {
+        self.cursor = None;
+        self.on_best = false;
+        self.rows = [0; 3];
     }
 
     /// Fills the field with `query` and runs the full search for it, as if it had been typed
@@ -418,6 +434,9 @@ impl SearchView {
     }
 
     fn search_text(&mut self, query: &str, cx: &mut Context<Self>) {
+        if self.search.read(cx).query() != query.trim() {
+            self.source = None;
+        }
         let suggestions = self.suggestions.clone();
         self.search
             .update(cx, |search, cx| search.ask_after(query, &suggestions, cx));
@@ -735,7 +754,7 @@ impl SearchView {
             return;
         }
         let stacked = stacked(window, cx);
-        let best = self.search.read(cx).best().is_some();
+        let best = self.best_hit(cx).is_some();
         match self.cursor {
             None if best && !self.on_best => self.on_best = true,
             None => {
@@ -780,7 +799,7 @@ impl SearchView {
         };
         if row == 0 {
             self.cursor = None;
-            match self.search.read(cx).best().is_some() {
+            match self.best_hit(cx).is_some() {
                 true => {
                     self.on_best = true;
                     self.reveal(window, cx);
@@ -830,7 +849,7 @@ impl SearchView {
             return None;
         }
         if self.on_best {
-            return self.search.read(cx).best().cloned();
+            return self.best_hit(cx).cloned();
         }
         let (column, row) = self.cursor?;
         let stacked = stacked(window, cx);
@@ -1035,7 +1054,7 @@ impl SearchView {
 
     fn best(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let theme = *cx.theme();
-        let hit = self.search.read(cx).best()?;
+        let hit = self.best_hit(cx)?;
         let (kind, title, artists) = match hit {
             Hit::Song(track) => (Kind::Song, track.name.clone(), &*track.artist_refs),
             Hit::Artist(artist) => (Kind::Artist, artist.name.clone(), &[][..]),
@@ -1047,7 +1066,8 @@ impl SearchView {
         };
 
         let me = cx.entity().downgrade();
-        let card = cards::marked_local(Card::new("best", title), hit.marks_local(cx))
+        let card = cards::marked_local(Card::new("best", title), hit.marks_local(cx));
+        let card = beside::marked(card, hit, cx)
             .art(theme.metrics.cover * 0.45)
             .cover(cover(hit))
             .when(matches!(kind, Kind::Artist), Card::circle)
@@ -1119,6 +1139,10 @@ impl SearchView {
             return None;
         }
         let offline = Network::lost(cx);
+        let search = self.search.read(cx);
+        if asked && !offline && (search.side_landed() || search.side_pending()) {
+            return None;
+        }
         let (id, reason, retry) = match asked {
             true => {
                 let reason = match offline {
@@ -1265,6 +1289,12 @@ impl SearchView {
 
     fn result_hits<'a>(&self, combined: bool, cx: &'a App) -> &'a [Hit] {
         let search = self.search.read(cx);
+        if self.chosen(cx).is_some() {
+            return match combined {
+                true => search.hits(),
+                false => search.drawn_hits(),
+            };
+        }
         if combined {
             search.hits().get(1..).unwrap_or_default()
         } else {
@@ -1276,10 +1306,21 @@ impl SearchView {
     /// the hits of its kind.
     fn seats(&self, only: &[Kind], cx: &App) -> Vec<(usize, usize)> {
         let mut taken = [0; Kind::ALL.len()];
+        let mixed = only == Kind::ALL;
+        let chosen = self.chosen(cx);
+        let best = chosen.and_then(|_| self.best_hit(cx));
+        let mut caps = match chosen {
+            Some(_) => None,
+            None => self.search.read(cx).caps(mixed),
+        };
 
-        self.result_hits(only == Kind::ALL, cx)
+        self.result_hits(mixed, cx)
             .iter()
             .enumerate()
+            .filter(|(_, hit)| match chosen {
+                Some(source) => hit.source() == *source && !best.is_some_and(|best| best.same(hit)),
+                None => caps.as_mut().is_none_or(|caps| caps.admits(hit)),
+            })
             .filter_map(|(at, hit)| {
                 let kind = hit.kind();
                 let place = taken[seat(kind)];
@@ -1307,7 +1348,7 @@ impl SearchView {
         let seats = self.seats(only, cx);
         let combined = only == Kind::ALL;
         if seats.is_empty() {
-            let empty = Label::new(t!("search-no-matches"))
+            let empty = Label::new(self.vacancy(only, cx))
                 .vacant()
                 .flex_none()
                 .status(SharedString::from(format!("{id}-empty")));
@@ -1642,10 +1683,12 @@ impl Render for SearchView {
                     .min_h_0()
                     .map(|this| gutter.pad(this))
                     .child(self.column(Kind::Song, window, cx))
-                    .child(Separator::vertical())
-                    .child(self.column(Kind::Artist, window, cx))
-                    .child(Separator::vertical())
-                    .child(self.column(Kind::Album, window, cx))
+                    .when(!self.only_songs(cx), |this| {
+                        this.child(Separator::vertical())
+                            .child(self.column(Kind::Artist, window, cx))
+                            .child(Separator::vertical())
+                            .child(self.column(Kind::Album, window, cx))
+                    })
                     .into_any_element(),
             },
         };
@@ -1661,6 +1704,10 @@ impl Render for SearchView {
                 this.child(self.field(Some(lane), window, cx))
                     .children(self.hit_menu(cx))
             })
+            .children(
+                self.services(cx)
+                    .map(|services| div().map(|this| gutter.pad(this)).child(services)),
+            )
             .when(!stacked, |this| {
                 this.children(
                     self.best(cx)

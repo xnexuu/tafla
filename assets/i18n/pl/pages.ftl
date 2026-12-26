@@ -244,6 +244,26 @@ search-results = Wyniki
 search-artists = Wykonawcy
 search-albums-playlists = Albumy i playlisty
 search-songs-stations = Utwory i stacje radiowe
+search-services = Serwisy w tych wynikach
+search-services-all = Wszystkie
+search-service-count = { $name } · { $count }
+search-service-asking = Trwa wyszukiwanie w { $name ->
+    [SoundCloud] SoundCloudzie
+   *[other] { $name }
+}…
+search-service-waiting = Trwa wyszukiwanie…
+search-service-found = { $name }: { $count ->
+    [0] brak pasujących utworów
+    [one] { $count } utwór
+    [few] { $count } utwory
+    [many] { $count } utworów
+   *[other] { $count } utworu
+}. Wyszukiwane są tu tylko utwory
+search-service-lost = Nie można teraz połączyć się z { $name ->
+    [SoundCloud] SoundCloudem
+   *[other] { $name }
+}. Kliknij, aby spróbować ponownie
+search-service-checked = { $name } chce sprawdzić, czy jesteś człowiekiem. Kliknij, aby przejść weryfikację
 search-tag = { $kind } ·
 search-saved =
     { $count ->

@@ -11,6 +11,7 @@ use ui::{ActiveTheme as _, Card, InlineLink, InlineLinks, Pinnable, Text, Theme,
 
 use crate::shared::ahead::{CardAhead as _, rest};
 use crate::shared::artist_links::ArtistLinks as _;
+use crate::shared::beside;
 use crate::shared::cards;
 use crate::shared::pins::Pinned as _;
 use crate::shared::shelved::routed;
@@ -114,7 +115,7 @@ impl HitCard for Hit {
                 .fallback(ui::PinKind::Station.icon()),
         };
 
-        cards::marked_local(card, local)
+        beside::marked(cards::marked_local(card, local), self, cx)
             .meta(meta)
             .when_some(self.pin(), Pinnable::pin)
             .when(compact, Card::tucked)
