@@ -164,6 +164,7 @@ fn scan_running(
     let mut unavailable = Vec::new();
     for root in roots {
         reached.push(root.clone());
+        let entered = folders.len();
         walk(
             root,
             &remembered,
@@ -172,6 +173,9 @@ fn scan_running(
             &progress,
             &mut unavailable,
         );
+        if folders.len() == entered {
+            scanned.report.away.push(root.clone());
+        }
     }
     let failed = |path: &Path| {
         unavailable
@@ -1350,6 +1354,33 @@ mod tests {
         assert_eq!(found.tracks.len(), 1);
         assert_eq!(found.report.issues, Vec::<String>::new());
         assert!(index.load().folders.contains_key(&dir));
+    }
+
+    #[test]
+    fn a_music_folder_that_does_not_answer_is_reported_away_until_it_is_back() {
+        let _scanning = alone();
+        let (root, dir, index) = scratch();
+        let (shelf, disk) = (dir.join("shelf"), dir.join("disk"));
+        let unplugged = root.path().join("unplugged");
+        for folder in [&shelf, &disk] {
+            fs::create_dir_all(folder).unwrap();
+            flac(&folder.join("song.flac"), &["TITLE=Song"]);
+        }
+        let roots = [shelf, disk.clone()];
+        assert!(scan(&roots, root.path(), &index).report.away.is_empty());
+
+        fs::rename(&disk, &unplugged).unwrap();
+        let missed = scan(&roots, root.path(), &index);
+        assert_eq!(missed.report.away, [disk.clone()]);
+        let playable = |scanned: &Scanned| -> Vec<bool> {
+            scanned.tracks.iter().map(|track| track.playable).collect()
+        };
+        assert_eq!(playable(&missed), [false, true]);
+
+        fs::rename(&unplugged, &disk).unwrap();
+        let back = scan(&roots, root.path(), &index);
+        assert!(back.report.away.is_empty());
+        assert_eq!(playable(&back), [true, true]);
     }
 
     #[test]
