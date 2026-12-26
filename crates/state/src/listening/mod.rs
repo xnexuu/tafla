@@ -387,9 +387,8 @@ impl Listening {
         let hosting = self.room.as_ref().is_some_and(Room::hosting);
         if let (true, Some(link)) = (hosting, &self.link) {
             log::info!(
-                "listening {}: removing {} from the session",
-                self.tag(),
-                self.named(id)
+                "listening {}: removing member {id} from the session",
+                self.tag()
             );
             link.send(Request::Kick {
                 member: id.to_owned(),
@@ -621,9 +620,8 @@ impl Listening {
                     return;
                 }
                 log::info!(
-                    "listening {}: {} shared {} as its state {seq}, playing {}, at {} ms",
+                    "listening {}: member {by} shared {} as its state {seq}, playing {}, at {} ms",
                     self.tag(),
-                    self.named(&by),
                     state
                         .track
                         .as_ref()
@@ -854,14 +852,6 @@ impl Listening {
         self.room.as_ref().map_or("?", |room| room.code.as_str())
     }
 
-    /// The name the session gives the member `id`, for the log.
-    fn named(&self, id: &str) -> &str {
-        self.room
-            .as_ref()
-            .and_then(|room| room.members.iter().find(|member| member.id == id))
-            .map_or("someone", |member| member.name.as_str())
-    }
-
     /// Says in the log what session this app just joined, since every line after it is read
     /// against that. A session that does not match songs across providers is worth a warning:
     /// the server or the host is an older one, so every member plays from the session's own
@@ -871,14 +861,15 @@ impl Listening {
             return;
         };
         log::info!(
-            "listening {}: joined a session of {} on {} as {}, protocol v{VERSION}",
+            "listening {}: joined a session of {} on {} as {} {}, protocol v{VERSION}",
             room.code,
             room.members.len(),
             room.provider,
             match room.hosting() {
-                true => "the host",
-                false => "a member",
-            }
+                true => "the host, member",
+                false => "member",
+            },
+            room.you
         );
         if !room.cross_provider() {
             log::info!(
@@ -905,31 +896,31 @@ impl Listening {
                 room.code
             );
         }
-        let name = |member: &Member| member.name.clone();
+        let id = |member: &Member| member.id.clone();
         let code = room.code.clone();
         let joined: Vec<String> = room
             .members
             .iter()
             .filter(|member| !before.iter().any(|was| was.id == member.id))
-            .map(name)
+            .map(id)
             .collect();
         let left: Vec<String> = before
             .iter()
             .filter(|was| !room.members.iter().any(|member| member.id == was.id))
-            .map(name)
+            .map(id)
             .collect();
-        let hosted = before.iter().find(|member| member.host).map(name);
-        let hosts = room.host().map(name);
+        let hosted = before.iter().find(|member| member.host).map(id);
+        let hosts = room.host().map(id);
         if !joined.is_empty() {
-            log::info!("listening {code}: {} joined", joined.join(", "));
+            log::info!("listening {code}: member {} joined", joined.join(", "));
         }
         if !left.is_empty() {
-            log::info!("listening {code}: {} left", left.join(", "));
+            log::info!("listening {code}: member {} left", left.join(", "));
         }
         if hosts != hosted
             && let Some(host) = &hosts
         {
-            log::info!("listening {code}: {host} hosts the session now");
+            log::info!("listening {code}: member {host} hosts the session now");
         }
     }
 

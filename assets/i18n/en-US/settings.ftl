@@ -782,7 +782,7 @@ settings-update-channel-detail = Stable follows releases. Nightly follows the bu
 update-channel-stable = Stable
 update-channel-nightly = Nightly
 settings-log = Log file
-settings-log-detail = What Tafla wrote while running. Attach it to a bug report
+settings-log-detail = What Tafla wrote while running, including what you listen to. In a bug report, paste only the lines from when it went wrong
 settings-log-open = Open log
 
 settings-music-folders = Music folders

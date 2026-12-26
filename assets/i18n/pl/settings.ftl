@@ -788,7 +788,7 @@ settings-update-channel-detail = Stabilny podąża za wydaniami. Nightly to wers
 update-channel-stable = Stabilny
 update-channel-nightly = Nightly
 settings-log = Plik dziennika
-settings-log-detail = Co Tafla zapisała podczas działania. Dołącz go do zgłoszenia błędu
+settings-log-detail = Co Tafla zapisała podczas działania, także to, czego słuchasz. Do zgłoszenia błędu wklej tylko wiersze z chwili, gdy coś poszło nie tak
 settings-log-open = Otwórz dziennik
 
 settings-music-folders = Foldery z muzyką

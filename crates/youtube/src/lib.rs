@@ -252,8 +252,9 @@ impl YouTubeProvider {
         let channels = found.iter().map(accounts::Account::channel).collect();
         self.store_cookies(&cookies, account.index, page_id.clone(), channels)?;
         log::debug!(
-            "youtube: cookie sign-in succeeded for authuser {} page {page_id:?}",
-            account.index
+            "youtube: cookie sign-in succeeded for authuser {}, channel page {}",
+            account.index,
+            page_id.is_some()
         );
         Ok(self.authenticated_session(api, profile, &cookies))
     }
@@ -296,7 +297,8 @@ impl YouTubeProvider {
         match profile {
             Ok(profile) => {
                 log::debug!(
-                    "youtube: restored the session for authuser {authuser} page {page_id:?}"
+                    "youtube: restored the session for authuser {authuser}, channel page {}",
+                    page_id.is_some()
                 );
                 let listed: Vec<accounts::Channel> = listed
                     .unwrap_or_default()
