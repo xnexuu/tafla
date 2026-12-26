@@ -97,11 +97,11 @@ pub fn rank(query: &LyricsQuery, hits: Vec<LyricsHit>) -> Vec<LyricsHit> {
 }
 
 /// Ranks hits best first and removes duplicates. Synced lyrics beat plain ones, which beat
-/// cut-short ones, and with `worded_first` lyrics timed word by word beat every other kind.
-/// Within one of those kinds a sheet for the very version asked about beats one for another
-/// version of the song, then the source earlier in `priority` wins, and the match score, which
-/// favours word-by-word timing, settles the rest. Sources missing from `priority` come after
-/// the rest.
+/// cut-short ones, and with `worded_first` lyrics timed word by word beat every other kind,
+/// unless they are for another version of the song, which only counts as synced. Within one of
+/// those kinds a sheet for the very version asked about beats one for another version, then the
+/// source earlier in `priority` wins, and the match score, which favours word-by-word timing,
+/// settles the rest. Sources missing from `priority` come after the rest.
 pub fn rank_with_priority(
     query: &LyricsQuery,
     hits: Vec<LyricsHit>,
@@ -114,6 +114,7 @@ pub fn rank_with_priority(
             .position(|name| name == source)
             .unwrap_or(priority.len())
     };
+    let preferred = |hit: &LyricsHit| worded_first && hit.lyrics.worded();
     let hits: Vec<LyricsHit> = hits
         .into_iter()
         .map(bounded)
@@ -128,7 +129,7 @@ pub fn rank_with_priority(
         .zip(cut)
         .map(|(hit, cut)| {
             (
-                grade(&hit.lyrics, worded_first, cut),
+                grade(&hit.lyrics, worded_first && same_version(query, &hit), cut),
                 fits(query, &hit),
                 position(hit.source),
                 score(query, &hit),
@@ -142,6 +143,7 @@ pub fn rank_with_priority(
             right_grade
                 .cmp(left_grade)
                 .then_with(|| right_fits.cmp(left_fits))
+                .then_with(|| preferred(right).cmp(&preferred(left)))
                 .then_with(|| left_place.cmp(right_place))
                 .then_with(|| right_score.cmp(left_score))
                 .then_with(|| left.source.cmp(right.source))
@@ -310,8 +312,12 @@ pub fn best_kind(query: &LyricsQuery, hit: &LyricsHit, worded_first: bool) -> bo
     fits(query, hit) && grade(&hit.lyrics, worded_first, cut) == best
 }
 
-fn fits(query: &LyricsQuery, hit: &LyricsHit) -> bool {
+fn same_version(query: &LyricsQuery, hit: &LyricsHit) -> bool {
     versions(&hit.title) == versions(&query.title)
+}
+
+fn fits(query: &LyricsQuery, hit: &LyricsHit) -> bool {
+    same_version(query, hit)
         && hit.duration.is_none_or(|duration| {
             query.duration.is_zero()
                 || duration.as_secs().abs_diff(query.duration.as_secs()) <= CLOSE_ENOUGH
@@ -891,6 +897,35 @@ mod tests {
 
         let ranked = rank_with_priority(&query, vec![studio.clone()], &priority, false);
         assert_eq!(ranked, [studio]);
+    }
+
+    #[test]
+    fn karaoke_of_another_version_does_not_beat_the_right_sheet() {
+        let query = LyricsQuery {
+            title: "Jaded (Live)".to_owned(),
+            ..query()
+        };
+        let mut lines = vec![line(0, 261, "another take")];
+        lines[0].words = Some(vec![LyricsWord {
+            start: Duration::ZERO,
+            end: Duration::from_secs(1),
+            text: "another take".to_owned(),
+        }]);
+        let studio = LyricsHit {
+            lyrics: Lyrics::Synced {
+                lines: lines.into(),
+            },
+            ..hit("Jaded", "Spiritbox", 263, true)
+        };
+        let live = hit("Jaded - Live", "Spiritbox", 262, true);
+        let mut plainer = hit("Jaded", "Spiritbox", 263, true);
+        plainer.source = "Preferred";
+        let priority = ["Preferred".to_owned(), "test".to_owned()];
+
+        let hits = vec![plainer, studio.clone(), live.clone()];
+        let ranked = rank_with_priority(&query, hits, &priority, true);
+        assert_eq!(ranked[0], live);
+        assert_eq!(ranked[1], studio);
     }
 
     #[test]
