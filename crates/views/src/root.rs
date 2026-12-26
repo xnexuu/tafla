@@ -24,9 +24,9 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Busy, Chrome, Footing, JamCode, JamInvite, JamJoin, PhoneRemote, PlayerBar,
-    SessionCode, SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions, ToastStack,
-    Toolbar, Tooled, Wallpaper, foot_radius, startup_page,
+    AppNotice, Busy, Chrome, Footing, JamCode, JamInvite, JamJoin, NewsDialog, PhoneRemote,
+    PlayerBar, SessionCode, SessionJoin, ThemeInvite, TitleBar, TitleBarEvent, TitleBarOptions,
+    ToastStack, Toolbar, Tooled, Wallpaper, foot_radius, startup_page,
 };
 use crate::screens::beside::BesideView;
 use crate::screens::customize::{self, CustomizeView};
@@ -120,6 +120,7 @@ struct Dialogs {
     session_join: Entity<SessionJoin>,
     session_code: Entity<SessionCode>,
     phone_remote: Entity<PhoneRemote>,
+    news: Entity<NewsDialog>,
 }
 
 impl Dialogs {
@@ -139,6 +140,7 @@ impl Dialogs {
             session_join: cx.new(SessionJoin::new),
             session_code: cx.new(SessionCode::new),
             phone_remote: cx.new(PhoneRemote::new),
+            news: cx.new(NewsDialog::new),
         }
     }
 
@@ -159,6 +161,7 @@ impl Dialogs {
             overlays.mount(&self.session_join, window, cx),
             overlays.mount(&self.session_code, window, cx),
             overlays.mount(&self.phone_remote, window, cx),
+            overlays.mount(&self.news, window, cx),
         ]
         .into_iter()
         .flatten()
@@ -1607,6 +1610,9 @@ impl Render for Root {
             None => {}
         }
         self.follow_os_fullscreen(window, cx);
+        self.dialogs
+            .news
+            .update(cx, |news, cx| news.watch(window, cx));
 
         let options = match show_sign_in {
             // The sign-in screen runs under the bar, so the bar keeps only the window controls

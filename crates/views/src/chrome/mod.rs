@@ -6,6 +6,7 @@ pub(crate) mod comments;
 mod downloads;
 pub(crate) mod jam;
 pub(crate) mod members;
+mod news;
 mod next_peek;
 mod notice;
 mod output_picker;
@@ -33,6 +34,7 @@ pub(crate) use aside::{Aside, PerchMoved, VerseLook, verse, verse_gap, verse_siz
 pub(crate) use comments::Comments;
 pub(crate) use jam::{JamCode, JamInvite, JamJoin};
 pub(crate) use members::Members;
+pub(crate) use news::NewsDialog;
 pub(crate) use next_peek::NextPeek;
 pub(crate) use notice::AppNotice;
 pub(crate) use output_picker::OutputPicker;

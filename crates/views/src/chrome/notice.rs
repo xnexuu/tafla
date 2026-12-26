@@ -12,8 +12,8 @@ use gpui::{
 use i18n::t;
 use music::SoundServer;
 use state::{
-    AnnouncementKind, Announcements, AppSettings, News, Requirement, Requirements, Sonora,
-    UpdateState, Updates,
+    AnnouncementKind, Announcements, AppSettings, Requirement, Requirements, Sonora, UpdateState,
+    Updates,
 };
 use ui::{
     ActiveTheme as _, ArrowRing, Button, Disc, Glass as _, Linger, Springs, Sprung, Text, Unfold,
@@ -52,7 +52,6 @@ pub(crate) struct AppNotice {
     updates: Entity<Updates>,
     announcements: Entity<Announcements>,
     announcements_only: bool,
-    news: Entity<News>,
     requirements: Entity<Requirements>,
     settings: Entity<AppSettings>,
     following: Follow,
@@ -147,8 +146,6 @@ impl AppNotice {
         let requirements = sonora.requirements.clone();
         let settings = sonora.settings.clone();
         let announcements = sonora.announcements.clone();
-        let news = sonora.news.clone();
-        cx.observe(&news, |_, _, cx| cx.notify()).detach();
         cx.observe(&announcements, |_, _, cx| cx.notify()).detach();
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         cx.observe(&requirements, |_, _, cx| cx.notify()).detach();
@@ -158,7 +155,6 @@ impl AppNotice {
             settings,
             announcements,
             announcements_only: false,
-            news,
             following: Follow::default(),
         }
     }
@@ -219,40 +215,6 @@ impl AppNotice {
                 })
                 .into_iter()
                 .collect(),
-            progress: None,
-        })
-    }
-
-    fn news(&self, window: &Window, cx: &mut App) -> Option<Card> {
-        if !self.news.read(cx).is_open() {
-            return None;
-        }
-        if window.is_visible() && !self.settings.read(cx).told_all_services() {
-            let news = self.news.clone();
-            cx.defer(move |cx| news.update(cx, |news, cx| news.seen(cx)));
-        }
-        let (close, turn_on) = (self.news.clone(), self.news.clone());
-        let later: Handler = Box::new({
-            let news = self.news.clone();
-            move |_, _, cx| news.update(cx, |news, cx| news.close(cx))
-        });
-
-        Some(Card {
-            id: "news",
-            mark: Mark::Icon("icons/list-music.svg", Tone::Info),
-            title: t!("news-all-services-title"),
-            whole_title: true,
-            detail: Some(t!("news-all-services")),
-            close: Box::new(move |_, _, cx| close.update(cx, |news, cx| news.close(cx))),
-            never: Some((t!("common-not-now"), later)),
-            link: None,
-            actions: vec![
-                Button::new("news-turn-on")
-                    .primary()
-                    .small()
-                    .label(t!("kept-turn-on"))
-                    .on_click(move |_, _, cx| turn_on.update(cx, |news, cx| news.turn_on(cx))),
-            ],
             progress: None,
         })
     }
@@ -425,9 +387,6 @@ impl Render for AppNotice {
         cards.extend(self.announcement(cx));
         if !self.announcements_only {
             cards.extend(self.update(cx));
-            if cards.is_empty() {
-                cards.extend(self.news(window, cx));
-            }
         }
         if cards.is_empty() {
             return div().into_any_element();

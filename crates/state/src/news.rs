@@ -6,11 +6,19 @@ use crate::{AppSettings, Session, SessionState, Together};
 
 const CALM: Duration = Duration::from_secs(4);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Waiting,
+    Due,
+    Open,
+    Over,
+}
+
 pub struct News {
     session: Entity<Session>,
     settings: Entity<AppSettings>,
     signing_in: bool,
-    open: bool,
+    stage: Stage,
     wait: Option<Task<()>>,
 }
 
@@ -22,7 +30,8 @@ impl News {
     ) -> Self {
         cx.observe(&session, |this, _, cx| this.look(cx)).detach();
         cx.observe(&settings, |this, settings, cx| {
-            if this.open && settings.read(cx).all_services() {
+            let up = matches!(this.stage, Stage::Due | Stage::Open);
+            if up && settings.read(cx).all_services() {
                 this.close(cx);
             }
         })
@@ -31,7 +40,7 @@ impl News {
             session,
             settings,
             signing_in: false,
-            open: false,
+            stage: Stage::Waiting,
             wait: None,
         };
         news.look(cx);
@@ -39,7 +48,20 @@ impl News {
     }
 
     pub fn is_open(&self) -> bool {
-        self.open
+        self.stage == Stage::Open
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.stage == Stage::Due
+    }
+
+    pub fn show_once_calm(&mut self, calm: bool, cx: &mut Context<Self>) {
+        let ready = self.session.read(cx).together() == Together::Ready;
+        let signed_in = matches!(self.session.read(cx).state(), SessionState::SignedIn(_));
+        if self.is_due() && calm && ready && signed_in {
+            self.stage = Stage::Open;
+            cx.notify();
+        }
     }
 
     pub fn seen(&mut self, cx: &mut Context<Self>) {
@@ -54,13 +76,16 @@ impl News {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.open = false;
+        self.stage = Stage::Over;
         self.seen(cx);
         cx.notify();
     }
 
     fn look(&mut self, cx: &mut Context<Self>) {
-        if self.open || self.signing_in || self.settings.read(cx).told_all_services() {
+        if self.stage != Stage::Waiting
+            || self.signing_in
+            || self.settings.read(cx).told_all_services()
+        {
             return;
         }
         let state = self.session.read(cx).state();
@@ -78,11 +103,10 @@ impl News {
     }
 
     fn decide(&mut self, cx: &mut Context<Self>) {
-        let settings = self.settings.read(cx);
-        let wanted = settings.announcements() && !settings.all_services();
-        match wanted && self.session.read(cx).together() == Together::Ready {
-            true => self.open = true,
-            false => self.seen(cx),
+        let off = !self.settings.read(cx).all_services();
+        match off && self.session.read(cx).together() == Together::Ready {
+            true => self.stage = Stage::Due,
+            false => self.close(cx),
         }
         cx.notify();
     }
@@ -120,6 +144,10 @@ mod tests {
         news
     }
 
+    fn calm(bench: &mut Bench, news: &Entity<News>, calm: bool) {
+        news.update(bench.deck.cx, |news, cx| news.show_once_calm(calm, cx));
+    }
+
     fn open(bench: &mut Bench, news: &Entity<News>) -> bool {
         bench.deck.cx.read_entity(news, |news, _| news.is_open())
     }
@@ -134,10 +162,18 @@ mod tests {
     fn the_card_comes_once_and_turning_it_on_is_the_switch(cx: &mut TestAppContext) {
         let mut bench = bench(false, 2, cx);
         let first = news(&mut bench);
+        for _ in 0..3 {
+            calm(&mut bench, &first, false);
+            assert!(!open(&mut bench, &first), "it waits for a quiet moment");
+        }
+        assert!(!told(&mut bench), "waiting is not being seen");
+        calm(&mut bench, &first, true);
         assert!(open(&mut bench, &first));
+        assert!(!told(&mut bench), "it counts once it is drawn");
         first.update(bench.deck.cx, |news, cx| news.seen(cx));
         assert!(open(&mut bench, &first), "it stays until it is answered");
         let second = news(&mut bench);
+        calm(&mut bench, &second, true);
         assert!(!open(&mut bench, &second), "once drawn it never returns");
 
         first.update(bench.deck.cx, |news, cx| news.turn_on(cx));
@@ -151,9 +187,11 @@ mod tests {
     fn not_now_leaves_the_switch_off_for_good(cx: &mut TestAppContext) {
         let mut bench = bench(false, 1, cx);
         let first = news(&mut bench);
+        calm(&mut bench, &first, true);
         assert!(open(&mut bench, &first));
         first.update(bench.deck.cx, |news, cx| news.close(cx));
         let second = news(&mut bench);
+        calm(&mut bench, &second, true);
         assert!(!open(&mut bench, &first) && !open(&mut bench, &second));
         let (_, settings) = bench.deck.owners();
         let on = |settings: &AppSettings, _: &gpui::App| settings.all_services();
@@ -164,11 +202,13 @@ mod tests {
     fn one_service_or_a_new_installation_sees_no_card(cx: &mut TestAppContext) {
         let mut alone = bench(false, 0, cx);
         let shown = news(&mut alone);
+        calm(&mut alone, &shown, true);
         assert!(!open(&mut alone, &shown));
         assert!(told(&mut alone), "a second account later brings no card");
 
         let mut new = bench(true, 2, alone.deck.cx);
         let shown = news(&mut new);
+        calm(&mut new, &shown, true);
         assert!(!open(&mut new, &shown));
     }
 
@@ -186,6 +226,7 @@ mod tests {
         bench.deck.cx.run_until_parked();
         session.update(bench.deck.cx, |session, cx| session.cancel_sign_in(cx));
         bench.deck.wait(CALM * 2);
+        calm(&mut bench, &news, true);
         assert!(!open(&mut bench, &news));
         assert!(!told(&mut bench));
     }

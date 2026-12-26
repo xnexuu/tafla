@@ -285,7 +285,7 @@ fn sent(cx: &App) -> impl IntoElement {
         .child(Label::new(t!("usage-rhythm")).spoken("usage-rhythm"))
 }
 
-fn clear(window: &Window, cx: &App) -> bool {
+pub(super) fn clear(window: &Window, cx: &App) -> bool {
     let page = router::trail(cx).read(cx).current();
     let elsewhere =
         page.in_settings() || matches!(page, Destination::Fullscreen | Destination::Customize);
