@@ -262,7 +262,18 @@ fn millis(value: u32) -> Duration {
 /// Writes the editor's tags. The date is written only when it differs from the one the editor was
 /// shown, so a more precise date in a secondary tag survives an edit of another field.
 pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
-    let date_changed = read(path)?.date != tags.date;
+    let before = read(path)?;
+    let date_changed = before.date != tags.date;
+    let numbers = [
+        (
+            ItemKey::TrackNumber,
+            &before.track_number,
+            &tags.track_number,
+        ),
+        (ItemKey::TrackTotal, &before.track_total, &tags.track_total),
+        (ItemKey::DiscNumber, &before.disc_number, &tags.disc_number),
+        (ItemKey::DiscTotal, &before.disc_total, &tags.disc_total),
+    ];
     update(path, |tag| {
         set(tag, ItemKey::TrackTitle, &tags.title);
         set_artists(tag, &tags.artists);
@@ -275,10 +286,11 @@ pub fn write(path: &Path, tags: &TrackTags) -> Result<()> {
         set(tag, ItemKey::Comment, &tags.comment);
         set(tag, ItemKey::Lyrics, &tags.lyrics);
 
-        counted(tag, ItemKey::TrackNumber, &tags.track_number);
-        counted(tag, ItemKey::TrackTotal, &tags.track_total);
-        counted(tag, ItemKey::DiscNumber, &tags.disc_number);
-        counted(tag, ItemKey::DiscTotal, &tags.disc_total);
+        for (key, shown, wanted) in numbers {
+            if shown != wanted {
+                counted(tag, key, wanted);
+            }
+        }
         if date_changed {
             set_date(tag, &tags.date);
         }
@@ -690,6 +702,31 @@ pub(super) mod tests {
             tag.get_strings(ItemKey::Genre).collect::<Vec<_>>(),
             ["Rock", "Pop"]
         );
+    }
+
+    #[test]
+    fn saving_a_new_title_keeps_the_numbers_as_they_are_spelled() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("song.flac");
+        for (track, disc) in [("A1", "A"), ("01", "02")] {
+            let comments = [format!("TRACKNUMBER={track}"), format!("DISCNUMBER={disc}")];
+            flac(&path, &["TITLE=Song", &comments[0], &comments[1]]);
+
+            let mut tags = read(&path).unwrap();
+            tags.title = "Renamed".to_owned();
+            write(&path, &tags).unwrap();
+
+            let tag = stored(&path);
+            assert_eq!(tag.title().as_deref(), Some("Renamed"));
+            assert_eq!(tag.get_string(ItemKey::TrackNumber), Some(track));
+            assert_eq!(tag.get_string(ItemKey::DiscNumber), Some(disc));
+
+            tags.track_number = "7".to_owned();
+            write(&path, &tags).unwrap();
+            let tag = stored(&path);
+            assert_eq!(tag.get_string(ItemKey::TrackNumber), Some("7"));
+            assert_eq!(tag.get_string(ItemKey::DiscNumber), Some(disc));
+        }
     }
 
     #[test]
