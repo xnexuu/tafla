@@ -1464,7 +1464,7 @@ impl Listening {
         if ends != self.ends {
             match hosting {
                 // the session has a next track of its own, which the queue here may lack
-                true => self.advance_session(cx),
+                true => self.advance_session(Duration::ZERO, cx),
                 false if !loading => self.settle(cx),
                 false => {}
             }
@@ -1580,7 +1580,7 @@ impl Listening {
     /// have, so that track may be one this app cannot play, and the host then follows the
     /// session as any other member does. What plays on here carries the session on once its own
     /// queue runs out.
-    fn advance_session(&mut self, cx: &mut Context<Self>) {
+    fn advance_session(&mut self, at: Duration, cx: &mut Context<Self>) {
         let Some((session, here)) = self.providers(cx) else {
             return;
         };
@@ -1602,7 +1602,7 @@ impl Listening {
             upcoming,
             queued,
             playing: true,
-            position: 0,
+            position: at.as_millis() as u64,
             at: 0,
         };
         // the collection here reaches past what the session knows of it, and those songs play
@@ -1633,25 +1633,27 @@ impl Listening {
         let Some(shared) = self.shared.as_ref() else {
             return;
         };
-        if !shared.playing || !self.past_end(shared) || self.playing_along(cx) {
+        if !shared.playing || !self.past_end(shared) || self.plays(shared.track.as_ref(), cx) {
             return;
         }
+        let at = match self.plays(shared.upcoming.first(), cx) {
+            true => self.playback.read(cx).live_position(),
+            false => Duration::ZERO,
+        };
         log::info!(
             "listening {}: the session's song is over here, moving it on",
             self.tag()
         );
-        self.advance_session(cx);
+        self.advance_session(at, cx);
     }
 
-    /// Whether the session's song is the one playing here, so its end is heard here too.
-    fn playing_along(&self, cx: &App) -> bool {
-        let (Some(state), Some((session, here))) = (&self.shared, self.providers(cx)) else {
+    /// Whether `carried`, a song of the session, is the one playing here, so its end is heard here
+    /// too.
+    fn plays(&self, carried: Option<&Carried>, cx: &App) -> bool {
+        let Some((session, here)) = self.providers(cx) else {
             return false;
         };
-        let playing = state
-            .track
-            .as_ref()
-            .and_then(|carried| self.matches.here_id(carried, &session, here));
+        let playing = carried.and_then(|carried| self.matches.here_id(carried, &session, here));
         let current = self
             .queue
             .read(cx)
@@ -1954,4 +1956,141 @@ fn ids(tracks: &[(Track, bool)]) -> Vec<(TrackId, bool)> {
 
 fn apart(a: Duration, b: Duration) -> Duration {
     a.abs_diff(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gpui::{AppContext as _, TestAppContext};
+    use music::{Features, PlaybackEvent as BackendEvent, UserProfile};
+
+    use super::*;
+    use crate::playback::tests::{Deck, Spotify};
+
+    const SONGS: [&str; 4] = ["one", "two", "three", "four"];
+
+    struct Table<'a> {
+        deck: Deck<'a>,
+        listening: Entity<Listening>,
+        sent: UnboundedReceiver<Request>,
+    }
+
+    fn song(name: &str) -> Track {
+        Track {
+            id: Some(TrackId::Provider(name.to_owned())),
+            name: name.to_owned(),
+            duration: Duration::from_secs(180),
+            playable: true,
+            ..Track::default()
+        }
+    }
+
+    fn playing(at: usize, position: u64) -> Shared {
+        let carried = |name: &&str| Carried::new(song(name), "spotify");
+        Shared {
+            track: SONGS.get(at).map(carried),
+            upcoming: SONGS[at + 1..].iter().map(carried).collect(),
+            queued: Vec::new(),
+            playing: true,
+            position,
+            at: link::now(),
+        }
+    }
+
+    fn members(host: &str) -> Vec<Member> {
+        ["me", "friend"]
+            .into_iter()
+            .map(|id| {
+                let member = serde_json::json!({ "id": id, "name": id, "host": id == host });
+                serde_json::from_value(member).unwrap()
+            })
+            .collect()
+    }
+
+    impl<'a> Table<'a> {
+        fn new(host: &str, cx: &'a mut TestAppContext) -> Self {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            let (session, settings) = deck.owners();
+            session.update(deck.cx, |session, _| {
+                let profile = UserProfile {
+                    id: "me".to_owned(),
+                    display_name: "Me".to_owned(),
+                    avatar: None,
+                };
+                session.use_provider(Arc::new(Spotify));
+                session.sign_in_as(Some(profile), Features::default());
+            });
+            let (playback, queue) = (deck.playback.clone(), deck.queue());
+            let listening = deck.cx.update(|cx| {
+                let io = Io::global(cx);
+                cx.new(|cx| Listening::new(playback, queue, session, settings, io, cx))
+            });
+            deck.plays(10);
+            let (requests, sent) = tokio::sync::mpsc::unbounded_channel();
+            let mut table = Self {
+                deck,
+                listening,
+                sent,
+            };
+            let joined = Reply::Joined {
+                code: "123456".to_owned(),
+                provider: "spotify".to_owned(),
+                needs: Vec::new(),
+                you: "me".to_owned(),
+                members: members(host),
+                state: Some(playing(0, 10_000)),
+            };
+            table.act(|listening, cx| {
+                for name in SONGS {
+                    listening
+                        .own
+                        .insert(TrackId::Provider(name.to_owned()), None);
+                }
+                listening.link = Some(Link::over(requests));
+                listening.on_reply(joined, cx);
+            });
+            assert!(table.shared().is_empty());
+            table
+        }
+
+        fn act(&mut self, act: impl FnOnce(&mut Listening, &mut Context<Listening>)) {
+            self.listening.update(self.deck.cx, act);
+            self.deck.wait(Duration::from_secs(1));
+        }
+
+        fn shared(&mut self) -> Vec<(String, bool, u64)> {
+            std::iter::from_fn(|| self.sent.try_recv().ok())
+                .filter_map(|request| match request {
+                    Request::State { state, .. } => {
+                        let song = state.track.as_ref()?.name.clone();
+                        Some((song, state.playing, state.position))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    #[gpui::test]
+    fn a_new_host_goes_on_where_everyone_already_is(cx: &mut TestAppContext) {
+        let mut table = Table::new("friend", cx);
+        table.deck.hear(|id| BackendEvent::Ended { id });
+        table.deck.wait(Duration::from_secs(1));
+        table.deck.plays(30);
+        assert!(table.shared().is_empty());
+
+        table.act(|listening, cx| {
+            listening.shared = Some(playing(0, 180_000));
+            listening.note_members(members("me"), Vec::new());
+            listening.carry_on(cx);
+        });
+
+        let shared = table.shared();
+        let [(song, true, position)] = &shared[..] else {
+            panic!("{shared:?}");
+        };
+        assert_eq!(song, "two");
+        assert!((30_000..40_000).contains(position), "{position}");
+    }
 }
