@@ -2,6 +2,8 @@ use gpui::{App, Global};
 use state::{AppSettings, Sonora};
 use ui::{ActiveTheme as _, Look, Theme, ThemeKind};
 
+use crate::shared::adaptive;
+
 #[derive(Default)]
 struct Left(Option<String>);
 
@@ -57,8 +59,19 @@ fn choice(
         .unwrap_or_else(|| kind.id().to_owned())
 }
 
+pub(super) fn dark(cx: &App) -> bool {
+    if !adaptive::staging(cx) {
+        return cx.theme().is_dark();
+    }
+    let settings = Sonora::global(cx).settings.read(cx);
+    match settings.theme_variant() {
+        Some((_, variant)) => !variant.is_light(),
+        None => ThemeKind::from_id(settings.theme()).resolved(cx) == ThemeKind::Dark,
+    }
+}
+
 pub(super) fn flip(cx: &mut App) {
-    let light = cx.theme().is_dark();
+    let light = dark(cx);
     let system = ThemeKind::System.resolved(cx) == ThemeKind::Light;
     let settings = Sonora::global(cx).settings.clone();
     let left = cx.default_global::<Left>().0.take();
@@ -73,6 +86,9 @@ pub(super) fn flip(cx: &mut App) {
         settings.set_theme(next, cx);
         (settings.look(), settings.theme_overrides())
     });
+    if adaptive::staging(cx) {
+        return;
+    }
     Theme::fade(
         Look {
             tint: cx.theme().tint,

@@ -1031,10 +1031,6 @@ impl Theme {
     }
 
     pub fn for_look(look: Look, overrides: &ThemeOverrides) -> Self {
-        let base = px(overrides
-            .font_size
-            .unwrap_or(look.font)
-            .clamp(MIN_FONT, MAX_FONT));
         let mut theme = Self::for_kind(look.kind);
 
         if let Some(tint) = look.tint.filter(|_| look.wash) {
@@ -1062,8 +1058,7 @@ impl Theme {
             (false, true) => theme.see_through(theme.opacity),
             (false, false) => {}
         }
-        theme.font_size = base;
-        theme.metrics = Metrics::new(base, look.rows);
+        theme = theme.resized(look, overrides);
         theme.transparent = look.transparent || look.field;
         theme.plain = look.plain;
         theme.blur = look.blur;
@@ -1071,6 +1066,18 @@ impl Theme {
         theme.tint = look.tint;
         theme.tint_secondary = look.tint_secondary;
         theme
+    }
+
+    fn resized(self, look: Look, overrides: &ThemeOverrides) -> Self {
+        let font_size = px(overrides
+            .font_size
+            .unwrap_or(look.font)
+            .clamp(MIN_FONT, MAX_FONT));
+        Self {
+            font_size,
+            metrics: Metrics::new(font_size, look.rows),
+            ..self
+        }
     }
 
     pub fn text(&self, step: Text) -> Pixels {
@@ -1084,6 +1091,12 @@ impl Theme {
     pub fn set(look: Look, overrides: &ThemeOverrides, cx: &mut App) {
         cx.default_global::<Transition>().task = None;
         cx.set_global(Self::for_look(resolve(look, cx), overrides));
+        cx.refresh_windows();
+    }
+
+    pub fn resize(look: Look, overrides: &ThemeOverrides, cx: &mut App) {
+        let theme = cx.theme().resized(look, overrides);
+        cx.set_global(theme);
         cx.refresh_windows();
     }
 
@@ -1106,7 +1119,14 @@ impl Theme {
                     false => from.mixed(&to, ease_out(delta)),
                 };
                 cx.update(|cx| {
-                    cx.set_global(step);
+                    let Self {
+                        font_size, metrics, ..
+                    } = *cx.theme();
+                    cx.set_global(Self {
+                        font_size,
+                        metrics,
+                        ..step
+                    });
                     cx.refresh_windows();
                 });
 
@@ -1355,6 +1375,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[gpui::test]
+    fn resizing_the_text_leaves_the_colours_worn_alone(cx: &mut gpui::TestAppContext) {
+        let look = Look {
+            kind: ThemeKind::Light,
+            rounding: Rounding::Subtle,
+            font: 20.,
+            rows: RowSize::default(),
+            transparent: false,
+            transparency: 0.,
+            blur: false,
+            blur_window: false,
+            field: false,
+            plain: false,
+            tint: None,
+            tint_secondary: None,
+            wash: false,
+            strength: CoverStrength::Regular,
+            accent: None,
+        };
+        let worn = Theme::dark().tinted(TINT);
+        cx.update(|cx| {
+            cx.set_global(worn);
+            Theme::resize(look, &ThemeOverrides::default(), cx);
+            let theme = *cx.theme();
+            assert_eq!(theme.font_size, px(20.));
+            assert_eq!(theme.metrics.row, Metrics::new(px(20.), look.rows).row);
+            assert_eq!(theme.background, worn.background);
+            assert_eq!(theme.foreground, worn.foreground);
+
+            let sized = ThemeOverrides {
+                font_size: Some(12.),
+                ..ThemeOverrides::default()
+            };
+            Theme::resize(look, &sized, cx);
+            assert_eq!(cx.theme().font_size, px(12.));
+        });
     }
 
     #[test]
