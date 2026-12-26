@@ -1,14 +1,15 @@
 use std::path::{self, PathBuf};
 
 /// Whether a launch argument is an address rather than a path, so one no provider reads is
-/// never tried as a file. Sonora's own scheme is case-insensitive and has no `//` when bare.
+/// never tried as a file. The app's own schemes are case-insensitive and have no `//` when bare.
 pub fn is_address(item: &str) -> bool {
     !item.starts_with("file://")
         && (item.contains("://")
             || item.starts_with("spotify:")
-            || item
-                .get(.."sonora:".len())
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("sonora:")))
+            || ["tafla:", "sonora:"].iter().any(|own| {
+                item.get(..own.len())
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case(own))
+            }))
 }
 
 /// An item as the running Sonora should read it. A path is made absolute against this
@@ -80,7 +81,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bare_sonora_link_is_an_address() {
+    fn a_bare_own_link_is_an_address() {
+        assert!(is_address("tafla:"));
+        assert!(is_address("Tafla:"));
         assert!(is_address("sonora:"));
         assert!(is_address("SONORA:"));
         assert!(is_address("sonora://"));
