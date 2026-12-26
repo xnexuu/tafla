@@ -247,6 +247,7 @@ settings-blur = Blur UI
 settings-blur-detail = Frost the menus and floating controls over whatever they cover
 settings-blur-window = Blur window
 settings-blur-window-detail = Draw the window over a blurred desktop. Needs an opacity below 100%
+settings-blur-window-image = The background image covers the desktop, so there is nothing to blur
 settings-blur-window-compositor-detail = Draw the window over a blurred desktop wherever it is see-through, from this opacity or from your compositor
 settings-blur-title = Blur
 settings-blur-window-short = Window

@@ -249,6 +249,7 @@ settings-blur = Rozmycie interfejsu
 settings-blur-detail = Matowe szkło dla menu i pływających elementów
 settings-blur-window = Rozmycie okna
 settings-blur-window-detail = Rysuje okno na rozmytym pulpicie. Wymaga krycia poniżej 100%
+settings-blur-window-image = Obraz w tle zasłania pulpit, więc nie ma czego rozmywać
 settings-blur-window-compositor-detail = Rysuj okno na rozmytym pulpicie wszędzie, gdzie jest przezroczyste, przy tym kryciu albo według kompozytora
 settings-blur-title = Rozmycie
 settings-blur-window-short = Okno
