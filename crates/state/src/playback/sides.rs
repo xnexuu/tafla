@@ -935,12 +935,9 @@ impl Playback {
             }
         }
         self.sides.engines.retain(|side| !leaves(&side.slot));
-        let lost = self
-            .queue
-            .update(cx, |queue, cx| queue.forget_waiting(&leaves, cx));
-        if lost > 0 {
-            Toasts::post(Toast::new(Outcome::Info, "side-left-out").count(lost), cx);
-        }
+        self.queue.update(cx, |queue, cx| {
+            queue.drop_waiting(&leaves, switched_off, cx)
+        });
         if current {
             self.clear_track(cx);
         }
@@ -2746,6 +2743,30 @@ pub(crate) mod tests {
         rig.deck
             .act(|playback, cx| playback.keep_together(false, cx));
         assert_eq!(rig.queue(), ["b"]);
+    }
+
+    #[gpui::test]
+    fn waiting_songs_dropped_with_the_switch_can_be_undone(cx: &mut TestAppContext) {
+        for ends_first in [false, true] {
+            let mut rig = Rig::new(&["a", S1, "b", S2], SideStatus::Live, cx);
+            rig.deck.plays(0);
+            let gathers = |rig: &mut Rig, on: bool| {
+                rig.deck.act(|playback, cx| playback.keep_together(on, cx));
+            };
+            gathers(&mut rig, true);
+            switches(&mut rig, false);
+            if ends_first {
+                gathers(&mut rig, false);
+            }
+            assert_eq!(rig.queue(), ["a", "b"]);
+            undo(&mut rig, "side-left-out");
+            if !ends_first {
+                assert_eq!(rig.queue(), ["a", "b"]);
+                gathers(&mut rig, false);
+            }
+            assert_eq!(rig.queue(), ["a", S1, "b", S2]);
+            assert_eq!(rig.now(), Some("a".into()));
+        }
     }
 
     #[gpui::test]
