@@ -492,6 +492,13 @@ impl Desk {
         self.waited = false;
     }
 
+    fn wait_again(&mut self) {
+        if self.status == Status::Buffering && (self.halted || self.waited) {
+            self.halted = false;
+            self.wait_afresh();
+        }
+    }
+
     fn frozen(&self) -> bool {
         self.halted && self.status == Status::Paused
     }
@@ -1443,6 +1450,7 @@ impl Desk {
                 _ => self.resume(None, now),
             };
         }
+        self.wait_again();
         let heard = self.heard_at();
         let Some(want) = &mut self.want else {
             return;
@@ -1512,6 +1520,7 @@ impl Desk {
 
     fn seek(&mut self, position: Duration) {
         let now = self.now();
+        self.wait_again();
         let Some(want) = &mut self.want else {
             return;
         };
@@ -2024,7 +2033,7 @@ impl Desk {
         if self.probe.is_some() && self.probed(status, clock) {
             return;
         }
-        if status != Status::Buffering && before != Status::Buffering {
+        if before == Status::Paused || status != Status::Buffering && before != Status::Buffering {
             self.halted = false;
         }
         if status == Status::Idle {
@@ -3200,7 +3209,9 @@ mod tests {
                             self.player.mode = Mode::Pausing(self.now + STEP);
                         }
                     }
-                    "play" if self.player.mode != Mode::Playing => self.turn(Mode::Playing),
+                    "play" if !matches!(self.player.mode, Mode::Playing | Mode::Buffering) => {
+                        self.turn(Mode::Playing)
+                    }
                     "seek" => {
                         let at = Duration::from_millis(command["position_ms"].as_u64().unwrap());
                         self.player.clock = at;
@@ -3531,6 +3542,62 @@ mod tests {
             rig.run(6);
             assert_eq!(rig.told().len(), 1, "it did not play again");
         }
+    }
+
+    #[test]
+    fn a_song_touched_while_it_buffers_is_found_again() {
+        type Touch = (fn(&mut Rig), &'static str);
+        let touches: [Touch; 4] = [
+            (
+                |rig| rig.order(Order::Seek(Duration::from_secs(40))),
+                "stalled 40",
+            ),
+            (|rig| rig.order(Order::Play), "stalled 0"),
+            (
+                |rig| {
+                    rig.order(Order::Pause);
+                    rig.run(5);
+                    rig.order(Order::Play);
+                },
+                "stalled 0",
+            ),
+            (
+                |rig| {
+                    rig.order(Order::Pause);
+                    rig.turn(Mode::Paused);
+                    rig.run(5);
+                    rig.order(Order::Play);
+                    rig.desk.outbox.clear();
+                    rig.turn(Mode::Buffering);
+                },
+                "stalled 0",
+            ),
+        ];
+        for (at, (touch, found)) in touches.into_iter().enumerate() {
+            let mut rig = Rig::new(FakePlayer::healthy());
+            rig.turn(Mode::Buffering);
+            rig.run(31);
+            assert_eq!(rig.told(), ["stalled 0"], "case {at}");
+            touch(&mut rig);
+            rig.run(28);
+            let stalled = |event: &String| event.starts_with("stalled");
+            assert!(!rig.told().iter().any(stalled), "case {at} was hurried");
+            rig.run(3);
+            assert_eq!(rig.told(), [found], "case {at}");
+        }
+    }
+
+    #[test]
+    fn a_song_touched_before_it_started_is_found_again() {
+        let mut rig = Rig::new(FakePlayer::healthy());
+        load(&mut rig.desk, "next", &[]);
+        rig.desk.outbox.clear();
+        rig.turn(Mode::Buffering);
+        rig.run(31);
+        assert!(rig.told().contains(&"stalled 0".to_owned()));
+        rig.order(Order::Seek(Duration::from_secs(20)));
+        rig.run(31);
+        assert_eq!(rig.told(), ["stalled 20"]);
     }
 
     #[test]
