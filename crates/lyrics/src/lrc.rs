@@ -540,21 +540,51 @@ fn squeezed(text: &str) -> String {
 
 fn unspoof(lines: &mut [LyricsLine]) {
     for line in lines.iter_mut() {
-        if !spoofed(&line.text) {
-            continue;
-        }
-        line.text = latinized(&line.text);
-        if let Some(words) = line.words.as_mut() {
-            for word in words.iter_mut() {
-                word.text = latinized(&word.text);
-            }
+        unmask(&mut line.words, &mut line.text);
+        for lane in &mut line.secondary {
+            unmask(&mut lane.words, &mut lane.text);
         }
     }
-    for lane in lines.iter_mut().flat_map(|line| line.secondary.iter_mut()) {
-        if spoofed(&lane.text) {
-            lane.text = latinized(&lane.text);
-        }
+}
+
+fn unmask(words: &mut Option<Vec<LyricsWord>>, text: &mut String) {
+    if !spoofed(text) {
+        return;
     }
+    let masked = masked_letters(text);
+    *text = latinized(text, &mut masked.iter().copied());
+    let mut masked = masked.into_iter();
+    for word in words.iter_mut().flatten() {
+        word.text = latinized(&word.text, &mut masked);
+    }
+}
+
+fn masked_letters(text: &str) -> Vec<bool> {
+    let words: Vec<(usize, bool, bool)> = text
+        .split(|letter: char| !letter.is_alphabetic())
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            (
+                word.chars().count(),
+                word.chars().any(|letter| letter.is_ascii_alphabetic()),
+                word.chars().any(|letter| latin_twin(letter).is_some()),
+            )
+        })
+        .collect();
+    let mixed = words.iter().any(|&(_, latin, twins)| latin && twins);
+    let latin_at = |index: Option<usize>| {
+        index
+            .and_then(|index| words.get(index))
+            .is_none_or(|&(_, latin, _)| latin)
+    };
+    words
+        .iter()
+        .enumerate()
+        .flat_map(|(index, &(letters, latin, twins))| {
+            let alone = letters == 1 && latin_at(index.checked_sub(1)) && latin_at(Some(index + 1));
+            std::iter::repeat_n(twins && (latin || mixed || alone), letters)
+        })
+        .collect()
 }
 
 fn spoofed(text: &str) -> bool {
@@ -565,24 +595,28 @@ fn spoofed(text: &str) -> bool {
             latin = true;
             continue;
         }
-        match HOMOGLYPHS.iter().any(|(from, _)| *from == letter) {
-            true => masked = true,
-            false => return false,
+        match latin_twin(letter) {
+            Some(_) => masked = true,
+            None => return false,
         }
     }
     latin && masked
 }
 
-fn latinized(text: &str) -> String {
+fn latinized(text: &str, masked: &mut impl Iterator<Item = bool>) -> String {
     text.chars()
         .map(|letter| {
-            HOMOGLYPHS
-                .iter()
-                .find(|(from, _)| *from == letter)
-                .map(|(_, to)| *to)
-                .unwrap_or(letter)
+            let masked = letter.is_alphabetic() && masked.next().unwrap_or_default();
+            latin_twin(letter).filter(|_| masked).unwrap_or(letter)
         })
         .collect()
+}
+
+fn latin_twin(letter: char) -> Option<char> {
+    HOMOGLYPHS
+        .iter()
+        .find(|(from, _)| *from == letter)
+        .map(|(_, to)| *to)
 }
 
 fn structural(text: &str) -> bool {
@@ -1186,6 +1220,36 @@ mod tests {
 
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].text, "Actual lyric");
+    }
+
+    #[test]
+    fn a_disguised_word_turns_latin_and_a_russian_one_stays() {
+        for (text, shown) in [
+            ("Space, космос", "Space, космос"),
+            ("Hey, мама", "Hey, мама"),
+            ("No, нет", "No, нет"),
+            ("Hey, привет", "Hey, привет"),
+            ("Baby, а мама", "Baby, а мама"),
+            ("This is а test", "This is a test"),
+            ("А little test", "A little test"),
+            ("Тhis is а tеst", "This is a test"),
+            ("Тhe соса", "The coca"),
+        ] {
+            let lines = parse(&format!("[00:01.00]{text}"));
+            assert_eq!(lines[0].text, shown);
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_disguised_line_turn_latin_with_it() {
+        let lines = parse("[00:01.00]<00:01.00>Thіs <00:02.00>іs <00:03.00>it");
+        let words = lines[0].words.as_ref().unwrap();
+        assert_eq!(lines[0].text, "This is it");
+        assert_eq!(words[0].text, "This ");
+        assert_eq!(words[1].text, "is ");
+
+        let lines = parse("[00:01.00]<00:01.00>Hey <00:02.00>мама");
+        assert_eq!(lines[0].words.as_ref().unwrap()[1].text, "мама");
     }
 
     #[test]
