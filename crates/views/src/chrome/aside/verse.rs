@@ -614,8 +614,9 @@ struct Mark {
 
 /// One measured row of a karaoke verse whose words rise, glow and swell as the sweep reaches
 /// them, each letter a whole glyph at the place the row's shaping gave it so it moves without
-/// cutting into its neighbours. A row whose letters all stand together is drawn whole by `paint`,
-/// which draws it without its fill when given false, for the copy that only gives the row its size.
+/// cutting into its neighbours. A row whose letters all stand together, or that mixes reading
+/// directions, is drawn whole by `paint`, which draws it without its fill when given false, for the
+/// copy that only gives the row its size.
 fn risen_row(
     plan: &Wrapped,
     row: usize,
@@ -728,8 +729,17 @@ fn risen_row(
             .iter()
             .all(|mark| mark.share == first.share && mark.glow <= 0. && !mark.big)
     });
-    if together {
-        let share = marks.first().map_or(0., |mark| mark.share);
+    if together
+        || plan
+            .text
+            .get(row)
+            .is_some_and(|text| mixes_directions(text))
+    {
+        let share = marks
+            .iter()
+            .map(|mark| mark.share)
+            .reduce(f32::min)
+            .unwrap_or(0.);
         return raised(paint(true), sung.rise * share, sung.off_grid);
     }
 
@@ -2181,6 +2191,13 @@ pub(super) fn has_right_to_left(text: &str) -> bool {
     })
 }
 
+fn mixes_directions(text: &str) -> bool {
+    has_right_to_left(text)
+        && text
+            .chars()
+            .any(|letter| unicode_bidi::bidi_class(letter) == BidiClass::L)
+}
+
 /// Joins consecutive cells of any word marked `whole` into one shaped piece so right-to-left,
 /// cursive and top-bar scripts keep their letter joins intact across syllables and swell.
 fn word_pieces(marks: &[Mark], texts: &[SharedString]) -> Vec<(Mark, SharedString)> {
@@ -2234,8 +2251,8 @@ mod tests {
     use ui::{Motion, Springs};
 
     use super::{
-        Mark, Wrapped, group_graphemes, joins_across_clusters, lyrics_parts, risen_row,
-        spoken_units, word_pieces, wrap_rows,
+        Mark, Wrapped, group_graphemes, joins_across_clusters, lyrics_parts, mixes_directions,
+        risen_row, spoken_units, word_pieces, wrap_rows,
     };
     use super::{
         Pin, active_lyrics_row, anchored_lyrics_offset, background_line_singing, glyph_start,
@@ -2537,6 +2554,23 @@ mod tests {
         assert_eq!(pieces[3].1, "तुमसे");
         assert_eq!((pieces[3].0.start, pieces[3].0.end), (px(70.), px(120.)));
         assert_eq!(pieces[3].0.grown, 0.05);
+    }
+
+    #[test]
+    fn only_a_row_with_both_directions_mixes_them() {
+        for mixed in ["حبيبي baby girl", "say שלום again", "حبيبي a"] {
+            assert!(mixes_directions(mixed), "{mixed}");
+        }
+        for single in [
+            "baby girl",
+            "حبيبي يا",
+            "حبيبي 24/7!",
+            "שלום (2)",
+            "космос",
+            "",
+        ] {
+            assert!(!mixes_directions(single), "{single}");
+        }
     }
 
     #[test]
