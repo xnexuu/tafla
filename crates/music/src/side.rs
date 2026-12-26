@@ -6,9 +6,67 @@ use async_trait::async_trait;
 use futures::future::BoxFuture;
 
 use crate::{
-    Fraction, PlaybackEvent, PlaybackEvents, Player, SideId, Spectrum, TrackId, Transition, Tuning,
-    connect,
+    Album, Fraction, ItemId, MediaKind, PlaybackEvent, PlaybackEvents, Player, Playlist,
+    ReleaseType, SavedArtist, SideId, Spectrum, TrackId, Transition, Tuning, connect,
 };
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SideListing {
+    pub at: SideId,
+    pub kind: MediaKind,
+    pub name: String,
+    pub owner: String,
+    pub cover: Option<String>,
+    pub count: u32,
+    pub year: i32,
+    pub release: Option<ReleaseType>,
+}
+
+impl SideListing {
+    fn new(slot: &Arc<str>, id: &ItemId, kind: MediaKind, name: String) -> Option<Self> {
+        let own = !id.is_local() && !id.as_str().is_empty();
+        own.then(|| Self {
+            at: SideId {
+                slot: slot.clone(),
+                id: id.as_str().to_owned(),
+            },
+            kind,
+            name,
+            owner: String::new(),
+            cover: None,
+            count: 0,
+            year: 0,
+            release: None,
+        })
+    }
+
+    pub fn album(slot: &Arc<str>, album: Album) -> Option<Self> {
+        Some(Self {
+            owner: album.artists,
+            cover: album.cover_large.or(album.cover),
+            count: album.track_count,
+            year: album.year,
+            release: Some(album.release_type),
+            ..Self::new(slot, &album.id, MediaKind::Album, album.name)?
+        })
+    }
+
+    pub fn playlist(slot: &Arc<str>, playlist: Playlist) -> Option<Self> {
+        Some(Self {
+            owner: playlist.owner,
+            cover: playlist.cover,
+            count: playlist.track_count,
+            ..Self::new(slot, &playlist.id, MediaKind::Playlist, playlist.name)?
+        })
+    }
+
+    pub fn artist(slot: &Arc<str>, artist: SavedArtist) -> Option<Self> {
+        Some(Self {
+            cover: artist.cover,
+            ..Self::new(slot, &artist.id, MediaKind::Artist, artist.name)?
+        })
+    }
+}
 
 pub fn beside(
     slot: Arc<str>,

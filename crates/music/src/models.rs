@@ -420,6 +420,22 @@ pub struct TrackMeta {
     /// and the other services answer through [`crate::features::AiMarks`].
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ai: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beside: Option<Arc<SideLinks>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SideLinks {
+    pub artists: Vec<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+}
+
+impl SideLinks {
+    pub fn is_empty(&self) -> bool {
+        self.album.is_none() && self.artists.iter().all(Option::is_none)
+    }
 }
 
 /// What a track with no [`TrackMeta`] reads as.
@@ -433,6 +449,7 @@ static NO_META: TrackMeta = TrackMeta {
     languages: Vec::new(),
     work: None,
     ai: false,
+    beside: None,
 };
 
 impl TrackMeta {
@@ -509,6 +526,7 @@ impl Track {
     }
 
     pub fn into_side(mut self, slot: &str) -> Self {
+        let told = self.id.as_ref().is_some_and(TrackId::of_main);
         self.id = self.id.map(|id| match id {
             TrackId::Provider(id) => TrackId::Side(Arc::new(SideId {
                 slot: slot.into(),
@@ -516,6 +534,7 @@ impl Track {
             })),
             id @ (TrackId::Local(_) | TrackId::Station(_) | TrackId::Side(_)) => id,
         });
+        let links = self.links_beside(told);
         self.album_id = None;
         if self.artist_refs.iter().any(|artist| artist.id.is_some()) {
             self.artist_refs = self
@@ -527,8 +546,79 @@ impl Track {
                 })
                 .collect();
         }
-        self.meta.edit(|meta| meta.added_by = None);
+        self.meta.edit(|meta| {
+            meta.added_by = None;
+            meta.beside = links;
+        });
         self
+    }
+
+    fn links_beside(&self, told: bool) -> Option<Arc<SideLinks>> {
+        self.id.as_ref()?.side()?;
+        let native = |id: &ItemId| (!id.is_local()).then(|| id.as_str().to_owned());
+        let known = self.meta.beside.as_deref();
+        let named = self.artist_refs.iter().any(|artist| artist.id.is_some());
+        let artists = match (named, known) {
+            (false, Some(known)) => known.artists.clone(),
+            _ => self
+                .artist_refs
+                .iter()
+                .map(|artist| artist.id.as_ref().and_then(native))
+                .collect(),
+        };
+        let album = match &self.album_id {
+            Some(album) => native(album),
+            None => known.and_then(|known| known.album.clone()),
+        };
+        let links = SideLinks { artists, album };
+        (told || known.is_some() || !links.is_empty()).then(|| Arc::new(links))
+    }
+
+    pub fn side_untold(&self) -> Option<&SideId> {
+        let side = self.id.as_ref()?.side()?;
+        self.meta.beside.is_none().then_some(side)
+    }
+
+    pub fn side_artist(&self, at: usize) -> Option<SideId> {
+        let links = self.meta.beside.as_deref()?;
+        let named = links.artists.len() == self.artist_refs.len();
+        let artist = links.artists.get(at).filter(|_| named)?;
+        self.side_page(artist.as_deref()?)
+    }
+
+    pub fn side_album(&self) -> Option<SideId> {
+        self.side_page(self.meta.beside.as_deref()?.album.as_deref()?)
+    }
+
+    fn side_page(&self, id: &str) -> Option<SideId> {
+        let side = self.id.as_ref()?.side()?;
+        (!id.is_empty()).then(|| SideId {
+            slot: side.slot.clone(),
+            id: id.to_owned(),
+        })
+    }
+
+    pub fn native_credits(&self) -> Arc<[ArtistRef]> {
+        let linked = (0..self.artist_refs.len()).any(|at| self.side_artist(at).is_some());
+        if !linked {
+            return self.artist_refs.clone();
+        }
+        let artists = self.artist_refs.iter().enumerate();
+        artists
+            .map(|(at, artist)| ArtistRef {
+                id: artist
+                    .id
+                    .clone()
+                    .or_else(|| Some(ItemId::provider(self.side_artist(at)?.id))),
+                ..artist.clone()
+            })
+            .collect()
+    }
+
+    pub fn native_album(&self) -> Option<ItemId> {
+        self.album_id
+            .clone()
+            .or_else(|| Some(ItemId::provider(self.side_album()?.id)))
     }
 
     /// Whether the track's id is `id` in its text form, as a provider call or a stored row
@@ -1660,6 +1750,86 @@ mod tests {
         assert_eq!(side.clone().into_side("tidal").id, side.id);
     }
 
+    fn linked(id: &str) -> Track {
+        Track {
+            id: Some(id.into()),
+            artist_refs: [("A", Some("1")), ("B", None)]
+                .map(|(name, id)| ArtistRef {
+                    name: name.to_owned(),
+                    id: id.map(ItemId::provider),
+                    channel: false,
+                })
+                .into(),
+            album_id: Some(ItemId::provider("9")),
+            ..Track::default()
+        }
+    }
+
+    fn page(slot: &str, id: &str) -> Option<SideId> {
+        SideId::read(&format!("side:{slot}:{id}"))
+    }
+
+    #[test]
+    fn a_side_song_leads_to_its_own_services_pages_only() {
+        let side = linked("123").into_side("cloud");
+        let twice = side.clone().into_side("tidal");
+        let text = serde_json::to_string(&side).unwrap();
+        let stored: Track = serde_json::from_str(&text).unwrap();
+        for track in [&side, &twice, &stored] {
+            assert_eq!(track.side_artist(0), page("cloud", "1"));
+            assert_eq!(track.side_artist(1), None);
+            assert_eq!(track.side_artist(2), None);
+            assert_eq!(track.side_album(), page("cloud", "9"));
+            assert!(track.artist_refs.iter().all(|artist| artist.id.is_none()));
+            assert_eq!(track.album_id, None);
+        }
+
+        let kept = linked("side:cloud:123").into_side("cloud");
+        assert_eq!(kept.side_artist(0), page("cloud", "1"));
+
+        let mut main = side.clone();
+        main.id = Some("123".into());
+        assert_eq!((main.side_artist(0), main.side_album()), (None, None));
+
+        let mut other = side;
+        other.artist_refs = Default::default();
+        assert_eq!(other.side_artist(0), None);
+
+        for plain in ["123", "local:/a.mp3", "station:http://radio"] {
+            let track = linked(plain);
+            assert_eq!((track.side_artist(0), track.side_album()), (None, None));
+        }
+        assert_eq!(linked("local:/a.mp3").into_side("cloud").meta.beside, None);
+    }
+
+    #[test]
+    fn a_song_stored_without_its_pages_is_told_from_one_that_has_none() {
+        let bare = |id: &str| Track {
+            id: Some(id.into()),
+            ..Track::default()
+        };
+        let fresh = bare("123").into_side("cloud");
+        assert_eq!((fresh.side_untold(), fresh.side_artist(0)), (None, None));
+        assert_eq!(fresh.into_side("cloud").side_untold(), None);
+        let stored = bare("side:cloud:123").into_side("cloud");
+        assert_eq!(stored.side_untold(), page("cloud", "123").as_ref());
+        assert_eq!(
+            linked("side:cloud:123").into_side("cloud").side_untold(),
+            None
+        );
+        assert_eq!(bare("123").side_untold(), None);
+    }
+
+    #[test]
+    fn a_side_song_is_stored_with_the_ids_its_service_gave() {
+        let main = linked("123");
+        let side = main.clone().into_side("cloud");
+        assert_eq!(side.native_credits(), main.artist_refs);
+        assert_eq!(side.native_album(), main.album_id);
+        assert_eq!(main.native_credits(), main.artist_refs);
+        assert_eq!(main.native_album(), main.album_id);
+    }
+
     fn labelled(label: &str, copyrights: &[&str]) -> Album {
         Album {
             label: label.to_owned(),
@@ -1774,6 +1944,7 @@ mod tests {
                 languages: vec!["en".to_owned()],
                 work: None,
                 ai: false,
+                beside: None,
             }
             .into(),
         }

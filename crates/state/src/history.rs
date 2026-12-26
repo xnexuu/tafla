@@ -4,9 +4,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, EventEmitter, Task};
-use music::{ArtistRef, ItemId, PlayedFrom, Plays, Track, TrackId};
+use music::{ArtistRef, ItemId, PlayedFrom, Plays, SideLinks, Track, TrackId, TrackMeta};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params, params_from_iter};
+use serde::{Deserialize, Serialize};
 use storage::Database;
 
 use crate::playback::PlaybackEvent;
@@ -292,7 +293,7 @@ impl Store {
         let rows = query
             .query_map(params![scope, LOCAL_LIMIT as i64], |row| {
                 let refs = row.get_ref(5)?.as_str()?;
-                let artist_refs: Arc<[ArtistRef]> = serde_json::from_str(refs).unwrap_or_default();
+                let (artist_refs, beside) = read_credits(refs);
                 let played_at: i64 = row.get(1)?;
                 let duration: i64 = row.get(9)?;
                 Ok(Track {
@@ -307,6 +308,11 @@ impl Store {
                     duration: Duration::from_millis(duration.max(0) as u64),
                     added_at: Some(played_at / 1_000),
                     explicit: row.get(10)?,
+                    meta: TrackMeta {
+                        beside,
+                        ..TrackMeta::default()
+                    }
+                    .into(),
                     ..Default::default()
                 })
             })
@@ -1003,6 +1009,51 @@ fn remember(store: &Store, scope: &str, provider: Option<&str>, plays: &mut Play
     }
 }
 
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Credited {
+    #[serde(flatten)]
+    artist: ArtistRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    beside: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    beside_album: Option<String>,
+}
+
+fn write_credits(track: &Track) -> serde_json::Result<String> {
+    let artists = track.artist_refs.iter().enumerate();
+    let told = track.is_side() && track.side_untold().is_none();
+    let credits: Vec<Credited> = artists
+        .map(|(at, artist)| Credited {
+            artist: artist.clone(),
+            beside: told.then(|| {
+                track
+                    .side_artist(at)
+                    .map_or_else(String::new, |page| page.id)
+            }),
+            beside_album: track.side_album().filter(|_| at == 0).map(|page| page.id),
+        })
+        .collect();
+    serde_json::to_string(&credits)
+}
+
+fn read_credits(text: &str) -> (Arc<[ArtistRef]>, Option<Arc<SideLinks>>) {
+    let mut credits: Vec<Credited> = serde_json::from_str(text).unwrap_or_default();
+    let linked = credits.iter().any(|credit| credit.beside.is_some());
+    let page = |id: &mut Option<String>| id.take().filter(|id| !id.is_empty());
+    let links = SideLinks {
+        album: credits
+            .first_mut()
+            .and_then(|first| page(&mut first.beside_album)),
+        artists: credits
+            .iter_mut()
+            .map(|credit| page(&mut credit.beside))
+            .collect(),
+    };
+    let artists = credits.into_iter().map(|credit| credit.artist).collect();
+    (artists, linked.then(|| Arc::new(links)))
+}
+
 /// Writes one play into the log, unless it holds that play already, and says whether it did.
 fn insert(
     connection: &Connection,
@@ -1014,8 +1065,7 @@ fn insert(
     let Some(track_id) = track.id.as_ref().map(TrackId::to_string) else {
         return Ok(false);
     };
-    let artist_refs = serde_json::to_string(&track.artist_refs)
-        .context("cannot encode listening history artists")?;
+    let artist_refs = write_credits(track).context("cannot encode listening history artists")?;
     let added = connection
         .prepare_cached(
             "INSERT OR IGNORE INTO plays (
@@ -1211,6 +1261,37 @@ mod tests {
                 history.task.is_some()
             })
         }
+    }
+
+    #[test]
+    fn a_side_song_played_before_still_leads_to_its_own_services_pages() {
+        let mut song = Track {
+            id: Some("7".into()),
+            artist_refs: Arc::from([ArtistRef {
+                name: "A".to_owned(),
+                id: Some(ItemId::provider("1")),
+                channel: false,
+            }]),
+            album_id: Some(ItemId::provider("9")),
+            ..Track::default()
+        };
+        let before = serde_json::to_string(&song.artist_refs).unwrap();
+        assert_eq!(write_credits(&song).unwrap(), before);
+        assert_eq!(read_credits(&before), (song.artist_refs.clone(), None));
+
+        song = song.into_side("cloud");
+        let text = write_credits(&song).unwrap();
+        let (artists, beside) = read_credits(&text);
+        assert_eq!(artists, song.artist_refs);
+        assert_eq!(beside, song.meta.beside);
+        let older: Vec<ArtistRef> = serde_json::from_str(&text).unwrap();
+        assert_eq!(older, song.artist_refs.to_vec());
+        assert_eq!(read_credits("no json"), (Arc::default(), None));
+
+        song.meta
+            .edit(|meta| meta.beside = Some(Arc::new(SideLinks::default())));
+        let (_, beside) = read_credits(&write_credits(&song).unwrap());
+        assert!(beside.is_some_and(|links| links.is_empty()));
     }
 
     #[gpui::test]

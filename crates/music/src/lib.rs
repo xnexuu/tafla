@@ -24,6 +24,7 @@ pub mod potoken;
 pub mod progress;
 mod redact;
 pub mod side;
+pub use side::SideListing;
 pub mod smart;
 mod song_ref;
 pub use song_ref::{Isrc, SongRef};
@@ -56,9 +57,9 @@ pub use models::{
     LyricsAttribution, LyricsHit, LyricsLane, LyricsLine, LyricsQuery, LyricsSubmitter, LyricsWord,
     MemberRole, Meta, Mixed, OutlineEntry, Participants, PinOutcome, PinTarget, PinTargetKind,
     Playlist, PlaylistDetail, PlaylistFolder, PlaylistMember, Plays, RadioStation, ReleaseType,
-    RomanizedText, SavedArtist, ScanDepth, ScanReport, SectionLink, SkipSegment, Station,
-    StationDraft, Track, TrackKey, TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail,
-    UserProfile, Voice, WritingSystem, bare_title, newest_first, share_text,
+    RomanizedText, SavedArtist, ScanDepth, ScanReport, SectionLink, SideLinks, SkipSegment,
+    Station, StationDraft, Track, TrackKey, TrackMeta, TrackNotes, TrackTags, UpcomingRelease,
+    UserDetail, UserProfile, Voice, WritingSystem, bare_title, newest_first, share_text,
 };
 pub use redact::redact;
 pub use smart::{

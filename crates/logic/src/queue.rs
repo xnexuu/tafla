@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use music::connect::{QueuedTrack, Shuffle};
-use music::{ArtistRef, ItemId, ReleaseDate, Route, Track, TrackId, TrackMeta};
+use music::{ArtistRef, ItemId, ReleaseDate, Route, SideLinks, Track, TrackId, TrackMeta};
 use serde::{Deserialize, Serialize};
 
 mod sections;
@@ -112,6 +112,8 @@ pub struct Stub {
     /// restart counts it once in the collection.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub replay: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beside: Option<Arc<SideLinks>>,
 }
 
 impl<O> Resume<O> {
@@ -353,6 +355,7 @@ fn stub(track: &Track) -> Option<Stub> {
         ai: track.meta.ai,
         isrc: track.meta.isrc.clone(),
         replay: false,
+        beside: track.meta.beside.clone(),
     })
 }
 
@@ -373,6 +376,7 @@ fn hydrate(stub: Stub) -> Track {
         meta: TrackMeta {
             ai: stub.ai,
             isrc: stub.isrc,
+            beside: stub.beside,
             ..TrackMeta::default()
         }
         .into(),
@@ -3068,6 +3072,30 @@ mod tests {
         saved.origins.clear();
         again.revive(saved);
         assert_eq!(again.context_origin(), None);
+    }
+
+    #[test]
+    fn a_saved_side_song_still_leads_to_its_own_services_pages() {
+        let mut song = track("9");
+        song.artist_refs = std::sync::Arc::from([ArtistRef {
+            name: "A".to_owned(),
+            id: Some(ItemId::provider("1")),
+            channel: false,
+        }]);
+        song.album_id = Some(ItemId::provider("5"));
+        let mut order = Order::new(false);
+        order.start(vec![song.clone().into_side("cloud"), song], 0, None::<()>);
+        let saved = order.record("main").unwrap();
+        let text = serde_json::to_string(&saved).unwrap();
+        assert_eq!(text.matches("beside").count(), 1);
+
+        let mut again = Order::<()>::new(false);
+        again.revive(serde_json::from_str(&text).unwrap());
+        let side = again.current().unwrap();
+        let pages = (side.side_artist(0), side.side_album());
+        let page = |id: &str| music::SideId::read(&format!("side:cloud:{id}"));
+        assert_eq!(pages, (page("1"), page("5")));
+        assert_eq!(side.artist_refs[0].id, None);
     }
 
     #[test]

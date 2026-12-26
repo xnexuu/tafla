@@ -34,6 +34,22 @@ pub enum Route<'a> {
     Side(&'a str),
 }
 
+impl SideId {
+    pub fn read(text: &str) -> Option<Self> {
+        let (slot, id) = read_side(text)?;
+        (!slot.is_empty() && !id.is_empty()).then(|| Self {
+            slot: slot.into(),
+            id: id.to_owned(),
+        })
+    }
+}
+
+impl fmt::Display for SideId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{SIDE_TRACK_PREFIX}{}:{}", self.slot, self.id)
+    }
+}
+
 /// An empty provider id, which names no song. It is what a stored record without an id reads as.
 impl Default for TrackId {
     fn default() -> Self {
@@ -122,7 +138,7 @@ impl fmt::Display for TrackId {
             Self::Provider(id) => f.write_str(id),
             Self::Local(path) => write!(f, "{LOCAL_TRACK_PREFIX}{}", path.display()),
             Self::Station(address) => write!(f, "{STATION_PREFIX}{address}"),
-            Self::Side(side) => write!(f, "{SIDE_TRACK_PREFIX}{}:{}", side.slot, side.id),
+            Self::Side(side) => side.fmt(f),
         }
     }
 }
@@ -227,6 +243,20 @@ mod tests {
         }
         assert!(side("soundcloud", "123") != *"123");
         assert!(side("soundcloud", "123") != *"side:tidal:123");
+    }
+
+    #[test]
+    fn a_page_of_another_service_reads_back_only_when_whole() {
+        for (slot, id) in [("soundcloud", "123"), ("plex-1f", "a:b:c")] {
+            let page = SideId {
+                slot: slot.into(),
+                id: id.to_owned(),
+            };
+            assert_eq!(SideId::read(&page.to_string()), Some(page));
+        }
+        for text in ["", "123", "side:", "side:cloud", "side:cloud:", "side::1"] {
+            assert_eq!(SideId::read(text), None, "{text}");
+        }
     }
 
     #[test]
