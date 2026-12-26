@@ -88,7 +88,7 @@ impl SettingsView {
             Some((_, variant)) => variant.palette(),
             None => Theme::for_kind(ThemeKind::from_id(settings.theme()).resolved(cx)),
         };
-        dressed(palette, settings.accent())
+        dressed(&palette, settings.accent())
     }
 
     fn fresh_draft(&self, cx: &Context<Self>) -> Draft {
@@ -485,13 +485,13 @@ fn stop_preview(settings: &Entity<AppSettings>, cx: &mut App) {
     Theme::set(look, &overrides, cx);
 }
 
-fn dressed(palette: Theme, accent: Option<Hsla>) -> Theme {
+fn dressed(palette: &Theme, accent: Option<Hsla>) -> Theme {
     match accent {
         Some(accent) => Theme {
             own_accent: None,
             ..palette.accented(accent)
         },
-        None => palette,
+        None => *palette,
     }
 }
 
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn an_edited_theme_keeps_the_accent_worn_over_it() {
         let accent = ui::read_hex("#4fc3a1");
-        let worn = dressed(Theme::dark(), accent);
+        let worn = dressed(&Theme::dark(), accent);
         let mut draft = Draft::new(Some("own".to_owned()), "Mój motyw".to_owned(), &worn);
         assert!(!draft.touched());
         draft
@@ -555,7 +555,7 @@ mod tests {
             .set(Seed::Background, ui::read_hex("#101820").unwrap());
         let saved = ThemeOverrides::of(&draft.palette());
         assert_eq!(saved.primary.as_deref(), Some("#4fc3a1"));
-        assert_eq!(dressed(Theme::dark(), None).primary, Theme::dark().primary);
+        assert_eq!(dressed(&Theme::dark(), None).primary, Theme::dark().primary);
     }
 
     #[test]
