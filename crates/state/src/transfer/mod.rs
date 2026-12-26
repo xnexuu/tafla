@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use futures::FutureExt as _;
-use gpui::{Context, Entity, SharedString, Task};
+use gpui::{App, Context, Entity, SharedString, Task};
 use logic::transfer::{
     Draft, Halt, Ledger, Pace, Place, Plan, Problem, Rhythm, Summary, Tally, copy, look, seek,
 };
@@ -219,6 +219,26 @@ impl Transfer {
         self.target.as_ref()
     }
 
+    pub fn troubled(&self, cx: &App) -> Option<TransferTarget> {
+        if self.loaded || self.plan.is_some() {
+            return self.target.clone();
+        }
+        let slug = self.from?;
+        let session = self.session.read(cx);
+        let local = slug == session.local_slug();
+        let name = match local {
+            true => session.local_provider().name(),
+            false => session.account(slug)?.0,
+        };
+        Some(TransferTarget {
+            slug: slug.into(),
+            name: name.into(),
+            label: None,
+            number: None,
+            local,
+        })
+    }
+
     pub fn draft(&self) -> &Draft {
         &self.draft
     }
@@ -243,6 +263,10 @@ impl Transfer {
         self.place
             .as_ref()
             .is_some_and(|place| place.hides_playlists())
+    }
+
+    pub fn playlist_limit(&self) -> Option<usize> {
+        self.place.as_ref().and_then(|place| place.playlist_limit())
     }
 
     pub fn keeps_single_copies(&self) -> bool {
@@ -364,7 +388,9 @@ impl Transfer {
         if self.stage != Some(TransferStage::Review) {
             return;
         }
-        let (Some(plan), Some(target)) = (self.draft.confirm(name), self.target.clone()) else {
+        let limit = self.playlist_limit().unwrap_or(usize::MAX);
+        let plan = self.draft.confirm(name).map(|plan| plan.within(limit));
+        let (Some(plan), Some(target)) = (plan, self.target.clone()) else {
             return;
         };
         self.seeking = None;
@@ -388,21 +414,16 @@ impl Transfer {
     }
 
     pub fn resume(&mut self, cx: &mut Context<Self>) {
-        let Some(TransferStage::Paused(problem)) = self.stage else {
-            return;
-        };
-        if problem == TransferProblem::SignedOut {
-            self.place = None;
+        if matches!(self.stage, Some(TransferStage::Paused(_))) {
+            self.proceed(cx);
         }
-        if let Some(place) = &self.place {
-            place.rested();
-        }
-        self.proceed(cx);
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         match self.stage {
-            Some(TransferStage::Copying) => self.pause(TransferProblem::Stopped, None, cx),
+            Some(TransferStage::Opening | TransferStage::Copying) if self.plan.is_some() => {
+                self.pause(TransferProblem::Stopped, None, cx)
+            }
             Some(_) => self.finish(cx),
             None => {}
         }
@@ -819,6 +840,7 @@ impl Transfer {
     ) {
         self.task = None;
         self.seeking = None;
+        self.place = None;
         self.slowed = false;
         self.detail = detail;
         self.stage = Some(TransferStage::Paused(problem));
@@ -905,7 +927,12 @@ impl Transfer {
             Some(TransferStage::Paused(_)) => {
                 Toast::new(Outcome::Warning, "toast-playlist-copy-paused").lasting()
             }
-            Some(TransferStage::Done(_)) => Toast::new(Outcome::Done, "toast-playlist-copy-done"),
+            Some(TransferStage::Done(summary)) => match (summary.left_behind(), summary.exposed) {
+                (0, false) => Toast::new(Outcome::Done, "toast-playlist-copy-done"),
+                (count, _) => Toast::new(Outcome::Warning, "toast-playlist-copy-partly")
+                    .count(count)
+                    .lasting(),
+            },
             Some(TransferStage::Choosing) | None => return self.quiet(cx),
         };
         let transfer = cx.weak_entity();
@@ -927,7 +954,7 @@ impl Transfer {
         }
     }
 
-    pub fn target_page(&self, cx: &gpui::App) -> Option<Target> {
+    pub fn target_page(&self, cx: &App) -> Option<Target> {
         let target = self.target.as_ref()?;
         let playlist = self.noted().playlist?;
         let session = self.session.read(cx);

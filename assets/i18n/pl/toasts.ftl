@@ -349,6 +349,11 @@ toast-playlist-copy-copying = Kopiuję { $name }
 toast-playlist-copy-review = { $name } czeka na sprawdzenie
 toast-playlist-copy-paused = Kopiowanie { $name } zostało przerwane
 toast-playlist-copy-done = Skopiowano { $name }
+toast-playlist-copy-partly = { $count ->
+    [0] Skopiowano { $name }, ale playlista może nie być prywatna
+    [one] Skopiowano { $name } bez jednego utworu
+   *[other] Skopiowano { $name } bez { $count } utworów
+}
 toast-playlist-copy-show = Pokaż
 toast-playlist-copy-search-failed = Nie udało się poszukać innego dopasowania
 toast-phone-remote-unsaved = Nie udało się zapisać nowego kodu. Po ponownym uruchomieniu Tafli rozłącz wszystkie telefony jeszcze raz i zeskanuj kod.
