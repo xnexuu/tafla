@@ -48,6 +48,7 @@ const SPIRC_VERSION: &str = "3.2.6";
 const CONNECT_STATE_MEMBER: i32 = 2;
 const VERY_HIGH_AUDIO_QUALITY: i32 = 4;
 const VOLUME_STEPS: i32 = 64;
+const PACES: std::ops::RangeInclusive<f64> = 0.1..=5.;
 // Idle state needs a placeholder context to remain registered.
 const UNKNOWN_CONTEXT: &str = "spotify:unknown";
 /// The player mode that says whether smart shuffle is on.
@@ -1048,7 +1049,7 @@ impl Worker {
                             .map(|index| index.track as usize),
                         previous: listed(&state.prev_tracks, state.prev_tracks.len()),
                         upcoming: listed(&state.next_tracks, UPCOMING),
-                        pace: None,
+                        pace: pace(state.playback_speed),
                     }),
                 }
             });
@@ -2045,7 +2046,9 @@ fn started_by_transfer(state: TransferState, now: i64, remote: Option<&Snapshot>
                 .timestamp_ms
                 .filter(|_| playing)
                 .map_or(0, |stamp| now.saturating_sub(stamp).clamp(0, 60_000));
-            Duration::from_millis(position.max(0) as u64 + elapsed as u64)
+            let speed = playback.playback_speed.and_then(pace).unwrap_or(1.);
+            Duration::from_millis(position.max(0) as u64)
+                + Duration::from_millis(elapsed as u64).mul_f32(speed)
         },
     );
     snapshot.playing = playing;
@@ -2195,6 +2198,10 @@ fn started_smart(play: &PlayCommand, rows: &ResolvedSequence) -> Option<Start> {
     })
 }
 
+fn pace(speed: f64) -> Option<f32> {
+    PACES.contains(&speed).then_some(speed as f32)
+}
+
 /// Generates a 32-digit hexadecimal playback ID.
 fn play_id() -> String {
     format!("{:032x}", fastrand::u128(..))
@@ -2229,7 +2236,25 @@ fn collection_changes(update: CollectionUpdate) -> impl Iterator<Item = Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spotifyapis::proto::connect_state::ContextPage;
+    use spotifyapis::proto::connect_state::{ContextPage, Playback};
+
+    #[test]
+    fn a_transfer_goes_on_at_the_speed_it_played() {
+        for (speed, seconds) in [(None, 70), (Some(0.), 70), (Some(1.5), 75), (Some(1e9), 70)] {
+            let state = TransferState {
+                playback: Some(Playback {
+                    timestamp_ms: Some(1_000),
+                    position_at_timestamp_ms: Some(60_000),
+                    playback_speed: speed,
+                    is_paused: Some(false),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let start = started_by_transfer(state, 11_000, None);
+            assert_eq!(start.state.position, Duration::from_secs(seconds));
+        }
+    }
 
     #[test]
     fn remote_queue_resolves_an_occurrence_before_the_last_page() {
