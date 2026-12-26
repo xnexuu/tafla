@@ -24,6 +24,9 @@ use crate::aac::Aac;
 use crate::audio::Trimmed;
 use crate::opus::Opus;
 
+const FRONT: Position = Position::FRONT_LEFT
+    .union(Position::FRONT_RIGHT)
+    .union(Position::FRONT_CENTER);
 const LEFT: Position = Position::REAR_LEFT
     .union(Position::SIDE_LEFT)
     .union(Position::FRONT_LEFT_CENTER)
@@ -251,11 +254,24 @@ fn shares(channels: u16, layout: Option<&Channels>) -> Vec<Share> {
         return Vec::new();
     }
     let count = usize::from(channels);
+    let counted = Position::from_count(u32::from(channels));
     let positions = match layout {
-        Some(Channels::Positioned(positions)) if positions.iter().count() == count => {
+        Some(Channels::Positioned(positions))
+            if positions.iter().count() == count && Some(*positions) != counted =>
+        {
             Some(*positions)
         }
-        _ => Position::from_count(u32::from(channels)),
+        _ => match channels {
+            5 => Some(FRONT | Position::REAR_LEFT | Position::REAR_RIGHT),
+            7 => Some(
+                FRONT
+                    | Position::LFE1
+                    | Position::REAR_CENTER
+                    | Position::SIDE_LEFT
+                    | Position::SIDE_RIGHT,
+            ),
+            _ => counted,
+        },
     };
     let mut shares: Vec<Share> = positions
         .iter()
@@ -322,6 +338,15 @@ mod tests {
         assert!(voice[0] == voice[1] && voice[0] > left[0] * 0.7);
         assert_eq!(bass, [0., 0.]);
         assert!(behind[0] > 0. && behind[1] == 0.);
+
+        for channels in [5u16, 7] {
+            let counted = Position::from_count(u32::from(channels)).map(Channels::Positioned);
+            let [.., left, right] = shares(channels, counted.as_ref())[..] else {
+                panic!("{channels} channels");
+            };
+            assert!(left[0] > 0., "{channels}: {left:?}");
+            assert_eq!((left[1], right), (0., [0., left[0]]), "{channels}");
+        }
 
         let four = Position::FRONT_LEFT
             | Position::FRONT_RIGHT
