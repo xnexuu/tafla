@@ -93,6 +93,7 @@ toast-unfollow-failed = Nie udało się przestać obserwować { $name }
 toast-follow-unsure = Nie udało się potwierdzić, czy obserwujesz { $name }
 toast-follow-elsewhere = Otwórz w Spotify
 toast-comment-delete-failed = Nie udało się usunąć komentarza
+toast-comment-kept = Niewysłany komentarz czeka przy swoim utworze
 toast-similar-failed = Nie znaleziono utworów podobnych do { $name }
 toast-open-failed = Nie udało się otworzyć { $name }
 toast-open-unsupported = { $name } to nie plik audio, który Tafla potrafi odtworzyć

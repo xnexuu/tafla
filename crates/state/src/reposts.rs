@@ -4,13 +4,22 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
+use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use music::TrackId;
 use music::features::Reposts as Reposting;
+use tokio::task::JoinHandle;
 
 use crate::library::Shelf;
 use crate::{Io, Outcome, Session, SessionEvent, Toasts, join};
+
+const AGAIN: [Duration; 3] = [
+    Duration::from_secs(30),
+    Duration::from_secs(2 * 60),
+    Duration::from_secs(10 * 60),
+];
 
 pub struct Reposts {
     session: Entity<Session>,
@@ -137,27 +146,90 @@ impl Reposts {
 
     /// Reads every track the listener reposted, where the streaming provider lets them repost.
     fn load(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = self
+        let Some(first) = self.ask(cx) else {
+            return;
+        };
+        self.read = Some(cx.spawn(async move |this, cx| {
+            let mut read = first;
+            for tried in 0_usize.. {
+                match join(read).await {
+                    Ok(ids) => {
+                        this.update(cx, |this, cx| {
+                            // a repost the listener made while the list was on its way stays
+                            this.ids.extend(ids);
+                            this.loaded = true;
+                            cx.notify();
+                        })
+                        .ok();
+                        return;
+                    }
+                    Err(error) => log::warn!("reposts: cannot read the reposts: {error:#}"),
+                }
+                let wait = AGAIN[tried.min(AGAIN.len() - 1)];
+                cx.background_executor().timer(wait).await;
+                let Ok(Some(next)) = this.update(cx, |this, cx| this.ask(cx)) else {
+                    return;
+                };
+                read = next;
+            }
+        }));
+    }
+
+    fn ask(&self, cx: &App) -> Option<JoinHandle<Result<Vec<String>>>> {
+        let client = self
             .session
             .read(cx)
             .features_of(Shelf::Streaming)
-            .get::<dyn Reposting>()
-        else {
-            return;
-        };
-        let read = self.io.spawn(async move { client.reposted_tracks().await });
-        self.read = Some(cx.spawn(async move |this, cx| {
-            let read = join(read).await;
-            this.update(cx, |this, cx| match read {
-                Ok(ids) => {
-                    // a repost the listener made while the list was on its way stays
-                    this.ids.extend(ids);
-                    this.loaded = true;
-                    cx.notify();
-                }
-                Err(error) => log::warn!("reposts: cannot read the reposts: {error:#}"),
-            })
-            .ok();
-        }));
+            .get::<dyn Reposting>()?;
+        Some(self.io.spawn(async move { client.reposted_tracks().await }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use gpui::{AppContext as _, TestAppContext};
+    use music::Features;
+
+    use super::*;
+    use crate::follows::tests::Listener;
+
+    #[derive(Default)]
+    struct Account {
+        answered: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl Reposting for Account {
+        async fn reposted_tracks(&self) -> Result<Vec<String>> {
+            let answered = self.answered.swap(true, Ordering::Relaxed);
+            anyhow::ensure!(answered, "503 Service Unavailable");
+            Ok(vec!["a".to_owned()])
+        }
+
+        async fn set_reposted(&self, _: &str, _: bool) -> Result<()> {
+            anyhow::bail!("nothing is reposted here")
+        }
+    }
+
+    #[gpui::test]
+    fn reposts_that_did_not_load_are_asked_for_again(cx: &mut TestAppContext) {
+        let account = Arc::new(Account::default());
+        let features = Features::default().with::<dyn Reposting>(account.clone());
+        let mut listener = Listener::new(features, cx);
+        let (session, _) = listener.deck.owners();
+        let io = listener.deck.cx.update(|cx| Io::global(cx));
+        let reposts = listener.deck.cx.new(|cx| Reposts::new(session, io, cx));
+        listener.waits("the first answer", |_| {
+            account.answered.load(Ordering::Relaxed)
+        });
+        listener.waits("the second answer", |cx| {
+            cx.executor().advance_clock(AGAIN[0]);
+            cx.read_entity(&reposts, |reposts, _| reposts.loaded())
+        });
+        let song = TrackId::Provider("a".to_owned());
+        let cx = &mut *listener.deck.cx;
+        assert!(cx.read_entity(&reposts, |reposts, _| reposts.reposted(&song)));
     }
 }

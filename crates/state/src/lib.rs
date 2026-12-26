@@ -557,6 +557,7 @@ pub fn init(
             playback.clone(),
             session.clone(),
             reposts.clone(),
+            &network,
             io.clone(),
             cx,
         )

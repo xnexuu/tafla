@@ -85,6 +85,7 @@ toast-unfollow-failed = Could not unfollow { $name }
 toast-follow-unsure = Could not confirm whether you follow { $name }
 toast-follow-elsewhere = Open in Spotify
 toast-comment-delete-failed = Could not delete the comment
+toast-comment-kept = Your unsent comment waits at the song you wrote it for
 toast-similar-failed = Could not find tracks similar to { $name }
 toast-open-failed = Could not open { $name }
 toast-open-unsupported = { $name } is not an audio file Tafla can play
