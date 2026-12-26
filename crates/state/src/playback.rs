@@ -1565,11 +1565,14 @@ impl Playback {
 
     /// Fetches a track ahead, as when the pointer rests on its row, so playing it starts at
     /// once. Asked once per track; the current track is never preloaded.
-    pub fn preload(&mut self, track: &Track) {
-        self.preload_internal(track, false);
+    pub fn preload(&mut self, track: &Track, cx: &App) {
+        self.preload_internal(track, false, cx);
     }
 
-    fn preload_internal(&mut self, track: &Track, segue: bool) {
+    fn preload_internal(&mut self, track: &Track, segue: bool, cx: &App) {
+        if self.switched_off(cx) && self.unreachable_reason(track, cx).is_some() {
+            return;
+        }
         if !ListenMode::of(Some(track)).fetches_ahead() {
             return;
         }
@@ -2558,7 +2561,7 @@ impl Playback {
                 if !self.queue.read(cx).shuffle()
                     && let Some(index) = self.opener(&tracks, cx)
                 {
-                    self.preload(&tracks[index]);
+                    self.preload(&tracks[index], cx);
                 }
                 let kept = Some((tracks, next, Instant::now()));
                 let expiry = Some(Self::expire_warm(origin.clone(), cx));
@@ -2904,7 +2907,7 @@ impl Playback {
             return;
         };
 
-        self.preload_internal(next, segue);
+        self.preload_internal(next, segue, cx);
     }
 
     fn recall_unwanted(&mut self, cx: &App) {
@@ -6984,6 +6987,24 @@ pub(crate) mod tests {
         let _network = deck.network();
         deck.hear(|id| BackendEvent::Ended { id });
         assert_eq!(deck.current(), Some(here));
+    }
+
+    #[gpui::test]
+    fn offline_mode_fetches_nothing_ahead(cx: &mut TestAppContext) {
+        for (offline, fetched) in [(false, true), (true, false)] {
+            let mut deck = Deck::new(false, &SONGS, cx);
+            let (_, settings) = deck.owners();
+            settings.update(deck.cx, |settings, cx| {
+                settings.set_offline_mode(offline, cx)
+            });
+            let _network = deck.network();
+            deck.plays(0);
+            deck.hear(|id| BackendEvent::Downloaded { id });
+            let ahead = deck
+                .cx
+                .read_entity(&deck.playback, |playback, _| playback.preloaded.is_some());
+            assert_eq!(ahead, fetched);
+        }
     }
 
     #[gpui::test]
