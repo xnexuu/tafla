@@ -41,6 +41,7 @@ const LOOK_SELDOM: Duration = Duration::from_secs(60);
 const COALESCE: Duration = Duration::from_millis(250);
 const VOLUME_REST: Duration = Duration::from_millis(300);
 const SLACK: Duration = Duration::from_millis(1500);
+const COVERS_KEPT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhoneStatus {
@@ -128,6 +129,7 @@ pub struct Phone {
     drawing: Option<Task<()>>,
     due: Option<Task<()>>,
     resting: Option<Task<()>>,
+    clearing: Option<Task<()>>,
 }
 
 impl Phone {
@@ -201,6 +203,7 @@ impl Phone {
             drawing: None,
             due: None,
             resting: None,
+            clearing: None,
         };
         this.follow_library(cx);
         if this.on(cx) {
@@ -490,6 +493,7 @@ impl Phone {
         }
         self.hearing = None;
         self.counting = None;
+        self.clearing = None;
         self.phones = 0;
         self.forget();
     }
@@ -506,17 +510,27 @@ impl Phone {
     }
 
     fn count(&mut self, phones: usize, cx: &mut Context<Self>) {
+        self.clearing = (phones == 0).then(|| self.clear_covers_later(cx));
         if phones == 0 {
             self.forget();
-            if let Some(server) = &self.server {
-                server.hub.covers().clear();
-            }
         }
         self.books.part();
         if self.phones != phones {
             self.phones = phones;
             cx.notify();
         }
+    }
+
+    fn clear_covers_later(&self, cx: &Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COVERS_KEPT).await;
+            this.update(cx, |this, _| {
+                if let Some(server) = &this.server {
+                    server.hub.covers().clear();
+                }
+            })
+            .ok();
+        })
     }
 
     fn hear(&mut self, event: Event, cx: &mut Context<Self>) {

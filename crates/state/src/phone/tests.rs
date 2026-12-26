@@ -19,7 +19,7 @@ use super::server::{Event, Limits, Place, Server};
 use super::token::{Token, TokenFile};
 use super::wire::{Browse, Can, Command, Moment, Shown};
 use super::{
-    LOOK_AFTER_TROUBLE, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
+    COVERS_KEPT, LOOK_AFTER_TROUBLE, LOOK_SELDOM, Phone, PhoneNetwork, PhoneStatus, Setup, Sources,
     covers::Picture, newest,
 };
 use crate::playback::tests::Deck;
@@ -854,6 +854,24 @@ fn a_list_opens_again_once_the_only_phone_is_back(cx: &mut TestAppContext) {
         (&page["failed"], &page["total"]),
         (&json!(false), &json!(250))
     );
+}
+
+#[gpui::test]
+fn covers_outlast_a_short_absence_of_the_only_phone(cx: &mut TestAppContext) {
+    let mut room = Room::new(&["one"], cx);
+    let (line, _) = room.pair();
+    let hub = room.ask(|phone, _| phone.server.as_ref().unwrap().hub.clone());
+    let picture = Picture {
+        kind: "image/png",
+        bytes: b"picture"[..].into(),
+    };
+    let key = hub.covers().keep("source".into(), picture).unwrap();
+    drop(line);
+    room.until("the phone is gone", |phone| phone.phones() == 0);
+    assert_eq!(hub.covers().key_of("source"), Some(key));
+
+    room.deck.wait(COVERS_KEPT);
+    assert_eq!(hub.covers().key_of("source"), None);
 }
 
 #[gpui::test]
