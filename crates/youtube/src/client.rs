@@ -134,8 +134,15 @@ impl YouTubeClient {
     /// Sends `actions` to one of the listener's playlists and fails unless YouTube reports that
     /// it applied them.
     async fn edit_playlist(&self, playlist_id: &str, actions: serde_json::Value) -> Result<()> {
-        let reply = self
-            .api
+        applied(&self.ask_edit(playlist_id, actions).await?)
+    }
+
+    async fn ask_edit(
+        &self,
+        playlist_id: &str,
+        actions: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        self.api
             .execute(
                 "browse/edit_playlist",
                 ytmusic::Client::Music,
@@ -144,8 +151,7 @@ impl YouTubeClient {
                     "actions": actions,
                 }),
             )
-            .await?;
-        applied(&reply)
+            .await
     }
 }
 
@@ -389,15 +395,15 @@ impl MusicApi for YouTubeClient {
     }
 
     async fn add_track_to_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
-        self.edit_playlist(
-            playlist_id,
-            serde_json::json!([{
-                "action": "ACTION_ADD_VIDEO",
-                "addedVideoId": track_id,
-                "dedupeOption": "DEDUPE_OPTION_SKIP",
-            }]),
-        )
-        .await
+        self.edit_playlist(playlist_id, addition(track_id)).await
+    }
+
+    async fn add_tracks_to_playlist(&self, playlist_id: &str, track_ids: &[String]) -> Result<()> {
+        let mut replies = Vec::with_capacity(track_ids.len());
+        for track_id in track_ids {
+            replies.push(self.ask_edit(playlist_id, addition(track_id)).await?);
+        }
+        some_applied(&replies)
     }
 
     async fn remove_track_from_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
@@ -865,6 +871,26 @@ fn applied(reply: &serde_json::Value) -> Result<()> {
     }
 }
 
+fn some_applied(replies: &[serde_json::Value]) -> Result<()> {
+    let taken = replies.iter().any(|reply| applied(reply).is_ok());
+    match replies.iter().find_map(|reply| applied(reply).err()) {
+        Some(refusal) if !taken => Err(refusal),
+        Some(refusal) => {
+            log::warn!("youtube: a playlist did not take every song: {refusal:#}");
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+fn addition(track_id: &str) -> serde_json::Value {
+    serde_json::json!([{
+        "action": "ACTION_ADD_VIDEO",
+        "addedVideoId": track_id,
+        "dedupeOption": "DEDUPE_OPTION_SKIP",
+    }])
+}
+
 /// Names an owned playlist after the account, as the library listing does. YouTube leaves the
 /// author out of an owned playlist's page, so without this its creator line vanishes once the
 /// page loads. A playlist that is not the listener's keeps whatever author the page names.
@@ -996,6 +1022,15 @@ mod tests {
         for reply in [json!({ "status": "STATUS_FAILED" }), json!({})] {
             assert!(applied(&reply).is_err(), "{reply}");
         }
+    }
+
+    #[test]
+    fn a_list_counts_as_refused_only_when_no_song_of_it_went_in() {
+        let taken = json!({ "status": "STATUS_SUCCEEDED" });
+        let refused = json!({ "status": "STATUS_FAILED" });
+        assert!(some_applied(&[refused.clone(), taken]).is_ok());
+        assert!(some_applied(&[refused]).is_err());
+        assert!(some_applied(&[]).is_ok());
     }
 
     /// Applies `ACTION_MOVE_VIDEO_BEFORE` actions the way YouTube does: the entry goes in front
