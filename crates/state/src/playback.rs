@@ -3118,6 +3118,9 @@ impl Playback {
         if held > 0 && !station::runs_low(self.queue.read(cx).upcoming().len()) {
             return;
         }
+        if held > 0 && self.queue.read(cx).current().is_some_and(Track::is_side) {
+            return;
+        }
         let Some(seed) = self.seed(cx) else {
             return self.forget_similar(cx);
         };

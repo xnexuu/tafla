@@ -1887,6 +1887,27 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    fn a_side_song_leaves_the_last_suggestions_in_the_queue(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1], SideStatus::Live, cx);
+        let queue = rig.deck.queue();
+        let suggested = ["x", "y"].map(song).to_vec();
+        rig.deck.act(|playback, _| playback.radio = false);
+        queue.update(rig.deck.cx, |queue, cx| {
+            queue.suggest(suggested, Origin::radio(&"a".into()), cx)
+        });
+        rig.deck.act(|playback, cx| playback.next(cx));
+        rig.wait(Duration::from_secs(2));
+        rig.side_plays(0);
+        rig.deck.act(|playback, _| playback.radio = true);
+        queue.update(rig.deck.cx, |_, cx| cx.notify());
+        rig.deck.cx.run_until_parked();
+        assert_eq!(ahead(&mut rig), ["x", "y"]);
+        rig.says(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.now(), Some("x".into()));
+    }
+
+    #[gpui::test]
     fn a_side_that_refuses_is_passed_over_until_it_is_chosen(cx: &mut TestAppContext) {
         let mut rig = Rig::new(&[S1, "a", S2, "b"], SideStatus::Live, cx);
         rig.says(|_| BackendEvent::Gated);
