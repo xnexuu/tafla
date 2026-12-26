@@ -249,8 +249,12 @@ impl EqualizerView {
     }
 
     fn unfit(&self, cx: &mut Context<Self>) -> AnyElement {
+        let detail = match self.settings.read(cx).equalizer_saved() {
+            true => t!("equalizer-unfit-detail"),
+            false => t!("equalizer-unfit-detail-unsaved"),
+        };
         unfit_card(
-            Notice::new(t!("equalizer-unfit-title"), t!("equalizer-unfit-detail"))
+            Notice::new(t!("equalizer-unfit-title"), detail)
                 .icon("icons/funnel.svg")
                 .spoken("equalizer-unfit"),
             [
@@ -363,8 +367,7 @@ impl EqualizerView {
             return;
         };
         let settings = self.settings.read(cx);
-        let unnamed = settings.equalizer_scratch() == Some(settings.equalizer_profile());
-        if unnamed {
+        if !settings.equalizer_saved() {
             self.apply(converted, cx);
             return;
         }
@@ -373,7 +376,7 @@ impl EqualizerView {
             name = settings.equalizer_profile_name().to_owned()
         );
         self.equalizer.update(cx, |equalizer, cx| {
-            equalizer.add_profile(&name, converted, cx)
+            equalizer.play_copy(&name, converted, cx)
         });
     }
 

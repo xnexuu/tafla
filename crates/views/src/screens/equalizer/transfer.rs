@@ -10,6 +10,7 @@ use state::{Outcome, Toast, Toasts, equalizer_profile_label};
 
 use super::EqualizerView;
 use super::rows::invalid_text;
+use crate::shared::equalizer::sound_name;
 
 /// How many skipped lines an import toast spells out.
 const REASONS: usize = 3;
@@ -117,8 +118,7 @@ impl EqualizerView {
 
     pub(super) fn export_file(&mut self, cx: &mut Context<Self>) {
         let text = self.equalizer.read(cx).export();
-        let name = equalizer_profile_label(self.settings.read(cx).equalizer_profile_name())
-            .replace(['/', '\\', ':'], "-");
+        let name = sound_name(self.settings.read(cx)).replace(['/', '\\', ':'], "-");
         let directory = dirs::document_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_default();

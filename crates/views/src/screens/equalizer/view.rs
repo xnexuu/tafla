@@ -112,6 +112,7 @@ impl EqualizerView {
                     .role(Role::Heading)
                     .aria_level(2)
                     .aria_label(name.clone())
+                    .min_w_0()
                     .h(theme.metrics.control_small)
                     .flex()
                     .items_center()
@@ -126,6 +127,7 @@ impl EqualizerView {
                     .into_any_element()
             }
         };
+        let saved = self.settings.read(cx).equalizer_saved();
         let page = cx.entity().downgrade();
         let views = TabBar::segmented(
             "equalizer-view",
@@ -165,17 +167,48 @@ impl EqualizerView {
                                 false => side.w_full(),
                             })
                             .child(
-                                Label::new(said)
-                                    .spoken("equalizer-now-said")
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
                                     .text_size(theme.text(Text::Small))
-                                    .text_color(theme.muted_foreground),
+                                    .child(
+                                        Label::new(said)
+                                            .spoken("equalizer-now-said")
+                                            .text_color(theme.muted_foreground),
+                                    )
+                                    .when(!saved, |line| {
+                                        line.child(
+                                            Label::new(t!("equalizer-unsaved"))
+                                                .spoken("equalizer-unsaved")
+                                                .text_color(theme.primary),
+                                        )
+                                    }),
                             )
-                            .child(name),
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .min_w_0()
+                                    .child(name)
+                                    .when(!saved, |line| line.child(self.save_button(cx))),
+                            ),
                     )
                     .child(views),
             )
             .children(self.leftover_tone(cx))
             .into_any_element()
+    }
+
+    fn save_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("equalizer-save")
+            .outline()
+            .small()
+            .flex_none()
+            .label(t!("common-save"))
+            .name(t!("equalizer-save-as"))
+            .on_click(cx.listener(|this, _, window, cx| this.open_save(window, cx)))
     }
 
     fn foot(&self, room: Room, cx: &mut Context<Self>) -> Div {

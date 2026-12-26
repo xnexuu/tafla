@@ -54,6 +54,7 @@ impl EqualizerView {
         let settings = self.settings.read(cx);
         let only = settings.equalizer_profiles().count() < 2;
         let built_in = settings.equalizer_scratch() == Some(settings.equalizer_profile());
+        let unnamed = built_in || !settings.equalizer_saved();
         let trigger = Button::new("equalizer-more-button")
             .ghost()
             .icon("icons/ellipsis.svg")
@@ -90,7 +91,7 @@ impl EqualizerView {
                     t!("equalizer-rename"),
                     "icons/pencil.svg",
                 )
-                .when(built_in, MenuItem::disabled)
+                .when(unnamed, MenuItem::disabled)
                 .on_click(cx.listener(|this, _, window, cx| this.open_rename(window, cx))),
                 item(
                     "equalizer-delete",

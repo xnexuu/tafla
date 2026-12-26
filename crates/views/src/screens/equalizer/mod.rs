@@ -25,7 +25,7 @@ use ui::{
 use crate::screens::settings::{self, Row};
 use crate::shared::confirm::{self, Confirm};
 use crate::shared::device_menu::DeviceMenu;
-use crate::shared::equalizer::{OwnSound, preset_key};
+use crate::shared::equalizer::{OwnSound, preset_key, sound_name};
 use crate::shared::part::Part;
 
 use effects::Strengths;
@@ -311,6 +311,13 @@ impl EqualizerView {
         for (field, focus) in fields {
             cx.on_blur(&focus, window, move |this, _, cx| this.commit(field, cx))
                 .detach();
+            if let rows::Field::Filter(index, _) = field {
+                cx.on_focus(&focus, window, move |this, _, cx| {
+                    this.graph
+                        .update(cx, |graph, cx| graph.select_index(index, cx))
+                })
+                .detach();
+            }
         }
         cx.observe_window_visibility(window, |this, visibility, _, cx| {
             if this.watch.is_some() {
@@ -551,15 +558,24 @@ impl EqualizerView {
         self.open_naming(Naming::Rename(index, stored), shown, window, cx);
     }
 
+    fn unsaved(&self, index: usize, cx: &App) -> bool {
+        let settings = self.settings.read(cx);
+        [settings.equalizer_unsaved(), settings.equalizer_scratch()].contains(&Some(index))
+    }
+
     fn sound_popup(&self, cx: &mut Context<Self>) -> Option<Popup> {
         let (own, at) = self.sound_menu.clone()?;
         let only = self.settings.read(cx).equalizer_profiles().count() < 2;
         let renamed = own.clone();
         let coded = own.clone();
+        let (name, icon) = match self.unsaved(own.index, cx) {
+            true => (t!("equalizer-save-as"), "icons/plus.svg"),
+            false => (t!("equalizer-rename"), "icons/pencil.svg"),
+        };
         let menu = Menu::new("equalizer-sound-menu")
             .item(
-                MenuItem::new("equalizer-sound-rename", t!("equalizer-rename"))
-                    .icon("icons/pencil.svg")
+                MenuItem::new("equalizer-sound-rename", name)
+                    .icon(icon)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let naming = Naming::Rename(renamed.index, renamed.stored.clone());
                         this.open_naming(naming, renamed.label.clone(), window, cx);
@@ -600,8 +616,8 @@ impl EqualizerView {
         };
         let name = self.name.read(cx).text().to_owned();
         let done = match naming {
-            Naming::Rename(index, from) => self.settings.update(cx, |settings, cx| {
-                settings.rename_equalizer_profile(index, &from, &name, cx)
+            Naming::Rename(index, from) => self.equalizer.update(cx, |equalizer, cx| {
+                equalizer.rename_profile(index, &from, &name, cx)
             }),
             Naming::Save => {
                 let named = !name.trim().is_empty();
@@ -622,7 +638,8 @@ impl EqualizerView {
         let settings = self.settings.read(cx);
         let index = settings.equalizer_profile();
         let name = settings.equalizer_profile_name().to_owned();
-        self.confirm_delete(index, name.clone(), name.into(), cx);
+        let label = sound_name(settings);
+        self.confirm_delete(index, name, label, cx);
     }
 
     fn confirm_delete(
@@ -632,6 +649,12 @@ impl EqualizerView {
         label: SharedString,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.read(cx).equalizer_unsaved() == Some(index) {
+            self.equalizer.update(cx, |equalizer, cx| {
+                equalizer.remove_profile(index, &name, cx)
+            });
+            return;
+        }
         let equalizer = self.equalizer.clone();
         Confirm::ask(
             confirm::Kind::EqualizerProfile(label),
@@ -746,6 +769,7 @@ impl EqualizerView {
     fn name_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let title = match self.naming.as_ref()? {
             Naming::Save => t!("equalizer-save-as"),
+            Naming::Rename(index, _) if self.unsaved(*index, cx) => t!("equalizer-save-as"),
             Naming::Rename(..) => t!("equalizer-rename"),
         };
         let theme = *cx.theme();

@@ -49,17 +49,20 @@ pub(crate) fn sound_picker(
     let current = sound_name(settings);
     let face = sketch(equalizer.read(cx).curve());
 
-    let custom_item = custom.then(|| {
+    let loose = [scratch.filter(|_| custom), settings.equalizer_unsaved()];
+    let loose_items = loose.into_iter().flatten().map(|index| {
         let equalizer = equalizer.clone();
-        let index = scratch.unwrap_or_default();
-        MenuItem::new("equalizer-sound-custom", custom_label(settings))
-            .selected(on_scratch)
-            .when_some(settings.equalizer_profile_curve(index), |item, curve| {
-                item.leading(sketch(&curve))
-            })
-            .on_click(move |_, _, cx| {
-                equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
-            })
+        MenuItem::new(
+            ("equalizer-sound-custom", index),
+            loose_label(settings, index),
+        )
+        .selected(index == playing)
+        .when_some(settings.equalizer_profile_curve(index), |item, curve| {
+            item.leading(sketch(&curve))
+        })
+        .on_click(move |_, _, cx| {
+            equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
+        })
     });
     let equalizer = equalizer.clone();
     let sounds = sound_items(
@@ -77,7 +80,7 @@ pub(crate) fn sound_picker(
         .name(t!("equalizer-sound"))
         .leading(face)
         .scroll_after(height)
-        .items(custom_item)
+        .items(loose_items)
         .items(sounds)
 }
 
@@ -118,40 +121,54 @@ pub(crate) fn sound_chips(
         })
     });
     let presets = presets.map(|chip| (chip, None));
-    let custom = scratch.filter(|_| shaped == Some(None)).map(|index| {
+    let loose = [
+        scratch.filter(|_| shaped == Some(None)),
+        settings.equalizer_unsaved(),
+    ];
+    let loose = loose.into_iter().flatten().map(|index| {
         let equalizer = equalizer.clone();
-        let label = custom_label(settings);
-        let chip = Button::new("equalizer-chip-custom")
-            .chip(label.clone(), None, on_scratch, cx)
+        let label = loose_label(settings, index);
+        let stored = settings.equalizer_profiles().nth(index).unwrap_or_default();
+        let chip = Button::new(("equalizer-chip-custom", index))
+            .chip(
+                t!("equalizer-unsaved-sound", name = label.to_string()),
+                None,
+                index == playing,
+                cx,
+            )
             .on_click(move |_, _, cx| {
                 equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
             });
         let own = OwnSound {
             index,
-            stored: String::new(),
+            stored: stored.to_owned(),
             label,
         };
         (chip, Some(own))
     });
-    let named = settings
+    let named = saved_sounds(settings).map(|(index, name)| {
+        let equalizer = equalizer.clone();
+        let own = OwnSound {
+            index,
+            stored: name.to_owned(),
+            label: name.to_owned().into(),
+        };
+        let chip = Button::new(("equalizer-chip-profile", index))
+            .chip(own.label.clone(), None, index == playing, cx)
+            .on_click(move |_, _, cx| {
+                equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
+            });
+        (chip, Some(own))
+    });
+    presets.into_iter().chain(loose).chain(named).collect()
+}
+
+fn saved_sounds(settings: &AppSettings) -> impl Iterator<Item = (usize, &str)> {
+    let unsaved = settings.equalizer_unsaved();
+    settings
         .equalizer_profiles()
         .enumerate()
-        .filter(|(_, name)| !name.is_empty())
-        .map(|(index, name)| {
-            let equalizer = equalizer.clone();
-            let own = OwnSound {
-                index,
-                stored: name.to_owned(),
-                label: name.to_owned().into(),
-            };
-            let chip = Button::new(("equalizer-chip-profile", index))
-                .chip(own.label.clone(), None, index == playing, cx)
-                .on_click(move |_, _, cx| {
-                    equalizer.update(cx, |equalizer, cx| equalizer.play_profile(index, cx));
-                });
-            (chip, Some(own))
-        });
-    presets.into_iter().chain(custom).chain(named).collect()
+        .filter(move |(index, name)| !name.is_empty() && Some(*index) != unsaved)
 }
 
 /// A menu item for each built-in preset, then one for each named profile after a divider, each
@@ -172,10 +189,7 @@ pub(crate) fn sound_items(
             .on_click(move |_, _, cx| pick(&sound, cx))
     };
     let presets = Preset::ALL.map(|preset| item(preset.id().into(), Sound::Preset(preset)));
-    let named: Vec<_> = settings
-        .equalizer_profiles()
-        .enumerate()
-        .filter(|(_, name)| !name.is_empty())
+    let named: Vec<_> = saved_sounds(settings)
         .map(|(index, name)| {
             item(
                 ("equalizer-profile", index).into(),
@@ -223,7 +237,10 @@ pub(crate) fn sound_name(settings: &AppSettings) -> SharedString {
         .map(|curve| Preset::matching(&curve).filter(|_| !settings.equalizer_dice()));
     match (scratch == Some(playing), shaped.flatten()) {
         (true, Some(preset)) => i18n::lookup(preset_key(preset), None),
-        (true, None) => custom_label(settings),
+        (true, None) => loose_label(settings, playing),
+        (false, _) if settings.equalizer_unsaved() == Some(playing) => {
+            loose_label(settings, playing)
+        }
         (false, _) => settings
             .equalizer_profiles()
             .nth(playing)
@@ -232,8 +249,8 @@ pub(crate) fn sound_name(settings: &AppSettings) -> SharedString {
     }
 }
 
-fn custom_label(settings: &AppSettings) -> SharedString {
-    match settings.equalizer_dice() {
+fn loose_label(settings: &AppSettings, index: usize) -> SharedString {
+    match settings.equalizer_dice() && settings.equalizer_scratch() == Some(index) {
         true => t!("equalizer-dice-name"),
         false => t!("settings-equalizer-custom"),
     }
