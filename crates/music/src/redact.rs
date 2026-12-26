@@ -10,9 +10,9 @@ const URL_END: &[char] = &[')', '"', '\'', '<', '>', '`', ']'];
 /// What a user name follows: Spotify uris and the paths of several provider apis.
 const OWNERS: &[&str] = &[":user:", "/user/", "/users/", "/profile/"];
 
-/// The home folder as text, which usually holds the account name. A path as short as `/` is
-/// left out, since replacing it would mangle every path.
-static HOME: LazyLock<Option<String>> = LazyLock::new(|| {
+/// The home folder as text, in each way an error may spell it, which usually holds the account
+/// name. A path as short as `/` is left out, since replacing it would mangle every path.
+static HOME: LazyLock<Vec<String>> = LazyLock::new(|| {
     dirs::home_dir()
         .map(|home| {
             home.to_string_lossy()
@@ -20,22 +20,24 @@ static HOME: LazyLock<Option<String>> = LazyLock::new(|| {
                 .to_string()
         })
         .filter(|home| home.len() > 1)
+        .map(|home| spellings(&home))
+        .unwrap_or_default()
 });
 
 /// `text` without what would sign the user in or name them, for a log line or an error shown on
 /// screen. Every url loses its user info, query and fragment, the name after `user:` or `/user/`
 /// is hidden, and the home folder reads as `~`. Borrows `text` when nothing had to go.
 pub fn redact(text: &str) -> Cow<'_, str> {
-    let home = HOME.as_deref().filter(|home| text.contains(home));
+    let home = HOME.iter().any(|home| text.contains(home.as_str()));
     let urls = text.contains("://");
     let owners = OWNERS.iter().any(|owner| text.contains(owner));
-    if home.is_none() && !urls && !owners {
+    if !home && !urls && !owners {
         return Cow::Borrowed(text);
     }
 
     let mut clean = text.to_string();
-    if let Some(home) = home {
-        clean = clean.replace(home, "~");
+    if home {
+        clean = hide_home(&clean, &HOME);
     }
     if urls {
         clean = hide_queries(&clean);
@@ -47,6 +49,22 @@ pub fn redact(text: &str) -> Cow<'_, str> {
         true => Cow::Borrowed(text),
         false => Cow::Owned(clean),
     }
+}
+
+fn spellings(home: &str) -> Vec<String> {
+    let mut spelled = vec![
+        home.replace('\\', r"\\"),
+        home.to_owned(),
+        home.replace('\\', "/"),
+    ];
+    spelled.dedup();
+    spelled
+}
+
+fn hide_home(text: &str, homes: &[String]) -> String {
+    homes.iter().fold(text.to_owned(), |text, home| {
+        text.replace(home.as_str(), "~")
+    })
 }
 
 /// Hides the user info, query and fragment of every url in `text` and keeps its scheme, host and
@@ -128,5 +146,21 @@ mod tests {
             );
             assert!(!clean.contains(name), "{clean}");
         }
+    }
+
+    #[test]
+    fn a_windows_home_folder_is_hidden_however_it_is_spelled() {
+        let homes = spellings(r"C:\Users\sample");
+        for (text, hidden) in [
+            (r"at C:\Users\sample\AppData", r"at ~\AppData"),
+            (
+                r#"at path "C:\\Users\\sample\\AppData""#,
+                r#"at path "~\\AppData""#,
+            ),
+            ("at C:/Users/sample/AppData", "at ~/AppData"),
+        ] {
+            assert_eq!(hide_home(text, &homes), hidden);
+        }
+        assert_eq!(spellings("/home/sample"), ["/home/sample"]);
     }
 }
