@@ -241,8 +241,7 @@ fn sandboxed() -> bool {
 /// have it. A Flatpak, AppImage or Snap install puts no `sonora` icon where the host looks, and hosts
 /// such as Quickshell draw a placeholder for a name they cannot find rather than the pixmap.
 fn icon_name(sandboxed: bool) -> String {
-    let packaged =
-        sandboxed || std::env::var_os("APPIMAGE").is_some() || std::env::var_os("SNAP").is_some();
+    let packaged = sandboxed || state::appimage().is_some() || std::env::var_os("SNAP").is_some();
     match packaged {
         true => String::new(),
         false => state::APP_ID.to_owned(),

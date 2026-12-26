@@ -198,9 +198,7 @@ fn detect() -> Install {
 /// The AppImage runtime names the image it started from in `APPIMAGE`.
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn detect() -> Install {
-    let image = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|image| image.is_file());
+    let image = crate::autostart::appimage().filter(|image| image.is_file());
     match image {
         Some(image) if image.parent().is_some_and(writable) => Install::AppImage(image),
         _ => Install::Managed,
