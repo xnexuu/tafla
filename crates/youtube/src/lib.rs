@@ -61,6 +61,9 @@ const ROTATION: Duration = Duration::from_secs(10 * 60);
 /// How often the rotation loop looks at the wall clock. A machine that slept past a rotation
 /// catches up within this, since a monotonic timer stops while the system is suspended.
 const ROTATION_CHECK: Duration = Duration::from_secs(60);
+const ROTATION_WAIT: Duration = Duration::from_secs(30);
+
+static QUITTING: tokio::sync::Mutex<bool> = tokio::sync::Mutex::const_new(false);
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -359,7 +362,7 @@ impl YouTubeProvider {
         let fresh = self
             .rotated_at()
             .is_some_and(|at| at.elapsed().is_ok_and(|elapsed| elapsed < ROTATION));
-        if !fresh && let Err(error) = api.rotate_cookies().await {
+        if !fresh && let Err(error) = rotate(api.clone()).await {
             log::warn!("youtube: cannot rotate the stored cookies: {error:#}");
         }
         let (profile, listed) = tokio::join!(api.profile(), api.identities());
@@ -474,6 +477,30 @@ fn features(client: &Arc<YouTubeClient>) -> Features {
         })
 }
 
+pub async fn finish_renewals() {
+    *QUITTING.lock().await = true;
+}
+
+async fn rotate(api: Arc<YtMusic>) -> Result<()> {
+    let rotation = async move { api.rotate_cookies().await };
+    unhindered(rotation, &QUITTING).await
+}
+
+async fn unhindered(
+    rotation: impl Future<Output = Result<()>> + Send + 'static,
+    quitting: &'static tokio::sync::Mutex<bool>,
+) -> Result<()> {
+    tokio::spawn(async move {
+        let quitting = quitting.lock().await;
+        anyhow::ensure!(!*quitting, "the app is quitting");
+        tokio::time::timeout(ROTATION_WAIT, rotation)
+            .await
+            .context("the cookie rotation was not answered")?
+    })
+    .await
+    .context("the cookie rotation stopped")?
+}
+
 /// Rotates the session cookies every `ROTATION` of wall-clock time, counted from `since`, for as
 /// long as the client lives, the way an open YouTube tab does. The loop ends once the session
 /// drops the client.
@@ -488,7 +515,7 @@ fn keep_fresh(api: Weak<YtMusic>, since: SystemTime) {
             if rotated.elapsed().is_ok_and(|elapsed| elapsed < ROTATION) {
                 continue;
             }
-            match api.rotate_cookies().await {
+            match rotate(api).await {
                 Ok(()) => log::debug!("youtube: rotated the session cookies"),
                 Err(error) => log::warn!("youtube: cannot rotate the session cookies: {error:#}"),
             }
@@ -727,6 +754,32 @@ mod tests {
         assert!(Arc::strong_count(&restored) > 1);
         assert!(provider.untended(&restored));
         assert!(!provider.untended(&restored));
+    }
+
+    #[tokio::test]
+    async fn a_rotation_is_finished_even_when_nobody_waits_for_it() {
+        static QUITTING: tokio::sync::Mutex<bool> = tokio::sync::Mutex::const_new(false);
+        let (begun, started) = tokio::sync::oneshot::channel();
+        let (answer, answered) = tokio::sync::oneshot::channel::<()>();
+        let saved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let kept = saved.clone();
+        let rotation = async move {
+            begun.send(()).ok();
+            answered.await?;
+            kept.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let asked = tokio::spawn(unhindered(rotation, &QUITTING));
+        started.await.unwrap();
+        asked.abort();
+        assert!(asked.await.is_err());
+        let early = tokio::time::timeout(Duration::from_millis(30), QUITTING.lock()).await;
+        assert!(early.is_err());
+        answer.send(()).unwrap();
+        *QUITTING.lock().await = true;
+        assert!(saved.load(std::sync::atomic::Ordering::SeqCst));
+        let late = async { panic!("a rotation began while quitting") };
+        assert!(unhindered(late, &QUITTING).await.is_err());
     }
 
     #[test]

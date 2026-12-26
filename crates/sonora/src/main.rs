@@ -407,14 +407,16 @@ fn finish_renewals(runtime: &tokio::runtime::Handle) {
         }
     };
     let by = state::quit_within(RENEWAL_WAIT).into();
-    let (spotify, soundcloud) = runtime.block_on(async {
+    let (spotify, soundcloud, youtube) = runtime.block_on(async {
         futures::join!(
             tokio::time::timeout_at(by, spotify::finish_renewals()),
             tokio::time::timeout_at(by, soundcloud::finish_renewals()),
+            tokio::time::timeout_at(by, youtube::finish_renewals()),
         )
     });
     saved(spotify, "spotify");
     saved(soundcloud, "soundcloud");
+    saved(youtube, "youtube");
 }
 
 fn show_window(cx: &mut App) {
