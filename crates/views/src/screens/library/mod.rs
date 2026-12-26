@@ -36,7 +36,7 @@ use crate::shared::blend::{self, Joined};
 use crate::shared::hero::{HeroMetaStrip, HeroPlayButton, PageHero};
 use crate::shared::list_bar::ListBar;
 use crate::shared::page::Page;
-use crate::shared::pins::Pinned as _;
+use crate::shared::pins::drag_of;
 use crate::shared::stage::{PinnedHero, Stage};
 use crate::shared::table_memory::TableMemory;
 use crate::shared::tracks::{
@@ -548,6 +548,12 @@ impl LibraryView {
     /// would otherwise cover the whole of the first import, which is the longest one there is.
     fn unconfigured(&self, cx: &App) -> bool {
         self.lead(cx).local()
+            && self
+                .library
+                .read(cx)
+                .state(Shelf::Local)
+                .playlists()
+                .is_empty()
             && Sonora::global(cx).session.read(cx).local_paths().is_empty()
             && Scan::global(cx).read(cx).progress().is_none()
     }
@@ -1141,7 +1147,7 @@ impl LibraryView {
         .text_size(theme.text(Text::Small))
         .truncate();
 
-        let pin = track.pin();
+        let pin = drag_of(&track, cx);
         let context = track.clone();
         let view = self.me.clone();
         let total = listing.read(cx).delegate().row_count();
