@@ -206,6 +206,7 @@ equalizer-code-pasted-effects = { $name } 사운드를 추가하고 해당 효�
 equalizer-code-missing = 클립보드에 사운드 코드가 없습니다.
 equalizer-code-newer = 더 새로운 버전의 Tafla에서 만든 사운드 코드입니다. 사용하려면 업데이트하세요.
 equalizer-code-damaged = 사운드 코드가 손상되었거나 완전하지 않습니다.
+equalizer-turned-down = 소리가 지나치게 커질 수 있어 Tafla가 음량을 낮췄습니다.
 equalizer-paste-empty = 클립보드에 텍스트가 없습니다.
 equalizer-copied = Equalizer APO 텍스트 형식으로 프로필을 복사했습니다.
 equalizer-exported = 프로필을 내보냈습니다.

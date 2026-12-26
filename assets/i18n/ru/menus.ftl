@@ -213,6 +213,16 @@ confirm-open-website = Ссылка { $url } откроется в браузе�
 confirm-continue = Продолжить
 confirm-leave-playlist-title = Покинуть этот плейлист?
 confirm-leave-playlist = Вы больше не будете участвовать в «{ $name }». Вернуться можно только по новому приглашению.
+confirm-remove-copies-title = Удалить все копии?
+confirm-remove-copies = { $count ->
+    [one] Из плейлиста будет удалена { $count } копия выбранных треков, а не только выделенные.
+    [few] Из плейлиста будут удалены все { $count } копии выбранных треков, а не только выделенные.
+    [many] Из плейлиста будут удалены все { $count } копий выбранных треков, а не только выделенные.
+   *[other] Из плейлиста будут удалены все { $count } копии выбранных треков, а не только выделенные.
+}
+confirm-remove-copies-all = Удалить все
+confirm-discard-theme-title = Отбросить несохранённую тему?
+confirm-discard-theme = Изменения в теме «{ $name }» будут потеряны.
 
 # copying a playlist to another service
 menu-copy-to-service = Копировать в другой сервис

@@ -22,6 +22,8 @@ toast-track-removed = Dihapus dari { $name }
 toast-track-moved = Dipindahkan ke { $name }
 toast-track-removed-unnamed = Dihapus dari playlist
 toast-playlist-failed = Perubahan tidak dapat disimpan
+toast-playlist-created-partly = { $name } sudah dibuat, tetapi tidak semua lagu dapat ditambahkan
+toast-playlist-add-again = Sebagian lagu mungkin sudah ada di dalamnya. Tambahkan lagi dan hanya yang belum ada yang akan masuk.
 toast-playlist-busy = Perubahan lain masih diproses
 toast-playlist-load-before-removing = Muat seluruh playlist sebelum menghapus lagu
 toast-playlist-signed-out = Masuk akun untuk mengubah playlist
@@ -90,6 +92,15 @@ toast-network-blocked = { $name } menolak koneksi dari jaringan Anda. Jika Anda 
 toast-subsonic-library-failed = Pilihan pustaka tidak dapat disimpan
 toast-library-add-failed = { $name } tidak dapat ditambahkan ke koleksi Anda
 toast-library-remove-failed = { $name } tidak dapat dihapus dari koleksi Anda
+toast-library-adds-failed = { $count ->
+       *[other] { $count } item
+    } tidak dapat ditambahkan ke koleksi Anda
+toast-library-removes-failed = { $count ->
+       *[other] { $count } item
+    } tidak dapat dihapus dari koleksi Anda
+toast-library-offline = Tidak ada koneksi. Anda bisa mengubah koleksi setelah kembali online.
+toast-library-not-ready = Koleksi Anda masih disiapkan. Coba lagi sebentar lagi.
+toast-library-signed-out = Masuk untuk mengubah koleksi Anda
 toast-library-added = Ditambahkan ke koleksi Anda
 toast-library-removed-one = { $name } dihapus dari koleksi Anda
 toast-library-songs-removed = { $count ->
@@ -168,6 +179,7 @@ trouble-blocked-detail = Layanan menolak koneksi dari jaringan Anda. Jika Anda m
 trouble-failed-detail = Ada masalah di sisi layanan. Coba lagi nanti.
 toast-offline = Tidak ada koneksi. Tidak ada yang bisa di-stream sampai koneksi kembali.
 toast-offline-unsupported = { $name } hanya memutar unduhan saat online.
+toast-offline-missing = File unduhan tidak ditemukan. Hapus unduhan itu dan unduh lagunya lagi setelah Anda online.
 toast-offline-mode = Anda sedang offline. Kembali online untuk memutar lagu ini.
 offline-title = Anda sedang offline.
 offline-go-online = Kembali online
@@ -217,6 +229,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = { $name } dihapus
 toast-folder-missing = { $name } sudah tidak ada di disk
+toast-folder-covered = Folder ini tumpang tindih dengan { $name }, yang sudah ditambahkan
 toast-history-removed = { $count ->
     [1] Dihapus dari riwayat
    *[other] { $count } lagu dihapus dari riwayat
@@ -298,6 +311,7 @@ toast-follow-unsure = Tidak dapat memastikan apakah Anda mengikuti { $name }
 toast-follow-elsewhere = Buka di Spotify
 
 toast-comment-delete-failed = Tidak dapat menghapus komentar
+toast-comment-kept = Komentar Anda yang belum terkirim menunggu di lagu tempat Anda menulisnya
 
 toast-track-unavailable = { $name } tidak tersedia untuk diputar
 

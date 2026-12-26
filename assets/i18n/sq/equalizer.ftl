@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = U shtua tingulli { $name } dhe u aktivizuan efek
 equalizer-code-missing = Kujtesa e fragmenteve nuk ka kod tingulli
 equalizer-code-newer = Ky kod tingulli vjen nga një version më i ri i Tafla. Përditëso Tafla për ta përdorur.
 equalizer-code-damaged = Ky kod tingulli është i dëmtuar ose i paplotë
+equalizer-turned-down = Do të kishte luajtur tepër fort, ndaj Tafla e uli volumin.
 equalizer-paste-empty = Kujtesa e fragmenteve nuk ka tekst
 equalizer-copied = Profili u kopjua si tekst Equalizer APO
 equalizer-exported = Profili u eksportua

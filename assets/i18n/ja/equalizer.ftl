@@ -206,6 +206,7 @@ equalizer-code-pasted-effects = サウンド「{ $name }」を追加し、エフ
 equalizer-code-missing = クリップボードにサウンドコードがありません
 equalizer-code-newer = このサウンドコードは新しいバージョンの Tafla のものです。使うには Tafla を更新してください。
 equalizer-code-damaged = このサウンドコードは壊れているか、一部が欠けています
+equalizer-turned-down = 音が大きくなりすぎるため、Tafla が音量を下げました。
 equalizer-paste-empty = クリップボードにテキストがありません
 equalizer-copied = プロファイルを Equalizer APO 形式でコピーしました
 equalizer-exported = プロファイルをエクスポートしました

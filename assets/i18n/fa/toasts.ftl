@@ -26,6 +26,8 @@ toast-track-removed = از { $name } حذف شد
 toast-track-moved = به { $name } منتقل شد
 toast-track-removed-unnamed = از لیست پخش حذف شد
 toast-playlist-failed = این تغییر ذخیره نشد
+toast-playlist-created-partly = { $name } ساخته شد، اما همهٔ آهنگ‌ها اضافه نشدند
+toast-playlist-add-again = شاید بعضی از آهنگ‌ها از قبل در آن باشند. دوباره اضافه‌شان کنید؛ فقط آن‌هایی که نیستند اضافه می‌شوند.
 toast-playlist-busy = تغییر دیگری هنوز در حال انجام است
 toast-playlist-load-before-removing = پیش از حذف آهنگ‌ها، لیست پخش کامل را بارگذاری کنید
 toast-playlist-signed-out = برای تغییر لیست‌های پخش وارد شوید
@@ -83,6 +85,7 @@ toast-unfollow-failed = لغو دنبال کردن { $name } ممکن نشد
 toast-follow-unsure = معلوم نشد { $name } را دنبال می‌کنید یا نه
 toast-follow-elsewhere = باز کردن در Spotify
 toast-comment-delete-failed = نظر حذف نشد
+toast-comment-kept = نظر ارسال‌نشدهٔ شما روی همان آهنگی که برایش نوشتید منتظر است
 toast-similar-failed = آهنگ مشابه { $name } پیدا نشد
 toast-open-failed = { $name } باز نشد
 toast-open-unsupported = { $name } فایل صوتی‌ای نیست که Tafla بتواند پخش کند
@@ -123,6 +126,17 @@ toast-network-blocked = { $name } از شبکهٔ شما اتصال نمی‌پ�
 toast-subsonic-library-failed = انتخاب کتابخانه ذخیره نشد
 toast-library-add-failed = { $name } به کتابخانهٔ شما اضافه نشد
 toast-library-remove-failed = { $name } از کتابخانهٔ شما حذف نشد
+toast-library-adds-failed = { $count ->
+        [one] { $count } مورد
+       *[other] { $count } مورد
+    } به کتابخانهٔ شما اضافه نشد
+toast-library-removes-failed = { $count ->
+        [one] { $count } مورد
+       *[other] { $count } مورد
+    } از کتابخانهٔ شما حذف نشد
+toast-library-offline = اتصال نیست. وقتی دوباره آنلاین شدید می‌توانید کتابخانه را تغییر دهید.
+toast-library-not-ready = کتابخانهٔ شما هنوز در حال آماده شدن است. کمی بعد دوباره تلاش کنید.
+toast-library-signed-out = برای تغییر کتابخانه وارد شوید
 toast-library-added = به کتابخانهٔ شما اضافه شد
 toast-library-removed-one = { $name } از کتابخانهٔ شما حذف شد
 toast-library-songs-removed = { $count ->
@@ -210,6 +224,7 @@ trouble-blocked-detail = سرویس از شبکهٔ شما اتصال نمی‌�
 trouble-failed-detail = مشکلی در سمت سرویس پیش آمد. کمی بعد دوباره تلاش کنید.
 toast-offline = اتصال نیست. تا بازگشت آن چیزی پخش نمی‌شود.
 toast-offline-unsupported = { $name } فقط وقتی آنلاین است دانلودها را پخش می‌کند.
+toast-offline-missing = فایل دانلودشده پیدا نمی‌شود. دانلود را حذف کنید و وقتی آنلاین شدید آهنگ را دوباره بگیرید.
 toast-offline-mode = شما آفلاین هستید. برای پخش این آهنگ آنلاین شوید.
 offline-title = شما آفلاین هستید.
 offline-go-online = آنلاین شدن
@@ -266,6 +281,7 @@ toast-scan-issues = { $count ->
     }
 toast-folder-removed = { $name } حذف شد
 toast-folder-missing = { $name } دیگر روی دیسک نیست
+toast-folder-covered = این پوشه با { $name } که از قبل اضافه شده هم‌پوشانی دارد
 toast-station-not-saved = ایستگاه رادیویی ذخیره نشد
 toast-station-not-removed = ایستگاه رادیویی حذف نشد
 toast-stations-imported = { $count ->

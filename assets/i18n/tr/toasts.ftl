@@ -26,6 +26,8 @@ toast-track-removed = { $name } listesinden çıkarıldı
 toast-track-moved = { $name } konumuna taşındı
 toast-track-removed-unnamed = Çalma listesinden çıkarıldı
 toast-playlist-failed = Bu değişiklik kaydedilemedi
+toast-playlist-created-partly = { $name } oluşturuldu ama şarkıların tümü eklenemedi
+toast-playlist-add-again = Şarkıların bir kısmı zaten listede olabilir. Yeniden ekle, yalnızca eksik olanlar eklenir.
 toast-playlist-busy = Başka bir değişiklik hâlâ sürüyor
 toast-playlist-load-before-removing = Parçaları çıkarmadan önce çalma listesinin tamamını yükle
 toast-playlist-signed-out = Çalma listelerini değiştirmek için oturum aç
@@ -71,6 +73,7 @@ toast-unfollow-failed = { $name } takipten çıkarılamadı
 toast-follow-unsure = { $name } kişisini takip edip etmediğin doğrulanamadı
 toast-follow-elsewhere = Spotify'da aç
 toast-comment-delete-failed = Yorum silinemedi
+toast-comment-kept = Gönderilmemiş yorumun, onu yazdığın şarkıda bekliyor
 toast-similar-failed = { $name } için benzer parça bulunamadı
 toast-open-failed = { $name } açılamadı
 toast-open-unsupported = { $name }, Tafla'nın çalabildiği bir ses dosyası değil
@@ -108,6 +111,17 @@ toast-network-blocked = { $name }, ağından gelen bağlantıları reddediyor. V
 toast-subsonic-library-failed = Kitaplık seçimi kaydedilemedi
 toast-library-add-failed = { $name } kitaplığına eklenemedi
 toast-library-remove-failed = { $name } kitaplığından çıkarılamadı
+toast-library-adds-failed = { $count ->
+        [one] Bir öğe
+       *[other] { $count } öğe
+    } kitaplığına eklenemedi
+toast-library-removes-failed = { $count ->
+        [one] Bir öğe
+       *[other] { $count } öğe
+    } kitaplığından çıkarılamadı
+toast-library-offline = Bağlantı yok. Yeniden çevrimiçi olduğunda kitaplığını değiştirebilirsin.
+toast-library-not-ready = Kitaplığın hâlâ hazırlanıyor. Birazdan yeniden dene.
+toast-library-signed-out = Kitaplığını değiştirmek için oturum aç
 toast-library-added = Kitaplığına eklendi
 toast-library-removed-one = { $name } kitaplığından çıkarıldı
 toast-library-songs-removed = { $count ->
@@ -195,6 +209,7 @@ trouble-blocked-detail = Servis, ağından gelen bağlantıları reddediyor. VPN
 trouble-failed-detail = Servis tarafında bir sorun oluştu. Biraz sonra yeniden dene.
 toast-offline = Bağlantı yok. Bağlantı gelene kadar internetten hiçbir şey çalınmaz.
 toast-offline-unsupported = { $name }, indirmeleri yalnızca çevrimiçiyken çalar.
+toast-offline-missing = İndirilen dosya bulunamıyor. İndirmeyi kaldır ve çevrimiçi olduğunda şarkıyı yeniden indir.
 toast-offline-mode = Çevrimdışısın. Bu şarkıyı internetten çalmak için çevrimiçi ol.
 offline-title = Çevrimdışısın.
 offline-go-online = Çevrimiçi ol
@@ -247,6 +262,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = { $name } kaldırıldı
 toast-folder-missing = { $name } artık diskte yok
+toast-folder-covered = Bu klasör, zaten eklenmiş olan { $name } ile çakışıyor
 toast-station-not-saved = Radyo istasyonu kaydedilemedi
 toast-station-not-removed = Radyo istasyonu kaldırılamadı
 toast-stations-imported = { $count ->

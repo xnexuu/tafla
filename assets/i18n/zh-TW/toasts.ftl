@@ -26,6 +26,8 @@ toast-track-removed = 已從 { $name } 中移除
 toast-track-moved = 已移至 { $name }
 toast-track-removed-unnamed = 已從播放清單中移除
 toast-playlist-failed = 該變更無法儲存
+toast-playlist-created-partly = 已建立 { $name }，但部分歌曲無法加入
+toast-playlist-add-again = 其中部分歌曲可能已在清單中。再加入一次，只會加入缺少的歌曲。
 toast-playlist-busy = 另一個變更仍在進行中
 toast-playlist-load-before-removing = 請先載入完整的播放清單，再移除歌曲
 toast-playlist-signed-out = 登入以變更播放清單
@@ -69,6 +71,7 @@ toast-unfollow-failed = 無法取消追蹤 { $name }
 toast-follow-unsure = 無法確認你是否已追蹤 { $name }
 toast-follow-elsewhere = 在 Spotify 中開啟
 toast-comment-delete-failed = 無法刪除留言
+toast-comment-kept = 你尚未傳送的留言保留在對應的歌曲上
 toast-similar-failed = 找不到與 { $name } 相似的歌曲
 toast-open-failed = 無法開啟 { $name }
 toast-open-unsupported = { $name } 不是 Tafla 可以播放的音訊檔案
@@ -104,6 +107,15 @@ toast-network-blocked = { $name } 拒絕來自你所在網路的連線。如果�
 toast-subsonic-library-failed = 無法儲存音樂資料庫選擇
 toast-library-add-failed = { $name } 無法新增到你的音樂資料庫
 toast-library-remove-failed = { $name } 無法從你的音樂資料庫中移除
+toast-library-adds-failed = { $count ->
+       *[other] { $count } 個項目
+    }無法加入你的音樂資料庫
+toast-library-removes-failed = { $count ->
+       *[other] { $count } 個項目
+    }無法從你的音樂資料庫中移除
+toast-library-offline = 沒有網路連線。恢復連線後即可變更音樂資料庫。
+toast-library-not-ready = 你的音樂資料庫仍在準備中。請稍後再試。
+toast-library-signed-out = 登入後才能變更音樂資料庫
 toast-library-added = 已新增到你的音樂資料庫
 toast-library-removed-one = 已從你的音樂資料庫中移除 { $name }
 toast-library-songs-removed = 已從你的音樂資料庫中移除 { $count ->
@@ -181,6 +193,7 @@ trouble-blocked-detail = 該服務拒絕來自你所在網路的連線。如果�
 trouble-failed-detail = 伺服器端出現問題。請稍後重試。
 toast-offline = 無網路連線。恢復連線前將無法串流。
 toast-offline-unsupported = { $name } 僅在連上網路時才能播放下載內容。
+toast-offline-missing = 下載的檔案遺失。請移除該下載，連上網路後重新下載這首歌曲。
 toast-offline-mode = 你處於離線狀態。切換為線上即可串流這首歌曲。
 offline-title = 你處於離線狀態。
 offline-go-online = 切換為線上
@@ -227,6 +240,7 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = 已移除 { $name }
 toast-folder-missing = { $name } 已不在磁碟上
+toast-folder-covered = 此資料夾與已加入的 { $name } 重疊
 toast-history-removed = { $count ->
     [1] 已從歷史紀錄中移除
    *[other] 已從歷史紀錄中移除 { $count } 首歌曲

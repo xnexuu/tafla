@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = صدای { $name } اضافه شد و افکت�
 equalizer-code-missing = در کلیپ‌بورد کد صدایی نیست
 equalizer-code-newer = این کد صدا از نسخهٔ جدیدتری از Tafla است. برای استفاده از آن به‌روزرسانی کنید.
 equalizer-code-damaged = این کد صدا خراب یا ناقص است
+equalizer-turned-down = صدا خیلی بیش از حد بلند می‌شد، برای همین Tafla آن را کم کرد.
 equalizer-paste-empty = در کلیپ‌بورد متنی نیست
 equalizer-copied = پروفایل به‌صورت متن Equalizer APO کپی شد
 equalizer-exported = از پروفایل خروجی گرفته شد

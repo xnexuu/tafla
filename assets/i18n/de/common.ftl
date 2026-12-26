@@ -105,6 +105,7 @@ panels-bars = Auf den Leisten
 panels-offers = Elemente
 panels-add = { $name } hinzufügen
 panels-goes-to = Hinzufügen zu: { $slot }
+panels-always-title = Immer in der Titelleiste
 panels-placed-unseen = { $slot }, gerade ausgeblendet
 panels-unseen = Gerade ausgeblendet
 panels-empty = Leer

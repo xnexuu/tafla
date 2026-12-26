@@ -206,6 +206,7 @@ equalizer-code-pasted-effects = Đã thêm âm thanh { $name } và bật các hi
 equalizer-code-missing = Bộ nhớ tạm không có mã âm thanh
 equalizer-code-newer = Mã âm thanh này đến từ phiên bản Tafla mới hơn. Hãy cập nhật để dùng.
 equalizer-code-damaged = Mã âm thanh này bị hỏng hoặc không đầy đủ
+equalizer-turned-down = Âm thanh sẽ quá to nên Tafla đã giảm xuống.
 equalizer-paste-empty = Bộ nhớ tạm không có văn bản
 equalizer-copied = Đã sao chép hồ sơ dưới dạng văn bản Equalizer APO
 equalizer-exported = Đã xuất hồ sơ

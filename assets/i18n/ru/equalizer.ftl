@@ -208,6 +208,7 @@ equalizer-code-pasted-effects = Добавлен профиль { $name }, ег�
 equalizer-code-missing = В буфере обмена нет кода звучания
 equalizer-code-newer = Этот код звучания из более новой версии Tafla. Обновите её, чтобы использовать код.
 equalizer-code-damaged = Этот код звучания повреждён или неполный
+equalizer-turned-down = Звук получился бы слишком громким, поэтому Tafla сделала его тише.
 equalizer-paste-empty = В буфере обмена нет текста
 equalizer-copied = Профиль скопирован как текст Equalizer APO
 equalizer-exported = Профиль экспортирован

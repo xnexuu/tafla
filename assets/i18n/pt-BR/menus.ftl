@@ -203,6 +203,14 @@ confirm-open-website = { $url } será aberto no seu navegador.
 confirm-continue = Continuar
 confirm-leave-playlist-title = Sair desta playlist?
 confirm-leave-playlist = Você deixa de participar de "{ $name }". Só dá para voltar se alguém convidar você de novo.
+confirm-remove-copies-title = Remover todas as cópias?
+confirm-remove-copies = { $count ->
+    [one] { $count } cópia vai sair da playlist, não só as que você selecionou.
+   *[other] Todas as { $count } cópias das músicas selecionadas vão sair da playlist, não só as que você selecionou.
+}
+confirm-remove-copies-all = Remover todas
+confirm-discard-theme-title = Descartar o tema não salvo?
+confirm-discard-theme = Suas alterações em "{ $name }" serão perdidas.
 
 # copying a playlist to another service
 menu-copy-to-service = Copiar para outro serviço

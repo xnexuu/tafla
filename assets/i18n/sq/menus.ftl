@@ -202,6 +202,14 @@ confirm-open-website = { $url } do të hapet në shfletuesin tënd.
 confirm-continue = Vazhdo
 confirm-leave-playlist-title = Të largohesh nga kjo listë luajtjeje?
 confirm-leave-playlist = Nuk do të marrësh më pjesë në “{ $name }”. Mund të kthehesh vetëm nëse dikush të fton përsëri.
+confirm-remove-copies-title = Të hiqen të gjitha kopjet?
+confirm-remove-copies = { $count ->
+    [one] { $count } kopje do të hiqet nga lista, jo vetëm ato që zgjodhe.
+   *[other] Të gjitha { $count } kopjet e këngëve që zgjodhe do të hiqen nga lista, jo vetëm ato të zgjedhurat.
+}
+confirm-remove-copies-all = Hiqi të gjitha
+confirm-discard-theme-title = Të mos ruhet tema e paruajtur?
+confirm-discard-theme = Ndryshimet e tua te “{ $name }” do të humbasin.
 
 menu-copy-to-service = Kopjo në një shërbim tjetër
 transfer-title = Kopjo në një shërbim tjetër

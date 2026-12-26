@@ -105,6 +105,7 @@ panels-bars = 栏上的组件
 panels-offers = 组件
 panels-add = 添加“{ $name }”
 panels-goes-to = 添加到{ $slot }
+panels-always-title = 始终显示在标题栏
 panels-placed-unseen = { $slot }，当前隐藏
 panels-unseen = 当前隐藏
 panels-empty = 空

@@ -215,6 +215,16 @@ confirm-open-website = Посилання { $url } відкриється в б�
 confirm-continue = Продовжити
 confirm-leave-playlist-title = Вийти з цього плейлиста?
 confirm-leave-playlist = Ви більше не братимете участі в «{ $name }». Повернутися можна буде лише за новим запрошенням.
+confirm-remove-copies-title = Вилучити всі копії?
+confirm-remove-copies = { $count ->
+    [one] Із плейлиста буде вилучено { $count } копію вибраних треків, а не лише виділені.
+    [few] Із плейлиста буде вилучено всі { $count } копії вибраних треків, а не лише виділені.
+    [many] Із плейлиста буде вилучено всі { $count } копій вибраних треків, а не лише виділені.
+   *[other] Із плейлиста буде вилучено всі { $count } копії вибраних треків, а не лише виділені.
+}
+confirm-remove-copies-all = Вилучити всі
+confirm-discard-theme-title = Відкинути незбережену тему?
+confirm-discard-theme = Зміни в темі «{ $name }» буде втрачено.
 
 # copying a playlist to another service
 menu-copy-to-service = Копіювати в інший сервіс

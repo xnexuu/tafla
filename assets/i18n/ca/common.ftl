@@ -105,6 +105,7 @@ panels-bars = A les barres
 panels-offers = Elements
 panels-add = Afegeix: { $name }
 panels-goes-to = Afegeix a: { $slot }
+panels-always-title = Sempre a la barra de títol
 panels-placed-unseen = { $slot }, ara no visible
 panels-unseen = Ara no visible
 panels-empty = Buit

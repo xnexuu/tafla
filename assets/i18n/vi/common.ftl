@@ -105,6 +105,7 @@ panels-bars = Trên các thanh
 panels-offers = Các mục
 panels-add = Thêm { $name }
 panels-goes-to = Thêm vào: { $slot }
+panels-always-title = Luôn ở trên thanh tiêu đề
 panels-placed-unseen = { $slot }, hiện đang ẩn
 panels-unseen = Hiện đang ẩn
 panels-empty = Trống

@@ -196,6 +196,14 @@ confirm-open-website = 브라우저에서 { $url }을(를) 엽니다.
 confirm-continue = 계속
 confirm-leave-playlist-title = 이 플레이리스트에서 나가시겠습니까?
 confirm-leave-playlist = “{ $name }”에 더 이상 참여하지 않게 됩니다. 다시 초대받아야만 돌아올 수 있습니다.
+confirm-remove-copies-title = 모든 복사본을 제거하시겠습니까?
+confirm-remove-copies = { $count ->
+    [1] 선택한 항목만이 아니라 복사본 { $count }개가 플레이리스트에서 제거됩니다.
+   *[other] 선택한 항목만이 아니라, 선택한 곡의 복사본 { $count }개가 모두 플레이리스트에서 제거됩니다.
+}
+confirm-remove-copies-all = 모두 제거
+confirm-discard-theme-title = 저장하지 않은 테마를 버리시겠습니까?
+confirm-discard-theme = “{ $name }”의 변경 사항이 사라집니다.
 
 # copying a playlist to another service
 menu-copy-to-service = 다른 서비스로 복사

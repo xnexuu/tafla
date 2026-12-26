@@ -209,6 +209,7 @@ equalizer-code-pasted-effects = { $name } sesi eklendi ve efektleri açıldı
 equalizer-code-missing = Panoda ses kodu yok
 equalizer-code-newer = Bu ses kodu Tafla'nın daha yeni bir sürümünden. Kullanmak için Tafla'yı güncelle.
 equalizer-code-damaged = Bu ses kodu bozuk ya da eksik
+equalizer-turned-down = Ses aşırı yüksek çıkacaktı, bu yüzden Tafla kıstı.
 equalizer-paste-empty = Panoda metin yok
 equalizer-copied = Profil Equalizer APO metni olarak kopyalandı
 equalizer-exported = Profil dışa aktarıldı
