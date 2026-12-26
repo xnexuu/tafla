@@ -259,7 +259,9 @@ impl Worker {
             Input::Start => self.start_jam().await,
             Input::Leave => self.leave().await,
             Input::Kick(member) => self.kick(&member).await,
-            Input::Control(device, command) => control(&self.session, &device, command).await,
+            Input::Control(device, command) => {
+                control(&self.session, &self.out, &device, command).await
+            }
             Input::Jump {
                 device,
                 track,
@@ -312,9 +314,12 @@ impl Worker {
             if blocked || self.confirmed_transfer_state.is_none() {
                 match (cluster, self.now.clone()) {
                     (Some(_), Some(now)) => self.hand_over(&to, &now).await,
-                    _ => log::warn!(
-                        "connect: cannot move playback without confirmation of the current state"
-                    ),
+                    _ => {
+                        log::warn!(
+                            "connect: cannot move playback without confirmation of the current state"
+                        );
+                        self.out.send(Event::TransferFailed(to)).ok();
+                    }
                 }
                 return;
             }
@@ -335,7 +340,10 @@ impl Worker {
                 self.confirmed_transfer_state = None;
             }
             Ok(()) => {}
-            Err(error) => log::warn!("connect: cannot move playback: {error}"),
+            Err(error) => {
+                log::warn!("connect: cannot move playback: {error}");
+                self.out.send(Event::TransferFailed(to)).ok();
+            }
         }
     }
 
@@ -358,7 +366,10 @@ impl Worker {
             .map_err(sign_in_error)
         {
             Ok(()) => self.claimed_at = None,
-            Err(error) => log::warn!("connect: cannot start playback on {to}: {error}"),
+            Err(error) => {
+                log::warn!("connect: cannot start playback on {to}: {error}");
+                self.out.send(Event::TransferFailed(to.to_owned())).ok();
+            }
         }
     }
 
@@ -1383,7 +1394,8 @@ fn soloist_entry(entry: soloist::Queued) -> ProvidedTrack {
 }
 
 /// Sends a control to the remote device without changing the local queue.
-async fn control(session: &Session, device: &str, command: Command) {
+async fn control(session: &Session, out: &UnboundedSender<Event>, device: &str, command: Command) {
+    let starts = matches!(command, Command::Start(_));
     let connection = session.connection_id();
     let remote = session
         .api()
@@ -1407,6 +1419,9 @@ async fn control(session: &Session, device: &str, command: Command) {
     };
     if let Err(error) = result.map_err(sign_in_error) {
         log::warn!("connect: cannot control {device}: {error}");
+        if starts {
+            out.send(Event::TransferFailed(device.to_owned())).ok();
+        }
     }
 }
 
