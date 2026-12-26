@@ -345,14 +345,15 @@ fn a_stopped_copy_goes_on_from_where_it_was(cx: &mut TestAppContext) {
     bench.reviewed(cx);
     bench.update(cx, |transfer, cx| transfer.confirm("Road trip", cx));
     bench.until(cx, |transfer| transfer.progress().0 > 3);
+    let stopped = TransferStage::Paused(TransferProblem::Stopped);
     bench.update(cx, |transfer, cx| {
-        transfer.stop(cx);
-        assert_eq!(
-            transfer.stage(),
-            Some(&TransferStage::Paused(TransferProblem::Stopped))
-        );
-        assert!(transfer.place.is_none());
-        transfer.resume(cx);
+        for _ in 0..2 {
+            transfer.stop(cx);
+            assert_eq!(transfer.stage(), Some(&stopped));
+            assert!(transfer.place.is_none());
+            transfer.resume(cx);
+            assert_eq!(transfer.stage(), Some(&TransferStage::Opening));
+        }
     });
     bench.finished(cx);
     assert_eq!(bench.copied(), Bench::wanted(60));

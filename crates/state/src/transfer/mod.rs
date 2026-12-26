@@ -421,7 +421,9 @@ impl Transfer {
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         match self.stage {
-            Some(TransferStage::Copying) => self.pause(TransferProblem::Stopped, None, cx),
+            Some(TransferStage::Opening | TransferStage::Copying) if self.plan.is_some() => {
+                self.pause(TransferProblem::Stopped, None, cx)
+            }
             Some(_) => self.finish(cx),
             None => {}
         }

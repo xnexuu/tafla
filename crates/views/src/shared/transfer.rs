@@ -279,9 +279,9 @@ impl TransferWindow {
             false => t!("transfer-progress", done = done, all = all),
         };
         let share = done as f32 / all.max(1) as f32;
-        let stop = match stage {
-            TransferStage::Copying => t!("transfer-stop"),
-            _ => t!("common-cancel"),
+        let stop = match transfer.copying() {
+            true => t!("transfer-stop"),
+            false => t!("common-cancel"),
         };
         self.modal(t!("transfer-title"), false, cx)
             .child(
