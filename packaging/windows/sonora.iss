@@ -311,3 +311,31 @@ function SilentUpgrade: Boolean;
 begin
   Result := WizardSilent and (WizardForm.PrevAppDir <> '');
 end;
+
+const
+  SonoraLinks = 'Software\Classes\sonora';
+
+function OwnsSonoraLinks: Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(HKA, SonoraLinks + '\shell\open\command', '', Command)
+    and (Pos(Lowercase(ExpandConstant('{app}\{#AppExeName}')), Lowercase(Command)) > 0);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and (OwnsSonoraLinks or not RegKeyExists(HKCR, 'sonora')) then
+  begin
+    RegWriteStringValue(HKA, SonoraLinks, '', 'URL:Sonora Link');
+    RegWriteStringValue(HKA, SonoraLinks, 'URL Protocol', '');
+    RegWriteStringValue(HKA, SonoraLinks + '\DefaultIcon', '', ExpandConstant('{app}\{#AppExeName},0'));
+    RegWriteStringValue(HKA, SonoraLinks + '\shell\open\command', '', ExpandConstant('"{app}\{#AppExeName}" "%1"'));
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usUninstall) and OwnsSonoraLinks then
+    RegDeleteKeyIncludingSubkeys(HKA, SonoraLinks);
+end;
