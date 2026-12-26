@@ -1866,12 +1866,12 @@ impl Desk {
                 next.and_then(|next| self.bindings.get(&next.uid))
                     .is_none_or(|bound| bound == uid)
             });
-        let slack = if follows && want.playing && !changed_context {
+        let own_next =
+            self.suggested.contains(&heard.uri) || !changed_context && self.lines_up_next(&heard);
+        let crosses = own_next && next.is_none() && want.lineup.cut;
+        let slack = if want.playing && (follows && !changed_context || crosses) {
             SEGUE_SLACK + self.overlap()
-        } else if want.playing
-            && (self.suggested.contains(&heard.uri)
-                || !changed_context && self.lines_up_next(&heard))
-        {
+        } else if want.playing && own_next {
             END_SLACK + self.overlap()
         } else if want.playing && self.suggested.is_empty() && next.is_none() && selected.is_none()
         {
@@ -3625,6 +3625,36 @@ mod tests {
             report(&mut desk, next, context);
             assert_eq!(outcome(&mut received), expected, "{next} at {position_ms}");
         }
+    }
+
+    fn before_another_service(cut: bool, position_ms: u64) -> (Outcome, bool) {
+        let (mut desk, mut received) = playing("current", &[], position_ms);
+        let lineup = QueueWindow {
+            cut,
+            ..desk.lineup.clone()
+        };
+        desk.order(Order::Lineup(lineup));
+        queue(&mut desk, &[("other", "context")]);
+        desk.outbox.clear();
+        report(&mut desk, "other", "playlist");
+        let paused = desk
+            .outbox
+            .iter()
+            .any(|command| command["command"] == "pause");
+        (outcome(&mut received), paused)
+    }
+
+    #[test]
+    fn an_early_end_before_another_services_song_keeps_the_queue() {
+        assert_eq!(before_another_service(true, 65_000), (Outcome::Ended, true));
+        assert_eq!(
+            before_another_service(false, 65_000),
+            (Outcome::HandedOver, false)
+        );
+        assert_eq!(
+            before_another_service(false, 68_000),
+            (Outcome::Ended, true)
+        );
     }
 
     #[test]

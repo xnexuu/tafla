@@ -110,6 +110,7 @@ pub struct QueueWindow {
     pub previous: Vec<QueuedTrack>,
     pub current_uid: Option<String>,
     pub upcoming: Vec<QueuedTrack>,
+    pub cut: bool,
 }
 
 /// What the app is playing, including the recent and upcoming queue windows. Track IDs belong

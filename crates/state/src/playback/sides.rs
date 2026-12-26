@@ -1042,6 +1042,13 @@ impl Playback {
         self.fits(track, None, self.passes_main(self.queue.read(cx)))
     }
 
+    pub(super) fn side_follows(&self, queue: &Queue, line: usize) -> bool {
+        match queue.upcoming().nth(line) {
+            Some(next) => next.is_side(),
+            None => self.repeat == Repeat::All && queue.holds_sides(),
+        }
+    }
+
     fn passes_main(&self, queue: &Queue) -> bool {
         self.refused.is_some()
             && queue.upcoming().any(|track| {
@@ -1783,6 +1790,33 @@ pub(crate) mod tests {
             assert!(playback.refused == Some(Refusal::SignIn));
             assert!(matches!(playback.state, PlaybackState::Failed(_)));
         });
+    }
+
+    #[gpui::test]
+    fn the_engine_is_told_where_another_service_takes_over(cx: &mut TestAppContext) {
+        for (songs, repeat, cut) in [
+            (&["a", S1, "b"][..], Repeat::Off, true),
+            (&["a", "b", S1], Repeat::Off, true),
+            (&["a", "local:/b.mp3", S1], Repeat::Off, false),
+            (&["a", "b"], Repeat::All, false),
+        ] {
+            let mut rig = Rig::new(songs, SideStatus::Live, cx);
+            rig.deck.act(|playback, cx| playback.set_repeat(repeat, cx));
+            rig.deck.act(|playback, cx| {
+                assert_eq!(playback.window(cx).cut, cut, "{songs:?}");
+            });
+        }
+
+        let mut rig = Rig::new(&["a", S1, "b"], SideStatus::Live, cx);
+        rig.deck.act(|playback, cx| {
+            let last = playback.queue_uid(QueuePosition::Upcoming(1), cx).unwrap();
+            playback.play_queue(&last, cx);
+        });
+        for (repeat, cut) in [(Repeat::Off, false), (Repeat::All, true)] {
+            rig.deck.act(|playback, cx| playback.set_repeat(repeat, cx));
+            rig.deck
+                .act(|playback, cx| assert_eq!(playback.window(cx).cut, cut));
+        }
     }
 
     #[gpui::test]

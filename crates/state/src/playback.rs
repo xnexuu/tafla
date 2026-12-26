@@ -3193,6 +3193,11 @@ impl Playback {
         for engine in self.sides.players() {
             engine.repeat(repeat);
         }
+        if self.queue.read(cx).holds_sides()
+            && let Some(engine) = self.active_engine()
+        {
+            self.line_up(engine, cx);
+        }
         self.suggest_similar(false, cx);
         cx.notify();
     }
@@ -3200,14 +3205,20 @@ impl Playback {
     /// Tells `engine` what the queue plays after the current track, as far as an edit from
     /// another app reaches, ahead of a load and whenever the queue changes.
     fn line_up(&self, engine: &dyn Player, cx: &App) {
+        engine.lineup(self.window(cx));
+    }
+
+    fn window(&self, cx: &App) -> connect::QueueWindow {
         let queue = self.queue.read(cx);
         // the line ends at a song the provider cannot play, such as a local file, which another
         // engine plays in between
-        engine.lineup(connect::QueueWindow {
+        let line = lined_up(queue);
+        connect::QueueWindow {
             previous: recent_queue(queue),
             current_uid: queue.current_uid().map(str::to_owned),
-            upcoming: queue.connect_upcoming().take(lined_up(queue)).collect(),
-        });
+            upcoming: queue.connect_upcoming().take(line).collect(),
+            cut: self.side_follows(queue, line),
+        }
     }
 
     /// Takes back the track lined up behind the current one, for a change that alters what
