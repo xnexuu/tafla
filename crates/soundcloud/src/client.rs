@@ -91,6 +91,15 @@ impl std::fmt::Display for Challenged {
 
 impl std::error::Error for Challenged {}
 
+#[derive(Debug)]
+pub(crate) struct NotThere;
+
+impl std::fmt::Display for NotThere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("soundcloud has nothing there")
+    }
+}
+
 /// A signed-in api-v2 client. Clones share one session.
 #[derive(Clone)]
 pub struct SoundCloudClient {
@@ -282,6 +291,25 @@ impl SoundCloudClient {
             answer = self.get(&next, &[]).await?;
         }
         Ok(rows)
+    }
+
+    pub async fn first_pages<T>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        most: usize,
+        read: impl Fn(&Value) -> Vec<T>,
+    ) -> Result<(Vec<T>, bool)> {
+        let mut answer = self.get(path, &listing(query)).await?;
+        let mut rows = read(&answer);
+        for _ in 1..most {
+            let Some(next) = next_href(&answer) else {
+                return Ok((rows, true));
+            };
+            answer = self.get(&next, &[]).await?;
+            rows.extend(read(&answer));
+        }
+        Ok((rows, next_href(&answer).is_none()))
     }
 
     /// A listing handed out a page at a time on a channel that stays open until the last page.
@@ -492,7 +520,11 @@ impl SoundCloudClient {
                 tokio::time::sleep(Duration::from_millis(400 * u64::from(tries))).await;
                 continue;
             }
-            return Err(anyhow!("soundcloud answered {status} for {}", shown(path)));
+            let refusal = anyhow!("soundcloud answered {status} for {}", shown(path));
+            return Err(match status {
+                StatusCode::NOT_FOUND => refusal.context(NotThere),
+                _ => refusal,
+            });
         }
     }
 

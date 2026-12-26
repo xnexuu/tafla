@@ -16,8 +16,8 @@ use base64::engine::general_purpose::STANDARD;
 use futures::{StreamExt as _, TryStreamExt as _};
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, CommentLikes, CommentWriting, Comments, PlaylistCovers, PlaylistOrder,
-    PlaylistVisibility, Radio, Reposts, ServerShares, Waveforms,
+    CollectionRadio, CommentLikes, CommentWriting, Comments, LikesRead, PlainLikes, PlaylistCovers,
+    PlaylistOrder, PlaylistVisibility, Radio, Reposts, ServerShares, Waveforms,
 };
 use music::{
     Album, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Contributor, CoverSize,
@@ -29,7 +29,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::auth;
-use crate::client::{PAGES, SoundCloudClient, next_href};
+use crate::client::{NotThere, PAGES, SoundCloudClient, next_href};
 use crate::wire::{self, SYSTEM};
 
 /// How many ids one `tracks?ids=` batch takes, the most api-v2 answers at once.
@@ -57,6 +57,8 @@ const SINGLES: &str = "50";
 const TRACK_SETS: &str = "20";
 /// How many of the listener's reposts one page of their ids lists, as the web player asks.
 const REPOST_IDS: &str = "200";
+const LIKE_IDS: &str = "200";
+const LIKE_PAGES: usize = 5;
 
 /// How many popular tracks an artist page opens with.
 const TOP: usize = 10;
@@ -983,6 +985,38 @@ impl Reposts for SoundCloudClient {
             .await
             .context("cannot change the track's repost")?;
         Ok(())
+    }
+}
+
+#[async_trait]
+impl PlainLikes for SoundCloudClient {
+    async fn read_likes(&self, _: &str) -> Result<LikesRead> {
+        let ids = |page: &Value| wire::rows(page).iter().filter_map(wire::id).collect();
+        let asked = [("limit", LIKE_IDS)];
+        let read = self.first_pages("me/track_likes/ids", &asked, LIKE_PAGES, ids);
+        let (ids, whole) = match read.await {
+            Err(error) if error.is::<NotThere>() => {
+                log::debug!("soundcloud: reads the likes from their listing: {error:#}");
+                let path = format!("users/{}/track_likes", self.user());
+                let read = |page: &Value| {
+                    let tracks = wire::liked_tracks(page).into_iter();
+                    tracks
+                        .filter_map(|track| track.id?.into_provider())
+                        .collect()
+                };
+                self.first_pages(&path, &[], LIKE_PAGES, read).await
+            }
+            read => read,
+        }
+        .context("cannot read which tracks are liked")?;
+        Ok(match whole {
+            true => LikesRead::All(ids),
+            false => LikesRead::Newest(ids),
+        })
+    }
+
+    async fn set_liked(&self, track_id: &str, liked: bool) -> Result<()> {
+        self.set_track_saved(track_id, liked).await
     }
 }
 

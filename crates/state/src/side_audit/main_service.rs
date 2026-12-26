@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use music::connect::{self, Connect, Pairing};
-use music::features::{self, Feature, Features, PublicService, ServiceIds};
+use music::features::{self, Feature, Features, LikesRead, PublicService, ServiceIds};
 use music::kept::{Away, Entry, KeptSong, Seats};
 use music::link::Linked;
 use music::{
@@ -133,8 +133,8 @@ impl Main {
             PlaylistCovers PlaylistOrder PlaylistVisibility PlaylistMembers PlaylistInvites
             PlaylistLeaving PlaylistFolders FolderEdits SmartPlaylists RadioStations ServerShares
             EditableLibrary TagEditing FileDeletion PlaylistFiles SkipSegments AiMarks IsrcLookup
-            Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists PlainSearch
-            FriendFeed UserFollows Canvases MixedPlaylists
+            Comments CommentLikes CommentWriting Reposts Waveforms SongPages PlainLists PlainLikes
+            PlainSearch FriendFeed UserFollows Canvases MixedPlaylists
         )
     }
 }
@@ -517,6 +517,13 @@ records! {
     fn liked(&self) -> &'static str {
         self.note("liked", &[]);
         "likes"
+    }
+}
+
+records! {
+    features::PlainLikes {
+        fn read_likes(track_id: &str) -> Result<LikesRead> = Ok(LikesRead::Song(false));
+        fn set_liked(track_id: &str, liked: bool) -> Result<()> = done();
     }
 }
 

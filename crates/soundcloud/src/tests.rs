@@ -35,6 +35,8 @@ struct Now {
     broken: bool,
     refusing: bool,
     wall: Option<&'static str>,
+    pages: Vec<(&'static str, u16, Value)>,
+    calls: Vec<String>,
 }
 
 struct Bench {
@@ -115,6 +117,12 @@ impl Cloud {
         if now.broken {
             return (400, Vec::new(), String::new());
         }
+        let call = request.split(['?', ' ']).take(2).collect::<Vec<_>>();
+        now.calls.push(call.join(" "));
+        let page = now.pages.iter().find(|(path, ..)| *path == call[1]);
+        if let Some((_, status, page)) = page {
+            return (*status, Vec::new(), page.to_string());
+        }
         now.answers += 1;
         let set = vec![format!("datadome=dome-{}; Path=/", now.answers)];
         (200, set, json!({ "id": 7, "username": "ada" }).to_string())
@@ -159,6 +167,8 @@ impl Bench {
                 broken: false,
                 refusing: false,
                 wall: None,
+                pages: Vec::new(),
+                calls: Vec::new(),
             }),
             renewing: Semaphore::new(OPEN),
             answering: Semaphore::new(OPEN),
@@ -553,4 +563,68 @@ async fn a_quiet_call_meets_a_check_and_opens_no_window() {
     assert!(!met && trouble::turned_away(&reason), "{reason}");
     assert!(!trouble::challenged(&reason));
     assert!(challenge::wanted().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_likes_are_read_in_a_few_requests_and_set_on_the_own_account() {
+    use music::features::{LikesRead, PlainLikes};
+
+    const IDS: &str = "/me/track_likes/ids";
+    const LISTED: &str = "/users/7/track_likes";
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    let likes = session.features.get::<dyn PlainLikes>().unwrap();
+    let calls = || bench.now(|now| std::mem::take(&mut now.calls));
+    let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    calls();
+
+    bench.now(|now| {
+        now.pages = vec![
+            (
+                IDS,
+                200,
+                json!({ "collection": [3, 2], "next_href": "more" }),
+            ),
+            (
+                "/more",
+                200,
+                json!({ "collection": [1], "next_href": null }),
+            ),
+        ]
+    });
+    let read = likes.read_likes("2").await.unwrap();
+    assert_eq!(read, LikesRead::All(ids(&["3", "2", "1"])));
+    assert_eq!(calls(), [format!("GET {IDS}"), "GET /more".to_owned()]);
+
+    bench.now(|now| now.pages = vec![(IDS, 200, json!({ "collection": [3], "next_href": IDS }))]);
+    let read = likes.read_likes("2").await.unwrap();
+    assert_eq!(read, LikesRead::Newest(ids(&["3"; 5])));
+    assert_eq!(calls().len(), 5);
+
+    let liked = json!({ "track": { "id": 4, "title": "Night", "user": { "id": 1 } } });
+    bench.now(|now| {
+        now.pages = vec![
+            (IDS, 404, json!({})),
+            (
+                LISTED,
+                200,
+                json!({ "collection": [liked], "next_href": null }),
+            ),
+        ]
+    });
+    let read = likes.read_likes("4").await.unwrap();
+    assert_eq!(read, LikesRead::All(ids(&["4"])));
+    assert_eq!(calls(), [format!("GET {IDS}"), format!("GET {LISTED}")]);
+
+    likes.set_liked("4", true).await.unwrap();
+    likes.set_liked("4", false).await.unwrap();
+    assert_eq!(
+        calls(),
+        [
+            "PUT /users/7/track_likes/4",
+            "DELETE /users/7/track_likes/4"
+        ]
+    );
+    assert!(likes.set_liked("side:soundcloud:4", true).await.is_err());
+    assert!(calls().is_empty());
 }

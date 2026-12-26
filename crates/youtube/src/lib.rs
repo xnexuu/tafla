@@ -30,9 +30,10 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
-    AiMarks, ArtistBios, CollectionRadio, Comments, Downloads, Keeps, NewReleases, PlainLists,
-    PlainSearch, PlaylistArrival, PlaylistCovers, PlaylistOrder, PlaylistVisibility, PublicService,
-    Qualities, Radio, ServiceIds, SingleCopies, SkipSegments, SongArrival, SongPages,
+    AiMarks, ArtistBios, CollectionRadio, Comments, Downloads, Keeps, NewReleases, PlainLikes,
+    PlainLists, PlainSearch, PlaylistArrival, PlaylistCovers, PlaylistOrder, PlaylistVisibility,
+    PublicService, Qualities, Radio, ServiceIds, SingleCopies, SkipSegments, SongArrival,
+    SongPages,
 };
 use music::{
     AccountChoices, AccountKind, Arrival, Features, Identity, InputSource, MusicProvider,
@@ -471,6 +472,7 @@ fn features(client: &Arc<YouTubeClient>) -> Features {
         .with::<dyn Comments>(client.clone())
         .with::<dyn SongPages>(client.clone())
         .with::<dyn PlainLists>(client.clone())
+        .with::<dyn PlainLikes>(client.clone())
         .with::<dyn PlainSearch>(client.clone())
         .fact(Keeps)
         .fact(Downloads)

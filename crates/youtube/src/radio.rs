@@ -64,6 +64,39 @@ pub(crate) async fn listed(api: &YtMusic, video_id: &str) -> Result<Option<Track
         .find(|track| track.provider_id() == Some(video_id)))
 }
 
+pub(crate) async fn liked(api: &YtMusic, video_id: &str) -> Result<bool> {
+    let body = json!({
+        "videoId": video_id,
+        "enablePersistentPlaylistPanel": true,
+        "isAudioOnly": true,
+    });
+    let response = api.execute("next", Client::Music, body).await?;
+    like_in(&response, video_id).context("youtube did not say whether the song is liked")
+}
+
+fn like_in(response: &Value, video_id: &str) -> Option<bool> {
+    let button = parse::find_renderers(response, "likeButtonRenderer")
+        .into_iter()
+        .filter(|button| button.str_at(&["target", "videoId"]) == Some(video_id))
+        .find_map(|button| button.str_at(&["likeStatus"]))
+        .map(|status| status == "LIKE");
+    button.or_else(|| {
+        parse::find_renderers(response, "playlistPanelVideoRenderer")
+            .into_iter()
+            .filter(|row| row.str_at(&["videoId"]) == Some(video_id))
+            .flat_map(|row| row.items(&["menu", "menuRenderer", "items"]))
+            .find_map(|item| {
+                item.str_at(&[
+                    "toggleMenuServiceItemRenderer",
+                    "defaultServiceEndpoint",
+                    "likeEndpoint",
+                    "status",
+                ])
+            })
+            .map(|offered| offered != "LIKE")
+    })
+}
+
 /// The radio id behind an artist page's Start radio button.
 pub(crate) async fn artist_seed(api: &YtMusic, channel_id: &str) -> Result<String> {
     let response = api
@@ -112,4 +145,45 @@ fn panel(response: &Value, key: &str) -> (Vec<Track>, Option<String>) {
         .find_map(|item| item.str_at(&["nextRadioContinuationData", "continuation"]))
         .map(str::to_string);
     (tracks, next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_watch_page_tells_whether_its_song_is_liked() {
+        let button = |id: &str, status: &str| {
+            json!({ "likeButtonRenderer": {
+                "target": { "videoId": id },
+                "likeStatus": status,
+            } })
+        };
+        let row = |id: &str, offered: &str| {
+            json!({ "playlistPanelVideoRenderer": {
+                "videoId": id,
+                "menu": { "menuRenderer": { "items": [
+                    { "menuNavigationItemRenderer": {} },
+                    { "toggleMenuServiceItemRenderer": { "defaultServiceEndpoint": {
+                        "likeEndpoint": { "status": offered, "target": { "videoId": id } },
+                    } } },
+                ] } },
+            } })
+        };
+        let cases = [
+            (json!([button("a", "LIKE")]), Some(true)),
+            (json!([button("a", "INDIFFERENT")]), Some(false)),
+            (json!([button("a", "DISLIKE")]), Some(false)),
+            (json!([button("b", "LIKE"), row("a", "LIKE")]), Some(false)),
+            (
+                json!([row("b", "LIKE"), row("a", "INDIFFERENT")]),
+                Some(true),
+            ),
+            (json!([button("b", "LIKE"), row("b", "INDIFFERENT")]), None),
+            (json!([]), None),
+        ];
+        for (page, liked) in cases {
+            assert_eq!(like_in(&page, "a"), liked, "{page}");
+        }
+    }
 }
