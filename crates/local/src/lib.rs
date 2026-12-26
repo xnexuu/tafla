@@ -89,6 +89,9 @@ impl LocalProvider {
             }
             Err(error) => log::warn!("local: cannot check missing music references: {error:#}"),
         }
+        if let Err(error) = store.sweep() {
+            log::warn!("local: {error:#}");
+        }
         let client = Arc::new(client::LocalClient::new(
             scanned,
             self.database.clone(),
