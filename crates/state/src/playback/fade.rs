@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Task};
+use gpui::{App, Context, Task};
+use music::Transition;
 
 use super::{Playback, PlaybackState, gain};
 use crate::{Outcome, Toasts};
@@ -170,7 +171,7 @@ impl Playback {
                 .min(REPORT_REACH),
             false => Duration::ZERO,
         };
-        let left = total.saturating_sub(at + since);
+        let left = total.saturating_sub(self.blend_lead(cx) + at + since);
         if total.is_zero() || left > TRACK_FADE {
             if self.fade.active {
                 self.drop_fade();
@@ -187,6 +188,16 @@ impl Playback {
         STEP
     }
 
+    fn blend_lead(&self, cx: &App) -> Duration {
+        let started = self
+            .active_engine()
+            .and_then(|engine| engine.transition_at_start());
+        match started {
+            Some(Transition::Crossfade(fade)) if self.queue.read(cx).has_next() => fade,
+            _ => Duration::ZERO,
+        }
+    }
+
     pub(super) fn doze_fade(&mut self, cx: &mut Context<Self>) {
         if self.fade.active {
             self.turn_to(0.);
@@ -201,6 +212,7 @@ mod tests {
     use music::PlaybackEvent as BackendEvent;
 
     use super::*;
+    use crate::TransitionKind;
     use crate::playback::Sleep;
     use crate::playback::tests::Deck;
 
@@ -389,6 +401,27 @@ mod tests {
         deck.wait(SETTLE);
         assert_eq!(deck.heard(), loud);
         assert_eq!(kept(&mut deck), level);
+    }
+
+    #[gpui::test]
+    fn the_end_of_a_track_is_silent_before_soloist_blends_into_the_next(cx: &mut TestAppContext) {
+        let (mut deck, loud, level) = playing(cx);
+        deck.act(|playback, cx| {
+            playback.set_transition(TransitionKind::Crossfade, cx);
+            playback.set_crossfade_seconds(10, cx);
+            playback.apply_transition(cx);
+        });
+        deck.plays(0);
+        deck.act(|playback, cx| playback.set_sleep(Some(Sleep::EndOfTrack), cx));
+        deck.reaches(100);
+        run(&mut deck, 2);
+        assert_eq!(deck.heard(), loud);
+        deck.reaches(166);
+        run(&mut deck, 1);
+        assert!((deck.heard() - gain(level * 3. / 8.)).abs() < 0.01);
+        deck.reaches(170);
+        run(&mut deck, 1);
+        assert_eq!(deck.heard(), 0.);
     }
 
     #[gpui::test]
