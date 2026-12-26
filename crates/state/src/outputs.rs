@@ -286,6 +286,10 @@ impl Outputs {
         self.chosen().is_some_and(output::is_direct)
     }
 
+    pub fn lent(&self) -> bool {
+        self.direct_chosen() && self.chosen().is_some_and(output::is_lent)
+    }
+
     /// Whether a program that plays on its own, such as Soloist, plays on the saved device too. It
     /// does on the system's default and on any device it can share, never on a direct one.
     pub fn others_follow(&self) -> bool {
