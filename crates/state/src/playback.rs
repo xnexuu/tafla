@@ -3387,7 +3387,13 @@ impl Playback {
     }
 
     fn passes_over(&self, track: &Track, cx: &App) -> bool {
-        self.switched_off(cx) && self.unreachable_reason(track, cx).is_some()
+        self.switched_off(cx)
+            && self.unreachable_reason(track, cx).is_some()
+            && self
+                .queue
+                .read(cx)
+                .upcoming()
+                .any(|song| song.playable && self.unreachable_reason(song, cx).is_none())
     }
 
     fn follow_after(&mut self, track: Track, start: Start, cx: &mut Context<Self>) {
@@ -6978,6 +6984,18 @@ pub(crate) mod tests {
         let _network = deck.network();
         deck.hear(|id| BackendEvent::Ended { id });
         assert_eq!(deck.current(), Some(here));
+    }
+
+    #[gpui::test]
+    fn offline_mode_holds_a_queue_with_nothing_here(cx: &mut TestAppContext) {
+        let mut deck = Deck::new(false, &SONGS, cx);
+        deck.plays(0);
+        let (_, settings) = deck.owners();
+        settings.update(deck.cx, |settings, cx| settings.set_offline_mode(true, cx));
+        let _network = deck.network();
+        deck.hear(|id| BackendEvent::Ended { id });
+        assert_eq!(deck.current(), Some(TrackId::from("b")));
+        assert_eq!(deck.state(), (PlaybackState::Paused, 0));
     }
 
     #[gpui::test]
