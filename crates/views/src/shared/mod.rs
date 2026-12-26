@@ -53,6 +53,7 @@ pub(crate) mod table_memory;
 pub(crate) mod tag_editor;
 pub(crate) mod text;
 pub(crate) mod theme_miniature;
+pub(crate) mod together;
 pub(crate) mod track_card;
 pub(crate) mod tracks;
 pub(crate) mod transfer;

@@ -29,7 +29,7 @@ mod clients;
 pub(crate) mod sides;
 
 pub use clients::Live;
-pub use sides::{Owner, SideStatus, quit_within};
+pub use sides::{Owner, SideStatus, Together, quit_within};
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 /// How often the sign-in window is asked whether the user is through.
@@ -237,6 +237,7 @@ pub struct Session {
     sides: Vec<Side>,
     all_services: bool,
     side_accounts: Vec<&'static str>,
+    other_accounts: bool,
     quit: Option<Subscription>,
     #[cfg(test)]
     wakes: Vec<usize>,
@@ -326,6 +327,7 @@ impl Session {
             sides: Vec::new(),
             all_services: false,
             side_accounts: Vec::new(),
+            other_accounts: false,
             quit: None,
             #[cfg(test)]
             wakes: Vec::new(),

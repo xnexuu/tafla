@@ -628,22 +628,29 @@ impl TitleBar {
             .map(|info| (info.kind, info.slug))
             .collect();
         let on = self.settings.read(cx).all_services();
-        let together = (on || session.read(cx).offers_sides()).then(|| {
+        let reach = session.read(cx).together();
+        let together = reach.in_menu(on).then(|| {
             let settings = self.settings.clone();
             let names = session.read(cx).side_services();
+            let text = crate::shared::together::blocked(reach, &names)
+                .unwrap_or_else(|| t!("account-all-services-note", names = names));
             let theme = cx.theme();
             let note = div()
                 .text_color(theme.muted_foreground)
                 .text_size(theme.text(Text::Small))
-                .child(t!("account-all-services-note", names = names));
-            MenuItem::new("account-all-services", t!("account-all-services"))
+                .child(text.clone());
+            let item = MenuItem::new("account-all-services", t!("account-all-services"))
                 .detail(note)
+                .description(text)
                 .icon("icons/list-music.svg")
                 .checked(on)
-                .stays_open()
-                .on_click(move |_, _, cx| {
+                .stays_open();
+            match reach.operable(on) {
+                true => item.on_click(move |_, _, cx| {
                     settings.update(cx, |settings, cx| settings.set_all_services(!on, cx));
-                })
+                }),
+                false => item.disabled(),
+            }
         });
         let likes: Vec<MenuItem> = stored
             .iter()

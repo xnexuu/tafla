@@ -36,6 +36,36 @@ pub enum SideStatus {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Together {
+    Ready,
+    SignIn,
+    SwitchFirst,
+    Alone,
+}
+
+impl Together {
+    fn read(main: Option<&str>, sides: &[&str], others: bool) -> Self {
+        if sides.is_empty() {
+            Self::SignIn
+        } else if main.is_some_and(|main| sides.iter().any(|slot| *slot != main)) {
+            Self::Ready
+        } else if others {
+            Self::SwitchFirst
+        } else {
+            Self::Alone
+        }
+    }
+
+    pub fn operable(self, on: bool) -> bool {
+        on || self == Self::Ready
+    }
+
+    pub fn in_menu(self, on: bool) -> bool {
+        self.operable(on) || self == Self::SwitchFirst
+    }
+}
+
 pub struct Owner<'a> {
     pub provider: &'a dyn MusicProvider,
     pub id: String,
@@ -145,6 +175,11 @@ impl Session {
             .filter(|provider| provider.stored() && !provider.stored_guest())
             .map(|provider| provider.slug())
             .collect();
+        self.other_accounts = self
+            .providers
+            .iter()
+            .filter(|provider| !admitted(provider.kind()))
+            .any(|provider| provider.stored() && !provider.stored_guest());
     }
 
     pub fn side_stored(&self, slot: &str) -> bool {
@@ -157,9 +192,13 @@ impl Session {
             && !self.side_stored(slot)
     }
 
-    pub fn offers_sides(&self) -> bool {
+    pub fn together(&self) -> Together {
         let main = self.provider_slug().filter(|_| !self.local_only);
-        main.is_some_and(|main| self.side_accounts.iter().any(|slot| *slot != main))
+        Together::read(main, &self.side_accounts, self.other_accounts)
+    }
+
+    pub fn offers_sides(&self) -> bool {
+        self.together() == Together::Ready
     }
 
     pub fn side_services(&self) -> String {
@@ -384,6 +423,38 @@ mod tests {
 
     use super::*;
     use crate::session::Opening;
+
+    #[test]
+    fn all_services_works_only_with_a_second_service_beside_the_main_one() {
+        let sides: &[&str] = &["soundcloud"];
+        let cases = [
+            (Some("spotify"), sides, true, Together::Ready),
+            (None, &[][..], false, Together::SignIn),
+            (Some("spotify"), &[][..], true, Together::SignIn),
+            (Some("soundcloud"), sides, true, Together::SwitchFirst),
+            (None, sides, true, Together::SwitchFirst),
+            (Some("soundcloud"), sides, false, Together::Alone),
+        ];
+        for (main, sides, others, expected) in cases {
+            assert_eq!(Together::read(main, sides, others), expected, "{main:?}");
+        }
+    }
+
+    #[test]
+    fn a_switch_that_cannot_work_is_disabled_unless_it_is_on() {
+        let cases = [
+            (Together::Ready, false, true, true),
+            (Together::SwitchFirst, false, false, true),
+            (Together::SwitchFirst, true, true, true),
+            (Together::SignIn, false, false, false),
+            (Together::SignIn, true, true, true),
+            (Together::Alone, false, false, false),
+        ];
+        for (together, on, operable, in_menu) in cases {
+            assert_eq!(together.operable(on), operable, "{together:?} {on}");
+            assert_eq!(together.in_menu(on), in_menu, "{together:?} {on}");
+        }
+    }
     use crate::{AppSettings, Io, Library, Transfer, TransferSource, TransferStage};
 
     const OPEN: usize = 1 << 10;

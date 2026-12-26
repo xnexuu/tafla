@@ -469,6 +469,7 @@ pub struct MenuItem {
     id: ElementId,
     label: SharedString,
     detail: Option<AnyElement>,
+    description: Option<SharedString>,
     selected: bool,
     /// Whether a keyboard cursor the owner tracks rests on the row. It paints the row like a
     /// selected one but leaves out the check.
@@ -497,6 +498,7 @@ impl MenuItem {
             id: id.into(),
             label: label.into(),
             detail: None,
+            description: None,
             selected: false,
             highlighted: false,
             checked: false,
@@ -548,6 +550,11 @@ impl MenuItem {
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content = Some(content.into_any_element());
         self.disabled = true;
+        self
+    }
+
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -1017,6 +1024,7 @@ impl RenderOnce for Menu {
                 id,
                 label,
                 detail,
+                description,
                 selected,
                 highlighted,
                 checked,
@@ -1101,6 +1109,9 @@ impl RenderOnce for Menu {
                 .rounded(tucked)
                 .role(gpui::accesskit::Role::MenuItem)
                 .aria_label(label.clone())
+                .when_some(description, |this, description| {
+                    this.aria_description(description)
+                })
                 .when_some(positions[place], |this, position| {
                     this.aria_position_in_set(position)
                         .aria_size_of_set(choices)

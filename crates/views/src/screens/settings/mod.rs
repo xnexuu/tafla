@@ -93,6 +93,7 @@ const STORAGE_POLL: Duration = Duration::from_secs(2);
 enum Slot {
     Accounts,
     AccountsLink,
+    AllServices,
     LocalFolder,
     /// The row that opens the radio stations page, saying how many stations there are.
     RadioLink,
@@ -1189,6 +1190,13 @@ impl SettingsView {
                 let names = self.account_words(cx);
                 (t!("settings-accounts"), format!("{detail} {names}").into())
             }
+            Slot::AllServices => (
+                t!("account-all-services"),
+                t!(
+                    "account-all-services-note",
+                    names = self.session.read(cx).side_services()
+                ),
+            ),
             Slot::LocalFolder => (
                 t!("settings-music-folders"),
                 match self.session.read(cx).local_paths().is_empty() {
@@ -1576,6 +1584,7 @@ impl SettingsView {
             Slot::TaskbarProgress => self.taskbar_progress_row(cx),
             Slot::Accounts => div().into_any_element(),
             Slot::AccountsLink => self.accounts_link_row(cx),
+            Slot::AllServices => self.all_services_row(cx),
             Slot::LocalFolder => self.local_folder_row(cx),
             Slot::SubsonicLibrary => self.subsonic_library_row(cx),
             Slot::Folders => self.folders(cx),

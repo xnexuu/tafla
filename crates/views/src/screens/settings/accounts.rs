@@ -13,11 +13,11 @@ use router::{Destination, SettingsPage, navigate};
 use state::{Failure, Outcome, Scan, SessionState, Sonora, Source, Toast, Toasts};
 use ui::{
     ActiveTheme as _, Avatar, Button, Checkbox, ClippedText, HoverFade, Initials, LEADING, Label,
-    MenuItem, Modal, Picker, Radio, Room, Skeleton, Text, Theme, mix,
+    MenuItem, Modal, Picker, Radio, Room, Skeleton, Switch, Text, Theme, mix,
 };
 
 use super::rows::DashedOutline;
-use super::{Group, SettingsView, Slot};
+use super::{Group, Row, SettingsView, Slot};
 use crate::shared::device_code::device_code;
 use crate::shared::local;
 use crate::shared::marks::ProviderMark;
@@ -103,6 +103,7 @@ impl SettingsView {
     pub(super) fn accounts_groups(&self) -> Vec<Group> {
         vec![Group::new("settings-group-library").rows([
             Slot::AccountsLink,
+            Slot::AllServices,
             Slot::LocalFolder,
             Slot::RadioLink,
         ])]
@@ -170,6 +171,26 @@ impl SettingsView {
             .aside(div().flex().items_center().gap_2().children(marks))
             .when_some(current, |row, current| row.aria_description(current))
             .on_click(|_, _, cx| navigate(Destination::Settings(SettingsPage::Accounts), cx))
+            .into_any_element()
+    }
+
+    pub(super) fn all_services_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.settings.read(cx).all_services();
+        let session = self.session.read(cx);
+        let reach = session.together();
+        let names = session.side_services();
+        let operable = reach.operable(on);
+        let settings = self.settings.clone();
+        let switch = Switch::new("all-services", on)
+            .disabled(!operable)
+            .on_click(move |_, _, cx| {
+                settings.update(cx, |settings, cx| settings.set_all_services(!on, cx));
+            });
+
+        Row::switch(t!("account-all-services"), switch)
+            .detail(t!("account-all-services-note", names = &names))
+            .disabled(!operable)
+            .when_some(crate::shared::together::blocked(reach, &names), Row::status)
             .into_any_element()
     }
 
