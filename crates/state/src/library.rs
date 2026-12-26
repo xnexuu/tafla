@@ -25,7 +25,8 @@ use crate::outline::{Filed, Outline, OutlineChange};
 use crate::session::folder_name;
 use crate::snapshot::{Kind, Remembered, Snapshots};
 use crate::{
-    Io, Network, Outcome, Session, SessionEvent, SessionState, Target, Toast, Toasts, join, mosaic,
+    Io, Network, Outcome, Reconnected, Session, SessionEvent, SessionState, Target, Toast, Toasts,
+    join, mosaic,
 };
 
 const FATAL: [LibraryPart; 3] = [
@@ -53,6 +54,7 @@ const SETTLE_PAUSE: Duration = Duration::from_millis(100);
 const LOAD_PATIENCE: Duration = Duration::from_secs(60);
 /// How often a refresh waiting on a load looks whether that load has ended.
 const LOAD_CHECK: Duration = Duration::from_millis(250);
+const RECOVERY_PAUSE: Duration = Duration::from_secs(5 * 60);
 
 /// Lets a few playlists have their contents or mosaic covers read at a time. A library asks for
 /// all of its playlists at once. Each read holds every track of its playlist until it is cut down,
@@ -148,6 +150,7 @@ struct Held {
     started: Option<Instant>,
     /// The refresh asked for while a load was under way, which runs once that load ends.
     again: Option<Task<()>>,
+    recovered: Option<Instant>,
     /// How the provider files the shelf's playlists into folders. Empty for a provider
     /// without folders, and until the first read of them lands.
     outline: Outline,
@@ -182,6 +185,7 @@ impl Held {
             tasks: Vec::new(),
             started: None,
             again: None,
+            recovered: None,
             outline: Outline::default(),
             outlining: None,
             unlisted: Vec::new(),
@@ -195,6 +199,32 @@ impl Held {
         self.started
             .is_some_and(|started| started.elapsed() < LOAD_PATIENCE)
             && self.tasks.iter().any(|task| !task.is_ready())
+    }
+
+    fn recovers(&mut self) -> bool {
+        let broken = match &self.state {
+            LibraryState::Failed(reason) => music::trouble::passing(reason),
+            LibraryState::Ready(ready) => ready
+                .problems
+                .iter()
+                .any(|problem| music::trouble::passing(&problem.reason)),
+            LibraryState::Empty | LibraryState::Loading => false,
+        };
+        let lately = self
+            .recovered
+            .is_some_and(|recovered| recovered.elapsed() < RECOVERY_PAUSE);
+        if !broken || lately {
+            return false;
+        }
+        self.recovered = Some(Instant::now());
+        true
+    }
+
+    fn rested(&mut self) {
+        let whole = self.ready().is_some_and(|ready| ready.problems.is_empty());
+        if whole && self.awaited.is_empty() {
+            self.recovered = None;
+        }
     }
 
     /// Whether a load that may replace the favorite songs is under way, which is when the
@@ -779,7 +809,7 @@ fn empty(state: &mut LibraryState, part: LibraryPart) {
 }
 
 /// Marks one part as fully arrived. Once every part has, a shelf whose fatal parts all failed
-/// is failed as a whole.
+/// and that has no rows left to show is failed as a whole.
 fn settle(
     state: &mut LibraryState,
     awaited: &mut Vec<LibraryPart>,
@@ -799,7 +829,11 @@ fn settle(
             .filter_map(|part| ready.problems.iter().find(|problem| problem.part == *part))
             .map(|problem| problem.reason.as_str())
             .collect();
-        (reasons.len() == fatal.len()).then(|| reasons.join("\n"))
+        let bare = ready.tracks.is_empty()
+            && ready.playlists.is_empty()
+            && ready.albums.is_empty()
+            && ready.artists.is_empty();
+        (bare && reasons.len() == fatal.len()).then(|| reasons.join("\n"))
     };
     if let Some(reason) = failure {
         *state = LibraryState::Failed(reason);
@@ -1977,6 +2011,16 @@ impl Library {
             false => library.prime(Shelf::Local, cx),
         }
         library
+    }
+
+    pub(crate) fn follow_network(&mut self, network: &Entity<Network>, cx: &mut Context<Self>) {
+        cx.subscribe(network, |this, _, _: &Reconnected, cx| {
+            let signed_in = this.session.read(cx).client_of(Shelf::Streaming).is_some();
+            if signed_in && this.held_mut(Shelf::Streaming).recovers() {
+                this.refresh(Shelf::Streaming, cx);
+            }
+        })
+        .detach();
     }
 
     /// Puts the last run's rows on a shelf while this run's are still on their way, so a launch
@@ -5309,8 +5353,7 @@ impl Library {
             self.sync_pin_targets(cx);
         }
         let held = self.held_mut(shelf);
-        if let LibraryState::Ready(ready) = &mut held.state {
-            ready.problems.clear();
+        if held.ready().is_some() {
             held.stale = LibraryPart::ALL.into_iter().collect();
         }
         self.load(shelf, cx);
@@ -5324,6 +5367,10 @@ impl Library {
     /// second read of the whole library beside it. A rescan goes ahead at once, since it replaces
     /// the scan under way.
     pub fn reload(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
+        if shelf == Shelf::Streaming && Network::lost(cx) {
+            self.refresh(shelf, cx);
+            return;
+        }
         let rescan = shelf == Shelf::Local && !self.session.read(cx).local_paths().is_empty();
         if !rescan && self.held(shelf).loading() {
             self.refresh_after_load(shelf, cx);
@@ -5374,6 +5421,9 @@ impl Library {
         held.again = None;
         held.edits.retain(|(id, _)| asked.contains(id));
         held.awaited = LibraryPart::ALL.to_vec();
+        if let Some(ready) = held.ready_mut() {
+            ready.problems.clear();
+        }
         held.starring = shape.is_catalog();
         match held.stale.is_empty() {
             true => {
@@ -5547,6 +5597,7 @@ impl Library {
                     held.reapply_edits();
                 }
                 settle(&mut held.state, &mut held.awaited, part, shelf.fatal());
+                held.rested();
                 this.keep(shelf, Kind::Listed, part, cx);
                 cx.notify();
             })
@@ -5581,6 +5632,7 @@ impl Library {
             shed(&mut held.state, &mut held.stale, part);
         }
         place(&mut held.state, &mut held.awaited, landed, shelf.fatal());
+        held.rested();
         if part == LibraryPart::Tracks && held.shape == Shape::Saved {
             held.reapply_edits();
         }
