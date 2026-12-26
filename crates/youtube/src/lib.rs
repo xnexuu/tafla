@@ -23,8 +23,8 @@ mod sponsorblock;
 mod subscriptions;
 mod wire;
 
-use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
@@ -120,6 +120,22 @@ pub struct YouTubeProvider {
     /// The id this install binds to a cast screen with, kept so a new launch takes over its old
     /// place on the screen rather than leaving it there beside the new one.
     remote: PathBuf,
+    held: Mutex<Option<Held>>,
+    write: fn(&Path, &[u8]) -> Result<()>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Account {
+    cookies: String,
+    authuser: usize,
+    page_id: Option<String>,
+    reign: u64,
+}
+
+struct Held {
+    account: Account,
+    api: Weak<YtMusic>,
+    tended: bool,
 }
 
 impl YouTubeProvider {
@@ -130,19 +146,28 @@ impl YouTubeProvider {
     }
 
     pub fn new() -> Self {
-        let account = credentials::dir("youtube");
-        let cache = credentials::root().join("youtube");
+        Self::at(
+            credentials::dir("youtube"),
+            credentials::root().join("youtube"),
+            credentials::write,
+        )
+    }
+
+    fn at(account: PathBuf, cache: PathBuf, write: fn(&Path, &[u8]) -> Result<()>) -> Self {
         Self {
             credentials: account.join(credentials::FILE),
             jar: Jar::new(account.join("cookies.json")),
             resolved: cache.join("resolved.json"),
             player: cache.join("player.json"),
             remote: cache.join("remote"),
+            held: Mutex::new(None),
+            write,
         }
     }
 
     fn save(&self, saved: &Saved) -> Result<()> {
-        save(&self.credentials, saved)
+        let body = serde_json::to_vec_pretty(saved).context("cannot encode youtube credentials")?;
+        (self.write)(&self.credentials, &body)
     }
 
     fn saved(&self) -> Option<Saved> {
@@ -156,24 +181,46 @@ impl YouTubeProvider {
         }
     }
 
-    fn cookie_client(
-        &self,
-        cookies: &str,
-        authuser: usize,
-        page_id: Option<&str>,
-        reign: u64,
-    ) -> Arc<YtMusic> {
-        let api = YtMusic::with_cookies(cookies).as_user(authuser);
-        let api = match page_id {
+    fn held(&self) -> MutexGuard<'_, Option<Held>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn client(&self, account: Account) -> Arc<YtMusic> {
+        let mut held = self.held();
+        let living = held
+            .as_ref()
+            .filter(|held| held.account == account)
+            .and_then(|held| held.api.upgrade());
+        if let Some(living) = living {
+            return living;
+        }
+        let api = YtMusic::with_cookies(account.cookies.as_str()).as_user(account.authuser);
+        let api = match &account.page_id {
             Some(page) => api.as_page(page),
             None => api,
         };
-        Arc::new(
-            api.keep_cookies(self.jar.holder(reign))
+        let api = Arc::new(
+            api.keep_cookies(self.jar.holder(account.reign))
                 .cache_resolutions(self.resolved.clone())
                 .cache_player(self.player.clone())
                 .mint_po_tokens(Arc::new(Minter)),
-        )
+        );
+        *held = Some(Held {
+            account,
+            api: Arc::downgrade(&api),
+            tended: false,
+        });
+        api
+    }
+
+    fn untended(&self, api: &Arc<YtMusic>) -> bool {
+        let mut held = self.held();
+        match held.as_mut() {
+            Some(held) if std::ptr::eq(held.api.as_ptr(), Arc::as_ptr(api)) => {
+                !std::mem::replace(&mut held.tended, true)
+            }
+            _ => true,
+        }
     }
 
     fn guest_client(&self) -> Arc<YtMusic> {
@@ -192,8 +239,10 @@ impl YouTubeProvider {
         profile: UserProfile,
         cookies: &str,
     ) -> ProviderSession {
-        let since = self.rotated_at().unwrap_or_else(SystemTime::now);
-        keep_fresh(Arc::downgrade(&api), since);
+        if self.untended(&api) {
+            let since = self.rotated_at().unwrap_or_else(SystemTime::now);
+            keep_fresh(Arc::downgrade(&api), since);
+        }
         let client = YouTubeClient::new(api.clone())
             .owned_by(profile.display_name.clone())
             .with_remote(cast::start(
@@ -260,7 +309,12 @@ impl YouTubeProvider {
         let reign = self
             .jar
             .change(|| self.store_cookies(&cookies, account.index, page_id.clone(), channels))?;
-        let api = self.cookie_client(&cookies, account.index, page_id.as_deref(), reign);
+        let api = self.client(Account {
+            cookies: cookies.clone(),
+            authuser: account.index,
+            page_id: page_id.clone(),
+            reign,
+        });
         log::debug!(
             "youtube: cookie sign-in succeeded for authuser {} page {page_id:?}",
             account.index
@@ -296,7 +350,12 @@ impl YouTubeProvider {
         channels: Vec<accounts::Channel>,
         reign: u64,
     ) -> Result<Option<ProviderSession>> {
-        let api = self.cookie_client(cookies, authuser, page_id, reign);
+        let api = self.client(Account {
+            cookies: cookies.to_owned(),
+            authuser,
+            page_id: page_id.map(str::to_owned),
+            reign,
+        });
         let fresh = self
             .rotated_at()
             .is_some_and(|at| at.elapsed().is_ok_and(|elapsed| elapsed < ROTATION));
@@ -438,11 +497,6 @@ fn keep_fresh(api: Weak<YtMusic>, since: SystemTime) {
     });
 }
 
-fn save(file: &std::path::Path, saved: &Saved) -> Result<()> {
-    let body = serde_json::to_vec_pretty(saved).context("cannot encode youtube credentials")?;
-    credentials::write(file, &body)
-}
-
 async fn pick<'a>(
     found: &'a [accounts::Account],
     prompt: &PromptSink,
@@ -546,7 +600,12 @@ impl MusicProvider for YouTubeProvider {
                 authuser,
                 page_id,
                 ..
-            } => self.cookie_client(&cookies, authuser, page_id.as_deref(), reign),
+            } => self.client(Account {
+                cookies,
+                authuser,
+                page_id,
+                reign,
+            }),
             Saved::Guest => self.guest_client(),
         };
         Some(playback::factory(api))
@@ -612,5 +671,79 @@ impl MusicProvider for YouTubeProvider {
             engine_agent: false,
             style: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider(root: &Path) -> YouTubeProvider {
+        YouTubeProvider::at(root.join("account"), root.join("cache"), |path, body| {
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            Ok(std::fs::write(path, body)?)
+        })
+    }
+
+    fn account(provider: &YouTubeProvider, page: Option<&str>) -> Account {
+        Account {
+            cookies: "SAPISID=one".to_owned(),
+            authuser: 0,
+            page_id: page.map(str::to_owned),
+            reign: provider.jar.reign(),
+        }
+    }
+
+    #[test]
+    fn one_sign_in_has_one_client() {
+        let root = tempfile::tempdir().unwrap();
+        let provider = provider(root.path());
+        let first = provider.client(account(&provider, None));
+        assert!(provider.untended(&first));
+        let again = provider.client(account(&provider, None));
+        assert!(Arc::ptr_eq(&first, &again));
+        assert!(!provider.untended(&again));
+
+        let page = provider.client(account(&provider, Some("page")));
+        assert!(!Arc::ptr_eq(&first, &page));
+        assert!(provider.untended(&page));
+
+        let gone = Arc::downgrade(&page);
+        drop(page);
+        let after = provider.client(account(&provider, Some("page")));
+        assert!(gone.upgrade().is_none());
+        assert!(provider.untended(&after));
+    }
+
+    #[test]
+    fn a_client_opened_offline_is_kept_fresh_once_it_signs_in() {
+        let root = tempfile::tempdir().unwrap();
+        let provider = provider(root.path());
+        provider
+            .store_cookies("SAPISID=one", 0, None, Vec::new())
+            .unwrap();
+        let _offline = provider.offline_playback().unwrap();
+        let restored = provider.client(account(&provider, None));
+        assert!(Arc::strong_count(&restored) > 1);
+        assert!(provider.untended(&restored));
+        assert!(!provider.untended(&restored));
+    }
+
+    #[test]
+    fn signing_out_and_in_again_gives_a_new_client() {
+        let root = tempfile::tempdir().unwrap();
+        let provider = provider(root.path());
+        provider
+            .store_cookies("SAPISID=one", 0, None, Vec::new())
+            .unwrap();
+        let old = provider.client(account(&provider, None));
+        let kept = provider.jar.holder(provider.jar.reign());
+        kept.save(b"[]").unwrap();
+        assert!(provider.jar.path().exists());
+        provider.sign_out();
+        kept.save(b"[]").unwrap();
+        assert!(!provider.stored() && !provider.jar.path().exists());
+        let new = provider.client(account(&provider, None));
+        assert!(!Arc::ptr_eq(&old, &new));
     }
 }
