@@ -76,6 +76,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Edits of a built-in equalizer sound go to one unsaved sound, which joins yours once you save it.
 - The account button shows your profile picture, or the first letter of your name without one.
 - Every language and connected service now calls it Tafla.
+- The texts are complete in all 21 languages.
 - The log file is now named tafla.log.
 - The transitions button opens cards with pictures and a slider for the length.
 - Tafla looks for a new version every hour instead of every six.
@@ -166,6 +167,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Artist pages list albums and singles together, newest first.
 - Shutting down the computer while Spotify renews your sign-in no longer signs you out.
 - Shutting down the computer while SoundCloud renews your sign-in no longer signs you out.
+- SoundCloud no longer signs you out when a renewed sign-in could not be saved in time.
 
 ## [0.55.1] - 2026-12-20
 
