@@ -300,6 +300,7 @@ settings-now-playing-on-file-open-detail = Canvia a la vista «En reproducció»
 settings-taskbar-progress = Mostra el progrés a la barra de tasques
 settings-taskbar-progress-detail = Omple el botó de Tafla de la barra de tasques segons el progrés de la pista. Desactiva-ho per mostrar només la icona de l'aplicació.
 settings-spotify-connect = Mostra com a dispositiu Spotify
+settings-spotify-connect-soloist = Ja està actiu: a les aplicacions de Spotify, tria el dispositiu «{ $device }»
 settings-spotify-connect-name = Nom del dispositiu
 settings-spotify-connect-name-detail = Nom de Tafla a la llista de dispositius de les aplicacions de Spotify
 settings-spotify-connect-name-both = Tafla (nom de l'ordinador)

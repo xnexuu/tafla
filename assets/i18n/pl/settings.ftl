@@ -302,6 +302,7 @@ settings-now-playing-on-file-open-detail = Przełącz na widok Teraz odtwarzane,
 settings-taskbar-progress = Pokazuj postęp na pasku zadań
 settings-taskbar-progress-detail = Wypełniaj przycisk Tafli na pasku zadań zgodnie z postępem utworu. Wyłącz, aby pokazywać tylko ikonę aplikacji.
 settings-spotify-connect = Pokazuj jako urządzenie Spotify
+settings-spotify-connect-soloist = Już działa. W aplikacji Spotify wybierz urządzenie „{ $device }”
 settings-spotify-connect-name = Nazwa urządzenia
 settings-spotify-connect-name-detail = Jak Tafla nazywa się na liście urządzeń w aplikacjach Spotify
 settings-spotify-connect-name-both = Tafla (nazwa komputera)

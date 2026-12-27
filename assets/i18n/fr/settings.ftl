@@ -300,6 +300,7 @@ settings-now-playing-on-file-open-detail = Passer à la vue En cours de lecture 
 settings-taskbar-progress = Afficher la progression dans la barre des tâches
 settings-taskbar-progress-detail = Remplir le bouton de Tafla dans la barre des tâches selon l'avancement du titre. Désactivez pour n'afficher que l'icône de l'application.
 settings-spotify-connect = Afficher comme appareil Spotify
+settings-spotify-connect-soloist = Déjà actif : dans les applis Spotify, choisissez l'appareil « { $device } »
 settings-spotify-connect-name = Nom de l'appareil
 settings-spotify-connect-name-detail = Le nom de Tafla dans la liste des appareils des applis Spotify
 settings-spotify-connect-name-both = Tafla (nom de l'ordinateur)

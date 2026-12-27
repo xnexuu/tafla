@@ -300,6 +300,7 @@ settings-now-playing-on-file-open-detail = Kalo te pamja “Po luhet tani” kur
 settings-taskbar-progress = Shfaq progresin në shiritin e detyrave
 settings-taskbar-progress-detail = Mbush butonin e Tafla në shiritin e detyrave sipas sa është luajtur kënga. Fike për të shfaqur vetëm ikonën e aplikacionit.
 settings-spotify-connect = Shfaq si pajisje Spotify
+settings-spotify-connect-soloist = Tashmë aktiv: në aplikacionet Spotify zgjidh pajisjen “{ $device }”
 settings-spotify-connect-name = Emri i pajisjes
 settings-spotify-connect-name-detail = Si quhet Tafla në listën e pajisjeve të aplikacioneve Spotify
 settings-spotify-connect-name-both = Tafla (emri i kompjuterit)

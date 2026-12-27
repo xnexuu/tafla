@@ -299,6 +299,7 @@ settings-now-playing-on-file-open-detail = ファイルマネージャーから�
 settings-taskbar-progress = タスクバーに進行状況を表示
 settings-taskbar-progress-detail = Tafla のタスクバーボタンを曲の再生位置に合わせて塗りつぶす。オフにするとアプリのアイコンだけを表示する。
 settings-spotify-connect = Spotify デバイスとして表示
+settings-spotify-connect-soloist = すでに有効です。Spotify アプリでデバイス「{ $device }」を選んでください
 settings-spotify-connect-name = デバイス名
 settings-spotify-connect-name-detail = Spotify アプリのデバイス一覧に表示される Tafla の名前
 settings-spotify-connect-name-both = Tafla（コンピューター名）

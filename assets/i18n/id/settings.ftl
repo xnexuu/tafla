@@ -283,6 +283,7 @@ settings-now-playing-on-file-open-detail = Beralih ke tampilan Sedang diputar sa
 settings-taskbar-progress = Tampilkan progres di bilah tugas
 settings-taskbar-progress-detail = Isi tombol Tafla di bilah tugas sesuai bagian lagu yang sudah diputar. Matikan untuk menampilkan ikon aplikasi saja.
 settings-spotify-connect = Tampilkan sebagai perangkat Spotify
+settings-spotify-connect-soloist = Sudah aktif. Di aplikasi Spotify, pilih perangkat “{ $device }”
 settings-spotify-connect-name = Nama perangkat
 settings-spotify-connect-name-detail = Nama Tafla di daftar perangkat aplikasi Spotify
 settings-spotify-connect-name-both = Tafla (nama komputer)

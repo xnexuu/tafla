@@ -300,6 +300,7 @@ settings-now-playing-on-file-open-detail = Switch to the Now playing view when a
 settings-taskbar-progress = Show progress on the taskbar
 settings-taskbar-progress-detail = Fill the Tafla taskbar button with how far the track has played. Turn off to show only the app icon.
 settings-spotify-connect = Show as a Spotify device
+settings-spotify-connect-soloist = Already on: in Spotify's apps, choose the device “{ $device }”
 settings-spotify-connect-name = Device name
 settings-spotify-connect-name-detail = How Tafla is named in the device list of Spotify's apps
 settings-spotify-connect-name-both = Tafla (computer name)

@@ -301,6 +301,7 @@ settings-now-playing-on-file-open-detail = Переключаться на «С�
 settings-taskbar-progress = Прогресс на панели задач
 settings-taskbar-progress-detail = Заполнять кнопку Tafla на панели задач по мере воспроизведения трека. Если выключить, там будет только значок приложения.
 settings-spotify-connect = Показывать как устройство Spotify
+settings-spotify-connect-soloist = Уже работает. В приложениях Spotify выберите устройство «{ $device }»
 settings-spotify-connect-name = Имя устройства
 settings-spotify-connect-name-detail = Как Tafla называется в списке устройств приложений Spotify
 settings-spotify-connect-name-both = Tafla (имя компьютера)

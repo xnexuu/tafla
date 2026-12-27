@@ -300,6 +300,7 @@ settings-now-playing-on-file-open-detail = Ir para a visualização Tocando agor
 settings-taskbar-progress = Mostrar progresso na barra de tarefas
 settings-taskbar-progress-detail = Preencher o botão do Tafla na barra de tarefas com o progresso da faixa. Desative para mostrar apenas o ícone do aplicativo.
 settings-spotify-connect = Mostrar como dispositivo Spotify
+settings-spotify-connect-soloist = Já está ativo: nos apps do Spotify, escolha o dispositivo “{ $device }”
 settings-spotify-connect-name = Nome do dispositivo
 settings-spotify-connect-name-detail = Como o Tafla aparece na lista de dispositivos dos apps do Spotify
 settings-spotify-connect-name-both = Tafla (nome do computador)

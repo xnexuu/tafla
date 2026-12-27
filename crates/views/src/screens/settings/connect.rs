@@ -37,9 +37,9 @@ impl SettingsView {
     }
 
     /// The switch that lists this app on the account's devices. Soloist is the account's
-    /// device while it plays, so the switch is out of use then and shows off.
+    /// device while it plays, so the switch is out of use then and shows on.
     pub(super) fn spotify_connect_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let unavailable = self.soloist_plays(cx);
+        let soloist = self.soloist_plays(cx);
         let on = self.settings.read(cx).spotify_connect();
 
         let label = match () {
@@ -47,16 +47,22 @@ impl SettingsView {
             () if youtube(cx) => t!("settings-youtube-cast"),
             () => t!("settings-spotify-connect"),
         };
-        Row::switch(
+        let row = Row::switch(
             label,
-            Switch::new("spotify-connect", on && !unavailable)
-                .disabled(unavailable)
+            Switch::new("spotify-connect", on || soloist)
+                .disabled(soloist)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings
                         .update(cx, |settings, cx| settings.set_spotify_connect(!on, cx));
                 })),
-        )
-        .taken_by_soloist(unavailable)
+        );
+        match soloist {
+            true => row.status(t!(
+                "settings-spotify-connect-soloist",
+                device = soloist::DEVICE
+            )),
+            false => row,
+        }
         .into_any_element()
     }
 

@@ -299,6 +299,7 @@ settings-now-playing-on-file-open-detail = Chuyển sang Đang phát khi mở m�
 settings-taskbar-progress = Hiện tiến trình trên thanh tác vụ
 settings-taskbar-progress-detail = Tô nút Tafla trên thanh tác vụ theo mức bài hát đã phát. Tắt để chỉ hiện biểu tượng ứng dụng.
 settings-spotify-connect = Hiện như một thiết bị Spotify
+settings-spotify-connect-soloist = Đã bật sẵn. Trong ứng dụng Spotify, hãy chọn thiết bị “{ $device }”
 settings-spotify-connect-name = Tên thiết bị
 settings-spotify-connect-name-detail = Tên của Tafla trong danh sách thiết bị của ứng dụng Spotify
 settings-spotify-connect-name-both = Tafla (tên máy tính)

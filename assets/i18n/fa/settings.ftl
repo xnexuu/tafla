@@ -301,6 +301,7 @@ settings-now-playing-on-file-open-detail = وقتی فایلی از مدیر ف�
 settings-taskbar-progress = نمایش پیشرفت روی تسک‌بار
 settings-taskbar-progress-detail = دکمهٔ Tafla در تسک‌بار به‌اندازهٔ پیشرفت آهنگ پر می‌شود. خاموش کنید تا فقط آیکون برنامه نمایش داده شود.
 settings-spotify-connect = نمایش به‌عنوان دستگاه Spotify
+settings-spotify-connect-soloist = هم‌اکنون فعال است. در برنامه‌های Spotify دستگاه «{ $device }» را انتخاب کنید
 settings-spotify-connect-name = نام دستگاه
 settings-spotify-connect-name-detail = نامی که Tafla در فهرست دستگاه‌های برنامه‌های Spotify دارد
 settings-spotify-connect-name-both = Tafla (نام رایانه)

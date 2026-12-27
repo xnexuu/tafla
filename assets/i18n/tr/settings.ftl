@@ -299,6 +299,7 @@ settings-now-playing-on-file-open-detail = Dosya yöneticisinden bir dosya açı
 settings-taskbar-progress = Görev çubuğunda ilerlemeyi göster
 settings-taskbar-progress-detail = Görev çubuğundaki Tafla düğmesini parçanın çalma ilerlemesine göre doldur. Yalnızca uygulama simgesini göstermek için kapat.
 settings-spotify-connect = Spotify cihazı olarak göster
+settings-spotify-connect-soloist = Zaten açık. Spotify uygulamalarında “{ $device }” cihazını seç
 settings-spotify-connect-name = Cihaz adı
 settings-spotify-connect-name-detail = Spotify uygulamalarının cihaz listesinde Tafla'nın görünen adı
 settings-spotify-connect-name-both = Tafla (bilgisayar adı)

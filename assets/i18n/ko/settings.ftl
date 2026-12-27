@@ -299,6 +299,7 @@ settings-now-playing-on-file-open-detail = 파일 관리자에서 파일을 열�
 settings-taskbar-progress = 작업 표시줄에 진행률 표시
 settings-taskbar-progress-detail = 트랙 재생 진행률에 따라 Tafla 작업 표시줄 버튼을 채웁니다. 끄면 앱 아이콘만 표시됩니다.
 settings-spotify-connect = Spotify 기기로 표시
+settings-spotify-connect-soloist = 이미 켜져 있습니다. Spotify 앱에서 “{ $device }” 기기를 선택하세요.
 settings-spotify-connect-name = 기기 이름
 settings-spotify-connect-name-detail = Spotify 앱의 기기 목록에 Tafla가 표시되는 이름
 settings-spotify-connect-name-both = Tafla (컴퓨터 이름)

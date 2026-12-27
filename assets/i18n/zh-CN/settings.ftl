@@ -299,6 +299,7 @@ settings-now-playing-on-file-open-detail = 从文件管理器打开文件时切�
 settings-taskbar-progress = 在任务栏上显示进度
 settings-taskbar-progress-detail = 用歌曲的播放进度填充 Tafla 的任务栏按钮。关闭后仅显示应用图标。
 settings-spotify-connect = 显示为 Spotify 设备
+settings-spotify-connect-soloist = 已经生效。在 Spotify 应用中选择设备“{ $device }”
 settings-spotify-connect-name = 设备名称
 settings-spotify-connect-name-detail = Tafla 在 Spotify 应用设备列表中显示的名称
 settings-spotify-connect-name-both = Tafla（电脑名称）

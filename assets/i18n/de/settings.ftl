@@ -300,6 +300,7 @@ settings-now-playing-on-file-open-detail = Zur Ansicht „Läuft gerade“ wechs
 settings-taskbar-progress = Fortschritt in der Taskleiste zeigen
 settings-taskbar-progress-detail = Die Tafla-Schaltfläche in der Taskleiste mit dem Fortschritt des Titels füllen. Ausschalten, um nur das App-Symbol zu zeigen.
 settings-spotify-connect = Als Spotify-Gerät anzeigen
+settings-spotify-connect-soloist = Schon aktiv: Wähle in den Spotify-Apps das Gerät „{ $device }“
 settings-spotify-connect-name = Gerätename
 settings-spotify-connect-name-detail = Wie Tafla in der Geräteliste der Spotify-Apps heißt
 settings-spotify-connect-name-both = Tafla (Computername)

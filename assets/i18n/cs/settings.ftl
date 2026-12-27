@@ -301,6 +301,7 @@ settings-now-playing-on-file-open-detail = Přepnout na zobrazení Teď se hraje
 settings-taskbar-progress = Zobrazit průběh na hlavním panelu
 settings-taskbar-progress-detail = Vyplní tlačítko Tafly na hlavním panelu podle toho, kolik ze skladby už zaznělo. Vypnutím se zobrazí jen ikona aplikace.
 settings-spotify-connect = Zobrazit jako zařízení Spotify
+settings-spotify-connect-soloist = Už funguje. V aplikacích Spotify vyber zařízení „{ $device }“
 settings-spotify-connect-name = Název zařízení
 settings-spotify-connect-name-detail = Jak se Tafla jmenuje v seznamu zařízení v aplikacích Spotify
 settings-spotify-connect-name-both = Tafla (název počítače)
