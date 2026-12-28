@@ -139,6 +139,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Songs, covers and stations from a Session can no longer reach your router, server or other devices
+  at home, not even behind a proxy or after a restart.
+- Radio stations of your own network stay out of a Session.
+- Opening or importing a playlist file no longer signs Windows in to a network folder you do not use.
+- The logos of an imported station list are no longer fetched from devices on your network.
+- Spotify covers in Recently played are sharp.
 - A pinned Spotify playlist you delete no longer comes back as a pin with a row of letters.
 - Signing out while the library is being saved no longer leaves a copy of it on the disk.
 - A queue no longer ends while the service of its last songs is slow to sign in.
