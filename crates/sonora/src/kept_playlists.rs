@@ -20,6 +20,8 @@ use state::{
 };
 use storage::{Cache, Database};
 
+mod mosaics;
+
 const MAIN: &str = "spotify";
 const SIDE: &str = "soundcloud";
 const TUBE: &str = "youtube";
@@ -192,11 +194,12 @@ impl Run {
             settings.set_local_folders(folders.into_iter().collect(), cx);
         });
         let cache = Cache::at(root.join("cache.sqlite"));
-        let files = Arc::new(local::LocalProvider::new(
+        let files = local::LocalProvider::new(
             root.join("cache"),
             Database::at(root.join("state.sqlite")),
             cache.clone(),
-        ));
+        );
+        let files = Arc::new(files.sizing_covers(crate::sized_cover));
         let services = services
             .iter()
             .map(|service| service.clone() as Arc<dyn MusicProvider>)
