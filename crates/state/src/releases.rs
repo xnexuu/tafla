@@ -3,7 +3,7 @@ use std::mem::DropGuard;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, anyhow};
 use futures::StreamExt as _;
@@ -14,7 +14,10 @@ use music::{Album, ArtistCatalogue, ArtistRef, ItemId, ReleaseDate, ReleaseType,
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
-use crate::{Io, Library, LibraryEvent, Session, SessionEvent, SessionState, Shelf, join};
+use crate::{
+    Io, Library, LibraryEvent, LibraryPart, LibraryState, Network, Session, SessionEvent,
+    SessionState, Shelf, join,
+};
 
 /// How many batches of artists are asked for at once. The provider decides how it reads one batch,
 /// so this stays low enough that neither Spotify nor Apple sees a burst.
@@ -29,6 +32,7 @@ const MONTHS_PER_LOAD: i32 = 6;
 /// How many of the newest releases are stored apart from the feed, for a shelf that shows them
 /// without reading it.
 const LATEST: usize = 20;
+const SKIM_REST: Duration = Duration::from_secs(60 * 60);
 
 /// The kinds of release the feed can be filtered by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -104,6 +108,7 @@ pub enum ReleasesState {
 /// later launch asks the provider only for the artists whose releases went stale.
 pub struct Releases {
     session: Entity<Session>,
+    library: Entity<Library>,
     io: Io,
     cache: storage::Cache,
     state: ReleasesState,
@@ -147,8 +152,11 @@ pub struct Releases {
     /// sign-out deletes. A provider may name two accounts alike, as Apple names each by its
     /// storefront, so what one account stored must not outlast its session.
     stored: Option<String>,
-    /// Whether a shelf asked for `latest` to be kept fresh before its age was known.
-    freshening: bool,
+    /// What a shelf asked for `latest` to be kept fresh with before its age was known: the artists
+    /// played lately, the latest first.
+    freshening: Option<Vec<ItemId>>,
+    skimming: Option<Task<()>>,
+    skimmed: Option<Instant>,
 }
 
 /// One artist's releases as `cache.sqlite` keeps them. Only releases from `since` onwards are
@@ -178,6 +186,16 @@ impl Releases {
         session: Entity<Session>,
         library: &Entity<Library>,
         io: Io,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::over(session, library, io, storage::Cache::standard(), cx)
+    }
+
+    pub(crate) fn over(
+        session: Entity<Session>,
+        library: &Entity<Library>,
+        io: Io,
+        cache: storage::Cache,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.subscribe(&session, |this, _, event, cx| match event {
@@ -231,8 +249,9 @@ impl Releases {
 
         Self {
             session,
+            library: library.clone(),
             io,
-            cache: storage::Cache::standard(),
+            cache,
             state: ReleasesState::Idle,
             wanted: false,
             gathered: HashMap::new(),
@@ -254,7 +273,9 @@ impl Releases {
             peeking: None,
             peeked: false,
             stored: None,
-            freshening: false,
+            freshening: None,
+            skimming: None,
+            skimmed: None,
         }
     }
 
@@ -299,29 +320,153 @@ impl Releases {
                     this.latest_saved = Some(stored.saved);
                     cx.notify();
                 }
-                if this.freshening {
-                    this.freshen(cx);
+                if let Some(heard) = this.freshening.take() {
+                    this.freshen(heard, cx);
                 }
             })
             .ok();
         }));
     }
 
-    /// Reads the feed without a page asking for it, when the newest releases are older than
-    /// `KEEP` or were never stored, so a shelf of them does not go stale between visits to
-    /// the feed's own page. Called before `peek` has ended, it waits for the age that brings.
-    pub fn freshen(&mut self, cx: &mut Context<Self>) {
+    /// Brings the newest releases up to date without a page asking for it, when they are older than
+    /// `KEEP` or were never stored, so a shelf of them does not go stale between visits to the
+    /// feed's own page. It asks about as few artists as the provider names in
+    /// [`NewReleases::unasked`], in batches one after another, and rests for `SKIM_REST` once the
+    /// provider refuses. Called before `peek` has ended, it waits for the age that brings.
+    pub fn freshen(&mut self, heard: Vec<ItemId>, cx: &mut Context<Self>) {
         if !self.peeked && self.latest_saved.is_none() {
-            self.freshening = true;
+            self.freshening = Some(heard);
             return;
         }
-        self.freshening = false;
         let fresh = self
             .latest_saved
             .is_some_and(|saved| now().saturating_sub(saved) < KEEP.as_secs());
-        if !fresh {
-            self.load(cx);
+        let rests = self.skimmed.is_some_and(|at| at.elapsed() < SKIM_REST);
+        if fresh || rests || self.skimming.is_some() || self.is_loading() || Network::lost(cx) {
+            return;
         }
+        let session = self.session.read(cx);
+        let releases = session
+            .features_of(Shelf::Streaming)
+            .get::<dyn NewReleases>()
+            .filter(|releases| releases.unasked() > 0);
+        let (Some(releases), Some(client), Some(slug), Some(listener)) = (
+            releases,
+            session.client(),
+            session.provider_slug(),
+            account(session),
+        ) else {
+            return;
+        };
+        self.skimmed = Some(Instant::now());
+        let library = self.library.read(cx);
+        let listed = match library.state(Shelf::Streaming) {
+            LibraryState::Ready(ready)
+                if !library.waiting(Shelf::Streaming, LibraryPart::Artists, cx) =>
+            {
+                Some(ready.artists.to_vec())
+            }
+            _ => None,
+        };
+        let today = today();
+        let window = history(today, MONTHS_PER_LOAD);
+        let wanted = Wanted {
+            since: *window.start(),
+            appearances: false,
+            started: Timestamp::now().as_microsecond(),
+        };
+        let before = self.latest_saved;
+        let (io, cache) = (self.io.clone(), self.cache.clone());
+        self.skimming = Some(cx.spawn(async move |this, cx| {
+            let artists = match listed {
+                Some(artists) => artists,
+                None => {
+                    let task = io.spawn(async move { client.saved_artists().await });
+                    let _abort =
+                        DropGuard::new(task.abort_handle(), |handle: AbortHandle| handle.abort());
+                    match join(task).await {
+                        Ok(artists) => artists,
+                        Err(error) => {
+                            log::warn!("releases: cannot list the artists for home: {error:#}");
+                            this.update(cx, |this, _| this.skimming = None).ok();
+                            return;
+                        }
+                    }
+                }
+            };
+            let keys: Vec<_> = artists.iter().map(|artist| key(slug, artist)).collect();
+            let read = {
+                let cache = cache.clone();
+                join(io.spawn_blocking(move || kept(&cache, &keys, wanted))).await
+            };
+            let answers = read.unwrap_or_else(|error| {
+                log::warn!("releases: {error:#}");
+                Vec::new()
+            });
+            let rows: Vec<_> = artists
+                .into_iter()
+                .zip(answers.into_iter().chain(std::iter::repeat_with(|| None)))
+                .collect();
+            let asked = due(&rows, &heard, releases.unasked());
+            let mut gathered: HashMap<ItemId, (SavedArtist, ArtistCatalogue)> = rows
+                .into_iter()
+                .filter_map(|(artist, kept)| {
+                    let ((catalogue, ..), _) = kept?;
+                    Some((artist.id.clone(), (artist, catalogue)))
+                })
+                .collect();
+            let mut refused = false;
+            for batch in asked.chunks(BATCH) {
+                let task = io.spawn(gather(
+                    releases.clone(),
+                    cache.clone(),
+                    slug,
+                    batch.to_vec(),
+                    wanted,
+                ));
+                let _abort =
+                    DropGuard::new(task.abort_handle(), |handle: AbortHandle| handle.abort());
+                for (artist, answer) in join(task).await.unwrap_or_default() {
+                    match answer {
+                        Ok((catalogue, ..)) => {
+                            gathered.insert(artist.id.clone(), (artist, catalogue));
+                        }
+                        Err(error) => {
+                            log::warn!("releases: no answer for home: {error:#}");
+                            refused = true;
+                        }
+                    }
+                }
+                if refused {
+                    break;
+                }
+            }
+
+            let (found, _) = merge(gathered.values(), window);
+            let albums = newest_of(&found);
+            let kept = this.update(cx, |this, cx| {
+                this.skimming = None;
+                if this.latest_saved != before || (refused && albums.is_empty()) {
+                    return false;
+                }
+                this.latest = Rc::new(albums.clone());
+                if !refused {
+                    this.latest_saved = Some(now());
+                }
+                cx.notify();
+                !refused
+            });
+            if matches!(kept, Ok(true)) {
+                let stored = Newest {
+                    saved: now(),
+                    albums,
+                };
+                let key = newest_key(slug, &listener);
+                io.spawn_blocking(move || keep_newest(&cache, &key, stored, wanted.started))
+                    .await
+                    .ok();
+            }
+        }));
     }
 
     pub fn state(&self) -> ReleasesState {
@@ -604,14 +749,7 @@ impl Releases {
                 // the next visit to Home reads again.
                 let whole = this.failed.is_empty();
                 if this.state == ReleasesState::Ready && (whole || this.latest.is_empty()) {
-                    this.latest = Rc::new(
-                        this.releases
-                            .iter()
-                            .filter(|release| release.kind != ReleaseKind::AppearsOn)
-                            .take(LATEST)
-                            .map(|release| release.album.clone())
-                            .collect(),
-                    );
+                    this.latest = Rc::new(newest_of(&this.releases));
                 }
                 let newest = (this.state == ReleasesState::Ready && whole).then(|| {
                     this.latest_saved = Some(read);
@@ -678,7 +816,9 @@ impl Releases {
     fn drop_latest(&mut self) {
         self.peeking = None;
         self.peeked = false;
-        self.freshening = false;
+        self.freshening = None;
+        self.skimming = None;
+        self.skimmed = None;
         self.latest = Rc::new(Vec::new());
         self.latest_saved = None;
     }
@@ -993,6 +1133,19 @@ fn remembered(
     keys: &[String],
     wanted: Wanted,
 ) -> Result<Vec<Option<Answer>>> {
+    let answers = kept(cache, keys, wanted)?;
+    let fresh = |(answer, fresh): (Answer, bool)| fresh.then_some(answer);
+    Ok(answers
+        .into_iter()
+        .map(|kept| kept.and_then(fresh))
+        .collect())
+}
+
+fn kept(
+    cache: &storage::Cache,
+    keys: &[String],
+    wanted: Wanted,
+) -> Result<Vec<Option<(Answer, bool)>>> {
     let stored = cache.read_all(keys, |text| serde_json::from_str::<Stored>(text).ok())?;
     let fresh = |stored: &Stored| {
         now().saturating_sub(stored.saved) < KEEP.as_secs()
@@ -1005,18 +1158,61 @@ fn remembered(
     Ok(stored
         .into_iter()
         .map(|stored| {
-            let stored = stored.flatten().filter(fresh)?;
-            Some((
-                ArtistCatalogue {
-                    albums: stored.albums,
-                    appears_on: stored.appears_on,
-                    ..ArtistCatalogue::default()
-                },
-                stored.older,
-                stored.saved,
-            ))
+            let stored = stored.flatten()?;
+            let fresh = fresh(&stored);
+            let catalogue = ArtistCatalogue {
+                albums: stored.albums,
+                appears_on: stored.appears_on,
+                ..ArtistCatalogue::default()
+            };
+            Some(((catalogue, stored.older, stored.saved), fresh))
         })
         .collect())
+}
+
+/// The artists a skim asks about: at most `limit` of those whose stored answer went stale or who
+/// never gave one. Half of them are the ones `heard` lately and half the ones asked longest ago, so
+/// everybody's turn comes.
+fn due(
+    rows: &[(SavedArtist, Option<(Answer, bool)>)],
+    heard: &[ItemId],
+    limit: usize,
+) -> Vec<SavedArtist> {
+    let stale = |(_, kept): &&(SavedArtist, Option<(Answer, bool)>)| {
+        kept.as_ref().is_none_or(|(_, fresh)| !fresh)
+    };
+    let mut waiting: Vec<(&SavedArtist, u64)> = rows
+        .iter()
+        .filter(stale)
+        .map(|(artist, kept)| (artist, kept.as_ref().map_or(0, |((.., saved), _)| *saved)))
+        .collect();
+    let mut places: HashMap<&ItemId, usize> = HashMap::new();
+    for (place, id) in heard.iter().enumerate() {
+        places.entry(id).or_insert(place);
+    }
+    waiting.sort_by_key(|(artist, _)| places.get(&artist.id).copied().unwrap_or(usize::MAX));
+    let known = waiting
+        .iter()
+        .take(limit.div_ceil(2))
+        .take_while(|(artist, _)| places.contains_key(&artist.id))
+        .count();
+    let mut rest = waiting.split_off(known);
+    rest.sort_by_key(|(_, saved)| *saved);
+    waiting.extend(rest);
+    waiting.truncate(limit);
+    waiting
+        .into_iter()
+        .map(|(artist, _)| artist.clone())
+        .collect()
+}
+
+fn newest_of(releases: &[NewRelease]) -> Vec<Album> {
+    releases
+        .iter()
+        .filter(|release| release.kind != ReleaseKind::AppearsOn)
+        .take(LATEST)
+        .map(|release| release.album.clone())
+        .collect()
 }
 
 /// Stores the releases of every artist in `stored` under its key, in one write. It blocks on
@@ -1272,5 +1468,32 @@ mod tests {
                 (october, vec!["october".to_owned()]),
             ]
         );
+    }
+
+    #[test]
+    fn a_skim_asks_a_few_artists_and_everybody_in_turn() {
+        let kept = |saved, fresh| Some(((ArtistCatalogue::default(), false, saved), fresh));
+        let rows: Vec<_> = (0..10)
+            .map(|at| {
+                let kept = match at {
+                    0 => None,
+                    1 => kept(900, true),
+                    _ => kept(100 * at, false),
+                };
+                (artist(&at.to_string()), kept)
+            })
+            .collect();
+        let asked = |heard: &[&str], limit| -> Vec<String> {
+            let heard: Vec<ItemId> = heard.iter().map(|id| ItemId::provider(*id)).collect();
+            let asked = due(&rows, &heard, limit);
+            asked.iter().map(|artist| artist.id.to_string()).collect()
+        };
+        assert_eq!(asked(&[], 4), ["0", "2", "3", "4"]);
+        assert_eq!(
+            asked(&["9", "x", "1", "9", "8", "7"], 4),
+            ["9", "8", "0", "2"]
+        );
+        assert_eq!(asked(&["9"], 100).len(), 9);
+        assert!(asked(&["9"], 0).is_empty());
     }
 }

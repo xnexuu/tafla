@@ -112,7 +112,7 @@ pub use follows::Follows;
 pub use friends::{Friends, FriendsWatch};
 pub use genre::{BrowsePage, GenreDetails, Genres};
 pub use history::{History, HistoryState};
-pub use home::Home;
+pub use home::{Home, is_played};
 pub use layouts::{Arrangement, Preset, SavedLayout, Timeline};
 pub use library::{
     Addition, CoverEdit, Leaving, Library, LibraryEvent, LibraryPart, LibraryState, Problem, Ready,
