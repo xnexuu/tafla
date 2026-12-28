@@ -123,6 +123,15 @@ pub fn set_artwork_variants(resize: ArtworkResize, cx: &mut App) {
     cx.set_global(ArtworkVariants(resize));
 }
 
+pub fn cover_follows(cover: &str, shown: &str, cx: &mut App) {
+    if cover == shown {
+        return;
+    }
+    let (cover, shown) = (resource(cover.to_owned()), resource(shown.to_owned()));
+    let cache = ArtworkCache::entity(cx);
+    cache.update(cx, |cache, _| cache.follow(cover, shown));
+}
+
 #[derive(Clone)]
 enum ArtworkAssetLoader {}
 
@@ -592,6 +601,7 @@ struct ArtworkCache {
     condemned_at: Option<Instant>,
     pending: HashMap<ArtworkKey, Instant>,
     soft: HashMap<ArtworkKey, Soft>,
+    follows: HashMap<Resource, Resource>,
     softening: Softening,
     /// The palette of every cover decoded this run, kept apart from the frames
     /// so an eviction never costs a button its colour.
@@ -619,6 +629,7 @@ impl ArtworkCache {
             condemned_at: None,
             pending: HashMap::new(),
             soft: HashMap::new(),
+            follows: HashMap::new(),
             softening: Softening::default(),
             tints: HashMap::new(),
             screen: 0,
@@ -1051,7 +1062,7 @@ impl ArtworkCache {
             false => {
                 self.held.contains(&key)
                     || self.condemned.contains_key(&key)
-                    || self.held.stand_in(resource, edge).is_some()
+                    || self.stands_in(resource, edge).is_some()
             }
         }
     }
@@ -1060,10 +1071,25 @@ impl ArtworkCache {
     /// draw while the one at `edge` loads. A resize that moves a cover to the next edge step
     /// keeps it on screen instead of flashing the skeleton.
     fn stand_in(&mut self, resource: &Resource, edge: u32) -> Option<Arc<RenderImage>> {
-        let held = self.held.stand_in(resource, edge)?;
-        let cached = self.held.get_mut(&(resource.clone(), held))?;
+        let key = self.stands_in(resource, edge)?;
+        let cached = self.held.get_mut(&key)?;
         cached.used = Instant::now();
         cached.value.clone().ok()
+    }
+
+    fn stands_in(&self, resource: &Resource, edge: u32) -> Option<ArtworkKey> {
+        [Some(resource), self.follows.get(resource)]
+            .into_iter()
+            .flatten()
+            .find_map(|cover| Some((cover.clone(), self.held.stand_in(cover, edge)?)))
+    }
+
+    fn follow(&mut self, cover: Resource, shown: Resource) {
+        let held = &self.held;
+        self.follows.retain(|_, shown| held.holds_cover(shown));
+        if self.held.holds_cover(&shown) {
+            self.follows.insert(cover, shown);
+        }
     }
 }
 
@@ -1773,6 +1799,34 @@ mod tests {
         });
         let drawn = shelves.read_with(cx, |shelves, cx| shelves.1.read(cx).drawn);
         assert!(drawn <= MAX_PENDING + 2, "drew {drawn} times");
+    }
+
+    #[gpui::test]
+    fn a_cover_shows_the_one_before_it_until_it_is_decoded(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let decoded = || {
+                let frame = Frame::new(RgbaImage::new(64, 64));
+                Ok(Decoded {
+                    image: Arc::new(RenderImage::new(vec![frame])),
+                    palette: CoverPalette::default(),
+                })
+            };
+            let [old, new] = ["file:///old.png", "file:///new.png"];
+            let cache = ArtworkCache::entity(cx);
+            let key = (resource(old), 64);
+            cache.update(cx, |cache, cx| cache.insert(key, decoded(), cx));
+            let new_cover = resource(new);
+            assert!(!cache.read(cx).holds(&new_cover, 64, false));
+
+            cover_follows(new, old, cx);
+            cache.update(cx, |cache, cx| {
+                assert!(cache.holds(&new_cover, 64, false));
+                let before = cache.stand_in(&new_cover, 64).unwrap();
+                cache.insert((new_cover.clone(), 64), decoded(), cx);
+                let after = cache.stand_in(&new_cover, 64).unwrap();
+                assert!(!Arc::ptr_eq(&before, &after));
+            });
+        });
     }
 
     #[test]

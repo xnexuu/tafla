@@ -86,8 +86,8 @@ mod way_back;
 
 pub use arrow_ring::ArrowRing;
 pub use artwork::{
-    Artwork, Avatar, PREFETCH_REACH, Prefetch, artwork_usage, clear_artwork_cache, cover_image,
-    cover_palette, marked, prefetch, prefetching, set_artwork_variants,
+    Artwork, Avatar, PREFETCH_REACH, Prefetch, artwork_usage, clear_artwork_cache, cover_follows,
+    cover_image, cover_palette, marked, prefetch, prefetching, set_artwork_variants,
 };
 pub use badge::Badge;
 pub use bar_chart::{BarChart, BarColumn, CHART_CONTEXT};
