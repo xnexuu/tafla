@@ -140,6 +140,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Signing out while the library is being saved no longer leaves a copy of it on the disk.
+- A queue no longer ends while the service of its last songs is slow to sign in.
 - With Soloist on, the settings say that Tafla is a Spotify Connect device and what it is called,
   instead of calling it unavailable.
 - The news of all services in one comes to everybody once after the update, also with one service.

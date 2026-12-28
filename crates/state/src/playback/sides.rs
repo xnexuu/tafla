@@ -109,6 +109,7 @@ pub(super) struct Passes {
 
 enum Bar {
     Asleep { _lift: Task<()> },
+    Slow { _lift: Task<()> },
     Blocked { _lift: Task<()> },
     Refused,
 }
@@ -1203,7 +1204,7 @@ impl Playback {
     fn lift_bar(&mut self, slot: &str, live: Option<Arc<dyn PlaybackFactory>>) {
         let side = self.sides.entry(slot);
         let lifted = match &side.bar {
-            Some(Bar::Asleep { .. }) => true,
+            Some(Bar::Asleep { .. } | Bar::Slow { .. }) => true,
             Some(Bar::Blocked { .. }) if live.is_none() => true,
             Some(Bar::Blocked { .. } | Bar::Refused) => live.is_some_and(|live| {
                 side.factory
@@ -1243,9 +1244,33 @@ impl Playback {
             self.position = self.unsent.take().unwrap_or(self.position);
             return self.side_unreached(id, cx);
         }
-        self.bar_side(&side.slot, cx);
+        match slow {
+            true => {
+                log::warn!(
+                    "playback: {} is slow to sign in, trying it later",
+                    side.slot
+                );
+                let _lift = Self::lift_later(side.slot.clone(), cx);
+                self.sides.entry(&side.slot).bar = Some(Bar::Slow { _lift });
+            }
+            false => self.bar_side(&side.slot, cx),
+        }
         self.postpone(Some(&id), cx);
         self.pass_side(Some(id), cx);
+    }
+
+    pub(super) fn try_slow_sides(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.track.is_some() || self.intent == Intent::Pause {
+            return false;
+        }
+        let mut lifted = false;
+        for side in &mut self.sides.engines {
+            lifted |= side
+                .bar
+                .take_if(|bar| matches!(bar, Bar::Slow { .. }))
+                .is_some();
+        }
+        lifted && self.move_on(None, cx)
     }
 
     fn side_woke(&mut self, cx: &mut Context<Self>) {
@@ -1503,7 +1528,7 @@ impl Playback {
         self.clear_track(cx);
         self.fails += 1;
         self.given_up = id;
-        if !self.move_on(None, cx) {
+        if !self.move_on(None, cx) && !self.try_slow_sides(cx) {
             self.finish_queue(cx);
         }
     }
@@ -2431,6 +2456,42 @@ pub(crate) mod tests {
         rig.wait(SECOND);
         assert_eq!(rig.loads(), ["load c 0"]);
         assert_eq!(rig.wakes(), 1);
+    }
+
+    #[gpui::test]
+    fn a_slow_service_is_asked_again_before_the_queue_ends(cx: &mut TestAppContext) {
+        let refused: fn(Option<TrackId>) -> BackendEvent = |_| BackendEvent::Gated;
+        for leaves in [ended, refused] {
+            let mut rig = Rig::new(&["a", S1, T1], SideStatus::Asleep, cx);
+            rig.seat_other(SideStatus::Live);
+            rig.deck.plays(0);
+            rig.deck.calls();
+            rig.deck.hear(ended);
+            rig.wait(WAKE_PATIENCE + SECOND);
+            assert_eq!(rig.loads(), ["tube load 1 0"]);
+            rig.side_plays(0);
+            rig.says(leaves);
+            rig.wait(SECOND);
+            assert_eq!(rig.now(), Some(S1.into()));
+            assert_eq!(rig.deck.state().0, PlaybackState::Loading);
+            assert_eq!(rig.wakes(), 1);
+        }
+    }
+
+    #[gpui::test]
+    fn a_slow_service_holds_up_no_repeated_queue(cx: &mut TestAppContext) {
+        let mut rig = Rig::new(&["a", S1], SideStatus::Asleep, cx);
+        rig.deck
+            .act(|playback, cx| playback.set_repeat(Repeat::All, cx));
+        rig.deck.plays(0);
+        rig.deck.calls();
+        rig.deck.hear(ended);
+        rig.wait(WAKE_PATIENCE + SECOND);
+        assert_eq!(rig.loads(), ["load a 0"]);
+        rig.deck.plays(0);
+        rig.deck.hear(ended);
+        rig.wait(SECOND);
+        assert_eq!(rig.loads(), ["load a 0"]);
     }
 
     #[gpui::test]

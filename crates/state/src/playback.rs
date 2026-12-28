@@ -3585,7 +3585,7 @@ impl Playback {
     fn follow_queue(&mut self, start: Start, cx: &mut Context<Self>) {
         let Some(track) = self.playable_next(cx) else {
             let wraps = self.repeat == Repeat::All && !self.sides.unused();
-            if !wraps || !self.move_on(None, cx) {
+            if (!wraps || !self.move_on(None, cx)) && !self.try_slow_sides(cx) {
                 self.finish_queue(cx);
             }
             return;

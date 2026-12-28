@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use futures::future::BoxFuture;
 use logic::transfer::shop::Shop;
@@ -16,6 +16,7 @@ const MINUTE: Duration = Duration::from_secs(60);
 #[derive(Default)]
 struct Line {
     cut: AtomicBool,
+    hangs: AtomicU64,
     asked: AtomicUsize,
 }
 
@@ -26,7 +27,12 @@ impl Line {
 
     async fn answers(self: Arc<Self>) -> bool {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        self.up()
+        let up = self.up();
+        if !up {
+            let hangs = self.hangs.load(Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(hangs)).await;
+        }
+        up
     }
 }
 
@@ -202,6 +208,12 @@ impl<'a> World<'a> {
             if taken {
                 line.cut.store(cut, Ordering::SeqCst);
             }
+        }
+    }
+
+    fn hangs(&self, time: Duration) {
+        for line in &self.lines {
+            line.hangs.store(time.as_secs(), Ordering::SeqCst);
         }
     }
 
@@ -491,6 +503,37 @@ fn a_loss_at_the_end_of_a_song(cx: &mut TestAppContext) {
 
             world.cuts(*loss, false);
             world.passes(MINUTE);
+            assert_eq!(world.shown().1, PlaybackState::Playing, "{case}");
+            let mut played = std::mem::take(&mut world.played);
+            played.extend(world.plays_out());
+            assert_eq!(played, *after, "{case}");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_song_whose_service_hangs_as_it_signs_in_is_not_given_up(cx: &mut TestAppContext) {
+    let songs = [M1, S1, M2, S2];
+    let table: [(Loss, &[&str], &str, &[&str]); 2] = [
+        (Loss::Side, &[M2], S1, &[S1, S2]),
+        (Loss::Both, &[], M2, &[M2, S1, S2]),
+    ];
+    for hangs in [30, 50, 300] {
+        for (loss, during, waits, after) in table {
+            let case = format!("{loss:?} lost, a sign-in hangs for {hangs} s");
+            let mut world = World::new(&songs, false, cx);
+            world.played.clear();
+            world.hangs(Duration::from_secs(hangs));
+            world.cuts(loss, true);
+            assert_eq!(world.plays_out(), *during, "{case}");
+            let waiting = (waits.to_owned(), PlaybackState::Loading);
+            assert_eq!(world.shown(), waiting, "{case}");
+            world.passes(5 * MINUTE);
+            assert_eq!(world.shown(), waiting, "{case}");
+            assert!(world.loads <= 12, "{case}: {} loads", world.loads);
+
+            world.cuts(loss, false);
+            world.passes(3 * MINUTE);
             assert_eq!(world.shown().1, PlaybackState::Playing, "{case}");
             let mut played = std::mem::take(&mut world.played);
             played.extend(world.plays_out());
