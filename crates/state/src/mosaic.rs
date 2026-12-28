@@ -259,8 +259,19 @@ pub(crate) fn drawn(cover: &str) -> bool {
 #[cfg(any(test, feature = "test-support"))]
 fn folder() -> &'static Path {
     static PATH: LazyLock<PathBuf> = LazyLock::new(|| {
-        let run = format!("tafla-mosaics-{}", std::process::id());
-        std::env::temp_dir().join(run)
+        const RUN: &str = "tafla-mosaics-";
+        const PAST: Duration = Duration::from_secs(60 * 60);
+        let past = |entry: &fs::DirEntry| {
+            let ours = entry.file_name().to_string_lossy().starts_with(RUN);
+            let changed = entry.metadata().and_then(|about| about.modified());
+            ours && changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > PAST))
+        };
+        let entries = fs::read_dir(std::env::temp_dir()).into_iter().flatten();
+        for entry in entries.flatten().filter(past) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+        let run = tempfile::Builder::new().prefix(RUN).tempdir();
+        run.expect("a folder for the mosaics of a test run").keep()
     });
     PATH.as_path()
 }
