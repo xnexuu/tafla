@@ -83,6 +83,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Playlists kept in Tafla show a sharp mosaic of the first four covers of their songs.
 - Sounds with their own filters open straight in Advanced.
 - The equalizer says when it skips Spotify and offers to turn on.
 - Tab reaches dialog buttons, and Enter presses the focused one.

@@ -203,7 +203,9 @@ impl PlaylistEditor {
 
     /// Takes the cover off on saving, or only drops the picked picture when the playlist shows
     /// the provider's own cover, since there is nothing of the listener's to take off then.
-    fn remove_cover(&mut self, origin: &CoverOrigin, cx: &mut Context<Self>) {
+    fn remove_cover(&mut self, id: &ItemId, origin: &CoverOrigin, cx: &mut Context<Self>) {
+        let library = Sonora::global(cx).library.clone();
+        library.update(cx, |library, cx| library.draw_beneath(id, cx));
         self.cover = match origin.removable() {
             true => CoverEdit::Remove,
             false => CoverEdit::Keep,
@@ -214,10 +216,15 @@ impl PlaylistEditor {
     /// The cover the preview shows for `playlist` as the library knows it now: the picked file,
     /// the cover the playlist falls back to once its own is removed, and otherwise its current
     /// cover. A fallback the provider only reveals on saving shows as no cover.
-    fn preview(&self, playlist: &Playlist) -> Option<SharedString> {
+    fn preview(&self, playlist: &Playlist, cx: &App) -> Option<SharedString> {
         match (&self.cover, &playlist.cover_origin) {
             (CoverEdit::Replace(path), _) => Some(format!("file://{}", path.display()).into()),
             (CoverEdit::Remove, CoverOrigin::Own { fallback }) => fallback.clone().map(Into::into),
+            (CoverEdit::Remove, CoverOrigin::OwnOverSongs(covers)) => {
+                let library = Sonora::global(cx).library.read(cx);
+                let beneath = library.beneath(&playlist.id).map(str::to_owned);
+                beneath.or_else(|| covers.first().cloned()).map(Into::into)
+            }
             (CoverEdit::Remove, _) => None,
             (CoverEdit::Keep, _) => playlist.cover.clone().map(Into::into),
         }
@@ -399,8 +406,8 @@ impl PlaylistEditor {
         let covers = features.has::<dyn PlaylistCovers>();
         let library = Sonora::global(cx).library.read(cx);
         let current = library.playlist(&playlist.id).unwrap_or(playlist);
-        let preview = self.preview(current);
-        let origin = current.cover_origin.clone();
+        let preview = self.preview(current, cx);
+        let (id, origin) = (current.id.clone(), current.cover_origin.clone());
         let removable = !features.has::<FixedCovers>()
             && match self.cover {
                 CoverEdit::Keep => origin.removable(),
@@ -450,7 +457,7 @@ impl PlaylistEditor {
                                             .icon("icons/image-off.svg")
                                             .label(t!("playlist-cover-remove"))
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_cover(&origin, cx)
+                                                this.remove_cover(&id, &origin, cx)
                                             })),
                                     )
                                 }),

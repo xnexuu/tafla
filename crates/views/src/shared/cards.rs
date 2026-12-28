@@ -91,12 +91,7 @@ pub(crate) fn playlist_card(
 
     Card::new(id, SharedString::from(playlist.name.clone()))
         .aria_description(SharedString::from(playlist.owner.clone()))
-        .cover(
-            playlist
-                .cover
-                .clone()
-                .or_else(|| library_cover(&playlist.id, cx)),
-        )
+        .cover(playlist_cover(&playlist.id, playlist.cover.as_ref(), cx))
         .weight(FontWeight::SEMIBOLD)
         .underline()
         .meta(ui::ClippedText::new("meta", playlist.owner.clone()))
@@ -242,6 +237,14 @@ fn library_cover(id: &ItemId, cx: &App) -> Option<String> {
         .playlist(id)?
         .cover
         .clone()
+}
+
+pub(crate) fn playlist_cover(id: &ItemId, shown: Option<&String>, cx: &App) -> Option<String> {
+    let library = || library_cover(id, cx);
+    match id.is_local() {
+        true => library().or_else(|| shown.cloned()),
+        false => shown.cloned().or_else(library),
+    }
 }
 
 /// The card of a track with nothing wired to play it: name, cover, explicit mark, pin and the

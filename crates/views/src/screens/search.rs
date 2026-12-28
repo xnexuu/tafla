@@ -1129,7 +1129,7 @@ impl SearchView {
         let card = cards::marked_local(Card::new("best", title), hit.marks_local(cx));
         let card = beside::marked(card, hit, cx)
             .art(theme.metrics.cover * 0.45)
-            .cover(cover(hit))
+            .cover(cover(hit, cx))
             .when(matches!(kind, Kind::Artist), Card::circle)
             .when(matches!(kind, Kind::Radio), |card| {
                 card.fallback("icons/radio.svg").stops()
@@ -1675,12 +1675,12 @@ fn length_of(hit: &Hit) -> Option<&Track> {
     }
 }
 
-fn cover(hit: &Hit) -> Option<String> {
+fn cover(hit: &Hit, cx: &App) -> Option<String> {
     match hit {
         Hit::Song(track) => track.cover.as_deref().map(str::to_owned),
         Hit::Artist(artist) => artist.cover.clone(),
         Hit::Album(album) => album.cover.clone(),
-        Hit::Playlist(list) => list.cover.clone(),
+        Hit::Playlist(list) => cards::playlist_cover(&list.id, list.cover.as_ref(), cx),
         Hit::Radio(station) => station.artwork().map(str::to_owned),
         Hit::Station(station) => station.cover.clone(),
         Hit::Set(set) => set.cover.clone(),

@@ -93,7 +93,7 @@ impl HitCard for Hit {
                 .fallback("icons/disc-3.svg")
                 .underline(),
             Hit::Playlist(list) => Card::new(("playlist", place), list.name.clone())
-                .cover(list.cover.clone())
+                .cover(cards::playlist_cover(&list.id, list.cover.as_ref(), cx))
                 .fallback("icons/list.svg")
                 .underline(),
             Hit::Set(set) => Card::new(("side-set", place), set.name.clone())
