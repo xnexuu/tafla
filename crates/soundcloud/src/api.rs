@@ -14,17 +14,18 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use futures::{StreamExt as _, TryStreamExt as _};
+use music::calendar::Date;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, CommentLikes, CommentWriting, Comments, LikesRead, MixedSearch, PlainLikes,
-    PlainPages, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, Reposts, SearchRow,
-    ServerShares, Waveforms,
+    CollectionRadio, CommentLikes, CommentWriting, Comments, LikesRead, MixedSearch, NewReleases,
+    PlainLikes, PlainPages, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio, Reposts,
+    SearchRow, ServerShares, Waveforms,
 };
 use music::{
     Album, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Contributor, CoverSize,
     Credit, Engagement, Fans, Feed, Found, Genre, GenreDetail, GenreItem, GenreSection, HomeFeed,
     MediaKind, Mixed, MusicApi, Page, Pages, PlayedFrom, Playlist, PlaylistDetail, Plays,
-    RadioSeed, SavedArtist, SearchPart, Track, TrackId, TrackNotes, UserProfile, order,
+    RadioSeed, SavedArtist, SearchPart, Throttled, Track, TrackId, TrackNotes, UserProfile, order,
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -905,6 +906,94 @@ impl Reposts for SoundCloudClient {
     }
 }
 
+const BETWEEN_ARTISTS: Duration = Duration::from_millis(250);
+
+impl SoundCloudClient {
+    /// The sets and single uploads of an artist from `since` onwards, and whether there are older
+    /// ones. The uploads come newest first and are read up to the page that ends before `since`. An
+    /// artist whose latest uploads are all older put out nothing new, which takes one request.
+    async fn releases_of(&self, artist_id: &str, since: Date) -> Result<(ArtistCatalogue, bool)> {
+        let id = numeric(artist_id)?;
+        let uploads = format!("users/{id}/tracks");
+        let query = [("limit", SINGLES), ("linked_partitioning", "1")];
+        let mut page = self
+            .get(&uploads, &query)
+            .await
+            .context("cannot load the artist's uploads")?;
+        let quiet = |row: &Value| release_day(row).is_some_and(|day| day < since);
+        if wire::rows(&page).iter().all(quiet) {
+            let older = !wire::rows(&page).is_empty();
+            return Ok((ArtistCatalogue::default(), older));
+        }
+        let sets = self
+            .all(&format!("users/{id}/albums"), &[], |page| {
+                wire::rows(page).to_vec()
+            })
+            .await
+            .context("cannot load the artist's sets")?;
+        let mut shelf = Shelf::of(&sets);
+        let mut albums = releases(&sets);
+        let mut older = false;
+        for _ in 0..PAGES {
+            let rows = wire::rows(&page);
+            let fresh: Vec<&Value> = rows
+                .iter()
+                .filter(|row| release_day(row).is_none_or(|day| day >= since))
+                .collect();
+            older |= fresh.len() < rows.len();
+            let uploads = self
+                .loose(&mut shelf, &fresh)
+                .await
+                .context("cannot load the artist's uploads")?;
+            albums.extend(uploads);
+            let ended = rows
+                .last()
+                .and_then(release_day)
+                .is_some_and(|day| day < since);
+            let Some(next) = next_href(&page).filter(|_| !ended) else {
+                break;
+            };
+            page = self
+                .get(&next, &[])
+                .await
+                .context("cannot load the artist's uploads")?;
+        }
+        let catalogue = ArtistCatalogue {
+            albums,
+            ..ArtistCatalogue::default()
+        };
+        let (catalogue, dropped) = catalogue.released_since(since);
+        Ok((catalogue, older || dropped))
+    }
+}
+
+#[async_trait]
+impl NewReleases for SoundCloudClient {
+    fn unasked(&self) -> usize {
+        0
+    }
+
+    /// SoundCloud lists nothing an artist guests on, so `appearances` reads nothing. The artists
+    /// are read one after another, since a listener may follow hundreds.
+    async fn releases_since(
+        &self,
+        artist_ids: &[String],
+        since: Date,
+        _appearances: bool,
+    ) -> Result<Vec<Result<(ArtistCatalogue, bool)>>> {
+        let _turn = self.reading().await;
+        let mut answers = Vec::with_capacity(artist_ids.len());
+        for id in artist_ids {
+            tokio::time::sleep(BETWEEN_ARTISTS).await;
+            answers.push(match self.resting() {
+                true => Err(Throttled).context("soundcloud refused another artist just before"),
+                false => self.releases_of(id, since).await,
+            });
+        }
+        Ok(answers)
+    }
+}
+
 #[async_trait]
 impl PlainPages for SoundCloudClient {
     async fn plain_artist(&self, artist_id: &str) -> Result<Artist> {
@@ -1231,21 +1320,14 @@ impl SoundCloudClient {
                     }
                 };
                 let next = next_href(&page);
-                let rows = wire::rows(&page);
-                if shelf.songs.is_none() && rows.iter().any(|row| shelf.unnamed(row)) {
-                    match client.batch(&shelf.stubs, FAN).await {
-                        Ok(read) => shelf.fill(read.values()),
-                        Err(error) => {
-                            sink.send(Err(error)).await.ok();
-                            return;
-                        }
+                let rows: Vec<&Value> = wire::rows(&page).iter().collect();
+                let items = match client.loose(&mut shelf, &rows).await {
+                    Ok(items) => items,
+                    Err(error) => {
+                        sink.send(Err(error)).await.ok();
+                        return;
                     }
-                }
-                let items: Vec<Album> = rows
-                    .iter()
-                    .filter(|row| !shelf.holds(row))
-                    .filter_map(wire::single)
-                    .collect();
+                };
                 let sent = match items.is_empty() {
                     true => Ok(()),
                     false => sink.send(Ok(Page { total: None, items })).await,
@@ -1314,6 +1396,19 @@ impl SoundCloudClient {
             tracks,
             release_at: None,
         })
+    }
+
+    async fn loose(&self, shelf: &mut Shelf, rows: &[&Value]) -> Result<Vec<Album>> {
+        if shelf.songs.is_none() && rows.iter().any(|row| shelf.unnamed(row)) {
+            let read = self.batch(&shelf.stubs, FAN).await?;
+            shelf.fill(read.values());
+        }
+        Ok(rows
+            .iter()
+            .copied()
+            .filter(|row| !shelf.holds(row))
+            .filter_map(wire::single)
+            .collect())
     }
 
     /// The id of the release `album_id` names. A track's pointer at the release it came out on

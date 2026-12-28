@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow};
 use music::{Page, Pages, SignInFailure, SignInProblem, Throttled, Track};
@@ -46,6 +46,8 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 
 /// How long a 429 is waited out at most before the call gives up with [`Throttled`].
 const SLOW_DOWN_CEILING: Duration = Duration::from_secs(10);
+
+const REST: Duration = Duration::from_secs(60);
 
 /// The cookie the check window's script leaves DataDome's answer in.
 const PASSED: &str = "sonora_datadome";
@@ -129,6 +131,8 @@ struct Inner {
     /// Where the waveforms of the tracks lately read one by one are kept, by track id, so the
     /// song page that read a track draws its waveform without reading the track again.
     waveforms: std::sync::Mutex<HashMap<String, String>>,
+    refused: std::sync::Mutex<Option<Instant>>,
+    reading: Mutex<()>,
 }
 
 impl SoundCloudClient {
@@ -155,6 +159,8 @@ impl SoundCloudClient {
                 runtime: Handle::current(),
                 known: std::sync::Mutex::new(HashMap::new()),
                 waveforms: std::sync::Mutex::new(HashMap::new()),
+                refused: std::sync::Mutex::new(None),
+                reading: Mutex::new(()),
             }),
         };
         let me = client.get("me", &[]).await?;
@@ -228,6 +234,27 @@ impl SoundCloudClient {
     /// only once.
     pub(crate) fn waveform_of(&self, track: &str) -> Option<String> {
         self.inner.waveforms.lock().ok()?.remove(track)
+    }
+
+    pub(crate) async fn reading(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.inner.reading.lock().await
+    }
+
+    pub(crate) fn resting(&self) -> bool {
+        self.refused_within(REST)
+    }
+
+    fn refused_within(&self, span: Duration) -> bool {
+        self.inner
+            .refused
+            .lock()
+            .is_ok_and(|refused| refused.is_some_and(|at| at.elapsed() < span))
+    }
+
+    fn rest(&self) {
+        if let Ok(mut refused) = self.inner.refused.lock() {
+            *refused = Some(Instant::now());
+        }
     }
 
     /// The web player's `client_id` in use, which stream urls carry too.
@@ -469,6 +496,7 @@ impl SoundCloudClient {
                     dd_b.as_deref().unwrap_or("-")
                 );
                 if blocked {
+                    self.rest();
                     return Err(anyhow!(
                         "soundcloud's anti-bot check refused {} outright",
                         shown(path)
@@ -482,6 +510,7 @@ impl SoundCloudClient {
                         continue;
                     }
                 }
+                self.rest();
                 return Err(Challenged(url).into());
             }
             if status == StatusCode::UNAUTHORIZED {
@@ -513,6 +542,7 @@ impl SoundCloudClient {
                     tokio::time::sleep(wait).await;
                     continue;
                 }
+                self.rest();
                 return Err(Throttled)
                     .with_context(|| format!("soundcloud is slowing down {}", shown(path)));
             }
@@ -608,9 +638,13 @@ impl SoundCloudClient {
     /// it with a passed one meanwhile, this one only has to try again. Answers whether the call is
     /// worth repeating.
     async fn pass(&self, captcha: &str, refused: Option<String>) -> bool {
+        let asked = Instant::now();
         let _turn = self.inner.challenging.lock().await;
         if self.inner.credentials.read().await.datadome() != refused {
             return true;
+        }
+        if self.refused_within(asked.elapsed()) {
+            return false;
         }
         let challenge = music::challenge::Challenge {
             url: captcha.to_owned(),
@@ -623,6 +657,7 @@ impl SoundCloudClient {
         };
         let Some(header) = music::challenge::pass(challenge).await else {
             log::warn!("soundcloud: the datadome captcha went unanswered");
+            self.rest();
             return false;
         };
         let Some(cookie) = passed(&header) else {

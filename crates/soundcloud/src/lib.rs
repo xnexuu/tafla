@@ -23,7 +23,7 @@ use anyhow::{Context as _, Result};
 use async_trait::async_trait;
 use music::features::{
     AccountPages, ArtistBios, CollectionRadio, CommentLikes, CommentWriting, Comments, FixedCovers,
-    MixedSearch, PlainLikes, PlainPages, Playcounts, PlaylistArrival, PlaylistBatch,
+    MixedSearch, NewReleases, PlainLikes, PlainPages, Playcounts, PlaylistArrival, PlaylistBatch,
     PlaylistCovers, PlaylistLimit, PlaylistOrder, PlaylistVisibility, Qualities, Radio, Reposts,
     ServerShares, TrackOpensDetails, Waveforms,
 };
@@ -115,6 +115,7 @@ fn session(client: SoundCloudClient, profile: music::UserProfile) -> ProviderSes
         features: Features::default()
             .fact(ArtistBios)
             .with::<dyn Radio>(api.clone())
+            .with::<dyn NewReleases>(api.clone())
             .with::<dyn CollectionRadio>(api.clone())
             // a cover can be uploaded, but api-v2 has no call that takes one off
             .with::<dyn PlaylistCovers>(api.clone())
