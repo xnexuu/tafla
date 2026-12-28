@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Entity, Pixels, SharedString, Window, div, px};
 use music::{GenreSection, SectionLink};
 use router::Destination;
-use state::Playback;
+use state::{Playback, is_played};
 use ui::{ActiveTheme as _, Card, Lazy, Skeleton, Text};
 
 use super::HomeView;
@@ -44,7 +44,7 @@ pub(super) fn rail(
         return div().into_any_element();
     };
     let title = i18n::translate(&section.title);
-    let more = section.more.as_ref().map(destination);
+    let more = destination(section);
     let count = section.items.len();
 
     CardRail::new("home-shelf", place, title, width)
@@ -85,10 +85,15 @@ pub(super) fn pending(width: Pixels, window: &Window, cx: &App) -> Vec<AnyElemen
         .collect()
 }
 
-fn destination(link: &SectionLink) -> Destination {
-    match link {
+/// The page a shelf's heading opens. The shelf of what was played lately opens the history, whether
+/// Tafla made it or the provider did.
+fn destination(section: &GenreSection) -> Option<Destination> {
+    if is_played(section) {
+        return Some(Destination::History);
+    }
+    section.more.as_ref().map(|link| match link {
         SectionLink::Releases => Destination::Releases,
         SectionLink::Picks => Destination::Picks,
         SectionLink::Shelf(id) => Destination::Shelf(SharedString::from(id.clone())),
-    }
+    })
 }
