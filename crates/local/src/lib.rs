@@ -194,14 +194,14 @@ impl MusicProvider for LocalProvider {
         Some(files)
     }
 
-    fn files_from_playlist(&self, path: &Path) -> Option<Vec<PathBuf>> {
+    fn files_from_playlist(&self, path: &Path, folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
         let extension = path.extension()?.to_str()?;
         if !extension.eq_ignore_ascii_case("m3u") && !extension.eq_ignore_ascii_case("m3u8") {
             return None;
         }
         let bytes = std::fs::read(path).ok()?;
         let beside = path.parent().unwrap_or_else(|| Path::new(""));
-        Some(m3u::read(&bytes, beside))
+        Some(share::known(m3u::read(&bytes, beside), beside, folders))
     }
 
     fn listening_to(&self) -> &'static str {

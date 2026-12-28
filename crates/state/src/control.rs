@@ -715,11 +715,13 @@ impl Control {
         reply: oneshot::Sender<Reply>,
         cx: &mut Context<Self>,
     ) {
-        let local = self.session.read(cx).local_provider();
+        let session = self.session.read(cx);
+        let local = session.local_provider();
+        let folders = session.local_folders().to_vec();
         let fetch = Io::global(cx).spawn(async move {
             let fetches = sources
                 .into_iter()
-                .map(|source| fetch(source, &local, client.as_ref(), shelf));
+                .map(|source| fetch(source, &local, &folders, client.as_ref(), shelf));
             anyhow::Ok(future::try_join_all(fetches).await)
         });
         let key = self.issued;
@@ -1519,6 +1521,7 @@ fn local_source(hit: Hit) -> Option<Source> {
 async fn fetch(
     source: Source,
     local: &Arc<dyn MusicProvider>,
+    folders: &[PathBuf],
     client: Option<&Arc<dyn MusicApi>>,
     shelf: Shelf,
 ) -> Result<Batch, Missed> {
@@ -1530,10 +1533,11 @@ async fn fetch(
             };
             let provider = local.clone();
             let read = path.clone();
+            let folders = folders.to_vec();
             // reading the tags blocks on the disk, which a tokio worker must not
             let tracks = tokio::task::spawn_blocking(move || {
                 let files = provider
-                    .files_from_playlist(&read)
+                    .files_from_playlist(&read, &folders)
                     .or_else(|| provider.files_from_folder(&read))
                     .unwrap_or_else(|| vec![read.clone()]);
                 files

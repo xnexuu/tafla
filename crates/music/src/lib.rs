@@ -1680,8 +1680,9 @@ pub trait MusicProvider: Send + Sync {
         None
     }
 
-    /// Files named by the given playlist, in order, or `None` when it's not a playlist.
-    fn files_from_playlist(&self, _path: &Path) -> Option<Vec<PathBuf>> {
+    /// Files named by the given playlist, in order, or `None` when it's not a playlist. A file on
+    /// a network share is left out unless one of `folders` or the playlist is on that share.
+    fn files_from_playlist(&self, _path: &Path, _folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
         None
     }
     fn sign_in_options(&self) -> Vec<SignIn>;
