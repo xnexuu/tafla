@@ -34,10 +34,13 @@ pub use lyrics::LocalLyrics;
 
 const PLAYLIST_BATCH: usize = 500;
 
+pub type CoverSizes = fn(&str, u32) -> Option<String>;
+
 pub struct LocalProvider {
     cache_dir: PathBuf,
     database: Database,
     index: index::Index,
+    sizes: CoverSizes,
 }
 
 impl LocalProvider {
@@ -46,7 +49,13 @@ impl LocalProvider {
             cache_dir,
             database,
             index: index::Index::new(cache),
+            sizes: |_, _| None,
         }
+    }
+
+    pub fn sizing_covers(mut self, sizes: CoverSizes) -> Self {
+        self.sizes = sizes;
+        self
     }
 
     async fn scan_paths(
@@ -99,11 +108,10 @@ impl LocalProvider {
         })
         .await
         .context("local reference repair panicked")??;
-        let client = Arc::new(client::LocalClient::new(
-            scanned,
-            self.database.clone(),
-            self.index.clone(),
-        ));
+        let client = Arc::new(
+            client::LocalClient::new(scanned, self.database.clone(), self.index.clone())
+                .sizing_covers(self.sizes),
+        );
         let playback: Arc<dyn PlaybackFactory> = playback::factory();
 
         Ok(ProviderSession {

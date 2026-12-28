@@ -1,6 +1,5 @@
 mod mixed;
 
-use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,9 +23,11 @@ use self::mixed::{Seating, Shown};
 use super::index::Index;
 use super::scan::{self, Scanned};
 use super::store::{Starred, Store, Stored};
-use super::{m3u, tags, wire};
+use super::{CoverSizes, m3u, tags, wire};
 
 const COVERS: usize = 4;
+const TILE_EDGE: u32 = 256;
+const WHOLE_EDGE: u32 = 480;
 const NOT_SUPPORTED: &str = "local playlists are not shared";
 /// A local cover is kept no larger than a big screen shows it.
 const COVER_LIMITS: CoverLimits = CoverLimits {
@@ -136,6 +137,7 @@ pub struct LocalClient {
     lookup: Lookup,
     store: Store,
     index: Index,
+    sizes: CoverSizes,
     seating: Seating,
     pending_tracks: PendingSaves,
     pending_albums: PendingSaves,
@@ -197,11 +199,17 @@ impl LocalClient {
             scanned,
             store: Store::new(database),
             index,
+            sizes: |_, _| None,
             seating: Seating::default(),
             pending_tracks: PendingSaves::default(),
             pending_albums: PendingSaves::default(),
             pending_artists: PendingSaves::default(),
         }
+    }
+
+    pub fn sizing_covers(mut self, sizes: CoverSizes) -> Self {
+        self.sizes = sizes;
+        self
     }
 
     /// The track the library holds under `id` itself, ignoring moves.
@@ -310,8 +318,10 @@ impl LocalClient {
     fn assemble(&self, id: &str) -> Result<PlaylistDetail> {
         let stored = self.store.one(id)?;
         let tracks = self.listed(id)?;
+        let covers = tracks.iter().filter_map(|track| track.cover.as_deref());
+        let faces = Faces::of(covers, self.sizes);
         Ok(PlaylistDetail {
-            playlist: playlist_from(stored, &tracks),
+            playlist: playlist_of(stored, tracks.len(), faces),
             tracks,
             continuation: None,
         })
@@ -367,23 +377,51 @@ impl LocalClient {
     }
 }
 
-/// A stored playlist as the app shows it. Its cover is the picture the listener gave it, or
-/// else the cover of its first song that has one.
-fn playlist_from(stored: Stored, tracks: &[impl Borrow<Track>]) -> Playlist {
-    let cover = tracks
-        .iter()
-        .find_map(|track| track.borrow().cover.as_deref());
-    playlist_of(stored, tracks.len(), cover)
+#[derive(Default)]
+struct Faces {
+    first: Option<String>,
+    tiles: Vec<String>,
 }
 
-fn playlist_of(stored: Stored, count: usize, fallback: Option<&str>) -> Playlist {
-    let fallback = fallback.map(str::to_owned);
-    let (cover, cover_origin) = match stored.cover {
-        Some(path) => (
-            Some(format!("file://{}", path.display())),
-            CoverOrigin::Own { fallback },
-        ),
-        None => (fallback, CoverOrigin::Provider),
+impl Faces {
+    fn of<'a>(covers: impl IntoIterator<Item = &'a str>, sizes: CoverSizes) -> Self {
+        let sized = |cover: &str, edge| sizes(cover, edge).unwrap_or_else(|| cover.to_owned());
+        let mut faces = Self::default();
+        let mut seen: Vec<&str> = Vec::new();
+        for cover in covers {
+            if seen.contains(&cover) {
+                continue;
+            }
+            seen.push(cover);
+            let tile = sized(cover, TILE_EDGE);
+            if faces.tiles.contains(&tile) {
+                continue;
+            }
+            if faces.first.is_none() {
+                faces.first = Some(sized(cover, WHOLE_EDGE));
+            }
+            faces.tiles.push(tile);
+            if faces.tiles.len() == COVERS {
+                break;
+            }
+        }
+        faces
+    }
+}
+
+/// A stored playlist as the app shows it. Its cover is the picture the listener gave it, or
+/// else the cover of its first song that has one.
+fn playlist_of(stored: Stored, count: usize, faces: Faces) -> Playlist {
+    let Faces { first, tiles } = faces;
+    let picture = stored
+        .cover
+        .map(|path| format!("file://{}", path.display()));
+    let whole = tiles.len() == COVERS;
+    let (cover, cover_origin) = match (picture, whole) {
+        (Some(picture), true) => (Some(picture), CoverOrigin::OwnOverSongs(tiles)),
+        (Some(picture), false) => (Some(picture), CoverOrigin::Own { fallback: first }),
+        (None, true) => (first, CoverOrigin::Songs(tiles)),
+        (None, false) => (first, CoverOrigin::Provider),
     };
     Playlist {
         revision: None,
@@ -577,8 +615,9 @@ impl MusicApi for LocalClient {
             .map(|stored| {
                 let rows = rows.remove(&stored.id).unwrap_or_default();
                 let shown = self.shown(&rows);
-                let cover = shown.iter().find_map(|(_, place)| place.cover());
-                playlist_of(stored, shown.len(), cover)
+                let covers = shown.iter().filter_map(|(_, place)| place.cover());
+                let faces = Faces::of(covers, self.sizes);
+                playlist_of(stored, shown.len(), faces)
             })
             .collect())
     }
@@ -1270,6 +1309,11 @@ mod tests {
         }
     }
 
+    fn playlist_from(stored: Stored, tracks: &[Track]) -> Playlist {
+        let covers = tracks.iter().filter_map(|track| track.cover.as_deref());
+        playlist_of(stored, tracks.len(), Faces::of(covers, |_, _| None))
+    }
+
     /// The editor offers to take a cover off only when it is the listener's own, and shows the
     /// first song's cover as what the playlist goes back to.
     #[test]
@@ -1297,6 +1341,48 @@ mod tests {
                 fallback: Some("file:///art/b.jpg".to_owned())
             }
         );
+    }
+
+    #[test]
+    fn a_playlist_with_four_covers_is_drawn_from_them_and_a_picture_wins() {
+        let sizes: CoverSizes = |cover, edge| {
+            let (picture, _) = cover.split_once('=')?;
+            Some(format!("{picture}={edge}"))
+        };
+        let faces = |covers: &[&str]| Faces::of(covers.iter().copied(), sizes);
+        let shown = |cover: Option<&str>, covers: &[&str]| {
+            let stored = Stored {
+                id: "lab".to_owned(),
+                name: "Lab".to_owned(),
+                modified_at: 0,
+                cover: cover.map(PathBuf::from),
+            };
+            let playlist = playlist_of(stored, 9, faces(covers));
+            (playlist.cover.unwrap_or_default(), playlist.cover_origin)
+        };
+        let tiles = ["a=256", "b=256", "file:///c.jpg", "d=256"].map(str::to_owned);
+        let four = [
+            "a=60",
+            "a=544",
+            "b=60",
+            "a=60",
+            "file:///c.jpg",
+            "d=60",
+            "e=60",
+        ];
+        let (cover, origin) = shown(None, &four);
+        assert_eq!(cover, "a=480");
+        assert_eq!(origin, CoverOrigin::Songs(tiles.to_vec()));
+        assert!(!origin.removable());
+
+        let (cover, own) = shown(Some("/covers/lab.jpg"), &four);
+        assert_eq!(cover, "file:///covers/lab.jpg");
+        assert_eq!(own, origin.clone().replaced(None));
+        assert!(own.removable());
+        assert_eq!(own.removed(), origin);
+
+        let (cover, origin) = shown(None, &["a=60", "a=544", "b=60", "file:///c.jpg"]);
+        assert_eq!((cover.as_str(), origin), ("a=480", CoverOrigin::Provider));
     }
 
     #[tokio::test]

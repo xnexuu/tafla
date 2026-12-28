@@ -532,6 +532,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn songs_out_of_reach_still_give_their_covers_in_the_order_of_the_playlist() {
+        let folder = tempfile::tempdir().unwrap();
+        let client = client(folder.path(), &["local:a"]);
+        client.seat(led_by("one", &["two"]));
+        let playlist = client.create_playlist("Mix").await.unwrap();
+        let entries = [
+            file("local:a"),
+            entry("one", "1"),
+            entry("two", "2"),
+            entry("three", "3"),
+            entry("two", "4"),
+            entry("one", "5"),
+        ];
+        client.keep(&playlist, &entries).await.unwrap();
+        let drawn = |ids: [&str; 4]| {
+            music::CoverOrigin::Songs(ids.map(|id| format!("https://art/{id}")).to_vec())
+        };
+        let read = async || client.playlists().await.unwrap().remove(0).cover_origin;
+        assert_eq!(read().await, drawn(["1", "2", "3", "4"]));
+        client.seat(Seats {
+            mixing: false,
+            sides: vec![],
+            ..led_by("one", &[])
+        });
+        assert_eq!(read().await, drawn(["1", "2", "3", "4"]));
+
+        let seen = ids(&client, &playlist).await;
+        let mut wanted = seen.clone();
+        order::move_item(&mut wanted, 5, 1);
+        client
+            .reorder_playlist(&playlist, &seen, &wanted)
+            .await
+            .unwrap();
+        assert_eq!(read().await, drawn(["5", "1", "2", "3"]));
+        let page = client.playlist(&playlist).await.unwrap().playlist;
+        assert_eq!(page.cover_origin, read().await);
+        assert_eq!(page.cover.as_deref(), Some("https://art/5"));
+    }
+
+    #[tokio::test]
     async fn a_song_of_the_former_main_service_is_never_read_as_the_new_ones() {
         let folder = tempfile::tempdir().unwrap();
         let client = client(folder.path(), &["local:a", "local:b"]);

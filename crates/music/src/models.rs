@@ -813,14 +813,18 @@ pub enum CoverOrigin {
     /// A picture the listener put on the playlist. `fallback` is the cover the playlist shows
     /// once it comes off, or `None` when that is no cover or the provider only knows after the
     /// change.
-    Own { fallback: Option<String> },
+    Own {
+        fallback: Option<String>,
+    },
+    Songs(Vec<String>),
+    OwnOverSongs(Vec<String>),
 }
 
 impl CoverOrigin {
     /// Whether the playlist may show a picture of the listener's that taking the cover off
     /// would remove.
     pub fn removable(&self) -> bool {
-        !matches!(self, Self::Provider)
+        !matches!(self, Self::Provider | Self::Songs(_))
     }
 
     /// The origin once the listener puts a picture of their own on a playlist that showed
@@ -828,6 +832,7 @@ impl CoverOrigin {
     pub fn replaced(self, shown: Option<String>) -> Self {
         match self {
             Self::Provider => Self::Own { fallback: shown },
+            Self::Songs(covers) => Self::OwnOverSongs(covers),
             kept => kept,
         }
     }
@@ -836,7 +841,15 @@ impl CoverOrigin {
     pub fn removed(self) -> Self {
         match self {
             Self::Unknown => Self::Unknown,
+            Self::Songs(covers) | Self::OwnOverSongs(covers) => Self::Songs(covers),
             _ => Self::Provider,
+        }
+    }
+
+    pub fn songs(&self) -> Option<&[String]> {
+        match self {
+            Self::Songs(covers) | Self::OwnOverSongs(covers) => Some(covers),
+            _ => None,
         }
     }
 }

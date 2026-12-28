@@ -73,6 +73,11 @@ const THUMBNAILS: [fn(&str, u32) -> Option<String>; 8] = [
     plex::PlexProvider::thumbnail_at,
     subsonic::SubsonicProvider::thumbnail_at,
 ];
+const SIZED_COVERS: [fn(&str, u32) -> Option<String>; 3] = [
+    spotify::SpotifyProvider::sized_cover,
+    soundcloud::SoundCloudProvider::sized_cover,
+    youtube::YouTubeProvider::sized_cover,
+];
 
 fn main() -> ExitCode {
     if let Some(code) = state::tended() {
@@ -184,13 +189,16 @@ fn main() -> ExitCode {
             Arc::new(subsonic::SubsonicProvider::new()),
             Arc::new(soundcloud::SoundCloudProvider::new()),
         ];
-        let local_provider: Arc<dyn music::MusicProvider> = Arc::new(local::LocalProvider::new(
-            dirs::cache_dir()
-                .unwrap_or_else(std::env::temp_dir)
-                .join("tafla"),
-            database.clone(),
-            storage::Cache::standard(),
-        ));
+        let local_provider: Arc<dyn music::MusicProvider> = Arc::new(
+            local::LocalProvider::new(
+                dirs::cache_dir()
+                    .unwrap_or_else(std::env::temp_dir)
+                    .join("tafla"),
+                database.clone(),
+                storage::Cache::standard(),
+            )
+            .sizing_covers(sized_cover),
+        );
         let lyrics_http = music::tls::client();
         let lyrics: Vec<Arc<dyn LyricsProvider>> = vec![
             Arc::new(local::LocalLyrics),
@@ -404,6 +412,10 @@ fn thumbnail_at(cover: &str, edge: u32) -> Option<String> {
     THUMBNAILS
         .iter()
         .find_map(|thumbnail| thumbnail(cover, edge))
+}
+
+fn sized_cover(cover: &str, edge: u32) -> Option<String> {
+    SIZED_COVERS.iter().find_map(|sized| sized(cover, edge))
 }
 
 /// The page a link opens on, for the kinds of link that open a page.
