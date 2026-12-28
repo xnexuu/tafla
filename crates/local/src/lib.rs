@@ -10,6 +10,7 @@ mod m3u;
 mod playback;
 mod remote;
 mod scan;
+mod share;
 mod store;
 mod tags;
 mod text;

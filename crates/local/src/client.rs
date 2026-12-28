@@ -22,6 +22,7 @@ use tokio::sync::watch;
 use self::mixed::{Seating, Shown};
 use super::index::Index;
 use super::scan::{self, Scanned};
+use super::share::{self, Share};
 use super::store::{Starred, Store, Stored};
 use super::{CoverSizes, m3u, tags, wire};
 
@@ -329,7 +330,9 @@ impl LocalClient {
 
     /// The library tracks `paths` name, each once and in order, and how many paths named a file
     /// the library does not hold. A path is matched as written first, then by where it really
-    /// leads, so a `..` or a folder reached through a link still finds its file.
+    /// leads, so a `..` or a folder reached through a link still finds its file. A path on a
+    /// network share the library has nothing on is never touched, since Windows would sign in to
+    /// whatever server it names.
     fn find_files(&self, paths: &[PathBuf]) -> (Vec<String>, usize) {
         let known: HashSet<&Path> = self
             .scanned
@@ -340,11 +343,25 @@ impl LocalClient {
         // Resolving every library path costs a disk lookup each, so it waits for an entry that
         // the cheaper matches miss.
         let mut resolved: Option<HashMap<PathBuf, &Path>> = None;
+        let mut shares: Option<HashSet<Share>> = None;
         let mut found = Vec::new();
         let mut seen = HashSet::new();
         let mut skipped = 0;
         for path in paths {
             let id = known.get(path.as_path()).copied().or_else(|| {
+                if let Some(share) = share::of(path) {
+                    // a library on a drive letter shows its share only once it is resolved
+                    let library = resolved.get_or_insert_with(|| resolve(&known));
+                    let ours = shares.get_or_insert_with(|| {
+                        let real = library.keys().map(PathBuf::as_path);
+                        real.chain(known.iter().copied())
+                            .filter_map(share::of)
+                            .collect()
+                    });
+                    if !ours.contains(&share) {
+                        return None;
+                    }
+                }
                 let real = std::fs::canonicalize(path).ok()?;
                 known.get(real.as_path()).copied().or_else(|| {
                     resolved
