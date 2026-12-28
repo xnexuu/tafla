@@ -469,6 +469,7 @@ async fn a_cover_nobody_waits_for_any_more_is_dropped() {
     let address = desk.server.address();
     let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let source = format!("http://{}/cover", silent.local_addr().unwrap());
+    music::picture::trust(&source);
     let key = desk.server.hub.covers().promise(&source).unwrap();
 
     let mut phone = TcpStream::connect(address).await.unwrap();
@@ -902,6 +903,7 @@ fn a_cover_that_could_not_be_fetched_is_tried_again(cx: &mut TestAppContext) {
     let mut room = Room::new(&["one"], cx);
     let shop = room.run(async { TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap() });
     let source = format!("http://{}/cover", shop.local_addr().unwrap());
+    music::picture::trust(&source);
     let song = Track {
         id: Some(TrackId::Provider("two".into())),
         name: "two".into(),
@@ -1115,6 +1117,7 @@ fn a_song_of_another_service_plays_from_the_phone_and_tells_nothing_of_it(cx: &m
             .await
             .unwrap();
         let host = server.local_addr().unwrap();
+        music::picture::trust(&format!("http://{host}"));
         tokio::spawn(async move {
             while let Ok((mut asked, _)) = server.accept().await {
                 assert!(asked.read(&mut [0; 4096]).await.unwrap() > 0);

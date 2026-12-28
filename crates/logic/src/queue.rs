@@ -281,11 +281,11 @@ impl<O> Entry<O> {
         self.track.id.as_ref()
     }
 
-    /// Whether it is a file on this disk or a song of another service, which mean nothing to
-    /// anyone else.
+    /// Whether it is a file on this disk, a station of this network or a song of another service,
+    /// which mean nothing to anyone else.
     fn stays_here(&self) -> bool {
         self.id()
-            .is_some_and(|id| id.is_local() || id.side().is_some())
+            .is_some_and(|id| id.is_private() || id.side().is_some())
     }
 }
 
@@ -1523,7 +1523,7 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
 
     /// What a Sonora Session sees of the upcoming tracks, in play order: every one queued by hand
     /// and the next `window` of the collection's, each with whether it was queued by hand. Local
-    /// files, songs of another service and suggestions are never shared.
+    /// files, stations of this network, songs of another service and suggestions are never shared.
     pub fn shared_upcoming(&self, window: usize) -> impl Iterator<Item = (&Track, bool)> {
         let mut left = window;
         self.upcoming
@@ -1542,8 +1542,9 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
 
     /// Makes `tracks` what plays after the current track, as a Sonora Session shares it, each
     /// with whether it was queued by hand. The session only sees the start of the collection, so
-    /// the songs here past the last one it names play on after them. Local files, songs of another
-    /// service and suggestions are never shared, so the ones here stay last.
+    /// the songs here past the last one it names play on after them. Local files, stations
+    /// of this network, songs of another service and suggestions are never shared, so the ones
+    /// here stay last.
     pub fn share_upcoming(&mut self, tracks: Vec<(Track, bool)>) {
         let origin = self.origin().cloned();
         let last = tracks
@@ -2713,6 +2714,28 @@ mod tests {
             .filter_map(|track| track.id.as_ref().map(ToString::to_string))
             .collect();
         assert_eq!(upcoming, ["b", "c", side, side]);
+    }
+
+    #[test]
+    fn a_station_of_this_network_is_never_shared_and_stays_in_the_queue() {
+        let (home, open) = (
+            "station:http://192.168.1.9:8000/live",
+            "station:https://radio.example/live",
+        );
+        let mut order = super::Order::<()>::new(false);
+        order.start(["a", home, open].map(track).to_vec(), 0, None);
+        let shared: Vec<_> = order
+            .shared_upcoming(9)
+            .filter_map(|(track, _)| track.id.as_ref().map(ToString::to_string))
+            .collect();
+        assert_eq!(shared, [open]);
+
+        order.share_upcoming(vec![(track("b"), false)]);
+        let upcoming: Vec<_> = order
+            .upcoming()
+            .filter_map(|track| track.id.as_ref().map(ToString::to_string))
+            .collect();
+        assert_eq!(upcoming, ["b", home]);
     }
 
     #[test]
