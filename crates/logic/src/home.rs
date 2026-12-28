@@ -193,6 +193,7 @@ fn release_of(track: &Track) -> Option<(String, GenreItem)> {
         name: track.album.to_string(),
         owner: track.artists.to_string(),
         cover: track.cover.as_deref().map(str::to_owned),
+        release: Some(ReleaseType::default()),
         ..SideListing::bare(at.clone(), MediaKind::Album)
     };
     Some((at.to_string(), GenreItem::Listing(listing)))
