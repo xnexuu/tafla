@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, MediaKind, ReleaseDate, SideId, TrackId};
+use crate::{ItemId, MediaKind, ReleaseDate, SideId, SideListing, TrackId};
 
 /// A size of the same cover that a provider can name without fetching anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1071,6 +1071,7 @@ pub enum GenreItem {
     Track(Track),
     Artist(SavedArtist),
     Station(Station),
+    Listing(SideListing),
 }
 
 /// A page a shelf is the first row of, which the shelf's heading opens.
@@ -1378,6 +1379,20 @@ impl ArtistCatalogue {
             && self.top_tracks.is_empty()
             && self.appears_on.is_empty()
             && self.playlists.is_empty()
+    }
+
+    /// The catalogue without the releases that came out before `since`, and whether there were
+    /// any. One that names no full day stays.
+    pub fn released_since(mut self, since: jiff::civil::Date) -> (Self, bool) {
+        let count = self.albums.len() + self.appears_on.len();
+        let recent = |album: &Album| {
+            let day = album.release_date.and_then(ReleaseDate::full_day);
+            day.is_none_or(|day| day >= since)
+        };
+        self.albums.retain(recent);
+        self.appears_on.retain(recent);
+        let older = self.albums.len() + self.appears_on.len() < count;
+        (self, older)
     }
 }
 

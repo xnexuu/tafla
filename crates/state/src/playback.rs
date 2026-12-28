@@ -2302,7 +2302,9 @@ impl Playback {
         tail: bool,
         cx: &mut Context<Self>,
     ) {
-        let provider = self.session.read(cx).local_provider();
+        let session = self.session.read(cx);
+        let provider = session.local_provider();
+        let folders = session.local_folders().to_vec();
         let previous_open = self.pending_open.take();
         self.pending_open = Some(Io::global(cx).load(
             async move {
@@ -2315,7 +2317,7 @@ impl Playback {
                     let mut unread = Vec::new();
                     for path in paths {
                         let files = provider
-                            .files_from_playlist(&path)
+                            .files_from_playlist(&path, &folders)
                             .or_else(|| provider.files_from_folder(&path))
                             .unwrap_or_else(|| vec![path.clone()]);
                         if files.is_empty() {

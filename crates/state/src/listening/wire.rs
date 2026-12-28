@@ -5,8 +5,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use music::stations::on_web;
-use music::{Track, TrackId};
+use music::{Track, TrackId, picture, stations};
 use serde::{Deserialize, Serialize};
 
 /// The protocol this client speaks.
@@ -193,7 +192,7 @@ impl Member {
     }
 
     fn scrub(&mut self) {
-        self.image = self.image.take().filter(|image| on_web(image));
+        vet(&mut self.image);
     }
 }
 
@@ -238,11 +237,14 @@ impl Carried {
 
     fn scrub(&mut self) {
         let track = &mut self.track;
-        track.cover = track.cover.take().filter(|cover| on_web(cover));
+        if let Some(TrackId::Station(address)) = &track.id {
+            stations::note_shared(address);
+        }
+        vet(&mut track.cover);
         track.meta.edit(|meta| {
             if let Some(adder) = &mut meta.added_by {
                 let adder = Arc::make_mut(adder);
-                adder.avatar = adder.avatar.take().filter(|avatar| on_web(avatar));
+                vet(&mut adder.avatar);
             }
         });
     }
@@ -291,13 +293,13 @@ impl Shared {
     }
 
     fn scrub(&mut self) {
-        let local = |carried: &Carried| carried.id.as_ref().is_some_and(TrackId::is_local);
-        self.track = self.track.take().filter(|carried| !local(carried));
+        let private = |carried: &Carried| carried.id.as_ref().is_some_and(TrackId::is_private);
+        self.track.take_if(|carried| private(carried));
         let marks = std::mem::take(&mut self.queued);
         let (upcoming, queued): (Vec<_>, Vec<_>) = std::mem::take(&mut self.upcoming)
             .into_iter()
             .enumerate()
-            .filter(|(_, carried)| !local(carried))
+            .filter(|(_, carried)| !private(carried))
             .map(|(index, carried)| (carried, marks.contains(&index)))
             .unzip();
         self.upcoming = upcoming;
@@ -309,8 +311,15 @@ impl Shared {
     }
 }
 
+fn vet<T: AsRef<str>>(address: &mut Option<T>) {
+    address.take_if(|address| !picture::accepts((*address).as_ref()));
+    if let Some(address) = address {
+        picture::distrust((*address).as_ref());
+    }
+}
+
 pub(crate) fn travels(id: &TrackId) -> bool {
-    !id.is_local() && id.side().is_none()
+    !id.is_private() && id.side().is_none()
 }
 
 #[cfg(test)]
@@ -408,5 +417,72 @@ mod tests {
             panic!("the reply says what plays");
         };
         assert!(state.track.is_none());
+    }
+
+    #[test]
+    fn a_reply_never_leads_into_the_listeners_network() {
+        let read = |cover: &str, station: &str| {
+            let track = |id: &str| {
+                serde_json::json!({
+                    "id": id,
+                    "cover": cover,
+                    "added_by": {"id": "a", "name": "A", "avatar": cover}
+                })
+            };
+            let joined = serde_json::json!({
+                "type": "joined",
+                "code": "123456",
+                "provider": "spotify",
+                "you": "b",
+                "members": [{"id": "a", "name": "A", "image": cover, "host": true}],
+                "state": {
+                    "track": track(station),
+                    "upcoming": [track(station), track("1")],
+                    "queued": [1],
+                    "playing": true,
+                    "position": 0
+                }
+            });
+            match Reply::read(&joined.to_string()) {
+                Ok(Reply::Joined {
+                    members,
+                    state: Some(state),
+                    ..
+                }) => (members[0].image.clone(), state),
+                _ => panic!("the reply says this client is in the session"),
+            }
+        };
+        let live = "station:https://stream.stranger.example/live";
+        for shut in [
+            "http://192.168.1.1/reboot",
+            "https://192.168.1.1/reboot",
+            "https://[fd00::1]/a",
+            "https://nas/a",
+            "http://i.scdn.co/a",
+        ] {
+            let (image, state) = read(shut, live);
+            assert_eq!(image, None, "{shut}");
+            let track = state.track.unwrap();
+            assert_eq!(track.cover, None, "{shut}");
+            assert_eq!(track.meta.added_by.as_ref().unwrap().avatar, None);
+            assert_eq!(state.upcoming.len(), 2);
+        }
+        assert!(stations::is_shared("https://stream.stranger.example/live"));
+
+        let cover = "https://pictures.stranger.example/a";
+        for shut in [
+            "station:http://192.168.1.1/",
+            "station:http://nas:8000/live",
+        ] {
+            let (image, state) = read(cover, shut);
+            assert_eq!(image.as_deref(), Some(cover));
+            assert!(state.track.is_none(), "{shut}");
+            assert_eq!(state.upcoming.len(), 1);
+            assert_eq!(state.upcoming[0].cover.as_deref(), Some(cover));
+            assert_eq!(state.queued, [0]);
+            assert!(!travels(&TrackId::from(shut)));
+        }
+        assert!(picture::is_distrusted(cover));
+        assert!(travels(&TrackId::from(live)));
     }
 }

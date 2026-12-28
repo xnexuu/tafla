@@ -335,8 +335,14 @@ impl MusicApi for SpotifyClient {
     }
 }
 
+const UNASKED_ARTISTS: usize = 96;
+
 #[async_trait]
 impl NewReleases for SpotifyClient {
+    fn unasked(&self) -> usize {
+        UNASKED_ARTISTS
+    }
+
     async fn releases_since(
         &self,
         artist_ids: &[String],

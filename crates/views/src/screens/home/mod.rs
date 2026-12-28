@@ -260,20 +260,23 @@ impl Render for HomeView {
         let part = self.parts(sections.len(), cx);
         let picks = Lazy::new("home-quick-picks", move |_, cx| Part::scrolled(&part, cx))
             .revision(u64::from(flush));
-        let shelves = match sections.is_empty() && feeding {
+        let mut shelves = match sections.is_empty() && feeding {
             true => rails::pending(width, window, cx),
             false => rails::rails(&self.rails, width, cx),
         };
-        let leading = match flush {
-            true => {
-                let home = self.home.read(cx);
-                let recents = home.recents();
-                let items = showcase::varied(home.quick_picks(), recents);
-                let from = showcase::posters(width).min(items.len());
-                showcase::rails(&items, from, recents, &self.playback, width, cx)
-            }
-            false => Vec::new(),
-        };
+        if flush {
+            let home = self.home.read(cx);
+            let items = showcase::varied(home.quick_picks(), home.recents());
+            let from = showcase::posters(width).min(items.len());
+            let leads = home.leads_played() && !shelves.is_empty();
+            let recents = match leads {
+                true => from,
+                false => home.recents(),
+            };
+            let rails = showcase::rails(&items, from, recents, &self.playback, width, cx);
+            let first = usize::from(leads);
+            shelves.splice(first..first, rails);
+        }
 
         Page::new("home-page", &self.scrollbar)
             .hold()
@@ -286,7 +289,6 @@ impl Render for HomeView {
                     .flex_col()
                     .gap_8()
                     .child(ui::held("home-quick-picks", picks))
-                    .children(leading)
                     .children(shelves),
             )
             .when_some(context_menu, |this, menu| this.child(menu))

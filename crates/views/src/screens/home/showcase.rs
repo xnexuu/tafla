@@ -181,6 +181,7 @@ fn words(item: &GenreItem) -> (SharedString, SharedString) {
         GenreItem::Playlist(playlist) => (&playlist.name, cards::playlist_meta(playlist)),
         GenreItem::Artist(artist) => (&artist.name, i18n::lookup("artist-eyebrow", None)),
         GenreItem::Station(station) => (&station.name, t!("kind-provider-station")),
+        GenreItem::Listing(listing) => (&listing.name, listing.owner.clone().into()),
         GenreItem::Genre(genre) => (&genre.name, SharedString::default()),
     };
     (SharedString::from(headline.clone()), caption)

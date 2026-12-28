@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use music::{Track, TrackId};
 use percent_encoding::percent_decode_str;
 
-use super::text;
+use super::{share, text};
 
 const HEADER: &str = "#EXTM3U";
 const FILE_URL: &str = "file://";
@@ -55,10 +55,11 @@ fn legacy(line: &[u8], folder: &Path) -> Option<PathBuf> {
     if line.is_ascii() {
         return latin1;
     }
+    let there = |path: &Path| share::beside(path, folder) && path.exists();
     let system = text::system(line).and_then(|text| entry(text.trim(), folder));
     match system {
-        Some(path) if path.exists() => Some(path),
-        Some(path) => latin1.filter(|other| other.exists()).or(Some(path)),
+        Some(path) if there(&path) => Some(path),
+        Some(path) => latin1.filter(|other| there(other)).or(Some(path)),
         None => latin1,
     }
 }

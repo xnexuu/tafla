@@ -457,6 +457,41 @@ async fn a_live_client_that_is_refused_ends_without_wiping_the_account() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn new_releases_take_one_request_each_and_end_at_an_unanswered_check() {
+    let bench = Bench::new(HOUR).await;
+    let session = live(&bench.provider()).await;
+    let releases = session.features.get::<dyn NewReleases>().unwrap();
+    assert_eq!(releases.unasked(), 0);
+    let since = music::calendar::Date::constant(2026, 6, 26);
+    let artists = ["1", "2", "3"].map(str::to_owned);
+
+    let old = json!({ "collection": [
+        { "kind": "track", "id": 5, "title": "Old", "display_date": "2024-01-02T10:00:00Z" },
+    ] });
+    let empty = json!({ "collection": [] });
+    bench.now(|now| {
+        now.calls.clear();
+        now.pages = vec![
+            ("/users/1/tracks", 200, old),
+            ("/users/2/tracks", 200, empty),
+        ];
+    });
+    let read = releases.releases_since(&artists[..2], since, false).await;
+    let read: Vec<_> = read.unwrap().into_iter().map(Result::unwrap).collect();
+    assert!(read.iter().all(|(found, _)| found.albums.is_empty()));
+    assert_eq!([read[0].1, read[1].1], [true, false]);
+    let calls = bench.now(|now| std::mem::take(&mut now.calls));
+    assert_eq!(calls, ["GET /users/1/tracks", "GET /users/2/tracks"]);
+
+    bench.now(|now| now.wall = Some("https://geo.captcha-delivery.com/captcha/?cid=1"));
+    let asked = bench.now(|now| now.asked);
+    let asking = releases.releases_since(&artists, since, false);
+    let (read, _) = music::challenge::quietly(asking).await;
+    assert_eq!(read.unwrap().iter().filter(|it| it.is_err()).count(), 3);
+    assert_eq!(bench.now(|now| now.asked), asked + 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_restores_at_once_renew_once() {
     let bench = Bench::new(-HOUR).await;
     let provider = bench.provider();

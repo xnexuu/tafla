@@ -11,7 +11,7 @@ use ui::{ActiveTheme as _, Card, InlineLinks, Pin, PinKind, Pinnable, Text, Them
 
 use crate::shared::ahead::CardAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
-use crate::shared::beside::listing_page;
+use crate::shared::beside::{ServiceMark, listing_page, worn};
 use crate::shared::menus::{CardMenu, Item};
 use crate::shared::pins::{Pinned as _, drag_of};
 use crate::shared::tracks::track_playback;
@@ -312,6 +312,10 @@ pub(crate) fn item_card(
         GenreItem::Artist(artist) => artist_card(id, artist, playback, cx),
         GenreItem::Genre(genre) => genre_card(id, genre),
         GenreItem::Station(station) => station_card(id, station, playback, cx),
+        GenreItem::Listing(listing) => worn(
+            listing_card(id, listing, playback, cx),
+            Some(ServiceMark::slot(&listing.at.slot, cx)),
+        ),
         GenreItem::Track(track) => {
             let theme = *cx.theme();
             let (current, playing) = track_status(track, playback, cx);
@@ -320,20 +324,23 @@ pub(crate) fn item_card(
             let seed = track.clone();
             let restarted = track.clone();
 
-            track_card(id, track, playback, cx)
-                .weight(FontWeight::SEMIBOLD)
-                .bare_meta(track_artists(
-                    SharedString::new_static("item-card-artist"),
-                    track,
-                    &theme,
-                ))
-                .play(playing, move |_, _, cx| match current {
-                    true => toggled.update(cx, |playback, cx| playback.toggle_play(cx)),
-                    false => toggled.update(cx, |playback, cx| playback.play_radio(&seed, cx)),
-                })
-                .press(move |_, _, cx| {
-                    pressed.update(cx, |playback, cx| playback.play_radio(&restarted, cx));
-                })
+            worn(
+                track_card(id, track, playback, cx),
+                ServiceMark::of(track, cx),
+            )
+            .weight(FontWeight::SEMIBOLD)
+            .bare_meta(track_artists(
+                SharedString::new_static("item-card-artist"),
+                track,
+                &theme,
+            ))
+            .play(playing, move |_, _, cx| match current {
+                true => toggled.update(cx, |playback, cx| playback.toggle_play(cx)),
+                false => toggled.update(cx, |playback, cx| playback.play_radio(&seed, cx)),
+            })
+            .press(move |_, _, cx| {
+                pressed.update(cx, |playback, cx| playback.play_radio(&restarted, cx));
+            })
         }
     }
 }

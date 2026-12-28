@@ -139,42 +139,11 @@ pub(super) async fn load(source: String, fit: Fit) -> Result<Picture> {
     let bytes = match source.strip_prefix("file://") {
         Some(path) => from_disk(Path::new(path)).await?,
         None if source.starts_with("https://") || source.starts_with("http://") => {
-            download(&source).await.map_err(|error| match error {
-                Fetch::Request(error) => anyhow::Error::from(error.without_url()),
-                Fetch::TooLarge => anyhow::anyhow!("the cover is too large"),
-            })?
+            music::picture::get_within(&source, TIMEOUT, MAX_SOURCE).await?
         }
         None => bail!("the cover is neither a file nor a web address"),
     };
     tokio::task::spawn_blocking(move || prepared(bytes, fit)).await?
-}
-
-enum Fetch {
-    Request(reqwest::Error),
-    TooLarge,
-}
-
-impl From<reqwest::Error> for Fetch {
-    fn from(error: reqwest::Error) -> Self {
-        Self::Request(error)
-    }
-}
-
-async fn download(url: &str) -> std::result::Result<Vec<u8>, Fetch> {
-    let mut answer = music::tls::client()
-        .get(url)
-        .timeout(TIMEOUT)
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = answer.chunk().await? {
-        if bytes.len() + chunk.len() > MAX_SOURCE {
-            return Err(Fetch::TooLarge);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
 }
 
 async fn from_disk(path: &Path) -> Result<Vec<u8>> {
@@ -275,6 +244,18 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn a_phone_gets_no_cover_from_the_network_around_this_computer() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        for host in ["127.0.0.1", "localhost"] {
+            let cover = format!("http://{host}:{port}/cover.png");
+            assert!(load(cover, Fit::PLAYING).await.is_err(), "{host}");
+        }
+        let asked = tokio::time::timeout(Duration::from_millis(200), listener.accept());
+        assert!(asked.await.is_err());
     }
 
     #[test]

@@ -80,11 +80,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - See the songs you liked on every signed-in service in one list, with All services in one on.
 - Find your playlists from other services in the library, and play or queue them from there.
 - Open the artist or album of a song from another service, and the playlists found there.
+- Home opens with what you played lately, on every service, and its heading opens your history.
+- New releases from artists you follow on Tidal, Deezer and SoundCloud. SoundCloud is read only when
+  you open that page.
 
 ### Changed
 
 - Tafla's own themes are named in your language.
 - The account menu is shorter and shows what you need now.
+- Quick picks made from your library hold albums and about a dozen songs you do not have yet.
 - Playlists kept in Tafla show a sharp mosaic of the first four covers of their songs.
 - Sounds with their own filters open straight in Advanced.
 - The equalizer says when it skips Spotify and offers to turn on.
@@ -141,6 +145,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Songs, covers and stations from a Session can no longer reach your router, server or other devices
+  at home, not even behind a proxy or after a restart.
+- Radio stations of your own network stay out of a Session.
+- Opening or importing a playlist file no longer signs Windows in to a network folder you do not use.
+- The logos of an imported station list are no longer fetched from devices on your network.
+- Spotify covers in Recently played are sharp.
 - A pinned Spotify playlist you delete no longer comes back as a pin with a row of letters.
 - Signing out while the library is being saved no longer leaves a copy of it on the disk.
 - A queue no longer ends while the service of its last songs is slow to sign in.

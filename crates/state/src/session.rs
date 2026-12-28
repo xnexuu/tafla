@@ -581,6 +581,10 @@ impl Session {
         self.local_provider.clone()
     }
 
+    pub(crate) fn local_folders(&self) -> &[PathBuf] {
+        &self.local_folders
+    }
+
     pub fn local_paths(&self) -> Vec<String> {
         self.local_folders
             .iter()

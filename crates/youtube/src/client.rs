@@ -32,6 +32,7 @@ const ALBUM_READS: usize = 4;
 /// How many followed artists the releases feed reads at once. Each reads a discography and
 /// a song page per recent release, and Google answers a burst by blocking the network.
 const RELEASES_AT_ONCE: usize = 2;
+const UNASKED_ARTISTS: usize = 12;
 /// YouTube documents no limit for a playlist thumbnail, so this stays near what its own upload
 /// sends.
 const COVER_LIMITS: CoverLimits = CoverLimits {
@@ -791,6 +792,10 @@ impl PlainPages for YouTubeClient {
 
 #[async_trait]
 impl NewReleases for YouTubeClient {
+    fn unasked(&self) -> usize {
+        UNASKED_ARTISTS
+    }
+
     /// YouTube Music lists no appearances on other artists' releases, only playlists they are
     /// featured on, so `appearances` reads nothing.
     async fn releases_since(
