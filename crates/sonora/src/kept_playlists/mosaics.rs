@@ -114,14 +114,21 @@ fn a_playlist_wears_the_covers_of_its_first_songs_from_every_service(cx: &mut Te
     let run = Run::start(root, &services, cx);
     run.opens(cx);
     assert_eq!(wears_another(&run, "", cx), first);
-    services[2].sign_out();
     run.switches(false, cx);
-    run.until("switched off", cx, |run, cx| {
-        let shown = run.shown(cx);
-        shown.len() == 5 && !shown[2].1
-    });
+    let songs = |sides| {
+        [
+            ("7", true),
+            (FILE, true),
+            ("side:soundcloud:7", sides),
+            ("side:youtube:7", sides),
+            (MAIN, true),
+        ]
+    };
+    run.shows("switched off", &songs(false), cx);
     assert_eq!(cover(&run, cx), first);
     run.switches(true, cx);
+    run.shows("switched on", &songs(true), cx);
+    assert_eq!(cover(&run, cx), first);
     assert_eq!(pictures.asked(), [""; 0]);
 
     assert!(run.page.update(cx, |page, cx| page.move_track(4, 0, cx)));
