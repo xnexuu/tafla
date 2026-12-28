@@ -139,6 +139,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A pinned Spotify playlist you delete no longer comes back as a pin with a row of letters.
 - Signing out while the library is being saved no longer leaves a copy of it on the disk.
 - A queue no longer ends while the service of its last songs is slow to sign in.
 - Adding songs again after an error no longer puts any of them into a playlist twice.

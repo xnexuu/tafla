@@ -612,8 +612,7 @@ pub(super) async fn pins(session: &Session) -> Result<Vec<PinTarget>> {
                 Some(GenreItem::Artist(item)) => Some((item.name, String::new(), item.cover)),
                 _ => None,
             };
-            let (name, subtitle, cover) =
-                card.unwrap_or_else(|| (tail.to_owned(), String::new(), None));
+            let (name, subtitle, cover) = card.unwrap_or_default();
             PinTarget {
                 id: ItemId::provider(id),
                 name,

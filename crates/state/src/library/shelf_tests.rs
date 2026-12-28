@@ -22,6 +22,7 @@ pub(crate) struct Account {
     songs: Vec<Track>,
     playlists: Mutex<Vec<(String, Vec<String>)>>,
     pinned: Mutex<HashSet<String>>,
+    nameless: Mutex<HashSet<String>>,
     spoiled: Mutex<HashSet<String>>,
     calls: Mutex<Vec<String>>,
     down: AtomicBool,
@@ -291,11 +292,15 @@ impl Pins for Account {
     async fn pin_targets(&self) -> Result<Vec<PinTarget>> {
         self.read()?;
         let pinned = self.pinned.lock().unwrap();
+        let nameless = self.nameless.lock().unwrap();
         Ok(pinned
             .iter()
             .map(|id| PinTarget {
                 id: ItemId::provider(id),
-                name: id.clone(),
+                name: match nameless.contains(id) {
+                    true => String::new(),
+                    false => id.clone(),
+                },
                 subtitle: String::new(),
                 cover: None,
                 kind: PinTargetKind::Album,
@@ -812,6 +817,37 @@ fn a_new_playlist_shows_even_when_not_every_song_went_in(cx: &mut TestAppContext
     account.spoil(&[]);
     add_missing(&stand, &["a", "b", "c"], cx);
     assert_eq!(account.holds(MIX), ["a", "b", "c"]);
+}
+
+#[gpui::test]
+fn a_pin_the_service_cannot_name_is_not_taken_over_and_leaves_no_ghost(cx: &mut TestAppContext) {
+    let account = Account::new(&[], &[]);
+    let of = |ids: &[&str]| -> Vec<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
+    let listed = of(&["named", "gone", "ghost", "kept"]);
+    account.pinned.lock().unwrap().extend(listed);
+    let nameless = of(&["gone", "ghost", "kept"]);
+    account.nameless.lock().unwrap().extend(nameless);
+    let stand = Stand::new(&account, cx);
+    stand.settings.update(cx, |settings, cx| {
+        for (id, title) in [("ghost", "ghost"), ("kept", "Kept")] {
+            let pin = ui::Pin::new(ui::PinKind::Album, id, title);
+            settings.pin("one", pin, None, &["one"], cx);
+        }
+    });
+    let (settings, library) = (stand.settings.clone(), stand.library.clone());
+    let session = stand.session.clone();
+    let pins = cx.new(|cx| crate::pins::Pins::new(settings, library, session, cx));
+    stand.until(cx, "the pins are read", |library| {
+        library.pin_targets().is_some_and(|pins| pins.len() == 4)
+    });
+    stand.act(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let mut shown: Vec<String> = pins.read_with(cx, |pins, cx| {
+        let entries = pins.entries(cx);
+        entries.iter().map(|pin| pin.title.clone()).collect()
+    });
+    shown.sort();
+    assert_eq!(shown, ["Kept", "named"]);
 }
 
 #[gpui::test]

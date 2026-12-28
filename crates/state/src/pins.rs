@@ -585,6 +585,26 @@ impl Pins {
         listed.or_else(|| pins.pins(kind, id.as_str()).then_some((kind, id)))
     }
 
+    fn lay_ghosts(&mut self, nameless: &[Pin], cx: &mut Context<Self>) {
+        let held = self.dragged(cx);
+        let ghosts: Vec<_> = held
+            .into_iter()
+            .filter(|pin| is_ghost(pin, nameless))
+            .filter_map(|pin| Some((self.slug_of(&pin, cx)?, pin)))
+            .collect();
+        if ghosts.is_empty() {
+            return;
+        }
+        self.mirrored
+            .retain(|_, held| !ghosts.iter().any(|(_, ghost)| ghost.same(held)));
+        self.settings.update(cx, |settings, cx| {
+            for (slug, ghost) in &ghosts {
+                settings.unpin(slug, ghost, cx);
+            }
+        });
+        self.changed(cx);
+    }
+
     /// Follows the provider's own pins: one it pinned elsewhere joins the local list, one it
     /// dropped elsewhere leaves it. Only a change since the last look counts, so a local pin the
     /// provider never held stays put, and the first look after signing in imports what is there.
@@ -592,6 +612,19 @@ impl Pins {
     fn absorb(&mut self, cx: &mut Context<Self>) {
         if self.library.read(cx).pin_pending() {
             return;
+        }
+        let nameless: Vec<Pin> = self
+            .library
+            .read(cx)
+            .pin_targets()
+            .unwrap_or_default()
+            .iter()
+            .filter(|item| item.pinned)
+            .filter_map(pin_of)
+            .filter(|pin| !named(pin))
+            .collect();
+        if !nameless.is_empty() {
+            self.lay_ghosts(&nameless, cx);
         }
         let Some(items) = self.library.read(cx).pin_targets() else {
             self.mirrored.clear();
@@ -601,6 +634,7 @@ impl Pins {
             .iter()
             .filter(|item| item.pinned)
             .filter_map(|item| Some(((item.kind, item.id.clone()), pin_of(item)?)))
+            .filter(|(key, pin)| named(pin) || self.mirrored.contains_key(key))
             .collect();
         if now.len() == self.mirrored.len()
             && now.iter().all(|(key, _)| self.mirrored.contains_key(key))
@@ -636,6 +670,14 @@ impl Pins {
         });
         self.changed(cx);
     }
+}
+
+fn named(pin: &Pin) -> bool {
+    pin.kind == PinKind::Liked || !pin.title.is_empty()
+}
+
+fn is_ghost(pin: &Pin, nameless: &[Pin]) -> bool {
+    pin.title == pinned_item(pin).as_str() && nameless.iter().any(|gone| gone.same(pin))
 }
 
 fn shelf_key(pin: &Pin) -> String {
