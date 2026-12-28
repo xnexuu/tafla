@@ -218,6 +218,7 @@ home-quick-picks-empty = Добавьте несколько треков в и�
 home-recently-added = Недавно добавленные
 home-newest-releases = Новые релизы
 home-recently-played = Недавно прослушанные
+home-suggested = Песни для открытий
 home-most-played = Чаще всего слушаете
 home-favorite-albums = Избранные альбомы
 home-artists = Исполнители

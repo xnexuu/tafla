@@ -162,6 +162,7 @@ home-quick-picks-empty = 何曲かお気に入りに追加するとここに表�
 home-recently-added = 最近追加した項目
 home-newest-releases = 最新リリース
 home-recently-played = 最近再生した項目
+home-suggested = 新しく出会う曲
 home-most-played = よく再生した項目
 home-favorite-albums = お気に入りのアルバム
 home-artists = アーティスト

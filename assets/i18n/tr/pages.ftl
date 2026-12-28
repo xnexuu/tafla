@@ -192,6 +192,7 @@ home-quick-picks-empty = Birkaç şarkı beğen, burada görünsünler
 home-recently-added = Son eklenenler
 home-newest-releases = En yeni yayınlar
 home-recently-played = Son çalınanlar
+home-suggested = Keşfedilecek şarkılar
 home-most-played = En çok dinlenenler
 home-favorite-albums = Favori albümler
 home-artists = Sanatçılar

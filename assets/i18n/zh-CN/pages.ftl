@@ -161,6 +161,7 @@ home-quick-picks-empty = 收藏几首歌后，它们会显示在这里
 home-recently-added = 最近添加
 home-newest-releases = 最新发行
 home-recently-played = 最近播放
+home-suggested = 等你发现的歌曲
 home-most-played = 最常播放
 home-favorite-albums = 收藏的专辑
 home-artists = 歌手

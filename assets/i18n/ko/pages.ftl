@@ -170,6 +170,7 @@ home-quick-picks-empty = 몇 곡을 즐겨찾기에 추가하면 여기에 표�
 home-recently-added = 최근 추가됨
 home-newest-releases = 최신 발매작
 home-recently-played = 최근 재생한 항목
+home-suggested = 새로 만날 곡
 home-most-played = 가장 많이 재생한 항목
 home-favorite-albums = 즐겨찾기한 앨범
 home-artists = 아티스트

@@ -189,6 +189,7 @@ home-quick-picks-empty = Marca algunes cançons com a preferides i apareixeran a
 home-recently-added = Afegits recentment
 home-newest-releases = Últimes novetats
 home-recently-played = Reproduïts recentment
+home-suggested = Cançons per descobrir
 home-most-played = Més reproduïts
 home-favorite-albums = Àlbums preferits
 home-artists = Artistes

@@ -218,6 +218,7 @@ home-quick-picks-empty = Додайте кілька треків до улюб�
 home-recently-added = Нещодавно додане
 home-newest-releases = Нові релізи
 home-recently-played = Нещодавно прослухане
+home-suggested = Пісні для відкриттів
 home-most-played = Найчастіше слухаєте
 home-favorite-albums = Улюблені альбоми
 home-artists = Виконавці

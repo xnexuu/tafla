@@ -141,7 +141,7 @@ pub(super) fn rails(
     playback: &Entity<Playback>,
     width: Pixels,
     cx: &App,
-) -> Vec<AnyElement> {
+) -> [Option<AnyElement>; 2] {
     let inset = cx.theme().metrics.inset;
     let rail = |place: usize, title: SharedString, from: usize, to: usize| {
         let (items, playback) = (items.clone(), playback.clone());
@@ -163,9 +163,6 @@ pub(super) fn rails(
         rail(0, t!("home-recently-played"), from, recents),
         rail(1, t!("home-quick-picks"), from.max(recents), items.len()),
     ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
 fn words(item: &GenreItem) -> (SharedString, SharedString) {

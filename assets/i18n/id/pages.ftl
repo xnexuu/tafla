@@ -125,6 +125,7 @@ home-quick-picks-empty = Sukai beberapa lagu dan rekomendasinya akan muncul di s
 home-recently-added = Baru ditambahkan
 home-newest-releases = Rilisan terbaru
 home-recently-played = Baru diputar
+home-suggested = Lagu untuk dijelajahi
 home-most-played = Paling sering diputar
 home-favorite-albums = Album favorit
 home-artists = Artis

@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, AppContext as _, Context, Entity, Task};
-pub use logic::home::is_played;
 use logic::home::{
     Added, RECENT_LIMIT, RETRIES, blank, composed, editors_shelf, is_new_releases, library_mix,
-    played_shelf, pruned, quick_picks, similar,
+    played_shelf, pruned, quick_picks, similar, suggested_shelf,
 };
+pub use logic::home::{is_played, is_suggested};
 use music::features::{AiMarks, EditorsPicks, Radio};
 use music::{Album, GenreItem, GenreSection, HomeFeed, ItemId, MusicApi, Track, TrackId};
 use serde::de::DeserializeOwned;
@@ -44,6 +44,10 @@ pub struct Home {
     mixing: Option<Task<()>>,
     fetching: Option<Task<Vec<Track>>>,
     asked: Option<Instant>,
+    similar: Rc<Vec<Track>>,
+    recalling: Option<Task<()>>,
+    served: bool,
+    owned: Option<Arc<Vec<Track>>>,
     /// The provider's shelves, as its feed listed them.
     sections: Rc<Vec<GenreSection>>,
     /// `sections` with the shelves Sonora adds among them, which is what the page draws.
@@ -154,14 +158,18 @@ impl Home {
         })
         .detach();
 
-        cx.observe(&library, |this, _, cx| this.fill(cx)).detach();
+        cx.observe(&library, |this, _, cx| {
+            this.follow_library(cx);
+            this.fill(cx);
+        })
+        .detach();
         cx.observe(&releases, |this, releases, cx| {
             let latest = releases.read(cx).latest();
             if Rc::ptr_eq(&latest, &this.released) {
                 return;
             }
             this.released = latest;
-            this.compose();
+            this.compose(cx);
             cx.notify();
         })
         .detach();
@@ -187,6 +195,10 @@ impl Home {
             mixing: None,
             fetching: None,
             asked: None,
+            similar: Rc::new(Vec::new()),
+            recalling: None,
+            served: false,
+            owned: None,
             sections: Rc::new(Vec::new()),
             page: Rc::new(Vec::new()),
             played: None,
@@ -214,7 +226,7 @@ impl Home {
 
     /// The shelves the page draws: what was played lately, then the provider's, and among them the
     /// new releases and the editors' picks where the provider has those pages but no shelf of its
-    /// own for them.
+    /// own for them, and the songs suggested to a provider that picks none itself.
     pub fn sections(&self) -> Rc<Vec<GenreSection>> {
         self.page.clone()
     }
@@ -265,6 +277,10 @@ impl Home {
         self.mixing = None;
         self.fetching = None;
         self.asked = None;
+        self.similar = Rc::new(Vec::new());
+        self.recalling = None;
+        self.served = false;
+        self.owned = None;
         self.lacking = false;
         self.refreshed = false;
         self.picking = None;
@@ -310,6 +326,7 @@ impl Home {
         self.feeding = true;
         self.error = None;
         self.pick(cx);
+        self.recall(cx);
         self.released = self.releases.update(cx, |releases, cx| {
             releases.peek(cx);
             releases.latest()
@@ -405,11 +422,12 @@ impl Home {
         recent.truncate(RECENT_LIMIT);
         self.recent = Rc::new(recent);
         if let Some(quick_picks) = feed.quick_picks {
+            self.served |= !quick_picks.is_empty();
             self.picks = Rc::new(items(&quick_picks));
         }
         self.merge();
         self.sections = Rc::new(pruned(&feed.sections));
-        self.compose();
+        self.compose(cx);
         self.name_playlists(feed.sections, cx);
     }
 
@@ -447,7 +465,7 @@ impl Home {
             if let Ok(Some(shelf)) = stored {
                 let kept = this.update(cx, |this, cx| {
                     this.editors = Some(shelf);
-                    this.compose();
+                    this.compose(cx);
                     cx.notify();
                 });
                 if kept.is_err() {
@@ -472,11 +490,81 @@ impl Home {
             }
             this.update(cx, |this, cx| {
                 this.editors = shelf;
-                this.compose();
+                this.compose(cx);
                 cx.notify();
             })
             .ok();
         }));
+    }
+
+    fn recall(&mut self, cx: &mut Context<Self>) {
+        let shelf = self.shelf(cx);
+        let Some(key) = similar_key(self.session.read(cx), shelf) else {
+            return;
+        };
+        let cache = self.cache.clone();
+        let stored = self
+            .io
+            .spawn_blocking(move || recalled::<Similar>(&cache, &key));
+        self.recalling = Some(cx.spawn(async move |this, cx| {
+            let Ok(Some(stored)) = stored.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.similar.is_empty() {
+                    this.similar = Rc::new(stored.songs);
+                    this.compose(cx);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn follow_library(&mut self, cx: &mut Context<Self>) {
+        if self.served || self.similar.is_empty() {
+            return;
+        }
+        let shelf = self.shelf(cx);
+        let songs = match self.library.read(cx).state(shelf) {
+            LibraryState::Ready(ready) => Some(ready.tracks.share()),
+            _ => None,
+        };
+        let same = match (&songs, &self.owned) {
+            (Some(songs), Some(owned)) => Arc::ptr_eq(songs, owned),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let before = self.page.clone();
+        self.compose(cx);
+        if self.page != before {
+            cx.notify();
+        }
+    }
+
+    fn suggested(&mut self, cx: &App) -> Option<GenreSection> {
+        if self.served || self.similar.is_empty() {
+            return None;
+        }
+        let shelf = self.shelf(cx);
+        let LibraryState::Ready(ready) = self.library.read(cx).state(shelf) else {
+            self.owned = None;
+            return None;
+        };
+        let songs = ready.tracks.share();
+        let sections: Vec<&GenreSection> = self
+            .played
+            .iter()
+            .chain(self.sections.iter())
+            .chain(self.editors.iter())
+            .collect();
+        let plays = self.history.read(cx).tracks();
+        let suggested = suggested_shelf(&self.similar, &songs, plays, &self.recent, &sections);
+        self.owned = Some(songs);
+        suggested
     }
 
     /// Rebuilds what the page draws: what was played lately, then the provider's shelves, with the
@@ -486,9 +574,14 @@ impl Home {
     /// eyes, and one whose cards are gone stays as it was drawn. Out of sight each goes to its
     /// place near the top. While the feed is still on its way and has brought no shelf yet, the
     /// added ones wait for it rather than be pushed aside when it lands.
-    fn compose(&mut self) {
+    fn compose(&mut self, cx: &App) {
         let empty = self.sections.is_empty();
-        if empty && (self.feeding || (self.recent.is_empty() && self.played.is_none())) {
+        if empty && self.feeding {
+            self.page = Rc::new(Vec::new());
+            return;
+        }
+        let suggested = self.suggested(cx);
+        if empty && self.recent.is_empty() && self.played.is_none() && suggested.is_none() {
             self.page = Rc::new(Vec::new());
             return;
         }
@@ -497,6 +590,7 @@ impl Home {
             played: self.played.as_ref(),
             released: &self.released,
             editors: self.editors.as_ref(),
+            suggested: suggested.as_ref(),
         };
         self.page = Rc::new(composed(&self.sections, added, drawn));
     }
@@ -527,7 +621,7 @@ impl Home {
                 (None, _) => {}
             }
         }
-        self.compose();
+        self.compose(cx);
         if self.page != before {
             cx.notify();
         }
@@ -553,7 +647,7 @@ impl Home {
         }
         match self.pending.take() {
             Some(pending) => self.take(pending, cx),
-            None => self.compose(),
+            None => self.compose(cx),
         }
         cx.notify();
     }
@@ -562,7 +656,7 @@ impl Home {
     /// since a provider's home is the kind of call that fails for a moment and then works.
     fn fed(&mut self, cx: &mut Context<Self>) {
         self.feeding = false;
-        self.compose();
+        self.compose(cx);
         self.mix(cx);
         if self.sections.is_empty() && self.recent.is_empty() {
             if let Some(&after) = RETRIES.get(self.failures) {
@@ -631,7 +725,7 @@ impl Home {
 
             this.update(cx, |this, cx| {
                 this.sections = Rc::new(named);
-                this.compose();
+                this.compose(cx);
                 cx.notify();
             })
             .ok();
@@ -698,11 +792,7 @@ impl Home {
             true => features.get::<dyn AiMarks>(),
             false => None,
         };
-        let key = session
-            .provider_slug()
-            .filter(|_| !shelf.local())
-            .zip(account(session))
-            .map(|(slug, account)| format!("home-similar-v1/{slug}/{account}"));
+        let key = similar_key(session, shelf);
         let reached = key.is_some() && !Network::lost(cx);
         let mix = Mix {
             songs,
@@ -732,11 +822,16 @@ impl Home {
                 (None, Some(asking)) => asking.await,
                 (None, None) => Vec::new(),
             };
+            let like = similar.clone();
             let mixed = cx
-                .background_spawn(async move { library_mix(&mix.songs, &mix.albums, similar) })
+                .background_spawn(async move { library_mix(&mix.songs, &mix.albums, like) })
                 .await;
             this.update(cx, |this, cx| {
                 this.mixing = None;
+                if !similar.is_empty() {
+                    this.similar = Rc::new(similar);
+                    this.compose(cx);
+                }
                 if this.picks.is_empty() {
                     this.picks = Rc::new(mixed);
                     this.merge();
@@ -813,6 +908,14 @@ fn remember(cache: &storage::Cache, key: &str, saved: u64, value: &impl Serializ
     if let Err(error) = written {
         log::warn!("home: cannot store a part of the page: {error:#}");
     }
+}
+
+fn similar_key(session: &Session, shelf: Shelf) -> Option<String> {
+    session
+        .provider_slug()
+        .filter(|_| !shelf.local())
+        .zip(account(session))
+        .map(|(slug, account)| format!("home-similar-v1/{slug}/{account}"))
 }
 
 fn items(tracks: &[Track]) -> Vec<GenreItem> {

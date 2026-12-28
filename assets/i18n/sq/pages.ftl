@@ -191,6 +191,7 @@ home-quick-picks-empty = Pëlqe disa këngë dhe ato do të shfaqen këtu
 home-recently-added = Shtuar së fundi
 home-newest-releases = Publikimet më të reja
 home-recently-played = Luajtur së fundi
+home-suggested = Këngë për t’u zbuluar
 home-most-played = Më të luajturat
 home-favorite-albums = Albumet e preferuara
 home-artists = Artistë

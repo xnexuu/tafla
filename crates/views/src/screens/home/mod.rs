@@ -15,7 +15,7 @@ use gpui::{
 };
 use i18n::t;
 use music::GenreItem;
-use state::{Home, Network, Playback, Sonora};
+use state::{Home, Network, Playback, Sonora, is_played, is_suggested};
 use ui::{ActiveTheme as _, Lazy, Popup, Scrollbar, Steady};
 
 use self::quick::{QuickPicks, Tiling};
@@ -273,9 +273,14 @@ impl Render for HomeView {
                 true => from,
                 false => home.recents(),
             };
-            let rails = showcase::rails(&items, from, recents, &self.playback, width, cx);
-            let first = usize::from(leads);
-            shelves.splice(first..first, rails);
+            let [recent, picks] = showcase::rails(&items, from, recents, &self.playback, width, cx);
+            let ahead = sections
+                .iter()
+                .take_while(|section| is_played(section) || is_suggested(section))
+                .count()
+                .min(shelves.len());
+            shelves.splice(ahead..ahead, picks);
+            shelves.splice(0..0, recent);
         }
 
         Page::new("home-page", &self.scrollbar)

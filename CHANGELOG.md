@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Songs you do not have get their own shelf on Home.
 - The sleep timer fades the music out before it pauses, and keeps your volume.
 - See your own song at the top of Friend activity.
 - Roll a random equalizer sound with Surprise me.
@@ -88,7 +89,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Tafla's own themes are named in your language.
 - The account menu is shorter and shows what you need now.
-- Quick picks made from your library hold albums and about a dozen songs you do not have yet.
+- Quick picks made from your library hold albums too.
 - Playlists kept in Tafla show a sharp mosaic of the first four covers of their songs.
 - Sounds with their own filters open straight in Advanced.
 - The equalizer says when it skips Spotify and offers to turn on.
