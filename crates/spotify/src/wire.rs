@@ -95,6 +95,15 @@ pub fn cover_at(url: &str, size: music::CoverSize) -> Option<String> {
     Some(format!("{IMAGE_CDN}{ALBUM_COVER}{code}{hash}"))
 }
 
+pub fn sized_cover(url: &str, edge: u32) -> Option<String> {
+    let (_, hash) = album_cover_id(url)?;
+    let (_, code) = ALBUM_SIZES
+        .iter()
+        .find(|(side, _)| *side >= edge)
+        .unwrap_or(&ALBUM_SIZES[ALBUM_SIZES.len() - 1]);
+    Some(format!("{IMAGE_CDN}{ALBUM_COVER}{code}{hash}"))
+}
+
 /// The smallest copy Spotify's image server holds of an album cover, artist portrait, editorial
 /// playlist picture or playlist mosaic that still covers `edge` pixels. `None` for any other url,
 /// or when the url already names the smallest copy that does.
@@ -253,5 +262,22 @@ pub fn copyright(recording: bool, text: &str) -> String {
             true => format!("℗ {text}"),
             false => format!("© {text}"),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cover_of_any_size_becomes_the_smallest_that_covers() {
+        let hash = "0123456789abcdef01234567";
+        let url = |host: &str, code: &str| format!("{host}ab67616d0000{code}{hash}");
+        for from in ["4851", MEDIUM, LARGE] {
+            let cover = url("https://i.scdn.co/image/", from);
+            assert_eq!(sized_cover(&cover, 256), Some(url(IMAGE_CDN, MEDIUM)));
+            assert_eq!(sized_cover(&cover, 480), Some(url(IMAGE_CDN, LARGE)));
+        }
+        assert_eq!(sized_cover("https://art/ab67616d00004851", 256), None);
     }
 }

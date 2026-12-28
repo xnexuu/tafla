@@ -59,6 +59,10 @@ impl SpotifyProvider {
         wire::thumbnail_at(cover, edge)
     }
 
+    pub fn sized_cover(cover: &str, edge: u32) -> Option<String> {
+        wire::sized_cover(cover, edge)
+    }
+
     pub fn new(config: AuthConfig) -> Self {
         Self {
             account: Arc::new(auth::Account::new(config)),

@@ -53,6 +53,8 @@ const SIZES: &[&str] = &[
     "original",
 ];
 
+const COVERS: [(u32, &str); 3] = [(300, "t300x300"), (500, LISTED), (1080, LARGE)];
+
 /// What the picture of an account that never set one is called. It reads as no picture, so
 /// the app shows initials instead.
 const NO_AVATAR: &str = "default_avatar";
@@ -489,6 +491,14 @@ pub(crate) fn sized(url: &str, size: &str) -> Option<String> {
         .then(|| format!("{head}/{stem}-{size}.{extension}"))
 }
 
+pub(crate) fn sized_cover(url: &str, edge: u32) -> Option<String> {
+    let (_, size) = COVERS
+        .iter()
+        .find(|(side, _)| *side >= edge)
+        .unwrap_or(&COVERS[COVERS.len() - 1]);
+    sized(url, size)
+}
+
 /// The tags of a `tag_list`, where tags are separated by spaces and a tag of several words is
 /// quoted. Machine tags such as `soundcloud:source=web-record` are left out.
 pub(crate) fn tags(list: &str) -> Vec<String> {
@@ -712,5 +722,16 @@ mod tests {
             own("https://i1.sndcdn.com/avatars-1-large.jpg").as_deref(),
             Some("https://i1.sndcdn.com/avatars-1-large.jpg")
         );
+    }
+
+    #[test]
+    fn a_cover_is_asked_for_in_the_smallest_size_that_covers() {
+        let url = |size: &str| format!("https://i1.sndcdn.com/artworks-1-{size}.jpg");
+        for from in ["large", "t500x500", "original"] {
+            assert_eq!(sized_cover(&url(from), 256), Some(url("t300x300")));
+            assert_eq!(sized_cover(&url(from), 480), Some(url("t500x500")));
+            assert_eq!(sized_cover(&url(from), 4000), Some(url("t1080x1080")));
+        }
+        assert_eq!(sized_cover("https://art/1-large.jpg", 256), None);
     }
 }

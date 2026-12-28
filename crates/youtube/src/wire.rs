@@ -249,6 +249,42 @@ pub fn thumbnail_at(url: &str, edge: u32) -> Option<String> {
     Some(format!("{base}={options}"))
 }
 
+pub fn sized_cover(url: &str, edge: u32) -> Option<String> {
+    let (base, options) = url.rsplit_once('=')?;
+    let host = base.strip_prefix("https://")?.split('/').next()?;
+    if !(host.ends_with(".googleusercontent.com") || host.ends_with(".ggpht.com"))
+        || options.contains(['/', '?', '&'])
+    {
+        return None;
+    }
+    let side = |option: &str, prefix: char| option.strip_prefix(prefix)?.parse::<u32>().ok();
+    let named = |prefix| options.split('-').find_map(|option| side(option, prefix));
+    let (width, height) = match (named('w'), named('h'), named('s')) {
+        (Some(width), Some(height), _) => (width, height),
+        (None, None, Some(longer)) => (longer, longer),
+        _ => return None,
+    };
+    let shorter = u64::from(width.min(height));
+    if shorter == 0 {
+        return None;
+    }
+    let scaled = |side: u32| (u64::from(side) * u64::from(edge)).div_ceil(shorter);
+    let options = options
+        .split('-')
+        .map(|option| {
+            let sized = ['w', 'h', 's']
+                .into_iter()
+                .find_map(|prefix| Some((prefix, side(option, prefix)?)));
+            match sized {
+                Some((prefix, side)) => format!("{prefix}{}", scaled(side)),
+                None => option.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("-");
+    Some(format!("{base}={options}"))
+}
+
 /// Rewrites the `=w<width>-h<height>` options of a googleusercontent url so its longer edge is
 /// at least `edge`, keeping the aspect and every other option. Any other url, or one already
 /// that large, comes back unchanged.
@@ -314,5 +350,19 @@ mod tests {
         assert_eq!(at("s544"), shrunk("s128"));
         assert_eq!(at("s544-c"), shrunk("s64-c"));
         assert_eq!(at("w544-h306-l90-rj"), None);
+    }
+
+    #[test]
+    fn a_small_cover_is_asked_for_in_the_size_it_is_drawn_at() {
+        let url = |options: &str| format!("https://lh3.googleusercontent.com/cover={options}");
+        let at = |options: &str| sized_cover(&url(options), 256);
+        assert_eq!(at("w60-h60-l90-rj"), Some(url("w256-h256-l90-rj")));
+        assert_eq!(at("w544-h544-l90-rj"), Some(url("w256-h256-l90-rj")));
+        assert_eq!(at("w160-h90"), Some(url("w456-h256")));
+        assert_eq!(at("s88-c"), Some(url("s256-c")));
+        assert_eq!(
+            sized_cover("https://i.ytimg.com/vi/x/sddefault.jpg", 256),
+            None
+        );
     }
 }

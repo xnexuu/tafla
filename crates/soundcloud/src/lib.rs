@@ -52,6 +52,10 @@ pub struct SoundCloudProvider {
 }
 
 impl SoundCloudProvider {
+    pub fn sized_cover(cover: &str, edge: u32) -> Option<String> {
+        wire::sized_cover(cover, edge)
+    }
+
     pub fn new() -> Self {
         Self {
             account: Account::standard(),
