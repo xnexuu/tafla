@@ -50,13 +50,14 @@ const RELAYED: [&str; 24] = [
     "suggest",
     "home_paged",
 ];
-const TELLS_NOTHING: [&str; 6] = [
+const TELLS_NOTHING: [&str; 7] = [
     "name_home_playlists",
     "genre_with_preview",
     "vocabulary",
     "friends_moved",
     "seeds",
     "deals_anew",
+    "unasked",
 ];
 
 #[derive(Clone, Debug)]

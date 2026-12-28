@@ -129,9 +129,17 @@ pub trait Stations: Send + Sync {
     ) -> Result<(Vec<Track>, Option<String>)>;
 }
 
+const UNASKED_ARTISTS: usize = 24;
+
 /// The provider lists new releases from the listener's followed artists.
 #[async_trait]
 pub trait NewReleases: Send + Sync {
+    /// How many artists the app may read within half a day before the listener opens the page of new
+    /// releases, for the shelf on Home. Nothing of a provider that takes a burst for a bot.
+    fn unasked(&self) -> usize {
+        UNASKED_ARTISTS
+    }
+
     /// The releases of several followed artists from `since` onwards, one answer per id in
     /// order, each flagged when older releases were left unread. Appearances are read only when
     /// `appearances` asks for them. An answer may still hold releases older than `since`.

@@ -5,6 +5,7 @@
 
 use std::fmt;
 
+pub use jiff::civil::Date;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
