@@ -1161,7 +1161,6 @@ impl SettingsView {
         described.max(named)
     }
 
-    /// How well `query` names a theme, in the app's language or in English.
     fn theme_score(&self, query: &str, cx: &App) -> Option<u32> {
         self.settings
             .read(cx)

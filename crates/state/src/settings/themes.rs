@@ -140,13 +140,10 @@ impl ThemeVariant {
         !self.palette().is_dark()
     }
 
-    /// The title to show: the app's own themes are named in the app's language, any other theme
-    /// keeps the name its file gives.
     pub fn shown_title(&self) -> SharedString {
         self.title_in(i18n::language())
     }
 
-    /// The name to show inside its family.
     pub fn shown_name(&self) -> SharedString {
         self.name_in(i18n::language())
     }
@@ -192,7 +189,6 @@ impl ThemeFamily {
         self.variants.iter().find(|variant| variant.id == id)
     }
 
-    /// The name to show, translated for a family the app ships under its own name.
     pub fn shown_name(&self) -> SharedString {
         self.name_in(i18n::language())
     }
@@ -254,8 +250,6 @@ struct ThemeFile {
     theme: ThemeOverrides,
 }
 
-/// What the app calls its own theme or family `id` in `language`, `None` for one that goes by
-/// its own name everywhere.
 fn named_in(language: Language, id: &str) -> Option<SharedString> {
     let key = format!("theme-name-{}", id.replace('/', "-"));
     i18n::find_in(language, &key).or_else(|| i18n::find_in(Language::English, &key))
