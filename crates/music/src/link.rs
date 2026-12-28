@@ -1,11 +1,13 @@
 //! Links to a provider's pages read back into what they point at, and the one fetch a short
 //! link needs before it can be read.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::Url;
 use reqwest::header::{COOKIE, HeaderMap, HeaderValue};
+
+use crate::picture::{self, PublicOnly};
 
 /// How long a short link may take to answer before it is given up on.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -74,13 +76,16 @@ pub fn query(url: &Url, key: &str) -> Option<String> {
 /// Fetches an https short link, following its redirects, and reads the start of the page it
 /// ends at. Nothing but https is ever fetched, so a redirect to any other scheme fails the follow.
 pub async fn follow(link: &str) -> Option<Followed> {
-    let url = follow_address(address(link).filter(|url| url.scheme() == "https")?)?;
+    let url = follow_address(
+        address(link).filter(|url| url.scheme() == "https" && picture::is_foreign(url))?,
+    )?;
     static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
     let client = CLIENT
         .get_or_init(|| {
             reqwest::Client::builder()
                 .timeout(TIMEOUT)
                 .redirect(reqwest::redirect::Policy::custom(https_only))
+                .dns_resolver(Arc::new(PublicOnly))
                 .build()
                 .ok()
         })
@@ -142,9 +147,12 @@ fn follow_address(mut url: Url) -> Option<Url> {
 }
 
 /// Follows a redirect only to another https address and only within `REDIRECTS` hops.
+/// None leads to a private address.
 fn https_only(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action {
     if attempt.url().scheme() != "https" {
         attempt.error("redirect leaves https")
+    } else if !picture::is_foreign(attempt.url()) {
+        attempt.error("redirect leads into a private network")
     } else if attempt.previous().len() > REDIRECTS {
         attempt.error("too many redirects")
     } else {
@@ -155,6 +163,18 @@ fn https_only(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_pasted_link_never_reaches_this_machine() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        for host in ["127.0.0.1", "localhost", "[::ffff:127.0.0.1]"] {
+            let link = format!("https://{host}:{port}/s/abc");
+            assert!(follow(&link).await.is_none(), "{host}");
+        }
+        let asked = tokio::time::timeout(Duration::from_millis(200), listener.accept());
+        assert!(asked.await.is_err());
+    }
 
     #[test]
     fn a_youtube_handle_is_followed_past_the_consent_page() {
