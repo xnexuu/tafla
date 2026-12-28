@@ -1842,11 +1842,10 @@ impl Playback {
             return;
         }
         self.fetch = None;
-        let from = origin.clone();
-        let origin = logic::queue::collected(&tracks, origin);
-        let station = origin.as_ref().and_then(Station::lasting);
+        let station = logic::queue::collected(&tracks, origin.clone())
+            .as_ref()
+            .and_then(Station::lasting);
         if self.begin(tracks, index, origin, cx) {
-            self.mark_likes(from.as_ref(), cx);
             self.station = station;
             self.note_station(cx);
         }
@@ -2195,6 +2194,7 @@ impl Playback {
             return playing.then_some(placement);
         }
         let mut tracks = tracks;
+        let list = origin.clone();
         let mut origin = origin;
         self.turn_sides_away(&mut tracks, &mut origin, None, cx);
         if tracks.is_empty() {
@@ -2212,7 +2212,11 @@ impl Playback {
             return None;
         }
         if !playing {
-            self.begin(tracks, 0, origin, cx);
+            if self.begin(tracks, 0, origin, cx)
+                && let Some(list) = list
+            {
+                self.queue.update(cx, |queue, cx| queue.keep_list(list, cx));
+            }
             return None;
         }
         // In a Jam a song the listener queues names them, as it does for everyone else. A song
@@ -2794,9 +2798,7 @@ impl Playback {
         let tracks = self.joined_likes(Some(&origin), tracks, cx);
         let index = self.opener(&tracks, cx).unwrap_or_default();
         let station = next.map(|next| Station::of(origin.clone(), next));
-        let from = origin.clone();
         if self.begin(tracks, index, Some(origin), cx) {
-            self.mark_likes(Some(&from), cx);
             self.station = station;
             self.note_station(cx);
         }
@@ -2837,6 +2839,7 @@ impl Playback {
         let picked = tracks.get(index).and_then(|track| track.id.clone());
         let before = tracks.len();
         let mut tracks = tracks;
+        let list = origin.clone();
         let mut origin = origin;
         self.turn_sides_away(&mut tracks, &mut origin, picked.as_ref(), cx);
         let index = match tracks.len() == before {
@@ -2875,6 +2878,9 @@ impl Playback {
             }
             return false;
         };
+        if let Some(list) = list {
+            self.queue.update(cx, |queue, cx| queue.keep_list(list, cx));
+        }
         self.leave_station(cx);
         self.load_from(&track, at, Start::Pick, cx);
         true

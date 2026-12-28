@@ -51,6 +51,8 @@ pub struct Resume<O> {
     /// follows it again. A station only queued behind something else is not one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub station: Option<O>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list: Option<O>,
     /// Legacy boundary, read only to migrate queues saved before per-song provenance.
     #[serde(skip_serializing)]
     pub manual: usize,
@@ -171,6 +173,7 @@ impl<O> Default for Resume<O> {
             past: Vec::new(),
             upcoming: Vec::new(),
             station: None,
+            list: None,
             manual: 0,
             waiting: Vec::new(),
         }
@@ -433,6 +436,7 @@ fn record<'a, O: Clone + PartialEq + 'a>(
         past,
         upcoming,
         station: None,
+        list: None,
         manual: 0,
         waiting: Vec::new(),
     };
@@ -623,6 +627,7 @@ pub struct Order<O> {
     suggested: u64,
     /// The collection the owner keeps this order going from as a provider's station.
     following: Option<O>,
+    list: Option<O>,
 }
 
 impl<O: Clone + PartialEq + Provenance> Order<O> {
@@ -639,6 +644,7 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
             round: 0,
             suggested: 0,
             following: None,
+            list: None,
         }
     }
 
@@ -734,6 +740,7 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
     pub fn record(&self, provider: &str) -> Option<Resume<O>> {
         (!self.blank()).then(|| Resume {
             station: self.following.clone(),
+            list: self.list.clone(),
             ..record(
                 provider,
                 &self.past,
@@ -914,6 +921,7 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
         // The saved station is taken as it is: its tracks may all be in the past by now, while
         // a hand-queued song plays, and it still goes on after that.
         self.following = resume.station;
+        self.list = resume.list;
         self.changed();
         self.current().cloned()
     }
@@ -931,6 +939,7 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
     pub fn purge(&mut self) {
         let suggested = self.drop_suggested();
         self.suggested += 1;
+        self.list = None;
         let sifted = sift(
             &mut self.past,
             &mut self.current,
@@ -1028,6 +1037,22 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
     /// The underlying collection, retained while a hand-queued track is playing.
     pub fn context_origin(&self) -> Option<&O> {
         self.source.iter().find_map(|entry| entry.origin.as_ref())
+    }
+
+    pub fn kept_list(&self) -> Option<&O> {
+        self.list.as_ref()
+    }
+
+    pub fn list_origin(&self) -> Option<&O> {
+        self.context_origin().or_else(|| self.kept_list())
+    }
+
+    pub fn keep_list(&mut self, origin: O) {
+        if self.context_origin().is_some() || self.list.as_ref() == Some(&origin) {
+            return;
+        }
+        self.list = Some(origin);
+        self.changed();
     }
 
     /// The collection's own songs in its order, without what was queued by hand, suggested or
@@ -1348,6 +1373,7 @@ impl<O: Clone + PartialEq + Provenance> Order<O> {
             .filter(|track| included(track))
             .count();
         let tracks = tracks.into_iter().filter(included);
+        self.list = None;
         self.fill(tagged(tracks, origin, QueueKind::Context).collect(), index)
     }
 

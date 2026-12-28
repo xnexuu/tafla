@@ -148,7 +148,6 @@ pub(super) struct Sides {
     liking: Option<Task<()>>,
     company: Option<SideRefusal>,
     set: Option<(Arc<str>, String)>,
-    liked: bool,
     seeking: Option<SidePlace>,
     listing: Option<(SidePlace, HashSet<TrackId>)>,
     filling: Option<Task<()>>,
@@ -202,7 +201,6 @@ impl Sides {
 
     pub(super) fn leave_set(&mut self) {
         self.set = None;
-        self.liked = false;
         self.seeking = None;
         self.listing = None;
         self.filling = None;
@@ -300,12 +298,10 @@ impl Playback {
         }
     }
 
-    pub(super) fn mark_likes(&mut self, tracks_from: Option<&Origin>, cx: &App) {
-        self.sides.liked = tracks_from == Some(&Origin::saved()) && self.origin(cx).is_none();
-    }
-
     pub(crate) fn liked_origin(&self, cx: &App) -> Option<Origin> {
-        (self.sides.liked && self.origin(cx).is_none()).then(Origin::saved)
+        let queue = self.queue.read(cx);
+        (queue.kept_list() == Some(&Origin::saved()) && queue.origin().is_none())
+            .then(Origin::saved)
     }
 
     pub fn seeks_listing(&self) -> Option<&SidePlace> {
@@ -1886,6 +1882,7 @@ pub(crate) mod tests {
 
     mod listings;
     mod losses;
+    mod smart;
 
     pub(crate) const SLOT: &str = "soundcloud";
     const SECOND: Duration = Duration::from_secs(1);

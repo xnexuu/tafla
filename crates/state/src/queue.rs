@@ -151,12 +151,23 @@ impl Queue {
     /// anything but a playlist or the saved songs, or its provider has nothing to recommend from.
     pub fn smart_origin(&self, cx: &App) -> Option<&Origin> {
         self.order
-            .context_origin()
+            .list_origin()
             .filter(|origin| matches!(origin.whence, Whence::Playlist | Whence::Saved))
+            .filter(|origin| {
+                origin.whence != Whence::Saved
+                    || self
+                        .order
+                        .collection()
+                        .any(|track| track.provider_id().is_some())
+            })
             .filter(|origin| {
                 let session = self.session.read(cx);
                 logic::smart::offered(session.features_of(origin.shelf()))
             })
+    }
+
+    pub(crate) fn keep_list(&mut self, origin: Origin, cx: &mut Context<Self>) {
+        self.edit(cx, |order| order.keep_list(origin));
     }
 
     /// Notes the provider's station playback keeps this queue going from, or that it has none, so

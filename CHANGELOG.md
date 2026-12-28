@@ -145,6 +145,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Smart shuffle is back for liked songs from several services.
 - Songs, covers and stations from a Session can no longer reach your router, server or other devices
   at home, not even behind a proxy or after a restart.
 - Radio stations of your own network stay out of a Session.
