@@ -637,6 +637,7 @@ impl DeezerClient {
             Ok(results) => Ok(results),
             // A refused token is worth renewing, a busy gateway only answers the renewal the same.
             Err(first) if music::trouble::busy(&format!("{first:#}")) => Err(first),
+            Err(first) if adds(method) && unanswered(&first) => Err(first),
             Err(first) => {
                 self.refresh().await.ok();
                 let token = self.inner.session.read().await.api_token.clone();
@@ -2152,4 +2153,42 @@ fn formats_from(quality: Quality) -> &'static [&'static str] {
         Quality::Normal | Quality::Low => 3,
     };
     &FORMATS[first..]
+}
+
+fn adds(method: &str) -> bool {
+    matches!(method, "playlist.addSongs" | "playlist.create")
+}
+
+fn unanswered(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(|error| !error.is_connect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_song_whose_adding_got_no_answer_is_not_sent_again() {
+        rustls::crypto::ring::default_provider()
+            .install_default()
+            .ok();
+        let host = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", host.local_addr().unwrap());
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let asks = || async {
+            let answer = http.post(&url).body("{}").send().await;
+            answer.context("cannot reach the gateway").unwrap_err()
+        };
+        let hangs_up = async { drop(host.accept().await.unwrap()) };
+        let (cut, ()) = tokio::join!(asks(), hangs_up);
+        assert!(unanswered(&cut), "{cut:#}");
+        drop(host);
+        assert!(!unanswered(&asks().await));
+        assert!(!unanswered(&anyhow::anyhow!(
+            "the gateway refused the call"
+        )));
+        assert!(adds("playlist.addSongs") && !adds("playlist.deleteSongs"));
+    }
 }
