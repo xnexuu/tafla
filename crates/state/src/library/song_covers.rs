@@ -79,7 +79,7 @@ impl Library {
                 }
                 (None, true) if !own.draws(&row.id, stamp) => {
                     let shown = row.cover.as_ref().filter(|cover| cache.available(cover));
-                    let plain = shown.or(covers.first()).cloned();
+                    let plain = shown.or_else(|| covers.first()).cloned();
                     if plain != row.cover {
                         found.push((index, plain.clone()));
                     }
