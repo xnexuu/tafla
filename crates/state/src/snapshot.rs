@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use music::{Album, Playlist, SavedArtist, Shape, Track};
@@ -102,11 +103,34 @@ pub(crate) struct Remembered {
 #[derive(Clone)]
 pub(crate) struct Snapshots {
     cache: storage::Cache,
+    eras: Arc<Mutex<HashMap<String, u64>>>,
+    writing: Arc<Mutex<()>>,
 }
 
 impl Snapshots {
     pub fn new(cache: storage::Cache) -> Self {
-        Self { cache }
+        Self {
+            cache,
+            eras: Arc::default(),
+            writing: Arc::default(),
+        }
+    }
+
+    pub fn era(&self, provider: &str) -> u64 {
+        let eras = self.eras.lock().unwrap_or_else(PoisonError::into_inner);
+        eras.get(provider).copied().unwrap_or_default()
+    }
+
+    pub fn end_era(&self, provider: &str) {
+        let mut eras = self.eras.lock().unwrap_or_else(PoisonError::into_inner);
+        *eras.entry(provider.to_owned()).or_default() += 1;
+    }
+
+    pub fn write_during(&self, provider: &str, era: u64, write: impl FnOnce(&Self)) {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.era(provider) == era {
+            write(self);
+        }
     }
 
     /// Reads back everything kept for a provider. `None` means nothing ever was.
@@ -198,6 +222,7 @@ impl Snapshots {
 
     /// Drops everything kept for a provider, which is what signing out of it means.
     pub fn forget(&self, provider: &str) {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         if let Err(error) = self.cache.forget(&format!("{provider}/")) {
             log::warn!("library: cannot drop the {provider} snapshots: {error:#}");
         }

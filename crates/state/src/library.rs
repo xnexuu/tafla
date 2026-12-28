@@ -2328,27 +2328,31 @@ impl Library {
         };
 
         let snapshots = self.snapshots.clone();
+        let era = snapshots.era(provider);
         let shape = held.shape;
         let io = self.io.clone();
         drop(self.io.spawn_blocking(move || {
-            let written = match rows {
-                Kept::Tracks(rows) => {
-                    snapshots.keep(provider, kind, part, shape, &rows);
-                    rows.len()
-                }
-                Kept::Playlists(rows) => {
-                    snapshots.keep(provider, kind, part, shape, &rows);
-                    rows.len()
-                }
-                Kept::Albums(rows) => {
-                    snapshots.keep(provider, kind, part, shape, &rows);
-                    rows.len()
-                }
-                Kept::Artists(rows) => {
-                    snapshots.keep(provider, kind, part, shape, &rows);
-                    rows.len()
-                }
-            };
+            let mut written = 0;
+            snapshots.write_during(provider, era, |snapshots| {
+                written = match rows {
+                    Kept::Tracks(rows) => {
+                        snapshots.keep(provider, kind, part, shape, &rows);
+                        rows.len()
+                    }
+                    Kept::Playlists(rows) => {
+                        snapshots.keep(provider, kind, part, shape, &rows);
+                        rows.len()
+                    }
+                    Kept::Albums(rows) => {
+                        snapshots.keep(provider, kind, part, shape, &rows);
+                        rows.len()
+                    }
+                    Kept::Artists(rows) => {
+                        snapshots.keep(provider, kind, part, shape, &rows);
+                        rows.len()
+                    }
+                };
+            });
             // the snapshot's text of a long list is a burst as big as the list itself
             if written >= TRIM_ROWS {
                 io.trim_heap_after_burst();
@@ -2359,6 +2363,7 @@ impl Library {
     /// Drops what a shelf remembered, so signing out of a provider takes its library with it.
     fn forget(&mut self, provider: &'static str) {
         let snapshots = self.snapshots.clone();
+        snapshots.end_era(provider);
         let earlier = self.forgetting.take();
         self.forgetting = Some(self.io.spawn(async move {
             if let Some(earlier) = earlier {
