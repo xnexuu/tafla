@@ -80,9 +80,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - See the songs you liked on every signed-in service in one list, with All services in one on.
 - Find your playlists from other services in the library, and play or queue them from there.
 - Open the artist or album of a song from another service, and the playlists found there.
+- Home opens with what you played lately, on every service, and its heading opens your history.
+- New releases from artists you follow on Tidal, Deezer and SoundCloud. SoundCloud is read only when
+  you open that page.
 
 ### Changed
 
+- Quick picks made from your library hold albums and about a dozen songs you do not have yet.
 - Playlists kept in Tafla show a sharp mosaic of the first four covers of their songs.
 - Sounds with their own filters open straight in Advanced.
 - The equalizer says when it skips Spotify and offers to turn on.
