@@ -58,13 +58,55 @@ pub const EDITORS_TITLE: &str = "nav-new";
 pub const PLAYED_TITLE: &str = "home-recently-played";
 
 /// What services call a shelf of what was played lately.
-const PLAYED_NAMES: [&str; 6] = [
+const PLAYED_NAMES: [&str; 48] = [
     "recently played",
     "continue streaming",
     "continue listening",
     "ostatnio odtwarzane",
     "ostatnio słuchane",
     "słuchaj dalej",
+    "zuletzt gehört",
+    "zuletzt gespielt",
+    "kürzlich gehört",
+    "kürzlich gespielt",
+    "écoutés récemment",
+    "récemment écoutés",
+    "titres récemment écoutés",
+    "reproducido recientemente",
+    "escuchado recientemente",
+    "escuchados recientemente",
+    "ascoltati di recente",
+    "riprodotti di recente",
+    "tocadas recentemente",
+    "tocados recentemente",
+    "tocado recentemente",
+    "reproduzido recentemente",
+    "reproduzidos recentemente",
+    "reproduït recentment",
+    "escoltat recentment",
+    "nedávno přehrávané",
+    "nedávno přehráno",
+    "недавно прослушано",
+    "недавно прослушанные",
+    "вы недавно слушали",
+    "нещодавно відтворене",
+    "нещодавно прослухане",
+    "son çalınanlar",
+    "yakınlarda çalınanlar",
+    "baru diputar",
+    "baru saja diputar",
+    "mới phát gần đây",
+    "đã phát gần đây",
+    "最近再生した項目",
+    "最近再生したアイテム",
+    "최근 재생한 항목",
+    "최근 재생",
+    "最近播放",
+    "最近播放內容",
+    "dëgjuar së fundi",
+    "luajtur së fundi",
+    "اخیراً پخش شده",
+    "اخیراً پخش‌شده",
 ];
 /// What services call a shelf of new releases.
 const RELEASES_NAMES: [&str; 6] = [
@@ -794,7 +836,13 @@ mod tests {
         };
         let lead = format!("{PLAYED_TITLE}, Mixes, {RELEASES_TITLE}, {EDITORS_TITLE}, Charts");
         assert_eq!(page(&["Mixes", "Charts"], Some(&played)), lead);
-        for own in ["Recently played", "Ostatnio odtwarzane"] {
+        for own in [
+            "Recently played",
+            "Ostatnio odtwarzane",
+            "Zuletzt gehört",
+            "Недавно прослушано",
+            "最近播放",
+        ] {
             assert_eq!(page(&["Mixes", own, "Charts"], Some(&played)), lead);
         }
         assert_eq!(
