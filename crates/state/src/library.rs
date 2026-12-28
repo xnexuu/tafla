@@ -16,8 +16,9 @@ use music::features::{
     PlaylistOrder, PlaylistVisibility, SmartPlaylists, SongArrival,
 };
 use music::{
-    Album, Arrival, Catalog, Feature, ImportedPlaylist, ItemId, MediaKind, MusicApi, Page, Pages,
-    PinTargetKind, Playlist, PlaylistDetail, SavedArtist, ScanDepth, Shape, Track, TrackId,
+    Album, Arrival, Catalog, CoverOrigin, Feature, ImportedPlaylist, ItemId, MediaKind, MusicApi,
+    Page, Pages, PinTargetKind, Playlist, PlaylistDetail, SavedArtist, ScanDepth, Shape, Track,
+    TrackId,
 };
 use tokio::sync::{Semaphore, oneshot};
 use tokio::task::{AbortHandle, JoinHandle};
@@ -35,6 +36,7 @@ use filling::tell_unkept;
 
 mod beside;
 mod filling;
+mod song_covers;
 
 const FATAL: [LibraryPart; 3] = [
     LibraryPart::Tracks,
@@ -1932,6 +1934,7 @@ enum PlaylistAddition {
 struct LocalPlaylistSnapshot {
     track_count: u32,
     cover: Option<String>,
+    cover_origin: CoverOrigin,
     modified_at: Option<i64>,
     membership: Membership,
 }
@@ -1968,6 +1971,7 @@ pub struct Library {
     hidden_local_tracks: HashSet<TrackId>,
     reading: HashMap<ItemId, Rc<Task<()>>>,
     mosaics: mosaic::Tasks,
+    song_covers: song_covers::SongCovers,
     snapshots: Snapshots,
     forgetting: Option<JoinHandle<()>>,
     /// The read of every streaming playlist ahead of time, stopped when another starts.
@@ -2163,6 +2167,7 @@ impl Library {
             hidden_local_tracks: HashSet::new(),
             reading: HashMap::new(),
             mosaics: HashMap::new(),
+            song_covers: Default::default(),
             snapshots: Snapshots::new(cache),
             forgetting: None,
             warming: None,
@@ -2198,7 +2203,14 @@ impl Library {
     }
 
     pub(crate) fn follow_network(&mut self, network: &Entity<Network>, cx: &mut Context<Self>) {
+        self.rest_song_covers(network.read(cx).gone(), cx);
+        cx.observe(network, |this, network, cx| {
+            this.rest_song_covers(network.read(cx).gone(), cx);
+        })
+        .detach();
         cx.subscribe(network, |this, _, _: &Reconnected, cx| {
+            this.rest_song_covers(false, cx);
+            this.settle_song_covers(None, cx);
             let signed_in = this.session.read(cx).client_of(Shelf::Streaming).is_some();
             if signed_in && this.held_mut(Shelf::Streaming).recovers() {
                 this.refresh(Shelf::Streaming, cx);
@@ -2286,6 +2298,9 @@ impl Library {
                     artists: artists.into(),
                     problems: Vec::new(),
                 });
+                if shelf.local() {
+                    this.settle_song_covers(None, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -3758,8 +3773,8 @@ impl Library {
                     // provider's own.
                     if replacing {
                         this.amend_playlist_quietly(&changed, |playlist| {
-                            if playlist.cover_origin == music::CoverOrigin::Provider {
-                                playlist.cover_origin = music::CoverOrigin::Unknown;
+                            if playlist.cover_origin == CoverOrigin::Provider {
+                                playlist.cover_origin = CoverOrigin::Unknown;
                             }
                         });
                     }
@@ -3781,7 +3796,9 @@ impl Library {
                     },
                     cx,
                 );
-                if bare {
+                if changed.is_local() {
+                    this.settle_song_covers(Some(&changed), cx);
+                } else if bare {
                     this.build_mosaics(cx);
                 }
                 if refresh || this.playlist(&changed).is_none() {
@@ -4138,15 +4155,16 @@ impl Library {
             Ok(LocalPlaylistSnapshot {
                 track_count,
                 cover,
+                cover_origin,
                 modified_at,
                 membership,
             }) => {
                 let found = self.amend_playlist_quietly(id, |row| {
                     row.track_count = track_count;
-                    row.cover = cover;
                     row.modified_at = modified_at;
                     row.revision = membership.revision.clone();
                 });
+                self.follow_song_cover(id, cover, cover_origin, cx);
                 self.contents.insert(id.clone(), membership);
                 // An in-flight shelf load can still replace the updated row with an older one.
                 if !found || self.held(Shelf::Local).loading() {
@@ -4208,6 +4226,7 @@ impl Library {
         } else {
             self.read_playlists(Shelf::of(playlist_id), cx);
         }
+        self.reread_song_cover(playlist_id, cx);
         cx.emit(LibraryEvent::TracksDropped {
             playlist: playlist_id.to_owned(),
             tracks: track_ids,
@@ -4863,6 +4882,7 @@ impl Library {
                 if let Some(next) = self.reorders.get_mut(&id) {
                     next.base = order;
                 }
+                self.reread_song_cover(&id, cx);
                 cx.emit(LibraryEvent::PlaylistReordered(id));
             }
             Err(error) => {
@@ -5496,7 +5516,11 @@ impl Library {
             return;
         };
         playlists.retain(|known| known.id != playlist.id);
+        let added = playlist.id.clone();
         playlists.push(playlist);
+        if added.is_local() {
+            self.settle_song_covers(Some(&added), cx);
+        }
         cx.notify();
     }
 
@@ -6146,10 +6170,13 @@ impl Library {
         }
         if part == LibraryPart::Playlists {
             self.read_playlists(shelf, cx);
-            if shelf == Shelf::Streaming {
-                self.build_mosaics(cx);
-                if arrived {
-                    self.warm_pages(cx);
+            match shelf {
+                Shelf::Local => self.settle_song_covers(None, cx),
+                Shelf::Streaming => {
+                    self.build_mosaics(cx);
+                    if arrived {
+                        self.warm_pages(cx);
+                    }
                 }
             }
         }
@@ -6231,6 +6258,7 @@ where
     Ok(read().await.map(|detail| LocalPlaylistSnapshot {
         track_count: detail.playlist.track_count,
         cover: detail.playlist.cover,
+        cover_origin: detail.playlist.cover_origin,
         modified_at: detail.playlist.modified_at,
         membership: Membership {
             tracks: detail

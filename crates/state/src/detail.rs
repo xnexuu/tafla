@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use music::features::PlaylistOrder;
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, ArtistRef, Contributor, ItemId, Playlist, PlaylistDetail,
-    PlaylistPreview, ReleaseType, SavedArtist, Track, TrackId,
+    Album, AlbumCatalogue, AlbumDetail, ArtistRef, Contributor, CoverOrigin, ItemId, Playlist,
+    PlaylistDetail, PlaylistPreview, ReleaseType, SavedArtist, Track, TrackId,
 };
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -1066,6 +1066,13 @@ impl Detail {
     fn playlist_cover(&self, playlist: &Playlist, cx: &Context<Self>) -> Option<String> {
         let cache = mosaic::cache();
         let known = self.library.read(cx).playlist(&playlist.id);
+        if let CoverOrigin::Songs(covers) = &playlist.cover_origin {
+            return known
+                .filter(|known| matches!(known.cover_origin, CoverOrigin::Songs(_)))
+                .and_then(|known| known.cover.clone())
+                .or_else(|| cache.cached(&playlist.id, mosaic::stamp(covers)))
+                .or_else(|| playlist.cover.clone());
+        }
         [
             playlist.cover.as_ref(),
             known.and_then(|known| known.cover.as_ref()),

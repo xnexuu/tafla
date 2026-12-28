@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -10,8 +11,9 @@ use futures::AsyncReadExt as _;
 use gpui::http_client::{AsyncBody, HttpClient};
 use gpui::{Context, Task};
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, RgbaImage};
+use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, RgbaImage};
 use music::ItemId;
+use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
 
 pub(crate) const TILES: usize = 4;
@@ -19,6 +21,9 @@ pub(crate) const TILES: usize = 4;
 const TILE: u32 = 256;
 const SIDE: u32 = TILE * 2;
 const COLUMNS: u32 = 2;
+
+const FILE: &str = "file://";
+const MAX_SOURCE: u64 = 64 * 1024 * 1024;
 
 /// How long after the folder last changed a listing of it serves one batch only. A change in the
 /// same tick as the listing leaves the folder's time as it was, and the coarsest filesystems keep
@@ -231,6 +236,36 @@ pub(crate) fn paint<E: 'static>(
     })
 }
 
+pub(crate) fn stamp(covers: &[String]) -> u32 {
+    let mut digest = Sha256::new();
+    for cover in covers {
+        digest.update(cover.as_bytes());
+        digest.update([0]);
+    }
+    let bytes = digest.finalize();
+    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+pub(crate) fn on_disk(cover: &str) -> bool {
+    cover.starts_with(FILE)
+}
+
+pub(crate) fn drawn(cover: &str) -> bool {
+    cover
+        .strip_prefix(FILE)
+        .is_some_and(|path| Path::new(path).starts_with(folder()))
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn folder() -> &'static Path {
+    static PATH: LazyLock<PathBuf> = LazyLock::new(|| {
+        let run = format!("tafla-mosaics-{}", std::process::id());
+        std::env::temp_dir().join(run)
+    });
+    PATH.as_path()
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
 fn folder() -> &'static Path {
     static PATH: LazyLock<PathBuf> = LazyLock::new(|| {
         dirs::cache_dir()
@@ -268,12 +303,25 @@ pub(crate) async fn build(
     stamp: u32,
     covers: Vec<String>,
 ) -> Result<String> {
+    build_while(http, id, stamp, covers, || true).await
+}
+
+pub(crate) async fn build_while(
+    http: Arc<dyn HttpClient>,
+    id: &str,
+    stamp: u32,
+    covers: Vec<String>,
+    wanted: impl Fn() -> bool + Send + Sync + 'static,
+) -> Result<String> {
     if covers.len() < TILES {
         bail!("cannot build a mosaic from {} covers", covers.len());
     }
 
     let mut tiles = Vec::with_capacity(TILES);
     for url in covers.iter().take(TILES) {
+        if !wanted() {
+            bail!("the mosaic is no longer wanted");
+        }
         let bytes = fetch(&http, url).await?;
         let _turn = BUILDS.acquire().await.context("cannot queue a mosaic")?;
         tiles.push(tokio::task::spawn_blocking(move || tile(&bytes)).await??);
@@ -283,6 +331,9 @@ pub(crate) async fn build(
     tokio::task::spawn_blocking(move || {
         let canvas = compose(&tiles);
         let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+        if !wanted() {
+            bail!("the mosaic is no longer wanted");
+        }
         let parent = path.parent().context("cannot place the mosaic")?;
         fs::create_dir_all(parent).context("cannot create the mosaic cache")?;
         // A listing taken during the write must never see a half-written mosaic.
@@ -303,7 +354,14 @@ pub(crate) async fn build(
 /// Decodes a cover and cuts it down to one tile, so the full-size frame is gone before the
 /// next cover is fetched.
 fn tile(bytes: &[u8]) -> Result<RgbaImage> {
-    let cover = image::load_from_memory(bytes).context("cannot decode a cover")?;
+    let mut decoder = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .context("cannot read a cover")?
+        .into_decoder()
+        .context("cannot decode a cover")?;
+    let orientation = decoder.orientation().context("cannot decode a cover")?;
+    let mut cover = DynamicImage::from_decoder(decoder).context("cannot decode a cover")?;
+    cover.apply_orientation(orientation);
 
     Ok(fill(cover))
 }
@@ -332,6 +390,17 @@ fn compose(tiles: &[RgbaImage]) -> RgbaImage {
 }
 
 async fn fetch(http: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>> {
+    if let Some(path) = url.strip_prefix(FILE) {
+        let about = tokio::fs::metadata(path)
+            .await
+            .context("cannot find a cover file")?;
+        if !about.is_file() || about.len() > MAX_SOURCE {
+            bail!("a cover file is too large");
+        }
+        return tokio::fs::read(path)
+            .await
+            .context("cannot read a cover file");
+    }
     let mut response = http
         .get(url, AsyncBody::empty(), true)
         .await
