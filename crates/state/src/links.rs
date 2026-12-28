@@ -421,7 +421,7 @@ impl Links {
                 Toasts::about(
                     Outcome::Failed,
                     "toast-theme-install-failed",
-                    offer.family.name,
+                    offer.family.shown_name(),
                     cx,
                 );
                 false

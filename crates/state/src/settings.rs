@@ -2701,7 +2701,7 @@ impl AppSettings {
             Toasts::about(
                 Outcome::Failed,
                 "toast-theme-delete-failed",
-                family.name,
+                family.shown_name(),
                 cx,
             );
             return false;
@@ -2772,7 +2772,12 @@ impl AppSettings {
         };
         if let Err(error) = themes::remove(&alone, &directory) {
             log::warn!("settings: cannot delete theme {id}: {error:#}");
-            Toasts::about(Outcome::Failed, "toast-theme-delete-failed", alone.name, cx);
+            Toasts::about(
+                Outcome::Failed,
+                "toast-theme-delete-failed",
+                alone.shown_name(),
+                cx,
+            );
             return false;
         }
         let loaded = themes::load(&directory, &self.themes);
@@ -5403,6 +5408,18 @@ mod tests {
         assert!(!nord.adaptive_theme());
         assert!(!nord.cover_tint(false));
         assert!(nord.cover_tint(true), "fullscreen follows the cover");
+    }
+
+    #[test]
+    fn a_chosen_theme_of_ours_is_stored_by_its_id_and_stays_chosen() {
+        let settings = loaded("[appearance]\ntheme = \"nokturn/sliwka\"\n");
+        let (_, variant) = settings.theme_variant().unwrap();
+        assert_eq!(settings.theme(), "nokturn/sliwka");
+        assert_eq!(variant.title, "Nokturn Śliwka");
+        assert_eq!(
+            variant.title_in(i18n::Language::Japanese),
+            "ノクターン プラム"
+        );
     }
 
     #[test]

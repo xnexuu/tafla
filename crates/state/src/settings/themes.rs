@@ -19,6 +19,8 @@ use std::sync::LazyLock;
 use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use gpui::SharedString;
+use i18n::Language;
 use serde::Deserialize;
 use ui::{Theme, ThemeKind, ThemeOverrides};
 
@@ -106,6 +108,8 @@ static BUNDLED_THEMES: LazyLock<Vec<ThemeVariant>> = LazyLock::new(|| {
     themes
 });
 
+static BUNDLED_FAMILIES: LazyLock<Vec<ThemeFamily>> = LazyLock::new(|| catalog(&[]));
+
 /// One theme file. Its id is the path under the themes folder without the extension, such as
 /// `catppuccin/mocha` or `noctalia`, and that id is what the settings store.
 #[derive(Clone, Debug, PartialEq)]
@@ -135,6 +139,39 @@ impl ThemeVariant {
     pub fn is_light(&self) -> bool {
         !self.palette().is_dark()
     }
+
+    /// The title to show: the app's own themes are named in the app's language, any other theme
+    /// keeps the name its file gives.
+    pub fn shown_title(&self) -> SharedString {
+        self.title_in(i18n::language())
+    }
+
+    /// The name to show inside its family.
+    pub fn shown_name(&self) -> SharedString {
+        self.name_in(i18n::language())
+    }
+
+    pub fn title_in(&self, language: Language) -> SharedString {
+        self.bundled
+            .then(|| named_in(language, &self.id))
+            .flatten()
+            .unwrap_or_else(|| SharedString::from(self.title.clone()))
+    }
+
+    fn name_in(&self, language: Language) -> SharedString {
+        if self.name == self.title {
+            return self.title_in(language);
+        }
+        self.bundled
+            .then(|| {
+                let family = named_in(language, &self.family)?;
+                let title = self.title_in(language);
+                let rest = title.strip_prefix(family.as_ref())?.trim();
+                (!rest.is_empty()).then(|| SharedString::from(rest.to_owned()))
+            })
+            .flatten()
+            .unwrap_or_else(|| SharedString::from(self.name.clone()))
+    }
 }
 
 /// A theme as the Appearance page offers it: a name over one or more variants. Bundled families
@@ -153,6 +190,24 @@ pub struct ThemeFamily {
 impl ThemeFamily {
     pub fn variant(&self, id: &str) -> Option<&ThemeVariant> {
         self.variants.iter().find(|variant| variant.id == id)
+    }
+
+    /// The name to show, translated for a family the app ships under its own name.
+    pub fn shown_name(&self) -> SharedString {
+        self.name_in(i18n::language())
+    }
+
+    fn name_in(&self, language: Language) -> SharedString {
+        if let [only] = self.variants.as_slice() {
+            return only.title_in(language);
+        }
+        let ours = self.variants.iter().any(|variant| variant.bundled)
+            && BUNDLED_FAMILIES
+                .iter()
+                .any(|family| family.id == self.id && family.name == self.name);
+        ours.then(|| named_in(language, &self.id))
+            .flatten()
+            .unwrap_or_else(|| SharedString::from(self.name.clone()))
     }
 }
 
@@ -197,6 +252,13 @@ struct ThemeFile {
     author: String,
     version: u32,
     theme: ThemeOverrides,
+}
+
+/// What the app calls its own theme or family `id` in `language`, `None` for one that goes by
+/// its own name everywhere.
+fn named_in(language: Language, id: &str) -> Option<SharedString> {
+    let key = format!("theme-name-{}", id.replace('/', "-"));
+    i18n::find_in(language, &key).or_else(|| i18n::find_in(Language::English, &key))
 }
 
 /// Groups the bundled themes and the user's into families, with a user file replacing the
@@ -970,6 +1032,85 @@ mod tests {
                 assert_eq!(worn.background, theme.palette().background);
             }
         }
+    }
+
+    fn own() -> impl Iterator<Item = &'static ThemeVariant> {
+        BUNDLED_THEMES
+            .iter()
+            .filter(|theme| theme.author == OWN_AUTHOR || theme.family == "nokturn")
+            .filter(|theme| theme.id != "neon")
+    }
+
+    #[test]
+    fn every_theme_of_ours_has_a_name_of_its_own_in_every_language() {
+        assert_eq!(own().count(), 15);
+        let families = catalog(&[]);
+        let nocturne = families
+            .iter()
+            .find(|family| family.id == "nokturn")
+            .unwrap();
+        for language in Language::ALL {
+            let named = |id: &str| {
+                let key = format!("theme-name-{}", id.replace('/', "-"));
+                i18n::find_in(language, &key).is_some()
+            };
+            assert!(named("nokturn"), "{}", language.id());
+            for theme in own() {
+                assert!(named(&theme.id), "{} {}", language.id(), theme.id);
+            }
+            let mut titles = BTreeSet::new();
+            let plain = ["theme-system", "theme-dark", "theme-light"]
+                .map(|key| i18n::find_in(language, key).unwrap());
+            for title in BUNDLED_THEMES
+                .iter()
+                .map(|theme| theme.title_in(language))
+                .chain(plain)
+            {
+                let folded = title.to_lowercase();
+                assert!(titles.insert(folded), "{} {title} twice", language.id());
+            }
+            for variant in &nocturne.variants {
+                let title = variant.title_in(language);
+                let parts = format!(
+                    "{} {}",
+                    nocturne.name_in(language),
+                    variant.name_in(language)
+                );
+                assert_eq!(parts, title.as_ref(), "{}", language.id());
+            }
+        }
+    }
+
+    #[test]
+    fn a_theme_keeps_the_name_its_maker_gave_it() {
+        let made = |id: &str, title: &str| {
+            let file = encode(title, OWN_AUTHOR, &ThemeOverrides::default()).unwrap();
+            let family = id.split_once('/').map_or(id, |(family, _)| family);
+            ThemeVariant {
+                id: id.to_owned(),
+                ..parse(&file, "the theme", family).unwrap()
+            }
+        };
+        let families = catalog(&[
+            made("mine", "Żar"),
+            made("zar", "Żar"),
+            made("nokturn/sliwka", "Nokturn Śliwka"),
+        ]);
+        let variant = |id: &str| {
+            families
+                .iter()
+                .find_map(|family| family.variant(id))
+                .unwrap()
+        };
+        for id in ["mine", "zar"] {
+            assert_eq!(variant(id).title_in(Language::English), "Żar");
+        }
+        let plum = variant("nokturn/sliwka");
+        assert_eq!(plum.title_in(Language::English), "Nokturn Śliwka");
+        assert_eq!(plum.name_in(Language::English), "Śliwka");
+        let ink = variant("nokturn/atrament");
+        assert_eq!(ink.title_in(Language::English), "Nocturne Ink");
+        assert_eq!(ink.name_in(Language::English), "Ink");
     }
 
     #[test]

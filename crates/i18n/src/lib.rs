@@ -121,15 +121,13 @@ pub fn lookup(key: &str, args: Option<&FluentArgs>) -> SharedString {
 
 pub fn translate(key: &str) -> SharedString {
     let active = language();
-    if let Some(text) = format(active, key, None) {
-        return text;
-    }
-    if active != Language::English
-        && let Some(text) = format(Language::English, key, None)
-    {
-        return text;
-    }
-    SharedString::from(key.to_owned())
+    find_in(active, key)
+        .or_else(|| find_in(Language::English, key))
+        .unwrap_or_else(|| SharedString::from(key.to_owned()))
+}
+
+pub fn find_in(language: Language, key: &str) -> Option<SharedString> {
+    format(language, key, None)
 }
 
 /// Logs a key that English lacks the first time it is drawn and stays quiet after.
