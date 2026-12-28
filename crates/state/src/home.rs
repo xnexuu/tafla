@@ -70,6 +70,7 @@ pub struct Home {
     /// change what is already drawn, so nothing jumps under the user's eyes.
     visible: bool,
     lacking: bool,
+    refreshed: bool,
     /// The last lot that would have changed something on screen, kept whole for the moment
     /// the page is out of sight.
     pending: Option<HomeFeed>,
@@ -140,7 +141,10 @@ impl Home {
                     this.reload(cx);
                 }
             }
-            SessionEvent::Reconnected => this.fill(cx),
+            SessionEvent::Reconnected => {
+                this.refreshed = false;
+                this.fill(cx);
+            }
             // A mix still on its way may be asking the radio, so it is made again without it.
             SessionEvent::WentOffline => {
                 this.mixing = None;
@@ -150,7 +154,7 @@ impl Home {
         })
         .detach();
 
-        cx.observe(&library, |this, _, cx| this.mix(cx)).detach();
+        cx.observe(&library, |this, _, cx| this.fill(cx)).detach();
         cx.observe(&releases, |this, releases, cx| {
             let latest = releases.read(cx).latest();
             if Rc::ptr_eq(&latest, &this.released) {
@@ -198,6 +202,7 @@ impl Home {
             failures: 0,
             visible: false,
             lacking: false,
+            refreshed: false,
             pending: None,
             task: None,
             naming: None,
@@ -261,6 +266,7 @@ impl Home {
         self.fetching = None;
         self.asked = None;
         self.lacking = false;
+        self.refreshed = false;
         self.picking = None;
         self.unpicked = false;
         self.recent = Rc::new(Vec::new());
@@ -539,6 +545,7 @@ impl Home {
         let shown = visible && !self.visible;
         self.visible = visible;
         if shown {
+            self.refreshed = false;
             self.fill(cx);
         }
         if visible {
@@ -578,12 +585,15 @@ impl Home {
 
     /// Asks for what the page adds to the provider's feed: the new releases of followed artists,
     /// where the feed has no shelf of them, and songs like the library's. Nothing is asked for
-    /// before the page is on screen.
+    /// before the page is on screen. The new releases wait for the library, which lists the
+    /// followed artists, so they are not listed twice.
     fn fill(&mut self, cx: &mut Context<Self>) {
         if !self.visible {
             return;
         }
-        if self.lacking {
+        let library = self.library.read(cx);
+        let listed = !library.waiting(Shelf::Streaming, LibraryPart::Artists, cx);
+        if self.lacking && listed && !std::mem::replace(&mut self.refreshed, true) {
             let heard = self.heard(cx);
             self.releases
                 .update(cx, |releases, cx| releases.freshen(heard, cx));
