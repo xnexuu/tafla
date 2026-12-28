@@ -35,7 +35,7 @@ use music::{Contributor, Identity};
 use router::{Destination, LibraryTab, Navigation, Screen, SettingsPage, navigate, open_settings};
 use state::{
     AppSettings, AppStyle, Item, Panels, ProviderInfo, Session, SessionState, Shelf, SideTab, Slot,
-    Sonora, Source, Variant,
+    Sonora, Source, Together, Variant,
 };
 
 const ACCOUNT: &str = "account";
@@ -622,159 +622,61 @@ impl TitleBar {
                 Source::Offline { active, .. } => offline = Some(*active),
             }
         }
-        let guest = || {
-            infos.iter().find(|info| info.guest).map(|info| {
-                switch_item(&session, info.slug, t!("login-guest-title"), info.active)
-                    .icon("icons/hat-glasses.svg")
-            })
-        };
-        let stored: Vec<&ProviderInfo> = infos
-            .iter()
-            .copied()
-            .filter(|info| info.stored && !info.guest)
-            .collect();
-        let mut groups: Vec<Vec<&ProviderInfo>> = Vec::new();
-        for &info in &stored {
-            match groups.iter_mut().find(|group| group[0].kind == info.kind) {
-                Some(group) => group.push(info),
-                None => groups.push(vec![info]),
-            }
-        }
-        let spares: Vec<(&'static str, &'static str)> = infos
-            .iter()
-            .filter(|info| info.spare)
-            .map(|info| (info.kind, info.slug))
-            .collect();
+        let seats: Vec<Seat> = infos.iter().map(|info| Seat::of(info)).collect();
         let on = self.settings.read(cx).all_services();
         let reach = session.read(cx).together();
-        let together = reach.in_menu(on).then(|| {
-            let settings = self.settings.clone();
-            let names = session.read(cx).side_services();
-            let text = crate::shared::together::blocked(reach, on, &names)
-                .unwrap_or_else(|| t!("account-all-services-note", names = names));
-            let theme = cx.theme();
-            let note = div()
-                .text_color(theme.muted_foreground)
-                .text_size(theme.text(Text::Small))
-                .child(text.clone());
-            let item = MenuItem::new("account-all-services", t!("account-all-services"))
-                .detail(note)
-                .description(text)
-                .icon("icons/list-music.svg")
-                .checked(on)
-                .stays_open();
-            match reach.operable(on) {
-                true => item.on_click(move |_, _, cx| {
-                    settings.update(cx, |settings, cx| settings.set_all_services(!on, cx));
-                }),
-                false => item.disabled(),
-            }
-        });
-        let likes: Vec<MenuItem> = stored
-            .iter()
-            .filter(|info| session.read(cx).side_eligible(info.slug))
-            .map(|info| {
-                let slot = info.slug;
-                let playback = Sonora::global(cx).playback.clone();
-                let item = MenuItem::new(
-                    SharedString::from(format!("account-side-likes-{slot}")),
-                    t!("account-side-likes", name = info.name),
-                )
-                .icon("icons/heart.svg");
-                match playback.read(cx).adding_side_likes() {
-                    true => item.disabled(),
-                    false => item.on_click(move |_, _, cx| {
-                        playback.update(cx, |playback, cx| playback.enqueue_side_likes(slot, cx));
-                    }),
-                }
-            })
-            .collect();
-        // A provider with accounts on several servers opens a submenu of them, each under the
-        // name that tells it apart, and a way to add another. A sign-in that reaches several
-        // accounts or channels lists those. One with a single account switches at once, like
-        // any other provider.
-        let mut services: Vec<MenuItem> = Vec::new();
-        for group in groups {
-            let (kind, name) = (group[0].kind, group[0].name);
-            let spare = spares
-                .iter()
-                .find(|(spared, _)| *spared == kind)
-                .map(|(_, slug)| *slug);
-            let channels: Vec<MenuItem> = group
-                .iter()
-                .filter(|info| info.identities.len() > 1)
-                .flat_map(|info| {
-                    info.identities
-                        .iter()
-                        .map(|identity| identity_item(&session, info.slug, identity, info.active))
-                })
-                .collect();
-            let Some(state) = self
-                .providers
-                .get(kind)
-                .filter(|_| group.len() > 1 || !channels.is_empty())
-                .cloned()
-            else {
-                services.extend(group.into_iter().map(|info| {
-                    switch_item(&session, info.slug, info.name.into(), info.active)
-                        .icon(ProviderMark::of(info.slug).logo())
-                }));
-                continue;
-            };
-            let active = group.iter().any(|info| info.active);
-            let accounts = group.iter().filter(|_| group.len() > 1).map(|info| {
-                let label = crate::shared::account_label(info)
-                    .unwrap_or_else(|| SharedString::from(info.name));
-                switch_item(&session, info.slug, label, info.active)
-            });
-            let add = spare.map(|spare| {
-                MenuItem::new(
-                    SharedString::from(format!("account-{kind}-add")),
-                    t!("settings-provider-add-server"),
-                )
-                .icon("icons/plus.svg")
-                .on_click(move |_, _, cx| crate::screens::settings::add_server(spare, cx))
-            });
-            let rule = add
-                .as_ref()
-                .map(|_| MenuItem::separator(SharedString::from(format!("account-{kind}-rule"))));
-            services.push(
-                MenuItem::new(SharedString::from(format!("account-{kind}-group")), name)
-                    .icon(ProviderMark::of(kind).logo())
-                    .selected(active)
-                    .submenu(
-                        Menu::new(SharedString::from(format!("account-{kind}-menu")))
-                            .w(Picker::REGULAR)
-                            .name(name)
-                            .items(accounts)
-                            .items(channels)
-                            .items(rule)
-                            .items(add),
-                        state,
-                    ),
-            );
-        }
-        services.extend(guest());
-        services.extend(offline.map(|active| offline_item(&session, active)));
-        // the account's own page leads the menu, on a provider that keeps one
-        let own = session.read(cx).own_page().map(|id| {
-            let page = cells::account(id.to_owned(), Shelf::Streaming, cx);
-            MenuItem::new("account-view", t!("account-view"))
-                .icon("icons/user.svg")
-                .on_click(move |_, _, cx| navigate(page.clone(), cx))
-        });
-        let statistics = MenuItem::new("account-statistics", t!("statistics-title"))
-            .icon("icons/chart-column.svg")
-            .on_click(|_, _, cx| navigate(Destination::Statistics, cx));
+        let own = session.read(cx).own_page().map(str::to_owned);
+        let entries = entries(own.is_some(), &seats, offline, together_row(reach, on));
 
-        let spotify = infos
-            .iter()
-            .any(|info| info.stored && info.kind == "spotify")
-            .then(|| {
-                MenuItem::new("account-spotify-web", t!("account-spotify-web"))
-                    .icon("icons/external-link.svg")
-                    .on_click(|_, _, cx| cx.open_url(SPOTIFY_ACCOUNT))
-            });
+        let mut items: Vec<MenuItem> = Vec::new();
+        for (place, entry) in entries.into_iter().enumerate() {
+            let item = match entry {
+                Entry::Rule => Some(MenuItem::separator(SharedString::from(format!(
+                    "account-rule-{place}"
+                )))),
+                // the account's own page leads the menu, on a provider that keeps one
+                Entry::View => own.as_ref().map(|id| {
+                    let page = cells::account(id.clone(), Shelf::Streaming, cx);
+                    MenuItem::new("account-view", t!("account-view"))
+                        .icon("icons/user.svg")
+                        .on_click(move |_, _, cx| navigate(page.clone(), cx))
+                }),
+                Entry::Statistics => Some(
+                    MenuItem::new("account-statistics", t!("statistics-title"))
+                        .icon("icons/chart-column.svg")
+                        .on_click(|_, _, cx| navigate(Destination::Statistics, cx)),
+                ),
+                Entry::Service(kind) => {
+                    items.extend(self.service_items(kind, &infos, &session));
+                    None
+                }
+                Entry::Guest(slug) => infos.iter().find(|info| info.slug == slug).map(|info| {
+                    let label = t!("account-guest", name = info.name);
+                    switch_item(&session, slug, label, info.active)
+                        .icon(ProviderMark::of(slug).logo())
+                }),
+                Entry::Offline => offline.map(|active| offline_item(&session, active)),
+                Entry::Together { noted } => Some(self.together_item(reach, on, noted, cx)),
+                Entry::Manage => Some(
+                    MenuItem::new("account-manage", t!("account-manage"))
+                        .icon("icons/user-round.svg")
+                        .on_click(|_, _, cx| {
+                            navigate(Destination::Settings(SettingsPage::Accounts), cx)
+                        }),
+                ),
+                Entry::Spotify => Some(
+                    MenuItem::new("account-spotify-web", t!("account-spotify-web"))
+                        .icon("icons/external-link.svg")
+                        .on_click(|_, _, cx| cx.open_url(SPOTIFY_ACCOUNT)),
+                ),
+                Entry::Settings => Some(
+                    MenuItem::new("account-settings", t!("nav-settings"))
+                        .icon("icons/settings.svg")
+                        .on_click(|_, _, cx| open_settings(cx)),
+                ),
+            };
+            items.extend(item);
+        }
 
         Self::pane(
             self.account_trigger(window, cx)
@@ -782,29 +684,121 @@ impl TitleBar {
                 .tooltip("tool-account")
                 .name(t!("tool-account"))
                 .fit()
-                .items(own)
-                .item(statistics)
-                .item(MenuItem::separator("account-view-rule"))
-                .items(services)
-                .item(MenuItem::separator("account-services"))
-                .items(together)
-                .items(likes)
-                .item(
-                    MenuItem::new("account-manage", t!("account-manage"))
-                        .icon("icons/user-round.svg")
-                        .on_click(|_, _, cx| {
-                            navigate(Destination::Settings(SettingsPage::Accounts), cx)
-                        }),
-                )
-                .items(spotify)
-                .item(MenuItem::separator("account-pages"))
-                .item(
-                    MenuItem::new("account-settings", t!("nav-settings"))
-                        .icon("icons/settings.svg")
-                        .on_click(|_, _, cx| open_settings(cx)),
-                ),
+                .items(items),
             cx,
         )
+    }
+
+    fn together_item(
+        &self,
+        reach: Together,
+        on: bool,
+        noted: bool,
+        cx: &mut Context<Self>,
+    ) -> MenuItem {
+        let settings = self.settings.clone();
+        let names = Sonora::global(cx).session.read(cx).side_services();
+        let text = crate::shared::together::blocked(reach, on, &names)
+            .unwrap_or_else(|| t!("account-all-services-note", names = names));
+        let theme = cx.theme();
+        let note = div()
+            .text_color(theme.muted_foreground)
+            .text_size(theme.text(Text::Small))
+            .child(text.clone());
+        let item = MenuItem::new("account-all-services", t!("account-all-services"))
+            .description(text)
+            .icon("icons/list-music.svg")
+            .checked(on)
+            .stays_open();
+        let item = match noted {
+            true => item.detail(note),
+            false => item,
+        };
+        match reach.operable(on) {
+            true => item.on_click(move |_, _, cx| {
+                settings.update(cx, |settings, cx| settings.set_all_services(!on, cx));
+            }),
+            false => item.disabled(),
+        }
+    }
+
+    fn service_items(
+        &self,
+        kind: &'static str,
+        infos: &[&ProviderInfo],
+        session: &Entity<Session>,
+    ) -> Vec<MenuItem> {
+        let group: Vec<&ProviderInfo> = infos
+            .iter()
+            .copied()
+            .filter(|info| info.kind == kind && info.stored && !info.guest)
+            .collect();
+        let Some(name) = group.first().map(|info| info.name) else {
+            return Vec::new();
+        };
+        let spare = infos
+            .iter()
+            .find(|info| info.spare && info.kind == kind)
+            .map(|info| info.slug);
+        // A provider with accounts on several servers opens a submenu of them, each under the
+        // name that tells it apart, and a way to add another. A sign-in that reaches several
+        // accounts or channels lists those. One with a single account switches at once, like
+        // any other provider.
+        let channels: Vec<MenuItem> = group
+            .iter()
+            .filter(|info| info.identities.len() > 1)
+            .flat_map(|info| {
+                info.identities
+                    .iter()
+                    .map(|identity| identity_item(session, info.slug, identity, info.active))
+            })
+            .collect();
+        let Some(state) = self
+            .providers
+            .get(kind)
+            .filter(|_| group.len() > 1 || !channels.is_empty())
+            .cloned()
+        else {
+            return group
+                .into_iter()
+                .map(|info| {
+                    switch_item(session, info.slug, info.name.into(), info.active)
+                        .icon(ProviderMark::of(info.slug).logo())
+                })
+                .collect();
+        };
+        let active = group.iter().any(|info| info.active);
+        let accounts = group.iter().filter(|_| group.len() > 1).map(|info| {
+            let label =
+                crate::shared::account_label(info).unwrap_or_else(|| SharedString::from(info.name));
+            switch_item(session, info.slug, label, info.active)
+        });
+        let add = spare.map(|spare| {
+            MenuItem::new(
+                SharedString::from(format!("account-{kind}-add")),
+                t!("settings-provider-add-server"),
+            )
+            .icon("icons/plus.svg")
+            .on_click(move |_, _, cx| crate::screens::settings::add_server(spare, cx))
+        });
+        let rule = add
+            .as_ref()
+            .map(|_| MenuItem::separator(SharedString::from(format!("account-{kind}-rule"))));
+        vec![
+            MenuItem::new(SharedString::from(format!("account-{kind}-group")), name)
+                .icon(ProviderMark::of(kind).logo())
+                .selected(active)
+                .submenu(
+                    Menu::new(SharedString::from(format!("account-{kind}-menu")))
+                        .w(Picker::REGULAR)
+                        .name(name)
+                        .items(accounts)
+                        .items(channels)
+                        .items(rule)
+                        .items(add),
+                    state,
+                ),
+        ]
     }
 
     /// The thin upright rule that sets the account and sidebar segment apart from the controls
@@ -1418,6 +1412,108 @@ fn offline_item(session: &Entity<Session>, active: bool) -> MenuItem {
         })
 }
 
+#[derive(Clone, Copy)]
+struct Seat {
+    kind: &'static str,
+    slug: &'static str,
+    stored: bool,
+    guest: bool,
+    active: bool,
+}
+
+impl Seat {
+    fn of(info: &ProviderInfo) -> Self {
+        Self {
+            kind: info.kind,
+            slug: info.slug,
+            stored: info.stored,
+            guest: info.guest,
+            active: info.active,
+        }
+    }
+
+    fn account(&self) -> bool {
+        self.stored && !self.guest
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Entry {
+    View,
+    Statistics,
+    Service(&'static str),
+    Guest(&'static str),
+    Offline,
+    Together { noted: bool },
+    Manage,
+    Spotify,
+    Settings,
+    Rule,
+}
+
+fn together_row(reach: Together, on: bool) -> Option<bool> {
+    reach
+        .in_menu(on)
+        .then(|| crate::shared::together::blocked(reach, on, "").is_some())
+}
+
+fn entries(
+    view: bool,
+    seats: &[Seat],
+    offline: Option<bool>,
+    together: Option<bool>,
+) -> Vec<Entry> {
+    let pages = view
+        .then_some(Entry::View)
+        .into_iter()
+        .chain([Entry::Statistics])
+        .collect();
+    let mut services = Vec::new();
+    for seat in seats.iter().filter(|seat| seat.account()) {
+        let service = Entry::Service(seat.kind);
+        if !services.contains(&service) {
+            services.push(service);
+        }
+    }
+    let stored = !services.is_empty();
+    services.extend(
+        seats
+            .iter()
+            .find(|seat| seat.guest)
+            .map(|seat| Entry::Guest(seat.slug)),
+    );
+    services.extend(
+        offline
+            .filter(|&active| active || !stored)
+            .map(|_| Entry::Offline),
+    );
+    let together = together
+        .map(|noted| Entry::Together { noted })
+        .into_iter()
+        .collect();
+    let spotify = seats
+        .iter()
+        .any(|seat| seat.active && seat.account() && seat.kind == "spotify");
+    let account = [Entry::Manage]
+        .into_iter()
+        .chain(spotify.then_some(Entry::Spotify))
+        .chain([Entry::Settings])
+        .collect();
+
+    let mut rows = Vec::new();
+    for group in [pages, services, together, account] {
+        let group: Vec<Entry> = group;
+        if group.is_empty() {
+            continue;
+        }
+        if !rows.is_empty() {
+            rows.push(Entry::Rule);
+        }
+        rows.extend(group);
+    }
+    rows
+}
+
 /// The title bar's center slot. It fills the room between the side controls and draws its items
 /// at the middle of the window, or as near to it as that room allows. The shift is taken from the
 /// frame's own layout, so the items never lag a frame behind when the side controls change.
@@ -1524,6 +1620,124 @@ mod tests {
         assert!(person(&signed_in(Some("guest")), false).is_none());
         assert!(person(&SessionState::Restoring, true).is_none());
         assert!(person(&SessionState::SignedOut, true).is_none());
+    }
+
+    fn seat(slug: &'static str, active: bool) -> Seat {
+        Seat {
+            kind: slug,
+            slug,
+            stored: true,
+            guest: false,
+            active,
+        }
+    }
+
+    fn guest(slug: &'static str) -> Seat {
+        Seat {
+            guest: true,
+            ..seat(slug, false)
+        }
+    }
+
+    fn empty(slug: &'static str) -> Seat {
+        Seat {
+            stored: false,
+            ..seat(slug, false)
+        }
+    }
+
+    #[test]
+    fn the_account_menu_lists_its_rows_in_groups() {
+        use Entry::*;
+
+        let spotify = [seat("spotify", true), seat("soundcloud", false)];
+        assert_eq!(
+            entries(true, &spotify, Some(false), Some(false)),
+            [
+                View,
+                Statistics,
+                Rule,
+                Service("spotify"),
+                Service("soundcloud"),
+                Rule,
+                Together { noted: false },
+                Rule,
+                Manage,
+                Spotify,
+                Settings,
+            ]
+        );
+
+        let soundcloud = [seat("spotify", false), seat("soundcloud", true)];
+        assert_eq!(
+            entries(true, &soundcloud, Some(false), Some(true)),
+            [
+                View,
+                Statistics,
+                Rule,
+                Service("spotify"),
+                Service("soundcloud"),
+                Rule,
+                Together { noted: true },
+                Rule,
+                Manage,
+                Settings,
+            ]
+        );
+
+        let beside = [seat("spotify", true), guest("youtube")];
+        assert_eq!(
+            entries(false, &beside, Some(false), None),
+            [
+                Statistics,
+                Rule,
+                Service("spotify"),
+                Guest("youtube"),
+                Rule,
+                Manage,
+                Spotify,
+                Settings,
+            ]
+        );
+    }
+
+    #[test]
+    fn offline_is_in_the_account_menu_only_while_in_use_or_alone() {
+        use Entry::*;
+
+        let kept = [seat("spotify", false), seat("soundcloud", false)];
+        assert_eq!(
+            entries(false, &kept, Some(true), None),
+            [
+                Statistics,
+                Rule,
+                Service("spotify"),
+                Service("soundcloud"),
+                Offline,
+                Rule,
+                Manage,
+                Settings,
+            ]
+        );
+        assert_eq!(
+            entries(false, &[empty("spotify")], Some(false), None),
+            [Statistics, Rule, Offline, Rule, Manage, Settings]
+        );
+        assert_eq!(
+            entries(false, &[], None, None),
+            [Statistics, Rule, Manage, Settings]
+        );
+    }
+
+    #[test]
+    fn the_all_services_row_has_a_note_only_while_something_is_missing() {
+        assert_eq!(together_row(Together::Ready, false), Some(false));
+        assert_eq!(together_row(Together::Ready, true), Some(false));
+        assert_eq!(together_row(Together::SwitchFirst, false), Some(true));
+        assert_eq!(together_row(Together::SignIn, true), Some(true));
+        assert_eq!(together_row(Together::Alone, true), Some(true));
+        assert_eq!(together_row(Together::SignIn, false), None);
+        assert_eq!(together_row(Together::Alone, false), None);
     }
 
     #[test]

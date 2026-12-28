@@ -359,34 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn a_service_name_is_declined_only_where_polish_knows_how() {
-        for (language, name, text) in [
-            (
-                Language::English,
-                "SoundCloud",
-                "Add SoundCloud likes to the queue",
-            ),
-            (
-                Language::Polish,
-                "SoundCloud",
-                "Dodaj polubione z SoundClouda do kolejki",
-            ),
-            (
-                Language::Polish,
-                "Tidal",
-                "Dodaj polubione z Tidal do kolejki",
-            ),
-        ] {
-            let mut args = FluentArgs::new();
-            args.set("name", name);
-            assert_eq!(
-                format(language, "account-side-likes", Some(&args)).unwrap(),
-                text
-            );
-        }
-    }
-
-    #[test]
     fn polish_declines_soundcloud_in_every_sentence_about_all_services() {
         let cases = [
             ("account-all-services-note", "names", "z SoundClouda"),

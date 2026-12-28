@@ -96,10 +96,7 @@ all-services-sign-in-first = Najpierw zaloguj się do { $names ->
 }. To przełączy Taflę na ten serwis i opróżni kolejkę
 all-services-switch = Najpierw przełącz się na inny serwis
 all-services-alone = Zaloguj się też do innego serwisu
-account-side-likes = Dodaj polubione z { $name ->
-    [SoundCloud] SoundClouda
-   *[other] { $name }
-} do kolejki
+account-guest = { $name } (gość)
 account-spotify-web = Zarządzaj kontem Spotify
 account-label-numbered = { $label } ({ $number })
 nav-songs = Utwory

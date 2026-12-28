@@ -84,6 +84,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Tafla's own themes are named in your language.
+- The account menu is shorter and shows what you need now.
 - Playlists kept in Tafla show a sharp mosaic of the first four covers of their songs.
 - Sounds with their own filters open straight in Advanced.
 - The equalizer says when it skips Spotify and offers to turn on.
