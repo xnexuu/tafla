@@ -25,6 +25,8 @@ const DOT: f32 = 0.05;
 const LINE: f32 = 0.022;
 const STRIP: f32 = 0.16;
 const RAIL: f32 = 0.24;
+const MENU_DOTS: usize = 3;
+const SHELF: usize = 4;
 
 #[derive(Clone)]
 pub(super) enum Naming {
@@ -364,13 +366,6 @@ fn sketch(panels: &Panels, sidebar: bool, height: Pixels, theme: &Theme) -> Div 
                     .bg(ink.opacity(DOT_INK))
             }))
     };
-    let lines = move |slot: Slot| {
-        div()
-            .flex()
-            .flex_col()
-            .gap(height * LINE)
-            .children((0..count(slot)).map(move |_| line(height, ink)))
-    };
     let strip = pane()
         .h(height * STRIP)
         .px(gap)
@@ -385,6 +380,30 @@ fn sketch(panels: &Panels, sidebar: bool, height: Pixels, theme: &Theme) -> Div 
                 .justify_end()
                 .child(dots(Slot::TitleEnd)),
         );
+    let held = [Slot::Sidebar, Slot::Library].into_iter().any(|slot| {
+        panels
+            .slot(slot)
+            .iter()
+            .any(|item| *item != Item::Separator && !panels::elsewhere(*item, slot, true))
+    });
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(gap)
+        .child(div().flex_1().child(line(height, ink)))
+        .when(held, |head| {
+            head.child(
+                div()
+                    .flex()
+                    .gap(height * LINE / 2.)
+                    .children((0..MENU_DOTS).map(move |_| {
+                        div()
+                            .size(height * LINE)
+                            .rounded_full()
+                            .bg(ink.opacity(DOT_INK))
+                    })),
+            )
+        });
     let rail = pane()
         .w(relative(RAIL))
         .p(gap)
@@ -392,8 +411,8 @@ fn sketch(panels: &Panels, sidebar: bool, height: Pixels, theme: &Theme) -> Div 
         .flex_col()
         .gap(gap)
         .overflow_hidden()
-        .child(lines(Slot::Sidebar))
-        .child(lines(Slot::Library));
+        .child(head)
+        .children((0..SHELF).map(|_| line(height, ink)));
     let foot = pane()
         .h(height * STRIP)
         .px(gap)

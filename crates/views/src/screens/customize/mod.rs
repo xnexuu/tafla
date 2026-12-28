@@ -23,7 +23,7 @@ use ui::{
 };
 
 use self::layouts::Naming;
-use self::places::{Places, Walk, Zone, after_removal, next_bar, walked};
+use self::places::{Places, Walk, Zone, after_removal, held_at, next_bar, seen, seen_at, walked};
 use crate::chrome::Chrome;
 use crate::chrome::panels;
 
@@ -43,9 +43,9 @@ enum Said {
 }
 
 impl Said {
-    fn text(&self) -> SharedString {
+    fn text(&self, cx: &App) -> SharedString {
         let named = |item: Item| i18n::lookup(panels::label(item), None).to_string();
-        let place = |slot: Slot| i18n::lookup(slot.key(), None).to_string();
+        let place = |slot: Slot| panels::slot_name(slot, cx).to_string();
         match self {
             Self::Added(item, slot) => {
                 t!("panels-added", name = named(*item), slot = place(*slot))
@@ -161,6 +161,10 @@ impl CustomizeView {
         self.settings.read(cx).panels()
     }
 
+    fn seen(&self, cx: &App) -> Panels {
+        seen(&self.panels(cx), panels::panelled(cx))
+    }
+
     fn say(&mut self, said: Said, cx: &mut Context<Self>) {
         self.fresh = self.settings.read(cx).arrangement() != *self.timeline.now();
         self.said = Some(said);
@@ -215,12 +219,26 @@ impl CustomizeView {
         let Some(item) = self.panels(cx).slot(slot).get(index).copied() else {
             return;
         };
+        let panelled = panels::panelled(cx);
+        let before = self.panels(cx);
+        let at = seen_at(&before, slot, index, panelled);
+        let by = |to: Option<usize>| {
+            let to = to.and_then(|to| held_at(&before, slot, to, panelled))?;
+            Some(to as isize - index as isize)
+        };
+        let shown = |slot: Slot, index: usize, cx: &App| {
+            (slot, seen_at(&self.panels(cx), slot, index, panelled))
+        };
         let landed = match step {
-            Step::Back => panels::shift(slot, index, -1, cx).map(|index| (slot, index)),
-            Step::On => panels::shift(slot, index, 1, cx).map(|index| (slot, index)),
-            Step::To(to) => panels::transfer(slot, index, to, cx).map(|index| (to, index)),
+            Step::Back => by(at.checked_sub(1))
+                .and_then(|by| panels::shift(slot, index, by, cx))
+                .map(|index| shown(slot, index, cx)),
+            Step::On => by(Some(at + 1))
+                .and_then(|by| panels::shift(slot, index, by, cx))
+                .map(|index| shown(slot, index, cx)),
+            Step::To(to) => panels::transfer(slot, index, to, cx).map(|index| shown(to, index, cx)),
             Step::Out => panels::remove(slot, index, cx)
-                .then(|| after_removal(slot, index, &self.panels(cx)))
+                .then(|| after_removal(slot, at, &seen(&self.panels(cx), panelled)))
                 .flatten(),
         };
         if self.settings.read(cx).arrangement() == *self.timeline.now() {
@@ -240,7 +258,7 @@ impl CustomizeView {
         let landed = self
             .places
             .focused(window)
-            .map(|from| walked(from, walk, self.columns, &self.panels(cx)));
+            .map(|from| walked(from, walk, self.columns, &self.seen(cx)));
         match landed {
             Some(Some(to)) => self.places.go(to, window, cx),
             Some(None) => {}
@@ -259,14 +277,18 @@ impl CustomizeView {
             cx.propagate();
             return;
         };
-        let panels = self.panels(cx);
-        let Some((slot, index)) = zone.standing(index, &panels) else {
+        let held = self.panels(cx);
+        let panelled = panels::panelled(cx);
+        let Some((slot, index)) = zone.standing(index, &self.seen(cx)) else {
             return;
         };
-        let item = panels.slot(slot)[index];
+        let Some(index) = held_at(&held, slot, index, panelled) else {
+            return;
+        };
+        let item = held.slot(slot)[index];
         let shown: Vec<Slot> = Slot::ALL
             .into_iter()
-            .filter(|slot| panels::on_show(*slot, cx))
+            .filter(|slot| panels::on_show(*slot, cx) && !panels::elsewhere(item, *slot, panelled))
             .collect();
         if let Some(step) = step(item, slot, &shown) {
             self.step((slot, index), step, Some(zone), window, cx);
@@ -279,7 +301,7 @@ impl CustomizeView {
             || self.panels(cx) == Panels::default();
         let roomy = Chrome::room(window, cx).fits(Room::Snug);
         let hint = match &self.said {
-            Some(said) => said.text(),
+            Some(said) => said.text(cx),
             None => t!("panels-hint"),
         };
         let words = div()
@@ -398,7 +420,7 @@ impl CustomizeView {
             .and_then(|(zone, index)| match zone {
                 Zone::Bar(slot) => Some(slot),
                 Zone::Group(group) => {
-                    let panels = self.panels(cx);
+                    let panels = self.seen(cx);
                     let item = *group.items().get(index)?;
                     Some(
                         zone.standing(index, &panels)

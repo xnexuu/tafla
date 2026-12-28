@@ -8,7 +8,7 @@ use input::PANEL_ITEMS_CONTEXT;
 use state::{Item, Slot};
 use ui::{ActiveTheme as _, Kbd, Label, Menu, MenuItem, Popup, Room, Text};
 
-use super::places::Zone;
+use super::places::{Zone, seen_at, visible};
 use super::{CustomizeView, Opened, Step, section};
 use crate::chrome::{Chrome, panels};
 
@@ -38,9 +38,9 @@ impl CustomizeView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = *cx.theme();
-        let items = self.panels(cx).slot(slot).to_vec();
+        let items = visible(&self.panels(cx), slot, panels::panelled(cx));
         let shown = panels::on_show(slot, cx);
-        let name = i18n::lookup(slot.key(), None);
+        let name = panels::slot_name(slot, cx);
         let line = theme.metrics.control_small;
         let title = div()
             .flex()
@@ -67,7 +67,7 @@ impl CustomizeView {
         let chips: Vec<AnyElement> = items
             .into_iter()
             .enumerate()
-            .map(|(index, item)| self.chip(item, slot, (index, count), window, cx))
+            .map(|(at, (index, item))| self.chip(item, slot, (index, at, count), window, cx))
             .collect();
         let held = div()
             .id(SharedString::from(format!("customize-list-{}", slot.id())))
@@ -132,13 +132,13 @@ impl CustomizeView {
         &mut self,
         item: Item,
         slot: Slot,
-        (index, count): (usize, usize),
+        (index, at, count): (usize, usize, usize),
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = *cx.theme();
         let zone = Zone::Bar(slot);
-        let focus = self.places.handle(zone, (index, count), cx);
+        let focus = self.places.handle(zone, (at, count), cx);
         let name = i18n::lookup(panels::label(item), None);
         let present = panels::present(item, window, cx);
         let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
@@ -149,7 +149,7 @@ impl CustomizeView {
             )))
             .role(Role::Button)
             .aria_label(name.clone())
-            .aria_position_in_set(index + 1)
+            .aria_position_in_set(at + 1)
             .aria_size_of_set(count)
             .when(!present, |this| {
                 this.aria_description(t!("panels-unseen")).opacity(UNSEEN)
@@ -222,7 +222,9 @@ impl CustomizeView {
     ) -> Option<Menu> {
         let panels = self.panels(cx);
         let item = *panels.slot(slot).get(index)?;
-        let last = panels.slot(slot).len() - 1;
+        let panelled = panels::panelled(cx);
+        let at = seen_at(&panels, slot, index, panelled);
+        let last = visible(&panels, slot, panelled).len().saturating_sub(1);
         let row = |id: &'static str, label: SharedString, step: Step, cx: &mut Context<Self>| {
             MenuItem::new(id, label).on_click(cx.listener(move |this, _, window, cx| {
                 this.step((slot, index), step, from, window, cx);
@@ -238,22 +240,22 @@ impl CustomizeView {
                 row("customize-back", t!("panels-move-back"), Step::Back, cx)
                     .icon(back)
                     .trailing(Kbd::new("alt-left"))
-                    .when(index == 0, MenuItem::disabled),
+                    .when(at == 0, MenuItem::disabled),
             )
             .item(
                 row("customize-on", t!("panels-move-on"), Step::On, cx)
                     .icon(on)
                     .trailing(Kbd::new("alt-right"))
-                    .when(index == last, MenuItem::disabled),
+                    .when(at == last, MenuItem::disabled),
             )
             .item(MenuItem::separator("customize-rule"));
         for to in Slot::ALL {
-            if to == slot || !item.fits(to) || !panels::on_show(to, cx) {
+            if to == slot || !panels::takes(to, item, cx) || !panels::on_show(to, cx) {
                 continue;
             }
             let label = t!(
                 "panels-move-to",
-                slot = i18n::lookup(to.key(), None).to_string()
+                slot = panels::slot_name(to, cx).to_string()
             );
             menu = menu.item(row(to.id(), label, Step::To(to), cx));
         }

@@ -5,6 +5,8 @@ use std::rc::Rc;
 use gpui::{App, FocusHandle, Window};
 use state::{Item, Panels, Slot};
 
+use crate::chrome::panels;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Group {
     Pages,
@@ -174,6 +176,36 @@ fn siblings(zone: Zone, panels: &Panels) -> Vec<Zone> {
         .collect()
 }
 
+pub(super) fn seen(held: &Panels, panelled: bool) -> Panels {
+    let mut seen = held.clone();
+    for slot in Slot::ALL {
+        for index in (0..held.slot(slot).len()).rev() {
+            if panels::elsewhere(held.slot(slot)[index], slot, panelled) {
+                seen.remove(slot, index);
+            }
+        }
+    }
+    seen
+}
+
+pub(super) fn visible(held: &Panels, slot: Slot, panelled: bool) -> Vec<(usize, Item)> {
+    let items = held.slot(slot).iter().copied().enumerate();
+    items
+        .filter(|(_, item)| !panels::elsewhere(*item, slot, panelled))
+        .collect()
+}
+
+pub(super) fn held_at(held: &Panels, slot: Slot, seen: usize, panelled: bool) -> Option<usize> {
+    visible(held, slot, panelled)
+        .get(seen)
+        .map(|(index, _)| *index)
+}
+
+pub(super) fn seen_at(held: &Panels, slot: Slot, index: usize, panelled: bool) -> usize {
+    let items = visible(held, slot, panelled);
+    items.iter().take_while(|(at, _)| *at < index).count()
+}
+
 pub(super) fn after_removal(slot: Slot, index: usize, panels: &Panels) -> Option<(Slot, usize)> {
     if let Some(last) = panels.slot(slot).len().checked_sub(1) {
         return Some((slot, index.min(last)));
@@ -332,6 +364,58 @@ mod tests {
             next_bar(Item::Queue, Slot::Player, -1, &capsule),
             Some(Slot::TitleEnd)
         );
+    }
+
+    #[test]
+    fn home_and_search_are_not_shown_in_the_sidebar_and_stay_stored() {
+        let held = Panels::default();
+        let before = held.clone();
+        let shown = seen(&held, true);
+        assert_eq!(shown.slot(Slot::Sidebar), [Item::History, Item::Statistics]);
+        assert_eq!(shown.find(Item::Home), None);
+        assert_eq!(shown.find(Item::Search), None);
+        assert!(held == before);
+        assert_eq!(
+            seen(&held, false).slot(Slot::Sidebar),
+            held.slot(Slot::Sidebar)
+        );
+    }
+
+    #[test]
+    fn the_editor_shows_in_the_sidebar_what_the_menu_holds() {
+        let mut held = Panels::default();
+        assert!(held.transfer(Slot::Library, 0, Slot::Sidebar).is_some());
+        let shown = seen(&held, true);
+        for slot in [Slot::Sidebar, Slot::Library] {
+            let menu: Vec<Item> = held
+                .slot(slot)
+                .iter()
+                .copied()
+                .filter(|item| !panels::elsewhere(*item, slot, true))
+                .collect();
+            assert_eq!(shown.slot(slot), menu);
+        }
+    }
+
+    #[test]
+    fn places_in_the_sidebar_skip_what_is_not_shown() {
+        let held = Panels::default();
+        assert_eq!(held_at(&held, Slot::Sidebar, 0, true), Some(2));
+        assert_eq!(held_at(&held, Slot::Sidebar, 2, true), None);
+        assert_eq!(seen_at(&held, Slot::Sidebar, 3, true), 1);
+        assert_eq!(held_at(&held, Slot::Sidebar, 0, false), Some(0));
+    }
+
+    #[test]
+    fn a_group_with_nothing_to_show_takes_a_drop() {
+        let mut held = Panels::default();
+        assert!(held.remove(Slot::Sidebar, 3));
+        assert!(held.remove(Slot::Sidebar, 2));
+        assert!(seen(&held, true).slot(Slot::Sidebar).is_empty());
+        let end = held.slot(Slot::Sidebar).len();
+        assert!(held.place(Item::Queue, None, Slot::Sidebar, end));
+        assert_eq!(seen(&held, true).slot(Slot::Sidebar), [Item::Queue]);
+        assert_eq!(held.find(Item::Home), Some((Slot::Sidebar, 0)));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use input::PANEL_ITEMS_CONTEXT;
 use state::{Item, Panels};
 use ui::{ActiveTheme as _, Label};
 
-use super::places::{Group, Zone};
+use super::places::{Group, Zone, held_at};
 use super::{CustomizeView, Said, section};
 use crate::chrome::TitleBar;
 use crate::chrome::panels::{self, Shape, entry, entry_height, landing, landing_spot, offered};
@@ -33,7 +33,7 @@ impl CustomizeView {
             ((width - gap * (columns - 1.)) / columns).floor(),
             entry_height(cx),
         );
-        let panels = self.panels(cx);
+        let panels = self.seen(cx);
         let groups: Vec<AnyElement> = Group::ALL
             .into_iter()
             .map(|group| {
@@ -94,9 +94,12 @@ impl CustomizeView {
         let focus = self.places.handle(zone, (index, count), cx);
         let ringed = focus.is_focused(window) && window.last_input_was_keyboard();
         let name = i18n::lookup(panels::label(item), None);
-        let standing = zone.standing(index, panels);
+        let panelled = panels::panelled(cx);
+        let standing = zone.standing(index, panels).and_then(|(slot, at)| {
+            held_at(&self.panels(cx), slot, at, panelled).map(|index| (slot, index))
+        });
         let slot = standing.map_or_else(|| panels::destination(item, cx), |(slot, _)| slot);
-        let bar = i18n::lookup(slot.key(), None);
+        let bar = panels::slot_name(slot, cx);
         let unseen = !panels::present(item, window, cx) || !panels::on_show(slot, cx);
         let (detail, mark) = match (standing, unseen) {
             (Some(_), true) => (
@@ -104,7 +107,10 @@ impl CustomizeView {
                 "icons/check.svg",
             ),
             (Some(_), false) => (bar, "icons/check.svg"),
-            (None, _) if TitleBar::keeps(item, window, cx) => {
+            (None, _)
+                if TitleBar::keeps(item, window, cx)
+                    || panels::elsewhere(item, state::Slot::Sidebar, panelled) =>
+            {
                 (t!("panels-always-title"), "icons/plus.svg")
             }
             (None, _) => (t!("panels-goes-to", slot = bar.as_ref()), "icons/plus.svg"),

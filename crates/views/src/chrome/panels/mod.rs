@@ -254,6 +254,11 @@ impl Global for Reveal {}
 #[derive(Default)]
 struct CentreRoom(Cell<Option<Pixels>>);
 
+#[derive(Default)]
+struct Rail(Cell<bool>);
+
+impl Global for Rail {}
+
 impl Global for CentreRoom {}
 
 impl Global for Installed {}
@@ -1132,7 +1137,7 @@ pub(crate) fn install(cx: &mut App) {
 
 /// How far the bars show their arranging look, from 0 to 1: their slots' outlines and the room
 /// inside them grow in as the customize page opens and shrink away as it closes.
-fn revealed(cx: &App) -> f32 {
+pub(crate) fn revealed(cx: &App) -> f32 {
     cx.try_global::<Reveal>()
         .map_or(0., |reveal| reveal.0.borrow().position().max(0.))
 }
@@ -1188,6 +1193,37 @@ pub(crate) fn items(slot: Slot, cx: &App) -> Vec<Item> {
         .panels()
         .slot(slot)
         .to_vec()
+}
+
+pub(crate) fn note_rail(folded: bool, window: &mut Window, cx: &mut App) {
+    if cx.default_global::<Rail>().0.replace(folded) != folded && arranging(cx) {
+        window.refresh();
+    }
+}
+
+fn slot_key(slot: Slot, rail: bool) -> &'static str {
+    match (slot, rail) {
+        (Slot::Sidebar, true) => "panels-slot-rail",
+        (Slot::Library, true) => "panels-slot-rail-library",
+        _ => slot.key(),
+    }
+}
+
+pub(crate) fn slot_name(slot: Slot, cx: &App) -> SharedString {
+    let rail = cx.try_global::<Rail>().is_some_and(|rail| rail.0.get());
+    i18n::lookup(slot_key(slot, rail), None)
+}
+
+pub(crate) fn elsewhere(item: Item, slot: Slot, panelled: bool) -> bool {
+    panelled && slot.stacks() && matches!(item, Item::Home | Item::Search)
+}
+
+pub(crate) fn panelled(cx: &App) -> bool {
+    on_show(Slot::Sidebar, cx)
+}
+
+pub(crate) fn takes(slot: Slot, item: Item, cx: &App) -> bool {
+    item.fits(slot) && !elsewhere(item, slot, panelled(cx))
 }
 
 /// The Fluent key naming `item`.
@@ -1494,7 +1530,7 @@ pub(crate) fn lay_out(
 /// slots that can take it keep their ground, and the one it would land in is outlined.
 pub(crate) fn frame(slot: Slot, base: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
     let theme = *cx.theme();
-    let open = Arranging::held(cx).is_none_or(|(item, _)| item.fits(slot));
+    let open = Arranging::held(cx).is_none_or(|(item, _)| takes(slot, item, cx));
     let spots = spots(slot, cx);
     let end = spots
         .iter()
@@ -1599,7 +1635,7 @@ pub(crate) fn frame(slot: Slot, base: Stateful<Div>, window: &Window, cx: &App) 
     let one = |side: Pixels| side * shown;
 
     base.role(Role::List)
-        .aria_label(i18n::lookup(slot.key(), None))
+        .aria_label(slot_name(slot, cx))
         .relative()
         .flex()
         .map(|this| match slot.stacks() {
@@ -1635,7 +1671,9 @@ pub(crate) fn frame(slot: Slot, base: Stateful<Div>, window: &Window, cx: &App) 
                 .and_then(|this| this.aim)
                 .map(|(aimed, _)| aimed);
             match (inside, near, toward == Some(slot)) {
-                (true, _, false) if item.fits(slot) => Arranging::set_aim(Some((slot, end)), cx),
+                (true, _, false) if takes(slot, item, cx) => {
+                    Arranging::set_aim(Some((slot, end)), cx)
+                }
                 (_, false, true) => Arranging::set_aim(None, cx),
                 _ => {}
             }
@@ -1686,9 +1724,11 @@ pub(crate) fn tiles(slot: Slot, variant: Variant, window: &Window, cx: &App) -> 
     // As the bars ease out of arranging, the items with nothing to show leave first, so the
     // bars end as they will draw.
     let leaving = !arranging(cx);
+    let panelled = panelled(cx);
     let spots: Vec<Spot> = spots(slot, cx)
         .into_iter()
         .filter(|spot| match spot {
+            Spot::Item { item, .. } if elsewhere(*item, slot, panelled) => false,
             Spot::Item { item, .. } => !leaving || present(*item, window, cx),
             Spot::Gap(_) => true,
         })
@@ -1942,7 +1982,7 @@ fn tile(
             let (bounds, position) = (event.bounds, event.event.position);
             // A tile also answers for the room between it and the next, so a pointer resting
             // there still places the hole beside it rather than leaving it at the slot's end.
-            if !bounds.dilate(reach).contains(&position) || !event.drag(cx).item.fits(slot) {
+            if !bounds.dilate(reach).contains(&position) || !takes(slot, event.drag(cx).item, cx) {
                 return;
             }
             // The pointer past a tile's middle puts the hole after it. The tile then takes the
@@ -2806,9 +2846,13 @@ pub(crate) fn on_show(slot: Slot, cx: &App) -> bool {
 pub(crate) fn destination(item: Item, cx: &App) -> Slot {
     let usual = item.usual();
     let kept = matches!(item, Item::Home | Item::Search);
-    match on_show(usual, cx) || kept {
+    let slot = match on_show(usual, cx) || kept {
         true => usual,
         false => Slot::TitleEnd,
+    };
+    match elsewhere(item, slot, panelled(cx)) {
+        true => Slot::TitleCenter,
+        false => slot,
     }
 }
 
@@ -2842,7 +2886,18 @@ pub(crate) fn offered(item: Item, size: Size<Pixels>, base: Stateful<Div>) -> St
 
 pub(crate) fn add(item: Item, cx: &mut App) -> Option<Slot> {
     let slot = destination(item, cx);
-    edit(cx, |panels| panels.show_in(item, slot)).then_some(slot)
+    let panelled = panelled(cx);
+    edit(cx, |panels| put(panels, item, slot, panelled)).then_some(slot)
+}
+
+fn put(panels: &mut state::Panels, item: Item, slot: Slot, panelled: bool) -> bool {
+    match panels.find(item) {
+        Some((held, _)) if elsewhere(item, held, panelled) => {
+            let end = panels.slot(slot).len();
+            panels.place(item, None, slot, end)
+        }
+        _ => panels.show_in(item, slot),
+    }
 }
 
 pub(crate) fn shift(slot: Slot, index: usize, by: isize, cx: &mut App) -> Option<usize> {
@@ -3101,7 +3156,7 @@ pub(crate) fn flying(window: &Window, cx: &App) -> Option<AnyElement> {
 }
 
 /// An empty element over its parent that notes the parent's bounds every frame it draws.
-fn measure(into: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
+pub(crate) fn measure(into: Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement {
     canvas(move |bounds, _, _| into.set(bounds), |_, _, _, _| {})
         .absolute()
         .size_full()
@@ -3225,4 +3280,39 @@ fn edit(cx: &mut App, change: impl FnOnce(&mut state::Panels) -> bool) -> bool {
         }
         changed
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_home_and_search_are_kept_out_of_the_sidebar_in_its_own_style() {
+        for slot in Slot::ALL {
+            for item in Item::ALL {
+                let held = slot.stacks() && matches!(item, Item::Home | Item::Search);
+                assert_eq!(elsewhere(item, slot, true), held);
+                assert!(!elsewhere(item, slot, false));
+            }
+        }
+    }
+
+    #[test]
+    fn adding_home_takes_it_out_of_the_sidebar_that_never_showed_it() {
+        let mut held = state::Panels::default();
+        assert!(put(&mut held, Item::Home, Slot::TitleCenter, true));
+        assert_eq!(held.find(Item::Home), Some((Slot::TitleCenter, 0)));
+        let mut elsewise = state::Panels::default();
+        assert!(!put(&mut elsewise, Item::Home, Slot::TitleCenter, false));
+        assert!(elsewise == state::Panels::default());
+    }
+
+    #[test]
+    fn the_folded_rail_keeps_its_own_names() {
+        assert_eq!(slot_key(Slot::Sidebar, false), "panels-slot-sidebar");
+        assert_eq!(slot_key(Slot::Library, false), "panels-slot-library");
+        assert_eq!(slot_key(Slot::Sidebar, true), "panels-slot-rail");
+        assert_eq!(slot_key(Slot::Library, true), "panels-slot-rail-library");
+        assert_eq!(slot_key(Slot::Player, true), "panels-slot-player");
+    }
 }

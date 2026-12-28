@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use ui::{
     ActiveTheme as _, Button, Card, Deck, DraggedPin, Edge, Glass as _, Label, MenuItem, Panel,
@@ -9,7 +11,7 @@ use ui::{
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Div, DragMoveEvent, Entity, FontWeight, Hsla, MouseButton,
+    AnyElement, App, Bounds, Context, Div, DragMoveEvent, Entity, FontWeight, Hsla, MouseButton,
     MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, svg,
 };
 use gpui::{Window, div, px};
@@ -119,6 +121,7 @@ pub(crate) struct SidebarLeft {
     context_menu: Option<(Pin, Point<Pixels>)>,
     scrollbar: Entity<ui::Scrollbar>,
     popovers: ui::Popovers,
+    menu_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
 impl SidebarLeft {
@@ -192,6 +195,7 @@ impl SidebarLeft {
             context_menu: None,
             scrollbar,
             popovers: ui::Popovers::default(),
+            menu_bounds: Rc::default(),
         }
     }
 
@@ -352,6 +356,82 @@ impl SidebarLeft {
         cx.refresh_windows();
     }
 
+    fn unfolded_menu(&self, cx: &App) -> bool {
+        panels::tiled(cx) && !self.folded() && panels::panelled(cx)
+    }
+
+    fn dots_menu(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let shown = panels::revealed(cx).min(1.);
+        let group = |slot: Slot, cx: &App| {
+            let tiles = panels::tiles(slot, Variant::Full, window, cx);
+            let base = div().id(SharedString::from(format!("sidebar-{}", slot.id())));
+            panels::frame(slot, base, window, cx).children(tiles)
+        };
+        let caption = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(theme.metrics.pad)
+            .h(theme.metrics.control_small)
+            .px(theme.metrics.pad)
+            .text_size(theme.text(Text::Small))
+            .text_color(theme.muted_foreground)
+            .child(
+                svg()
+                    .path(icons::path("icons/ellipsis.svg"))
+                    .flex_none()
+                    .size(theme.text(Text::Body))
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                Label::new(panels::slot_name(Slot::Sidebar, cx))
+                    .spoken("sidebar-dots-menu")
+                    .min_w_0()
+                    .truncate(),
+            );
+        let menu = div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .p_1()
+            .popover_surface(cx)
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.panel_edge())
+            .child(caption)
+            .child(group(Slot::Sidebar, cx))
+            .child(self.divider(cx))
+            .child(group(Slot::Library, cx));
+        let whole = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .pb(theme.metrics.pad)
+            .child(menu)
+            .child(panels::measure(self.menu_bounds.clone()));
+        let height = self.menu_bounds.get().size.height;
+
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .mb(theme.metrics.pad - panels::spacing(window))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .flex_col()
+                    .when(shown < 1., |this| {
+                        this.h(height * shown).overflow_hidden().opacity(shown)
+                    })
+                    .child(whole),
+            )
+            .child(self.chips(cx))
+            .into_any_element()
+    }
+
     /// The sidebar's two slots of navigation items as a column of icons on the rail, with a rule
     /// between the slots. The full sidebar keeps them in the menu `pages` draws. While the bars are
     /// arranged both slots show as tiles, empty or not.
@@ -362,6 +442,10 @@ impl SidebarLeft {
             false => Variant::Full,
         };
         let mut rows = Vec::new();
+        if self.unfolded_menu(cx) {
+            rows.push(self.dots_menu(window, cx));
+            return rows;
+        }
         if panels::tiled(cx) {
             for slot in [Slot::Sidebar, Slot::Library] {
                 if slot == Slot::Library {
@@ -498,10 +582,25 @@ impl SidebarLeft {
                     .child(self.sort_picker(cx))
                     .children(self.pages(window, cx)),
             )
-            .child(self.chips(cx))
+            .when(!self.unfolded_menu(cx), |head| head.child(self.chips(cx)))
     }
 
     fn pages(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        if self.unfolded_menu(cx) {
+            let theme = *cx.theme();
+            return Some(
+                Button::new("sidebar-pages-open")
+                    .ghost()
+                    .icon("icons/ellipsis.svg")
+                    .tooltip("common-more")
+                    .size(theme.metrics.control)
+                    .px_0()
+                    .rounded_full()
+                    .tint(theme.muted_foreground)
+                    .selected(true)
+                    .into_any_element(),
+            );
+        }
         if panels::tiled(cx) {
             return None;
         }
@@ -1073,7 +1172,7 @@ fn placed<'a>(window: &'a Window, cx: &'a App) -> impl Iterator<Item = (Slot, It
                 .into_iter()
                 .map(move |item| (slot, item))
         })
-        .filter(|(_, item)| !matches!(item, Item::Home | Item::Search))
+        .filter(|(slot, item)| !panels::elsewhere(*item, *slot, true))
         .filter(|(_, item)| panels::pressable(*item, window, cx))
 }
 
@@ -1093,6 +1192,7 @@ impl Render for SidebarLeft {
         }
 
         panels::animate(window, cx);
+        panels::note_rail(self.folded(), window, cx);
         let mut rows = self.navigation(window, cx);
         rows.extend(self.entries(window, cx));
 
