@@ -253,18 +253,21 @@ impl Io {
             .thread_name("sonora-io")
             .enable_all()
             .build()?;
+        Ok(Self::over(runtime))
+    }
 
+    fn over(runtime: Runtime) -> Self {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let heap_trim = {
             let (requests, receiver) = tokio::sync::watch::channel(());
             drop(runtime.spawn(trim_when_quiet(receiver)));
             requests
         };
-        Ok(Self {
+        Self {
             runtime: Arc::new(runtime),
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             heap_trim,
-        })
+        }
     }
 
     pub fn global(cx: &App) -> Self {
@@ -309,6 +312,19 @@ impl Io {
     pub(crate) fn trim_heap_after_burst(&self) {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         self.heap_trim.send_replace(());
+    }
+}
+
+#[cfg(test)]
+impl Io {
+    pub(crate) fn by_hand() -> Self {
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        Self::over(runtime.enable_all().start_paused(true).build().unwrap())
+    }
+
+    pub(crate) fn passes(&self, time: Duration) {
+        self.runtime
+            .block_on(async move { tokio::time::sleep(time).await });
     }
 }
 

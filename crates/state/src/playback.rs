@@ -6761,6 +6761,15 @@ pub(crate) mod tests {
 
     impl<'a> Deck<'a> {
         pub(crate) fn new(gathers: bool, songs: &[&str], cx: &'a mut TestAppContext) -> Self {
+            Self::over(Io::new().unwrap(), gathers, songs, cx)
+        }
+
+        pub(crate) fn over(
+            io: Io,
+            gathers: bool,
+            songs: &[&str],
+            cx: &'a mut TestAppContext,
+        ) -> Self {
             rustls::crypto::ring::default_provider()
                 .install_default()
                 .ok();
@@ -6778,7 +6787,6 @@ pub(crate) mod tests {
                 gathers,
                 jam: jam.clone(),
             });
-            let io = Io::new().unwrap();
             cx.update(|cx| cx.set_global(io.clone()));
             let settings = cx.new(|_| AppSettings::scratch(root.path()));
             let session =

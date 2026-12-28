@@ -17,7 +17,6 @@ const MINUTE: Duration = Duration::from_secs(60);
 struct Line {
     cut: AtomicBool,
     asked: AtomicUsize,
-    answered: AtomicUsize,
 }
 
 impl Line {
@@ -25,21 +24,9 @@ impl Line {
         !self.cut.load(Ordering::SeqCst)
     }
 
-    fn asks(self: &Arc<Self>) -> Asking {
+    async fn answers(self: Arc<Self>) -> bool {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        Asking(self.clone())
-    }
-
-    fn settled(&self) -> bool {
-        self.asked.load(Ordering::SeqCst) == self.answered.load(Ordering::SeqCst)
-    }
-}
-
-struct Asking(Arc<Line>);
-
-impl Drop for Asking {
-    fn drop(&mut self) {
-        self.0.answered.fetch_add(1, Ordering::SeqCst);
+        self.up()
     }
 }
 
@@ -72,13 +59,12 @@ impl MusicProvider for Host {
     }
 
     fn network_probe(&self) -> Option<BoxFuture<'static, bool>> {
-        let asking = self.line.asks();
-        Some(Box::pin(async move { asking.0.up() }))
+        Some(Box::pin(self.line.clone().answers()))
     }
 
     async fn restore(&self) -> anyhow::Result<Option<ProviderSession>> {
-        let asking = self.line.asks();
-        anyhow::ensure!(asking.0.up(), "error sending request: connection refused");
+        let up = self.line.clone().answers().await;
+        anyhow::ensure!(up, "error sending request: connection refused");
         Ok(Some(ProviderSession {
             profile: UserProfile::default(),
             api: Shop::new(Vec::new()),
@@ -128,6 +114,7 @@ impl Loss {
 
 struct World<'a> {
     rig: Rig<'a>,
+    io: Io,
     network: gpui::Entity<Network>,
     lines: [Arc<Line>; 3],
     sounds: [Option<String>; 3],
@@ -139,10 +126,10 @@ struct World<'a> {
 
 impl<'a> World<'a> {
     fn new(songs: &[&str], awake: bool, cx: &'a mut TestAppContext) -> Self {
-        cx.executor().allow_parking();
+        let io = Io::by_hand();
         let lines: [Arc<Line>; 3] = Default::default();
         let mut rig = Rig {
-            deck: Deck::new(false, &["first"], cx),
+            deck: Deck::over(io.clone(), false, &["first"], cx),
             voice: Voice::default(),
             other: Voice::default(),
             gains: Gains::default(),
@@ -182,17 +169,17 @@ impl<'a> World<'a> {
                 session.seat_side(host(OTHER, 2, &tube), status, Some(tube.clone()), cx);
             }
         });
-        let io = rig.deck.cx.update(|cx| Io::global(cx));
         let network = rig
             .deck
             .cx
-            .new(|cx| Network::new(session.clone(), settings, io, cx));
+            .new(|cx| Network::new(session.clone(), settings, io.clone(), cx));
         rig.deck
             .act(|playback, cx| playback.follow_network(&network, cx));
         rig.deck.calls();
         let tracks: Vec<Track> = songs.iter().map(|id| song(id)).collect();
         let mut world = Self {
             rig,
+            io,
             network,
             lines,
             sounds: Default::default(),
@@ -320,31 +307,12 @@ impl<'a> World<'a> {
         let step = Duration::from_millis(250);
         let mut left = time;
         while !left.is_zero() {
-            let before = self.asks();
             self.rig.deck.wait(step);
+            self.io.passes(step);
+            self.rig.deck.cx.run_until_parked();
             self.answers();
-            if self.asks() != before {
-                let start = Instant::now();
-                while !self.settled() && start.elapsed() < MINUTE {
-                    std::thread::sleep(Duration::from_millis(1));
-                    self.rig.deck.cx.run_until_parked();
-                }
-                for _ in 0..10 {
-                    std::thread::sleep(Duration::from_millis(1));
-                    self.rig.deck.cx.run_until_parked();
-                }
-                self.answers();
-            }
             left = left.saturating_sub(step);
         }
-    }
-
-    fn settled(&mut self) -> bool {
-        let (session, _) = self.rig.deck.owners();
-        let waking = self.rig.deck.cx.read_entity(&session, |session, _| {
-            [SLOT, OTHER].map(|slot| session.side_status(slot) == SideStatus::Waking)
-        });
-        !waking.contains(&true) && self.lines.iter().all(|line| line.settled())
     }
 
     fn asks(&self) -> usize {
