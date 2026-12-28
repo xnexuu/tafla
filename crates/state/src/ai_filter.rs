@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui::{App, Context, Entity, Task};
+use logic::ai::ask;
+pub(crate) use logic::ai::drop_marked;
 use music::features::AiMarks;
 use music::{Track, TrackId};
 
@@ -11,9 +12,6 @@ use crate::{AppSettings, Io, Network, Playback, Queue, Session, SessionEvent, Sh
 /// How many of the songs coming up are checked at a time. The rest are checked as the queue
 /// moves toward them, so a long playlist costs no more than the stretch about to play.
 const LOOKAHEAD: usize = 100;
-/// How long the service may take to say which songs are made by AI. A station waits for the
-/// answer before it starts, so a stalled lookup gives up and the music plays unfiltered.
-const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Takes songs the streaming service marks as made by AI out of what is still to come in the
 /// queue while the listener asks for that. The song playing stays, so a song started on purpose
@@ -152,28 +150,5 @@ impl Asked {
             dated: track.release_date.is_some(),
             flagged: track.meta.ai,
         }
-    }
-}
-
-/// The ids of those `tracks` that `marks` says are made by AI, failing when the service takes
-/// longer than [`ASK_TIMEOUT`] to answer.
-async fn ask(marks: &dyn AiMarks, tracks: &[Track]) -> anyhow::Result<Vec<TrackId>> {
-    tokio::time::timeout(ASK_TIMEOUT, marks.made_by_ai(tracks))
-        .await
-        .map_err(|_| anyhow::anyhow!("the service took too long to mark songs made by ai"))?
-}
-
-/// Leaves out of `tracks` the ones `marks` says are made by AI, for a batch that may start playing
-/// before the queue is looked at. Without marks it leaves them all, and so it does when the
-/// service cannot answer, since a failed ask is no reason to stop the music.
-pub(crate) async fn drop_marked(marks: Option<Arc<dyn AiMarks>>, tracks: &mut Vec<Track>) {
-    let Some(marks) = marks else {
-        return;
-    };
-    match ask(&*marks, tracks).await {
-        Ok(made_by_ai) => {
-            tracks.retain(|track| track.id.as_ref().is_none_or(|id| !made_by_ai.contains(id)))
-        }
-        Err(error) => log::warn!("ai filter: cannot read the service's marks: {error:#}"),
     }
 }

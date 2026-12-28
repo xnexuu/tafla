@@ -4,13 +4,14 @@ use std::time::Duration;
 use anyhow::Result;
 use async_trait::async_trait;
 use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Album, Fraction, ItemId, MediaKind, PlaybackEvent, PlaybackEvents, Player, Playlist,
     ReleaseType, SavedArtist, SideId, Spectrum, TrackId, Transition, Tuning, connect,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SideListing {
     pub at: SideId,
     pub kind: MediaKind,
@@ -27,19 +28,29 @@ impl SideListing {
     fn new(slot: &Arc<str>, id: &ItemId, kind: MediaKind, name: String) -> Option<Self> {
         let own = !id.is_local() && !id.as_str().is_empty();
         own.then(|| Self {
-            at: SideId {
-                slot: slot.clone(),
-                id: id.as_str().to_owned(),
-            },
-            kind,
             name,
+            ..Self::bare(
+                SideId {
+                    slot: slot.clone(),
+                    id: id.as_str().to_owned(),
+                },
+                kind,
+            )
+        })
+    }
+
+    pub fn bare(at: SideId, kind: MediaKind) -> Self {
+        Self {
+            at,
+            kind,
+            name: String::new(),
             owner: String::new(),
             cover: None,
             count: 0,
             year: 0,
             release: None,
             owned: false,
-        })
+        }
     }
 
     pub fn album(slot: &Arc<str>, album: Album) -> Option<Self> {

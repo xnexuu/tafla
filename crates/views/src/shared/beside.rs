@@ -109,6 +109,10 @@ pub(crate) fn marked(card: Card, hit: &Hit, cx: &App) -> Card {
         Hit::Listing(listing) => Some(ServiceMark::slot(&listing.at.slot, cx)),
         _ => None,
     };
+    worn(card, mark)
+}
+
+pub(crate) fn worn(card: Card, mark: Option<ServiceMark>) -> Card {
     match mark {
         Some(mark) => card.mark(mark.icon, mark.label),
         None => card,

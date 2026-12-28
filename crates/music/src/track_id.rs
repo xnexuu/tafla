@@ -21,7 +21,9 @@ pub enum TrackId {
     Side(Arc<SideId>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct SideId {
     pub slot: Arc<str>,
     pub id: String,

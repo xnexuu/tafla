@@ -136,7 +136,7 @@ pub struct PlaylistMembership {
     pub revision: Option<Vec<u8>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MediaKind {
     Track,
     Album,

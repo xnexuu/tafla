@@ -1821,7 +1821,12 @@ fn card_id(item: &GenreItem) -> String {
         GenreItem::Track(track) => format!("track:{}", track.provider_id().unwrap_or_default()),
         GenreItem::Artist(artist) => format!("artist:{}", artist.id),
         GenreItem::Station(station) => format!("station:{}", station.id),
+        GenreItem::Listing(listing) => format!("listing:{}", listing.at),
     }
+}
+
+fn release_day(upload: &Value) -> Option<Date> {
+    wire::single(upload)?.release_date?.full_day()
 }
 
 /// The numeric id of a track, user or playlist, also out of its urn, as in

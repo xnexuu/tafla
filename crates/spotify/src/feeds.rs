@@ -547,5 +547,6 @@ fn shelf_key(item: &GenreItem) -> Option<String> {
         GenreItem::Track(track) => track.id.as_ref().map(|id| format!("track:{id}")),
         GenreItem::Artist(artist) => Some(format!("artist:{}", artist.id)),
         GenreItem::Station(station) => Some(format!("station:{}", station.id)),
+        GenreItem::Listing(listing) => Some(format!("listing:{}", listing.at)),
     }
 }

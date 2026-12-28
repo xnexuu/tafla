@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, MediaKind, ReleaseDate, SideId, TrackId};
+use crate::{ItemId, MediaKind, ReleaseDate, SideId, SideListing, TrackId};
 
 /// A size of the same cover that a provider can name without fetching anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1071,6 +1071,7 @@ pub enum GenreItem {
     Track(Track),
     Artist(SavedArtist),
     Station(Station),
+    Listing(SideListing),
 }
 
 /// A page a shelf is the first row of, which the shelf's heading opens.

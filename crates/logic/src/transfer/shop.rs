@@ -8,9 +8,9 @@ use async_trait::async_trait;
 use music::challenge::{self, Challenge};
 use music::features::{IsrcLookup, PlaylistVisibility};
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Engagement, Isrc,
-    ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled, Track, TrackId,
-    UserProfile,
+    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, ArtistRef, Credit, Engagement,
+    HomeFeed, Isrc, ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, SavedArtist, Throttled,
+    Track, TrackId, UserProfile,
 };
 use tokio::sync::Semaphore;
 
@@ -63,6 +63,8 @@ pub struct Shop {
     pub busiest: AtomicUsize,
     pub stale: AtomicBool,
     pub gate: Option<Semaphore>,
+    pub followed: Vec<SavedArtist>,
+    pub feed: HomeFeed,
 }
 
 impl Shop {
@@ -264,13 +266,23 @@ impl MusicApi for Shop {
         panic!("a transfer removes nothing")
     }
     async fn saved_albums(&self) -> Result<Vec<Album>> {
-        no()
+        match self.followed.is_empty() {
+            true => no(),
+            false => Ok(Vec::new()),
+        }
+    }
+    async fn home(&self) -> Result<HomeFeed> {
+        self.ask("home", "").await?;
+        Ok(self.feed.clone())
     }
     async fn set_album_saved(&self, _: &str, _: bool) -> Result<()> {
         no()
     }
     async fn saved_artists(&self) -> Result<Vec<SavedArtist>> {
-        no()
+        match self.followed.is_empty() {
+            true => no(),
+            false => Ok(self.followed.clone()),
+        }
     }
     async fn set_artist_saved(&self, _: &str, _: bool) -> Result<()> {
         no()
