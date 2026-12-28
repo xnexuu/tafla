@@ -347,9 +347,11 @@ fn a_heart_reaches_only_the_service_of_its_song_whatever_the_main_one(cx: &mut T
 fn a_like_shows_at_once_and_is_put_back_when_the_service_refuses(cx: &mut TestAppContext) {
     let mut desk = Desk::new(cx);
     assert!(desk.takes(SIDE) && !desk.saved(SIDE));
+    desk.cloud.gate.forget_permits(OPEN);
     desk.press(SIDE);
     assert!(desk.saved(SIDE) && desk.pending(SIDE));
     desk.press(SIDE);
+    desk.cloud.gate.add_permits(OPEN);
     desk.answered();
     assert!(desk.saved(SIDE));
     assert_eq!(desk.cloud.told(), ["1 true"]);
