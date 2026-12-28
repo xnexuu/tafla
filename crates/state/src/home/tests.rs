@@ -304,6 +304,10 @@ fn a_refusal_ends_the_read_for_home(cx: &mut TestAppContext) {
     let service = Counted::new(LIMIT, true);
     let mut bench = Bench::new(&service, cx);
     let page = bench.starts();
+    bench.shows(&page, true);
+    bench.until("the service is asked and refuses", &page, |_, _, _| {
+        service.batches.load(Ordering::SeqCst) == 1 && service.now.load(Ordering::SeqCst) == 0
+    });
     for _ in 0..3 {
         bench.shows(&page, true);
         bench.rests();
