@@ -3864,6 +3864,10 @@ impl Library {
             return;
         };
         let doubted = self.doubted.contains(&playlist_id);
+        let meant: Option<TrackId> = match ids.as_slice() {
+            [id] if self.holds(&playlist_id, id) == Some(true) => Some(id.clone()),
+            _ => None,
+        };
         let name = self
             .playlist(&playlist_id)
             .map(|playlist| playlist.name.clone());
@@ -3882,11 +3886,17 @@ impl Library {
                 filled.leave_out(&known);
                 if doubted {
                     let listed = client.playlist_tracks(playlist_id.as_str()).await?;
-                    let held: HashSet<TrackId> =
+                    let mut held: HashSet<TrackId> =
                         listed.into_iter().filter_map(|track| track.id).collect();
+                    if let Some(meant) = &meant {
+                        held.remove(meant);
+                    }
                     filled.leave_out(&held);
                 }
                 let (wanted, missed) = (filled.len(), filled.missed());
+                if wanted == 0 && !shelf.local() {
+                    return Ok(PlaylistAddition::Streaming(Vec::new()));
+                }
                 let write = filled.write(&client, playlist_id.as_str());
                 if shelf.local() {
                     let snapshot =
@@ -3918,7 +3928,12 @@ impl Library {
                     cx.emit(LibraryEvent::PlaylistChanged(added));
                 }
                 PlaylistAddition::Streaming(track_ids) => {
-                    this.doubted.remove(&added);
+                    if track_ids.is_empty() {
+                        let name = name.unwrap_or_default();
+                        Toasts::about(Outcome::Info, "toast-track-held", name, cx);
+                        cx.emit(LibraryEvent::PlaylistChanged(added));
+                        return;
+                    }
                     this.note_added(&added, track_ids, cx);
                     say_added(name, target, cx);
                 }
@@ -3967,6 +3982,7 @@ impl Library {
         self.take_back_tracks(&playlist_id, std::slice::from_ref(&track_id), cx);
         // The provider takes out every copy, so an Undo must not touch a track already there.
         let held = self.holds(&playlist_id, &track_id) == Some(true);
+        let doubted = !held && self.doubted.contains(&playlist_id);
         let (origin, liked) = match leaving {
             Leaving::Playlist(origin) => (Some(origin), None),
             Leaving::Liked => (None, self.favorite(&track_id)),
@@ -3989,10 +4005,16 @@ impl Library {
                 invalidated,
             },
             move |client| async move {
+                let there = doubted && {
+                    let listed = client.playlist_tracks(target.as_str()).await?;
+                    listed.iter().any(|row| row.id.as_ref() == Some(&track))
+                };
                 let track = track.to_string();
-                client
-                    .add_tracks_to_playlist(target.as_str(), std::slice::from_ref(&track))
-                    .await?;
+                if !there {
+                    client
+                        .add_tracks_to_playlist(target.as_str(), std::slice::from_ref(&track))
+                        .await?;
+                }
                 if let Some(from) = &from {
                     client
                         .remove_track_from_playlist(from.as_str(), &track)
@@ -5282,7 +5304,6 @@ impl Library {
                                 for held in this.withheld(&id) {
                                     tracks.remove(&held);
                                 }
-                                this.doubted.remove(&id);
                                 this.contents.insert(
                                     id,
                                     Membership {
@@ -5429,6 +5450,9 @@ impl Library {
                         };
                         Toasts::show(Outcome::Failed, key, cx);
                         for id in invalidated {
+                            if !id.is_local() {
+                                this.doubted.insert(id.clone());
+                            }
                             cx.emit(LibraryEvent::PlaylistChanged(id));
                         }
                         on_result(this, Err(()), cx);

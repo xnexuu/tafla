@@ -25,6 +25,9 @@ pub(crate) struct Account {
     spoiled: Mutex<HashSet<String>>,
     calls: Mutex<Vec<String>>,
     down: AtomicBool,
+    late_lists: AtomicBool,
+    late_rows: AtomicBool,
+    lost: Mutex<HashSet<String>>,
     reads: AtomicUsize,
     writing: AtomicUsize,
     busiest: AtomicUsize,
@@ -79,6 +82,19 @@ impl Account {
         Features::default()
             .with::<dyn PlaylistOrder>(self.clone())
             .with::<dyn Pins>(self.clone())
+    }
+
+    async fn until_on_time(late: &AtomicBool) {
+        while late.load(Ordering::SeqCst) {
+            tokio::time::sleep(QUICK).await;
+        }
+    }
+
+    fn answered(&self, about: &str) -> Result<()> {
+        if self.lost.lock().unwrap().remove(about) {
+            bail!("operation timed out");
+        }
+        Ok(())
     }
 
     fn read(&self) -> Result<()> {
@@ -145,6 +161,7 @@ impl MusicApi for Account {
         no()
     }
     async fn playlists(&self) -> Result<Vec<Playlist>> {
+        Self::until_on_time(&self.late_lists).await;
         self.read()?;
         let playlists = self.playlists.lock().unwrap();
         Ok(playlists
@@ -180,11 +197,12 @@ impl MusicApi for Account {
         self.write(format!("add {playlist} {track}"), track, QUICK)
             .await?;
         self.change(playlist, |songs| songs.push(track.to_owned()));
-        Ok(())
+        self.answered(track)
     }
     async fn remove_track_from_playlist(&self, playlist: &str, track: &str) -> Result<()> {
         self.write(format!("drop {playlist} {track}"), track, QUICK)
             .await?;
+        self.answered(&format!("drop {track}"))?;
         self.change(playlist, |songs| songs.retain(|song| song != track));
         Ok(())
     }
@@ -221,6 +239,7 @@ impl MusicApi for Account {
         })
     }
     async fn playlist_tracks(&self, playlist: &str) -> Result<Vec<Track>> {
+        Self::until_on_time(&self.late_rows).await;
         self.read()?;
         let held = self.holds(playlist).into_iter();
         Ok(held
@@ -666,15 +685,19 @@ fn a_large_clean_up_goes_out_a_few_at_a_time_and_fails_in_one_toast(cx: &mut Tes
 }
 
 fn add_missing(stand: &Stand, songs: &[&str], cx: &mut TestAppContext) {
+    start_adding(stand, songs, cx);
+    stand.until(cx, "the songs are added", |library| {
+        !library.playlist_busy()
+    });
+}
+
+fn start_adding(stand: &Stand, songs: &[&str], cx: &mut TestAppContext) {
     stand.act(cx, |library, cx| {
         let missing = ids(songs)
             .into_iter()
             .filter(|id| !library.holds(&mix(), id).unwrap_or(false))
             .collect();
         library.add_tracks_to_playlist(mix(), Addition::Tracks(missing), cx);
-    });
-    stand.until(cx, "the songs are added", |library| {
-        !library.playlist_busy()
     });
 }
 
@@ -690,6 +713,77 @@ fn a_second_try_adds_only_the_songs_the_first_one_left_out(cx: &mut TestAppConte
     account.spoil(&[]);
     add_missing(&stand, &["a", "b", "c"], cx);
     assert_eq!(account.holds(MIX), ["a", "b", "c"]);
+}
+
+#[gpui::test]
+fn a_second_try_while_the_playlist_is_read_again_adds_no_song_twice(cx: &mut TestAppContext) {
+    let account = Account::new(&[], &[(MIX, &[])]);
+    let stand = Stand::new(&account, cx);
+    account.spoil(&["b"]);
+    account.late_lists.store(true, Ordering::SeqCst);
+    add_missing(&stand, &["a", "b", "c"], cx);
+    let known = |library: &Library| library.holds(&mix(), &"a".into());
+    stand.until(cx, "the rows are read", |library| {
+        known(library) == Some(true)
+    });
+    account.late_rows.store(true, Ordering::SeqCst);
+    account.late_lists.store(false, Ordering::SeqCst);
+    stand.until(cx, "the list counts one more song", |library| {
+        known(library).is_none()
+    });
+
+    account.spoil(&[]);
+    start_adding(&stand, &["a", "b", "c"], cx);
+    account.late_rows.store(false, Ordering::SeqCst);
+    stand.until(cx, "the songs are added", |library| {
+        !library.playlist_busy()
+    });
+    assert_eq!(account.holds(MIX), ["a", "b", "c"]);
+}
+
+#[gpui::test]
+fn a_song_that_went_in_without_an_answer_is_not_added_again(cx: &mut TestAppContext) {
+    let account = Account::new(&[], &[(MIX, &["x"])]);
+    let stand = Stand::new(&account, cx);
+    account.lost.lock().unwrap().insert("a".to_owned());
+    add_missing(&stand, &["a"], cx);
+    assert_eq!(toasts(cx), [("toast-playlist-failed".to_owned(), None)]);
+
+    for _ in 0..2 {
+        add_missing(&stand, &["a"], cx);
+        assert_eq!(account.holds(MIX), ["x", "a"]);
+        let told = toasts(cx).pop();
+        assert_eq!(told, Some(("toast-track-held".to_owned(), None)));
+    }
+}
+
+#[gpui::test]
+fn a_known_song_can_still_be_added_again_on_purpose(cx: &mut TestAppContext) {
+    let account = Account::new(&[], &[(MIX, &["a"])]);
+    let stand = Stand::new(&account, cx);
+    account.spoil(&["b"]);
+    add_missing(&stand, &["b"], cx);
+    stand.act(cx, |library, cx| {
+        library.add_to_playlist(mix(), "a".into(), cx)
+    });
+    stand.until(cx, "the song is added", |library| !library.playlist_busy());
+    assert_eq!(account.holds(MIX), ["a", "a"]);
+}
+
+#[gpui::test]
+fn a_move_that_stopped_half_way_adds_no_second_copy(cx: &mut TestAppContext) {
+    let account = Account::new(&[], &[(MIX, &[]), ("other", &["a"])]);
+    let stand = Stand::new(&account, cx);
+    account.lost.lock().unwrap().insert("drop a".to_owned());
+    for left in [&["a"][..], &[]] {
+        stand.act(cx, |library, cx| {
+            let other = ItemId::provider("other");
+            library.move_to_playlist(mix(), "a".into(), Leaving::Playlist(other), cx);
+        });
+        stand.until(cx, "the move ends", |library| !library.playlist_busy());
+        assert_eq!(account.holds(MIX), ["a"]);
+        assert_eq!(account.holds("other"), left);
+    }
 }
 
 #[gpui::test]
