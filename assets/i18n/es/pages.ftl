@@ -190,6 +190,7 @@ home-quick-picks-empty = Marca algunas canciones como favoritas y aparecerán aq
 home-recently-added = Añadidos recientemente
 home-newest-releases = Lanzamientos más recientes
 home-recently-played = Reproducidos recientemente
+home-suggested = Canciones por descubrir
 home-most-played = Lo más reproducido
 home-favorite-albums = Álbumes favoritos
 home-artists = Artistas

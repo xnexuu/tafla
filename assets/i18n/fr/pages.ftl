@@ -193,6 +193,7 @@ home-quick-picks-empty = Likez quelques titres et ils apparaîtront ici
 home-recently-added = Ajoutés récemment
 home-newest-releases = Dernières sorties
 home-recently-played = Écoutés récemment
+home-suggested = Titres à découvrir
 home-most-played = Les plus écoutés
 home-favorite-albums = Albums favoris
 home-artists = Artistes

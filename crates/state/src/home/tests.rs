@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Result, bail};
 use async_trait::async_trait;
@@ -31,6 +31,7 @@ struct Counted {
     limit: usize,
     refuses: bool,
     radios: AtomicUsize,
+    silent: AtomicBool,
     artists: AtomicUsize,
     batches: AtomicUsize,
     now: AtomicUsize,
@@ -43,6 +44,7 @@ impl Counted {
             limit,
             refuses,
             radios: AtomicUsize::new(0),
+            silent: AtomicBool::new(false),
             artists: AtomicUsize::new(0),
             batches: AtomicUsize::new(0),
             now: AtomicUsize::new(0),
@@ -59,6 +61,9 @@ impl Counted {
 impl Radio for Counted {
     async fn track_radio(&self, _: &str, _: Option<&str>) -> Result<(Vec<Track>, Option<String>)> {
         self.radios.fetch_add(1, Ordering::SeqCst);
+        if self.silent.load(Ordering::SeqCst) {
+            bail!("too many requests");
+        }
         Ok(((0..40).map(|at| song("like", at)).collect(), None))
     }
 }
@@ -239,12 +244,14 @@ impl<'a> Bench<'a> {
     }
 }
 
-fn mixed_in(home: &Home) -> usize {
-    let like = |item: &&GenreItem| match item {
-        GenreItem::Track(track) => track.name.starts_with("like"),
-        _ => false,
-    };
-    home.quick_picks().iter().filter(like).count()
+fn liked(item: &&GenreItem) -> bool {
+    matches!(item, GenreItem::Track(track) if track.name.starts_with("like"))
+}
+
+fn suggested_in(home: &Home) -> usize {
+    let sections = home.sections();
+    let shelf = sections.iter().find(|section| is_suggested(section));
+    shelf.map_or(0, |shelf| shelf.items.iter().filter(liked).count())
 }
 
 #[gpui::test]
@@ -256,25 +263,40 @@ fn home_asks_for_nothing_before_it_is_shown_and_for_little_after(cx: &mut TestAp
 
     bench.shows(&page, true);
     bench.until("the page fills", &page, |home, _, releases| {
-        mixed_in(home) == 12 && releases.latest().len() == 20
+        suggested_in(home) == 20 && releases.latest().len() == 20
     });
     assert_eq!(service.asked(), [RADIOS, LIMIT]);
     assert_eq!(service.busiest.load(Ordering::SeqCst), 1);
+    page.home.read_with(bench.deck.cx, |home, _| {
+        assert_eq!(home.quick_picks().iter().filter(liked).count(), 0);
+    });
     bench.shows(&page, false);
-    assert_eq!(bench.titles(&page), ["Mixes", "nav-releases"]);
+    assert_eq!(
+        bench.titles(&page),
+        ["home-suggested", "Mixes", "nav-releases"]
+    );
     bench.shows(&page, true);
     bench.rests();
     assert_eq!(service.asked(), [RADIOS, LIMIT]);
     drop(page);
 
     let page = bench.starts();
+    bench.until(
+        "the kept songs are there from the start",
+        &page,
+        |home, _, _| suggested_in(home) == 20,
+    );
+    assert_eq!(service.asked(), [RADIOS, LIMIT]);
     bench.shows(&page, true);
-    bench.until("the kept songs are mixed in", &page, |home, _, _| {
-        mixed_in(home) == 12
+    bench.until("the kept songs are on their shelf", &page, |home, _, _| {
+        suggested_in(home) == 20
     });
     bench.rests();
     bench.shows(&page, false);
-    assert_eq!(bench.titles(&page), ["Mixes", "nav-releases"]);
+    assert_eq!(
+        bench.titles(&page),
+        ["home-suggested", "Mixes", "nav-releases"]
+    );
     assert_eq!(service.asked(), [RADIOS, LIMIT]);
 }
 
@@ -284,7 +306,9 @@ fn a_service_that_takes_bursts_for_bots_is_read_only_from_its_own_page(cx: &mut 
     let mut bench = Bench::new(&service, cx);
     let page = bench.starts();
     bench.shows(&page, true);
-    bench.until("the page fills", &page, |home, _, _| mixed_in(home) == 12);
+    bench.until("the page fills", &page, |home, _, _| {
+        suggested_in(home) == 20
+    });
     bench.rests();
     assert_eq!(service.asked(), [RADIOS, 0]);
 
@@ -296,7 +320,10 @@ fn a_service_that_takes_bursts_for_bots_is_read_only_from_its_own_page(cx: &mut 
         |_, _, releases| releases.progress() == (FOLLOWED, FOLLOWED) && !releases.is_loading(),
     );
     bench.shows(&page, false);
-    assert_eq!(bench.titles(&page), ["Mixes", "nav-releases"]);
+    assert_eq!(
+        bench.titles(&page),
+        ["home-suggested", "Mixes", "nav-releases"]
+    );
 }
 
 #[gpui::test]
@@ -314,7 +341,12 @@ fn a_refusal_ends_the_read_for_home(cx: &mut TestAppContext) {
         bench.shows(&page, false);
     }
     assert_eq!(service.batches.load(Ordering::SeqCst), 1);
-    assert_eq!(bench.titles(&page), ["Mixes"]);
+    bench.shows(&page, true);
+    bench.until("the songs are on their shelf", &page, |home, _, _| {
+        suggested_in(home) == 20
+    });
+    bench.shows(&page, false);
+    assert_eq!(bench.titles(&page), ["home-suggested", "Mixes"]);
 }
 
 #[gpui::test]
@@ -328,4 +360,53 @@ fn home_asks_for_nothing_offline(cx: &mut TestAppContext) {
     bench.shows(&page, true);
     bench.rests();
     assert_eq!(service.asked(), [0, 0]);
+}
+
+#[gpui::test]
+fn a_refused_radio_leaves_no_shelf(cx: &mut TestAppContext) {
+    let service = Counted::new(0, false);
+    service.silent.store(true, Ordering::SeqCst);
+    let mut bench = Bench::new(&service, cx);
+    let page = bench.starts();
+    bench.shows(&page, true);
+    bench.until("the mix is made without the radio", &page, |home, _, _| {
+        !home.quick_picks().is_empty() && home.mixing.is_none()
+    });
+    bench.shows(&page, false);
+    assert_eq!(bench.titles(&page), ["Mixes"]);
+    assert_eq!(service.asked(), [RADIOS, 0]);
+}
+
+#[gpui::test]
+fn another_account_is_not_shown_the_songs_of_the_one_before(cx: &mut TestAppContext) {
+    let service = Counted::new(0, false);
+    let mut bench = Bench::new(&service, cx);
+    let page = bench.starts();
+    bench.shows(&page, true);
+    bench.until("the shelf arrives", &page, |home, _, _| {
+        suggested_in(home) == 20
+    });
+    bench.shows(&page, false);
+    service.silent.store(true, Ordering::SeqCst);
+
+    let (session, _) = bench.deck.owners();
+    session.update(bench.deck.cx, |session, cx| {
+        let features = session.features_of(Shelf::Streaming).clone();
+        let profile = UserProfile {
+            id: "another".to_owned(),
+            ..UserProfile::default()
+        };
+        cx.emit(SessionEvent::SignedOut);
+        session.sign_in_as(Some(profile), features);
+        cx.emit(SessionEvent::SignedIn);
+    });
+    page.library.update(bench.deck.cx, |library, cx| {
+        library.refresh(Shelf::Streaming, cx)
+    });
+    bench.shows(&page, true);
+    bench.until("the next account's mix is made", &page, |home, _, _| {
+        !home.feeding && !home.quick_picks().is_empty() && home.mixing.is_none()
+    });
+    bench.shows(&page, false);
+    assert_eq!(bench.titles(&page), ["Mixes"]);
 }

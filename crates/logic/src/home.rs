@@ -23,8 +23,6 @@ const LIMIT: usize = PICKS_LIMIT;
 const ALBUM_EVERY: usize = 5;
 /// How many of a mix's rows are albums.
 const ALBUM_COUNT: usize = LIMIT / ALBUM_EVERY;
-/// How many of a mix's rows are songs the library does not have.
-const SIMILAR_COUNT: usize = 12;
 /// How long a mix waits for the radio before it makes do with what came.
 const SIMILAR_WAIT: Duration = Duration::from_secs(6);
 
@@ -56,6 +54,10 @@ pub const EDITORS_TITLE: &str = "nav-new";
 
 /// The Fluent key over the shelf of what was played lately.
 pub const PLAYED_TITLE: &str = "home-recently-played";
+
+pub const SUGGESTED_TITLE: &str = "home-suggested";
+
+const SUGGESTED_LEAST: usize = 4;
 
 /// What services call a shelf of what was played lately.
 const PLAYED_NAMES: [&str; 48] = [
@@ -128,6 +130,10 @@ pub fn is_played(section: &GenreSection) -> bool {
 
 pub fn is_new_releases(section: &GenreSection) -> bool {
     section.more == Some(SectionLink::Releases) || named(section, &RELEASES_NAMES)
+}
+
+pub fn is_suggested(section: &GenreSection) -> bool {
+    section.title == SUGGESTED_TITLE
 }
 
 fn is_picks(section: &GenreSection) -> bool {
@@ -284,15 +290,15 @@ fn unowned(songs: &[Track], found: &mut Vec<Track>) {
     found.retain(|track| titles.insert(title_key(track)));
 }
 
-/// A mix for a provider that picks nothing itself: songs of the library, the songs `similar` to
-/// them that are not in it, and albums of both. Without similar songs the library fills it alone.
+/// A mix for a provider that picks nothing itself: songs of the library, and albums of it and of
+/// the songs `similar` to them that are not in it.
 pub fn library_mix(songs: &[Track], albums: &[Album], mut similar: Vec<Track>) -> Vec<GenreItem> {
     unowned(songs, &mut similar);
     mixed(songs, albums, &similar, fastrand::u64(..))
 }
 
-/// The mix of the library's `songs` and `albums` with the songs `similar` to them. Every five rows
-/// hold an album as long as there are any. The same `seed` gives the same mix.
+/// The mix of the library's `songs` and `albums`, with albums of the songs `similar` to them.
+/// Every five rows hold an album as long as there are any. The same `seed` gives the same mix.
 fn mixed(songs: &[Track], albums: &[Album], similar: &[Track], seed: u64) -> Vec<GenreItem> {
     let mut random = fastrand::Rng::with_seed(seed);
     let mut songs: Vec<&Track> = songs
@@ -306,15 +312,7 @@ fn mixed(songs: &[Track], albums: &[Album], similar: &[Track], seed: u64) -> Vec
 
     let albums = mixed_albums(albums, &similar, &songs, &mut random);
     let room = LIMIT - albums.len();
-    let mut artists = HashSet::new();
-    let mut tracks = own_tracks(
-        &songs,
-        room - SIMILAR_COUNT.min(similar.len()),
-        &mut artists,
-        &mut random,
-    );
-    let left = room - tracks.len();
-    tracks.extend(varied(similar, left, &mut artists));
+    let mut tracks = own_tracks(&songs, room, &mut HashSet::new(), &mut random);
     random.shuffle(&mut tracks);
 
     let mut tracks = tracks.into_iter().cloned().map(GenreItem::Track);
@@ -326,6 +324,83 @@ fn mixed(songs: &[Track], albums: &[Album], similar: &[Track], seed: u64) -> Vec
     }
     mix.extend(tracks);
     mix
+}
+
+pub fn suggested_shelf(
+    similar: &[Track],
+    songs: &[Track],
+    plays: &[Track],
+    recent: &[GenreItem],
+    sections: &[&GenreSection],
+) -> Option<GenreSection> {
+    if songs.is_empty() {
+        return None;
+    }
+    let lately = sections.iter().filter(|section| is_played(section));
+    let albums: HashSet<&ItemId> = recent
+        .iter()
+        .chain(lately.flat_map(|section| &section.items))
+        .filter_map(|item| match item {
+            GenreItem::Album(album) => Some(&album.id),
+            _ => None,
+        })
+        .collect();
+    let cards = recent
+        .iter()
+        .chain(sections.iter().flat_map(|section| &section.items))
+        .filter_map(|item| match item {
+            GenreItem::Track(track) => Some(track),
+            _ => None,
+        });
+    let known = songs.iter().chain(plays).chain(cards);
+
+    let artists: HashSet<String> = similar
+        .iter()
+        .map(|track| lead_artist(track).to_lowercase())
+        .collect();
+    let ids: HashSet<&TrackId> = known.clone().filter_map(|song| song.id.as_ref()).collect();
+    let mut titles: HashSet<(String, String)> = known
+        .filter(|song| artists.contains(&lead_artist(song).to_lowercase()))
+        .map(title_key)
+        .collect();
+    let found: Vec<&Track> = similar
+        .iter()
+        .filter(|track| track.playable)
+        .filter(|track| track.id.as_ref().is_some_and(|id| !ids.contains(id)))
+        .filter(|track| {
+            track
+                .album_id
+                .as_ref()
+                .is_none_or(|id| !albums.contains(id))
+        })
+        .filter(|track| titles.insert(title_key(track)))
+        .collect();
+
+    let shown = varied(found, ADDED_LIMIT, &mut HashSet::new());
+    (shown.len() >= SUGGESTED_LEAST).then(|| GenreSection {
+        title: SUGGESTED_TITLE.to_owned(),
+        items: spaced(shown)
+            .into_iter()
+            .cloned()
+            .map(GenreItem::Track)
+            .collect(),
+        more: None,
+    })
+}
+
+fn spaced(mut tracks: Vec<&Track>) -> Vec<&Track> {
+    let mut spaced: Vec<&Track> = Vec::with_capacity(tracks.len());
+    while !tracks.is_empty() {
+        let last = spaced.last().map(|track| artist_key(track));
+        let left = |at: &usize| {
+            let artist = artist_key(tracks[*at]);
+            let count = tracks.iter().filter(|track| artist_key(track) == artist);
+            (Some(artist) != last, count.count(), Reverse(*at))
+        };
+        let next = (0..tracks.len()).max_by_key(left).unwrap_or_default();
+        spaced.push(tracks.remove(next));
+    }
+    spaced
 }
 
 /// Up to `count` of the library's songs: a third the latest, a third at random and the rest by
@@ -496,6 +571,7 @@ pub struct Added<'a> {
     pub played: Option<&'a GenreSection>,
     pub released: &'a [Album],
     pub editors: Option<&'a GenreSection>,
+    pub suggested: Option<&'a GenreSection>,
 }
 
 type Kind = fn(&GenreSection) -> bool;
@@ -521,10 +597,11 @@ pub fn composed(
             .collect(),
         more: Some(SectionLink::Releases),
     });
-    let extras: [(Kind, Option<GenreSection>); 3] = [
+    let extras: [(Kind, Option<GenreSection>); 4] = [
         (is_played, added.played.cloned()),
         (is_new_releases, releases),
         (is_picks, added.editors.cloned()),
+        (is_suggested, added.suggested.cloned()),
     ];
     let mut extras = extras.map(|(kind, shelf)| {
         let place = drawn.and_then(|drawn| drawn.iter().position(kind));
@@ -542,6 +619,7 @@ pub fn composed(
             let at = match drawn {
                 Some(_) => page.len(),
                 None if is_played(&shelf) => 0,
+                None if is_suggested(&shelf) => usize::from(page.first().is_some_and(is_played)),
                 // The editors' picks follow the new releases, whichever of the two put that shelf
                 // on the page.
                 None => page
@@ -594,8 +672,8 @@ mod tests {
 
     use super::{
         ADDED_LIMIT, ALBUM_COUNT, ALBUM_EVERY, Added, EDITORS_TITLE, LIMIT, PLAYED_TITLE,
-        RELEASES_TITLE, SIMILAR_COUNT, composed, library_mix, mixed, played_shelf, quick_picks,
-        similar, similar_within,
+        RELEASES_TITLE, SUGGESTED_TITLE, composed, library_mix, mixed, played_shelf, quick_picks,
+        similar, similar_within, spaced, suggested_shelf,
     };
 
     fn track(name: &str, index: usize, artist: usize) -> Track {
@@ -651,14 +729,14 @@ mod tests {
     }
 
     #[test]
-    fn a_mix_holds_the_library_songs_like_it_and_albums_of_both() {
+    fn a_mix_holds_the_library_songs_and_albums_of_both() {
         let (own, like) = (tracks("own", 60), tracks("like", 40));
         let mix = mixed(&own, &albums(20), &like, 42);
 
         assert_eq!(mix, mixed(&own, &albums(20), &like, 42));
         assert_eq!(mix.len(), LIMIT);
-        assert_eq!(songs(&mix, "like"), SIMILAR_COUNT);
-        assert_eq!(songs(&mix, "own"), LIMIT - SIMILAR_COUNT - ALBUM_COUNT);
+        assert_eq!(songs(&mix, "like"), 0);
+        assert_eq!(songs(&mix, "own"), LIMIT - ALBUM_COUNT);
         let ids = album_ids(&mix);
         assert_eq!(ids.len(), ALBUM_COUNT);
         let saved = ids.iter().filter(|id| id.starts_with("saved-")).count();
@@ -682,32 +760,146 @@ mod tests {
         assert_eq!(songs(&alone, "own"), LIMIT - ALBUM_COUNT);
 
         let few = mixed(&tracks("own", 3), &[], &tracks("like", 40), 7);
-        assert_eq!(few.len(), LIMIT);
+        assert_eq!(few.len(), 3 + ALBUM_COUNT);
         assert_eq!(songs(&few, "own"), 3);
+        assert_eq!(songs(&few, "like"), 0);
 
         assert!(mixed(&[], &[], &[], 7).is_empty());
         assert_eq!(mixed(&[], &albums(2), &[], 7).len(), 2);
     }
 
+    fn suggested(similar: &[Track], songs: &[Track], plays: &[Track]) -> Vec<String> {
+        suggested_shelf(similar, songs, plays, &[], &[])
+            .map_or_else(Vec::new, |shelf| cards(&shelf))
+    }
+
     #[test]
-    fn songs_like_the_library_come_from_as_many_artists_as_they_can() {
-        let own = tracks("own", 60);
-        // Two songs each by artists 30 to 53, whom the library knows but the mix may not show.
+    fn suggestions_are_songs_the_listener_has_not_met() {
+        let own = tracks("own", 30);
+        let like = tracks("like", 12);
+        let mut found = like.clone();
+        found.push(own[0].clone());
+        found.push(Track {
+            id: Some(TrackId::from("own-twin")),
+            ..own[1].clone()
+        });
+        found.push(Track {
+            id: Some(TrackId::from("like-twin")),
+            ..like[0].clone()
+        });
+        found.push(Track {
+            playable: false,
+            ..track("mute", 0, 90)
+        });
+        let album = Album {
+            id: like[4].album_id.clone().unwrap(),
+            ..Album::default()
+        };
+        let recent = [GenreItem::Track(like[1].clone()), GenreItem::Album(album)];
+        let feed = GenreSection {
+            items: vec![GenreItem::Track(like[2].clone())],
+            ..shelf("Mixes", 0)
+        };
+        let lately = GenreSection {
+            items: vec![GenreItem::Album(Album {
+                id: like[5].album_id.clone().unwrap(),
+                ..Album::default()
+            })],
+            ..shelf(PLAYED_TITLE, 0)
+        };
+        let shown = suggested_shelf(&found, &own, &like[3..4], &recent, &[&lately, &feed]).unwrap();
+        assert_eq!(shown.title, SUGGESTED_TITLE);
+        assert_eq!(
+            cards(&shown),
+            [
+                "like-0", "like-6", "like-7", "like-8", "like-9", "like-10", "like-11"
+            ]
+        );
+    }
+
+    #[test]
+    fn too_few_suggestions_make_no_shelf() {
+        let own = tracks("own", 30);
+        assert!(suggested(&tracks("like", 3), &own, &[]).is_empty());
+        assert_eq!(suggested(&tracks("like", 4), &own, &[]).len(), 4);
+        assert!(suggested(&tracks("like", 4), &[], &[]).is_empty());
+        assert!(suggested(&tracks("like", 4), &own, &tracks("like", 1)).is_empty());
+        assert_eq!(suggested(&tracks("like", 40), &own, &[]).len(), ADDED_LIMIT);
+    }
+
+    #[test]
+    fn suggestions_come_from_as_many_artists_as_they_can() {
+        let own = tracks("own", 30);
         let like: Vec<Track> = (0..48)
-            .map(|index| track("like", index, 30 + index / 2))
+            .map(|index| track("like", index, 100 + index / 2))
             .collect();
-        for seed in 0..20 {
-            let mix = mixed(&own, &[], &like, seed);
-            let artists: Vec<&str> = mix
-                .iter()
-                .filter_map(|item| match item {
-                    GenreItem::Track(track) => Some(&*track.artists),
-                    _ => None,
-                })
-                .collect();
-            let unique: HashSet<&str> = artists.iter().copied().collect();
-            assert_eq!(unique.len(), artists.len());
-        }
+        let shelf = suggested_shelf(&like, &own, &[], &[], &[]).unwrap();
+        let artists: HashSet<&str> = shelf
+            .items
+            .iter()
+            .map(|item| match item {
+                GenreItem::Track(track) => &*track.artists,
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(artists.len(), ADDED_LIMIT);
+    }
+
+    #[test]
+    fn one_artists_songs_are_kept_apart() {
+        let songs: Vec<Track> = [1, 1, 1, 2, 2, 3]
+            .into_iter()
+            .enumerate()
+            .map(|(index, artist)| track("like", index, artist))
+            .collect();
+        let artists = |songs: Vec<&Track>| -> Vec<String> {
+            songs.iter().map(|song| song.artists.to_string()).collect()
+        };
+        let apart = artists(spaced(songs.iter().collect()));
+        assert!(apart.windows(2).all(|pair| pair[0] != pair[1]), "{apart:?}");
+        let alone = artists(spaced(songs[..3].iter().collect()));
+        assert_eq!(alone.len(), 3);
+    }
+
+    #[test]
+    fn suggestions_follow_what_was_played_or_lead() {
+        let (played, suggested) = (shelf(PLAYED_TITLE, 1), shelf(SUGGESTED_TITLE, 3));
+        let released = albums(1);
+        let page = |feed: &[&str], played: Option<&GenreSection>, drawn| {
+            let feed: Vec<_> = feed.iter().map(|title| shelf(title, 2)).collect();
+            let added = Added {
+                played,
+                released: &released,
+                editors: None,
+                suggested: Some(&suggested),
+            };
+            composed(&feed, added, drawn)
+        };
+        assert_eq!(
+            titles(&page(&["Mixes", "Charts"], Some(&played), None)),
+            [
+                PLAYED_TITLE,
+                SUGGESTED_TITLE,
+                "Mixes",
+                RELEASES_TITLE,
+                "Charts"
+            ]
+        );
+        assert_eq!(
+            titles(&page(&["Mixes", "Charts"], None, None)),
+            [SUGGESTED_TITLE, "Mixes", RELEASES_TITLE, "Charts"]
+        );
+        assert_eq!(
+            titles(&page(&["Recently played", "Mixes"], None, None)),
+            ["Recently played", SUGGESTED_TITLE, RELEASES_TITLE, "Mixes"]
+        );
+        let drawn = [shelf("Mixes", 2)];
+        assert_eq!(
+            titles(&page(&["Mixes"], None, Some(&drawn))),
+            ["Mixes", RELEASES_TITLE, SUGGESTED_TITLE]
+        );
+        let settled = page(&["Mixes"], None, None);
+        assert_eq!(page(&["Mixes"], None, Some(&settled)), settled);
     }
 
     #[test]
@@ -778,7 +970,7 @@ mod tests {
         assert_eq!(radio.1.load(Ordering::Relaxed), 3);
         assert_eq!(found.len(), 2);
         let mix = library_mix(&own, &[], found.clone());
-        assert_eq!(songs(&mix, "like"), 2);
+        assert_eq!(songs(&mix, "like"), 0);
         assert_eq!(mix.len(), LIMIT);
 
         let mut later = own.clone();
@@ -830,6 +1022,7 @@ mod tests {
                 played,
                 released: &released,
                 editors: Some(&editors),
+                suggested: None,
             };
             let page = composed(&feed, added, None);
             titles(&page).join(", ")
@@ -864,6 +1057,7 @@ mod tests {
             played: None,
             released: &[],
             editors: None,
+            suggested: None,
         };
         let drawn = composed(&feed, none, None);
         let (first, second) = (shelf(PLAYED_TITLE, 1), shelf(PLAYED_TITLE, 2));
@@ -872,6 +1066,7 @@ mod tests {
             played: Some(played),
             released: &released,
             editors: None,
+            suggested: None,
         };
         let late = composed(&feed, added(&first), Some(&drawn));
         assert_eq!(

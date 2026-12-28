@@ -194,6 +194,7 @@ home-quick-picks-empty = چند آهنگ را پسند کنید تا اینجا 
 home-recently-added = اخیراً اضافه‌شده
 home-newest-releases = تازه‌ترین انتشارها
 home-recently-played = اخیراً پخش‌شده
+home-suggested = آهنگ‌هایی برای کشف
 home-most-played = پرپخش‌ترین‌ها
 home-favorite-albums = آلبوم‌های محبوب
 home-artists = هنرمندان

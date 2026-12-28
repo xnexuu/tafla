@@ -170,6 +170,7 @@ home-quick-picks-empty = Hãy thích vài bài hát và chúng sẽ xuất hiệ
 home-recently-added = Mới thêm gần đây
 home-newest-releases = Bản phát hành mới nhất
 home-recently-played = Mới phát gần đây
+home-suggested = Bài hát để khám phá
 home-most-played = Phát nhiều nhất
 home-favorite-albums = Album yêu thích
 home-artists = Nghệ sĩ

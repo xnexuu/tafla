@@ -208,6 +208,7 @@ home-quick-picks-empty = Označ pár skladeb jako oblíbené a objeví se tady
 home-recently-added = Nedávno přidané
 home-newest-releases = Nejnovější vydání
 home-recently-played = Nedávno přehrávané
+home-suggested = Skladby k objevení
 home-most-played = Nejpřehrávanější
 home-favorite-albums = Oblíbená alba
 home-artists = Interpreti
