@@ -2,7 +2,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Entity, Global, Hsla, SharedString, Window, div};
 use i18n::t;
 use router::{Destination, SettingsPage, navigate};
-use state::{AppSettings, AppStyle, ThemeDraft};
+use state::{AppSettings, AppStyle, ThemeDraft, ThemeVariant};
 use ui::{
     ActiveTheme as _, Button, FORM_CONTEXT, Label, Look, NextField, PreviousField, Seed, Seeds,
     Submit, Text, Theme, ThemeKind, ThemeOverrides, write_hex,
@@ -95,7 +95,7 @@ impl SettingsView {
         let settings = self.settings.read(cx);
         let wanted = match settings.theme_variant() {
             Some((_, variant)) if !variant.bundled => {
-                t!("theme-copy-name", name = &variant.title).to_string()
+                t!("theme-copy-name", name = variant.shown_title().to_string()).to_string()
             }
             _ => t!("theme-own-name").to_string(),
         };
@@ -103,8 +103,9 @@ impl SettingsView {
             .theme_families()
             .iter()
             .flat_map(|family| &family.variants)
-            .map(|variant| variant.title.as_str())
+            .map(ThemeVariant::shown_title)
             .collect();
+        let taken: Vec<&str> = taken.iter().map(AsRef::as_ref).collect();
         let name = free_title(&wanted, &taken);
         Draft::new(None, name, &self.worn_palette(cx))
     }
@@ -177,7 +178,7 @@ impl SettingsView {
             .read(cx)
             .theme_variant()
             .filter(|(_, variant)| variant.id == id)
-            .map(|(_, variant)| variant.title.clone())
+            .map(|(_, variant)| variant.shown_title().to_string())
         else {
             return;
         };

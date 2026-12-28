@@ -91,7 +91,7 @@ impl Render for ThemeInvite {
         let names = family
             .variants
             .iter()
-            .map(|variant| variant.name.as_str())
+            .map(|variant| variant.shown_name().to_string())
             .collect::<Vec<_>>()
             .join(", ");
         let preview = div()
@@ -120,7 +120,10 @@ impl Render for ThemeInvite {
 
         Modal::new(
             "theme-install",
-            t!("theme-install-title", name = &family.name),
+            t!(
+                "theme-install-title",
+                name = family.shown_name().to_string()
+            ),
         )
         .focus(self.focus.handle())
         // the modal pads its body by twice `pad` on each side, so the preview lines up with

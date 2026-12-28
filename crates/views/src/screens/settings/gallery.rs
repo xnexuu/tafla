@@ -105,7 +105,7 @@ impl SettingsView {
             let settings = self.settings.read(cx);
             match settings.theme_variant() {
                 Some((_, variant)) => (
-                    SharedString::from(variant.title.clone()),
+                    variant.shown_title(),
                     (!variant.bundled).then(|| variant.id.clone()),
                 ),
                 None => (ThemeKind::from_id(settings.theme()).label(), None),
@@ -192,7 +192,7 @@ impl SettingsView {
             {
                 let piece = Piece {
                     id: variant.id.clone(),
-                    title: variant.title.clone().into(),
+                    title: variant.shown_title(),
                     palettes: vec![variant.palette()],
                 };
                 match variant.bundled {

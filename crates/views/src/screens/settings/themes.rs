@@ -181,10 +181,10 @@ impl SettingsView {
                     false => settings.family_variant(&family.id, cx),
                 }
                 .filter(|_| several)
-                .map(|variant| (variant.id.clone(), variant.name.clone()));
+                .map(|variant| (variant.id.clone(), variant.shown_name()));
                 let label = match &picked {
-                    Some((_, name)) => format!("{} {name}", family.name),
-                    None => family.name.clone(),
+                    Some((_, name)) => format!("{} {name}", family.shown_name()),
+                    None => family.shown_name().to_string(),
                 };
                 let id = family.id.clone();
                 let doomed = family.id.clone();
@@ -238,13 +238,11 @@ impl SettingsView {
             Doomed::Family(id) => families
                 .iter()
                 .find(|family| family.id == *id)?
-                .name
-                .clone(),
+                .shown_name(),
             Doomed::Variant(id) => families
                 .iter()
                 .find_map(|family| family.variant(id))?
-                .title
-                .clone(),
+                .shown_title(),
         };
         let modal = Modal::new(
             "theme-delete",
@@ -337,7 +335,7 @@ impl SettingsView {
             let id = variant.id.clone();
             MenuItem::new(
                 SharedString::from(format!("theme-variant:{}", variant.id)),
-                variant.name.clone(),
+                variant.shown_name(),
             )
             .leading(swatch(&variant.palette()))
             .checked(picked == variant.id)

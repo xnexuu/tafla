@@ -1152,9 +1152,27 @@ impl SettingsView {
     fn slot_score(&self, slot: Slot, query: &str, cx: &App) -> Option<u32> {
         let (title, detail) = self.slot_meta(slot, cx)?;
         let both = format!("{} {}", title, detail);
-        let whole = text::fuzzy(&both, query)?;
-        let titled = text::fuzzy(&title, query).unwrap_or(0) * TITLE_WEIGHT;
-        Some(whole + titled)
+        let described = text::fuzzy(&both, query)
+            .map(|whole| whole + text::fuzzy(&title, query).unwrap_or(0) * TITLE_WEIGHT);
+        let named = match slot {
+            Slot::Theme => self.theme_score(query, cx),
+            _ => None,
+        };
+        described.max(named)
+    }
+
+    /// How well `query` names a theme, in the app's language or in English.
+    fn theme_score(&self, query: &str, cx: &App) -> Option<u32> {
+        self.settings
+            .read(cx)
+            .theme_families()
+            .iter()
+            .flat_map(|family| &family.variants)
+            .flat_map(|variant| [variant.shown_title(), variant.title_in(Language::English)])
+            .filter(|name| text::names(name, query))
+            .filter_map(|name| text::fuzzy(&name, query))
+            .max()
+            .map(|score| score * (TITLE_WEIGHT + 1))
     }
 
     /// The title and detail a search is matched against, without building the row. Kept next

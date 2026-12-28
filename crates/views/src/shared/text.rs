@@ -58,6 +58,13 @@ pub(crate) fn fuzzy(haystack: &str, needle: &str) -> Option<u32> {
         .sum()
 }
 
+/// Whether `query` is the start of `name` or of one of its words, case and accents aside.
+pub(crate) fn names(name: &str, query: &str) -> bool {
+    let name: String = plain(name).collect();
+    let query: String = plain(query.trim()).collect();
+    !query.is_empty() && format!(" {name}").contains(&format!(" {query}"))
+}
+
 pub(crate) fn holds(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
