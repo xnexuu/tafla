@@ -73,6 +73,7 @@ mod song;
 mod sound_code;
 mod sponsorblock;
 mod statistics;
+mod strangers;
 mod tags;
 mod tally;
 mod taskbar;
@@ -466,6 +467,7 @@ pub fn init(
     lyrics_providers: Vec<Arc<dyn LyricsProvider>>,
 ) {
     cx.set_global(io.clone());
+    strangers::recall(&database);
     let settings = cx.new(|cx| {
         let mut settings = AppSettings::load(database.clone());
         settings.watch_files(cx);
@@ -647,8 +649,15 @@ pub fn init(
         };
         Usage::new(watched, database.clone(), io.clone(), cx)
     });
-    let transfer =
-        cx.new(|cx| Transfer::new(session.clone(), library.clone(), database, io.clone(), cx));
+    let transfer = cx.new(|cx| {
+        Transfer::new(
+            session.clone(),
+            library.clone(),
+            database.clone(),
+            io.clone(),
+            cx,
+        )
+    });
     let pins = cx.new(|cx| Pins::new(settings.clone(), library.clone(), session.clone(), cx));
     let playlist_members =
         cx.new(|cx| PlaylistMembers::new(session.clone(), library.clone(), io.clone(), cx));
@@ -697,6 +706,7 @@ pub fn init(
             cx,
         )
     });
+    strangers::follow(&listening, database, cx);
     let phone = cx.new(|cx| {
         let sources = phone::Sources {
             playback: playback.clone(),

@@ -7,10 +7,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result};
 use gpui::{App, AppContext as _, Context, Entity, Task};
 use music::features::RadioStations as ServerStations;
-use music::{RadioStation, StationDraft, Track, TrackId};
+use music::{RadioStation, StationDraft, Track, TrackId, picture, stations};
 use rusqlite::{Connection, params};
 use storage::Database;
 
+use crate::strangers::trust_logo;
 use crate::{Io, Outcome, Session, SessionEvent, Shelf, Sonora, Toast, Toasts, join, settled};
 
 /// The logos kept under one account's keys, found by a range over the primary key.
@@ -285,7 +286,7 @@ impl RadioStations {
     pub fn import(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let read = cx.background_spawn(async move {
             std::fs::read(&path)
-                .map(|bytes| music::stations::read_list(&String::from_utf8_lossy(&bytes)))
+                .map(|bytes| from_a_list(&String::from_utf8_lossy(&bytes)))
                 .with_context(|| format!("cannot read {}", path.display()))
         });
         cx.spawn(async move |this, cx| {
@@ -328,8 +329,8 @@ impl RadioStations {
             .is_some_and(|extension| extension.eq_ignore_ascii_case("pls"));
         let written = cx.background_spawn(async move {
             let list = match pls {
-                true => music::stations::write_pls(&stations),
-                false => music::stations::write_list(&stations),
+                true => stations::write_pls(&stations),
+                false => stations::write_list(&stations),
             };
             std::fs::write(&path, list).with_context(|| format!("cannot write {}", path.display()))
         });
@@ -520,6 +521,10 @@ impl RadioStations {
                 .copied()
                 .unwrap_or(i64::MAX)
         });
+        listed
+            .iter()
+            .filter_map(|listed| listed.station.cover.as_deref())
+            .for_each(trust_logo);
         self.listed = Rc::new(listed);
         self.tracks = self
             .listed
@@ -569,6 +574,19 @@ fn repin(was: &Track, now: Option<&Track>, cx: &mut App) {
     };
     let pins = Sonora::global(cx).pins.clone();
     pins.update(cx, |pins, cx| pins.restation(&id, now, cx));
+}
+
+fn from_a_list(text: &str) -> Vec<StationDraft> {
+    let mut drafts = stations::read_list(text);
+    for draft in &mut drafts {
+        draft
+            .cover
+            .take_if(|logo| !stations::is_open(logo) && !picture::is_own(logo));
+        if let Some(logo) = &draft.cover {
+            picture::distrust(logo);
+        }
+    }
+    drafts
 }
 
 fn open(database: &Database) -> Result<Connection> {
@@ -717,4 +735,63 @@ fn now() -> i64 {
 /// What the logo of the server's station `id` is kept under, for the account `scope`.
 fn cover_key(scope: &str, id: &str) -> String {
     format!("{scope}:{id}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_station_list_brings_no_logo_from_the_listeners_network() {
+        picture::trust("http://192.168.77.5:8000");
+        let list = |logo: &str| {
+            let text =
+                format!("#EXTM3U\n#EXTINF:-1 tvg-logo=\"{logo}\",Home\nhttp://192.168.77.6/live\n");
+            from_a_list(&text).remove(0)
+        };
+        for shut in [
+            "http://192.168.77.6/reboot",
+            "http://nas/x",
+            "http://localhost/x",
+        ] {
+            let station = list(shut);
+            assert_eq!(station.cover, None, "{shut}");
+            assert_eq!(station.address, "http://192.168.77.6/live");
+        }
+        for open in [
+            "http://192.168.77.5:8000/logo.png",
+            "https://radio.example/a.png",
+        ] {
+            assert_eq!(list(open).cover.as_deref(), Some(open));
+        }
+        assert!(picture::is_distrusted("https://radio.example/b.png"));
+    }
+
+    #[test]
+    fn what_others_shared_and_own_logos_are_known_after_a_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let database = Database::at(root.path().join("state.sqlite"));
+        let connection = open(&database).unwrap();
+        connection
+            .execute(
+                "INSERT INTO radio_stations (id, name, address, cover, added_at)
+                 VALUES ('1', 'Home', 'http://192.168.78.5/live', 'http://192.168.78.5/a.png', 1)",
+                [],
+            )
+            .unwrap();
+        let kept =
+            r#"{"hosts":["cover.stranger.example"],"stations":["http://stranger.example/live"]}"#;
+        connection
+            .execute(
+                "INSERT INTO app_state (key, value) VALUES ('shared-by-others', ?)",
+                params![kept],
+            )
+            .unwrap();
+        assert!(!stations::is_shared("http://stranger.example/live"));
+        crate::strangers::recall(&database);
+        assert!(stations::is_shared("http://stranger.example/live"));
+        assert!(picture::is_distrusted("https://cover.stranger.example/1"));
+        assert!(picture::is_own("http://192.168.78.5/b.png"));
+        assert!(!picture::is_own("http://192.168.78.6/b.png"));
+    }
 }
