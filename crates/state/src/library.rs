@@ -2299,7 +2299,7 @@ impl Library {
                     problems: Vec::new(),
                 });
                 if shelf.local() {
-                    this.settle_song_covers(None, cx);
+                    this.adopt_song_covers(None);
                 }
                 cx.notify();
             })
@@ -3798,6 +3798,7 @@ impl Library {
                 );
                 if changed.is_local() {
                     this.settle_song_covers(Some(&changed), cx);
+                    this.keep(Shelf::Local, Kind::Listed, LibraryPart::Playlists, cx);
                 } else if bare {
                     this.build_mosaics(cx);
                 }
@@ -5520,6 +5521,7 @@ impl Library {
         playlists.push(playlist);
         if added.is_local() {
             self.settle_song_covers(Some(&added), cx);
+            self.keep(Shelf::Local, Kind::Listed, LibraryPart::Playlists, cx);
         }
         cx.notify();
     }

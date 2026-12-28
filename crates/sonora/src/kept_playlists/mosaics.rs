@@ -131,9 +131,24 @@ fn a_playlist_wears_the_covers_of_its_first_songs_from_every_service(cx: &mut Te
     assert_eq!(cover(&run, cx), first);
     assert_eq!(pictures.asked(), [""; 0]);
 
+    let mut reordered = songs(true);
+    reordered.rotate_right(1);
     assert!(run.page.update(cx, |page, cx| page.move_track(4, 0, cx)));
     let moved = wears_another(&run, &first, cx);
     assert_eq!(pictures.asked(), [medium(8), medium(7), cloud("t300x300")]);
+
+    drop(run);
+    let run = Run::launch(root, &services, cx);
+    run.until("listed again", cx, |run, cx| {
+        run.library
+            .read_with(cx, |library, _| listed(library).next().is_some())
+    });
+    assert_eq!(cover(&run, cx), moved);
+    run.opens(cx);
+    run.led_by(MAIN, cx);
+    run.shows("started again", &reordered, cx);
+    assert_eq!(pictures.asked(), [""; 0]);
+
     let gone = run
         .page
         .read_with(cx, |page, _| page.tracks()[0].id.clone().unwrap());

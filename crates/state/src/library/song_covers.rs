@@ -5,8 +5,9 @@ use gpui::{Context, Task};
 use music::{CoverOrigin, ItemId};
 use tokio::sync::Semaphore;
 
-use super::{Library, Shelf};
+use super::{Library, LibraryPart, Shelf};
 use crate::mosaic;
+use crate::snapshot::Kind;
 
 static DRAWS: Semaphore = Semaphore::const_new(2);
 
@@ -26,7 +27,7 @@ struct Drawing {
     _task: Task<()>,
 }
 
-struct Missing {
+pub(super) struct Missing {
     id: ItemId,
     stamp: u32,
     covers: Vec<String>,
@@ -48,6 +49,12 @@ impl SongCovers {
 
 impl Library {
     pub(super) fn settle_song_covers(&mut self, only: Option<&ItemId>, cx: &mut Context<Self>) {
+        for missing in self.adopt_song_covers(only) {
+            self.draw_song_cover(missing, cx);
+        }
+    }
+
+    pub(super) fn adopt_song_covers(&mut self, only: Option<&ItemId>) -> Vec<Missing> {
         let cache = mosaic::cache();
         let mut own = std::mem::take(&mut self.song_covers);
         let mut listed = HashSet::new();
@@ -108,9 +115,7 @@ impl Library {
                 ready.playlists[index].cover = cover;
             }
         }
-        for missing in missing {
-            self.draw_song_cover(missing, cx);
-        }
+        missing
     }
 
     pub(super) fn follow_song_cover(
@@ -120,6 +125,9 @@ impl Library {
         origin: CoverOrigin,
         cx: &mut Context<Self>,
     ) {
+        let changed = self
+            .playlist(id)
+            .is_some_and(|row| row.cover_origin != origin);
         let before = self
             .playlist(id)
             .filter(|row| matches!(row.cover_origin, CoverOrigin::Songs(_)))
@@ -130,6 +138,9 @@ impl Library {
             row.cover_origin = origin;
         });
         self.settle_song_covers(Some(id), cx);
+        if changed {
+            self.keep(Shelf::Local, Kind::Listed, LibraryPart::Playlists, cx);
+        }
         if before.is_some() && self.song_covers.drawing.contains_key(id) {
             self.amend_playlist_quietly(id, |row| row.cover = before);
         }
