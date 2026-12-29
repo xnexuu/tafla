@@ -34,7 +34,7 @@ pub use translate::{Language as SongLanguage, Pair as LanguagePack};
 
 const ENGINE: u32 = 1;
 const RECENT: usize = 8;
-const KEPT_BYTES: u64 = 8 * 1024 * 1024;
+const KEPT_BYTES: u64 = 32 * 1024 * 1024;
 const TELLING: Duration = Duration::from_millis(400);
 const MARK: usize = 12;
 const LARGE_VERSION: &str = "openrouter:1";
