@@ -419,6 +419,16 @@ I'm a fool for you";
             ),
             (Language::English, "I see you, ayy", "I see you"),
             (
+                Language::English,
+                "These niggas talk too much",
+                "These guys talk too much",
+            ),
+            (
+                Language::English,
+                "That is my nigga from day one",
+                "That is my friend from day one",
+            ),
+            (
                 Language::Polish,
                 "Siema, wjeżdżam na bit",
                 "Cześć, zaczynam rapować",
