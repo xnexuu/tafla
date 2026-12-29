@@ -91,6 +91,7 @@ settings-group-project = Projeto
 settings-group-background = Fundo
 settings-group-display = Apresentação
 settings-group-sources = Fontes
+settings-group-translation = Tradução
 settings-group-lyrics-order = Prioridade
 settings-group-playing = Reprodução
 settings-group-cache = Faixas tocadas
@@ -583,6 +584,13 @@ settings-lyrics-verse-fifth = Não há amanhã enquanto a música tocar
 settings-romanized-lyrics = Letras romanizadas
 settings-romanized-lyrics-detail = Mostrar pronúncia gerada localmente para sistemas de escrita selecionados
 settings-romanization-writing-systems = Sistemas de escrita
+settings-translate-lyrics = Traduzir a letra
+settings-translate-lyrics-detail = Mostra uma tradução por baixo de cada verso. É feita neste computador e nada é enviado para lado nenhum. É automática, por isso pode errar, sobretudo com calão.
+settings-translate-to = Traduzir para
+settings-translate-to-own = Idioma da aplicação ({ $language })
+settings-language-packs = Idiomas transferidos
+settings-language-pack = { $from } → { $to }
+settings-language-pack-remove = Eliminar este idioma
 settings-lyrics-priority = Prioridade dos serviços
 settings-lyrics-priority-detail = O Tafla mostra letras sincronizadas da fonte mais alta que as tiver
 settings-lyrics-word-synced-first = Dar prioridade a letras sincronizadas por palavra
@@ -706,6 +714,7 @@ settings-origin = Baseado no Sonora
 # Under the team, beside the faces of a few of them.
 # Under the team, a link to the page about how the project uses AI tools.
 settings-notice = Copyright © 2026 Contribuidores do Sonora, xNexu. O Tafla é uma versão modificada do Sonora. O Tafla é distribuído sem absolutamente nenhuma garantia. É software livre, e pode redistribuí-lo sob os termos da GNU General Public License versão 3 ou posterior. O Tafla é um cliente não oficial.
+settings-translation-credit = As letras são traduzidas com os modelos do Firefox Translations, da Mozilla, sob a licença Mozilla Public License 2.0.
 
 # themes
 theme-system = Sistema

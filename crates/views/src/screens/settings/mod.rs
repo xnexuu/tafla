@@ -15,7 +15,7 @@ use music::SignInPrompt;
 use router::{Destination, EqualizerPage, SettingsPage, SettingsTab, navigate};
 use state::{
     AppSettings, AppStyle, Drm, Equalizer, Io, Outputs, Playback, Scan, Scrobbling, Session,
-    SessionState, Sleep, Soloist, Sonora, Updates, Usage,
+    SessionState, Sleep, Soloist, Sonora, Translations, Updates, Usage,
 };
 use ui::FocusAfterFrame as _;
 use ui::{
@@ -142,6 +142,9 @@ enum Slot {
     BlurLyrics,
     ScrollPlainLyrics,
     Romanized,
+    TranslateLyrics,
+    TranslateTo,
+    LanguagePacks,
     PanelLyricsSize,
     FullscreenLyricsSize,
     LyricsSources,
@@ -307,6 +310,7 @@ pub struct SettingsView {
     storage: Option<Task<()>>,
     drm: Entity<Drm>,
     soloist: Entity<Soloist>,
+    translations: Entity<Translations>,
     equalizer: Entity<Equalizer>,
     settings: Entity<AppSettings>,
     outputs: Entity<Outputs>,
@@ -469,6 +473,9 @@ impl SettingsView {
         cx.observe(&drm, |this, _, cx| this.remeasure(cx)).detach();
         cx.observe(&soloist, |this, _, cx| this.remeasure(cx))
             .detach();
+        let translations = Sonora::global(cx).translations.clone();
+        cx.observe(&translations, |this, _, cx| this.remeasure(cx))
+            .detach();
         cx.observe(&equalizer, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&outputs, |this, _, cx| this.remeasure(cx))
@@ -616,6 +623,7 @@ impl SettingsView {
             playback,
             drm,
             soloist,
+            translations,
             equalizer,
             settings,
             outputs,
@@ -701,6 +709,10 @@ impl SettingsView {
     /// stops when it leaves, so no other page wakes the app for it.
     fn poll_storage(&mut self, cx: &mut Context<Self>) {
         let shown = router::trail(cx).read(cx).current();
+        if matches!(shown, Destination::Settings(SettingsPage::Lyrics)) {
+            self.translations
+                .update(cx, |translations, cx| translations.measure(cx));
+        }
         let playback =
             matches!(shown, Destination::Settings(page) if page.tab() == SettingsTab::Playback);
         if !playback {
@@ -1340,6 +1352,18 @@ impl SettingsView {
                 t!("settings-blur-lyrics"),
                 t!("settings-blur-lyrics-detail"),
             ),
+            Slot::TranslateLyrics => (
+                t!("settings-translate-lyrics"),
+                t!("settings-translate-lyrics-detail"),
+            ),
+            Slot::TranslateTo => (
+                t!("settings-translate-to"),
+                t!("settings-translate-lyrics-detail"),
+            ),
+            Slot::LanguagePacks => (
+                t!("settings-language-packs"),
+                t!("settings-language-pack-remove"),
+            ),
             Slot::ScrollPlainLyrics => (
                 t!("settings-scroll-plain-lyrics"),
                 t!("settings-scroll-plain-lyrics-detail"),
@@ -1698,6 +1722,9 @@ impl SettingsView {
             Slot::Lyrics => self.lyrics_row(cx),
             Slot::Karaoke => self.karaoke_lyrics_row(cx),
             Slot::Romanized => self.romanized_lyrics_row(cx),
+            Slot::TranslateLyrics => self.translate_lyrics_row(cx),
+            Slot::TranslateTo => self.translate_to_row(cx),
+            Slot::LanguagePacks => self.language_packs(cx),
             Slot::LyricsForLocal => self.lyrics_for_local_files_row(cx),
             Slot::SpotifyConnect => self.spotify_connect_row(cx),
             Slot::SpotifyConnectName => self.spotify_connect_name_row(cx),

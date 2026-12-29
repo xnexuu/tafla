@@ -58,6 +58,8 @@ Kugou, NetEase and Genius are off by default. When turned on, they receive the t
 
 Lyrics can be turned off entirely, per source, or for local files alone in the settings. Offline mode stops all online lookups.
 
+Translating lyrics is off by default. The translation is made on your device, and neither the lyrics nor the translation is sent anywhere. The first time a language is needed, Tafla downloads its files from GitHub, so GitHub sees which languages were asked for and the IP address the request comes from. The request carries the Tafla version and nothing about you or what plays. The languages stay on the device until you delete them in the settings, and translations are kept in Tafla's cache. Offline mode downloads nothing.
+
 ## Streaming and third-party services
 
 When you use Spotify, Apple Music, YouTube Music, Deezer, Tidal, SoundCloud, Subsonic, Jellyfin, Plex or another online integration, Tafla communicates with that service as needed to provide what you asked for. Data handled by those services is subject to their own privacy policies and terms.

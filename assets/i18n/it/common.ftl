@@ -315,6 +315,15 @@ language-tr = Turco
 language-uk = Ucraino
 language-zh = Cinese
 language-zxx = Nessun contenuto linguistico
+language-ca = Catalano
+language-cs = Ceco
+language-fa = Persiano
+language-id = Indonesiano
+language-pl = Polacco
+language-sq = Albanese
+language-vi = Vietnamita
+language-zh-hans = Cinese (semplificato)
+language-zh-hant = Cinese (tradizionale)
 
 # counts
 count-songs = { $count ->

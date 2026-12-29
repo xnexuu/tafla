@@ -6,14 +6,15 @@ use gpui::{
 use i18n::t;
 use music::WritingSystem;
 use router::{Destination, SettingsPage, navigate};
-use state::{AppSettings, LYRICS_SOURCES};
+use state::{AppSettings, LYRICS_SOURCES, LanguagePack, SongLanguage, app_language, language_name};
 use ui::{
     ActiveTheme as _, Button, Ghost, Label, MAX_LYRICS_SCALE, MIN_LYRICS_SCALE, MenuItem, Picker,
-    Switch, drop_gap, drop_marker, grip, tabular,
+    Switch, Text, drop_gap, drop_marker, grip, tabular,
 };
 
 use crate::shared::format::percent;
 use crate::shared::row_button::RowButton as _;
+use crate::shared::translation::{megabytes, spoken_language, toggle_translation};
 
 use super::Row;
 use super::rows::Stepper;
@@ -43,6 +44,14 @@ impl SettingsView {
             Slot::PanelLyricsSize,
             Slot::FullscreenLyricsSize,
         ]));
+        let translations = self.translations.read(cx);
+        let kept = translations.held().is_some_and(|held| !held.is_empty());
+        groups.push(
+            Group::new("settings-group-translation")
+                .rows([Slot::TranslateLyrics])
+                .rows(translations.on().then_some(Slot::TranslateTo))
+                .rows(kept.then_some(Slot::LanguagePacks)),
+        );
         groups.push(
             Group::new("settings-group-sources").rows([Slot::LyricsSources, Slot::LyricsForLocal]),
         );
@@ -60,6 +69,123 @@ impl SettingsView {
             })),
         )
         .into_any_element()
+    }
+
+    pub(super) fn translate_lyrics_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.settings.read(cx).lyrics_translation();
+
+        Row::switch(
+            t!("settings-translate-lyrics"),
+            Switch::new("translate-lyrics", on).on_click(|_, _, cx| toggle_translation(cx)),
+        )
+        .status(t!("settings-translate-lyrics-detail"))
+        .into_any_element()
+    }
+
+    pub(super) fn translate_to_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = self
+            .settings
+            .read(cx)
+            .lyrics_translation_language()
+            .and_then(SongLanguage::read);
+        let own = match app_language() {
+            Some(language) => {
+                let language = spoken_language(language);
+                t!("settings-translate-to-own", language = &language)
+            }
+            None => t!("settings-language-system"),
+        };
+        let mut languages = SongLanguage::ALL.map(|language| (language, language_name(language)));
+        languages.sort_by_cached_key(|(_, name)| name.to_lowercase());
+        let current = chosen.map_or_else(|| own.clone(), language_name);
+        let picker = Picker::new("translate-to", &self.popovers, current)
+            .width(Picker::WIDE)
+            .item(
+                MenuItem::new("translate-to-own", own)
+                    .selected(chosen.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.translate_to(None, cx))),
+            )
+            .items(languages.map(|(language, name)| {
+                MenuItem::new(language.code(), name)
+                    .selected(chosen == Some(language))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.translate_to(Some(language), cx);
+                    }))
+            }));
+
+        Row::picker(t!("settings-translate-to"), picker).into_any_element()
+    }
+
+    fn translate_to(&mut self, language: Option<SongLanguage>, cx: &mut Context<Self>) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_lyrics_translation_language(language.map(SongLanguage::code), cx);
+        });
+        self.popovers.close();
+        cx.notify();
+    }
+
+    pub(super) fn language_packs(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let held = self.translations.read(cx).held().unwrap_or_default();
+        let count = held.len();
+        let rows = held
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, (pack, size))| {
+                let name = pack_name(pack);
+                let remove = Button::new("remove-language-pack")
+                    .ghost()
+                    .small()
+                    .icon("icons/trash-2.svg")
+                    .tooltip("settings-language-pack-remove")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.translations
+                            .update(cx, |translations, cx| translations.remove(pack, cx));
+                    }));
+                let action = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Label::new(t!("unit-mb", value = megabytes(size)))
+                            .spoken("language-pack-size")
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(remove);
+                div()
+                    .id(SharedString::from(format!(
+                        "language-pack-{}",
+                        pack.folder()
+                    )))
+                    .role(Role::ListItem)
+                    .aria_label(name.clone())
+                    .aria_position_in_set(index + 1)
+                    .aria_size_of_set(count)
+                    .child(Row::new(name, action))
+            })
+            .collect::<Vec<_>>();
+
+        div()
+            .flex()
+            .flex_col()
+            .pt_2()
+            .child(
+                Label::new(t!("settings-language-packs"))
+                    .spoken("settings-language-packs")
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                div()
+                    .id("language-packs")
+                    .role(Role::List)
+                    .aria_label(t!("settings-language-packs"))
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
+            .into_any_element()
     }
 
     pub(super) fn lyrics_sources_groups(&self) -> Vec<Group> {
@@ -443,6 +569,11 @@ impl SettingsView {
 
         Row::new(t!("settings-romanized-lyrics"), action).into_any_element()
     }
+}
+
+fn pack_name(pack: LanguagePack) -> SharedString {
+    let (from, to) = (language_name(pack.from), spoken_language(pack.to));
+    t!("settings-language-pack", from = &from, to = &to)
 }
 
 pub(super) fn romanization_script_copy(

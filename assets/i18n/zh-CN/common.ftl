@@ -313,6 +313,15 @@ language-tr = 土耳其语
 language-uk = 乌克兰语
 language-zh = 中文
 language-zxx = 无语言内容
+language-ca = 加泰罗尼亚语
+language-cs = 捷克语
+language-fa = 波斯语
+language-id = 印度尼西亚语
+language-pl = 波兰语
+language-sq = 阿尔巴尼亚语
+language-vi = 越南语
+language-zh-hans = 中文（简体）
+language-zh-hant = 中文（繁体）
 
 # counts
 count-songs =

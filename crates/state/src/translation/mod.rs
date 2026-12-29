@@ -1,0 +1,651 @@
+mod depot;
+mod room;
+#[cfg(test)]
+mod tests;
+mod text;
+
+use std::collections::VecDeque;
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::Context as _;
+use gpui::{App, Context, Entity, SharedString, Task};
+use serde::{Deserialize, Serialize};
+use translate::{Language, Pair, detect_song, route};
+
+use crate::{AppSettings, Io, Lyrics, LyricsState, Network, Playback, Queue, Reconnected};
+use depot::{Depot, Progress, Shop};
+use text::{Flat, Key, Page, Text};
+
+pub use depot::PackTrouble;
+pub use text::Translation;
+pub use translate::{Language as SongLanguage, Pair as LanguagePack};
+
+const ENGINE: u32 = 1;
+const RECENT: usize = 8;
+const KEPT_BYTES: u64 = 8 * 1024 * 1024;
+const TELLING: Duration = Duration::from_millis(400);
+const MARK: usize = 12;
+
+pub struct Translations {
+    settings: Entity<AppSettings>,
+    lyrics: Option<Entity<Lyrics>>,
+    shop: Arc<dyn Shop>,
+    cache: storage::Cache,
+    lost: fn(&App) -> bool,
+    to: Option<Language>,
+    now: Option<Text>,
+    ready: VecDeque<(Key, Option<Arc<Translation>>)>,
+    meanwhile: Option<(Key, Arc<Translation>)>,
+    work: Option<Work>,
+    lacking: Vec<Pair>,
+    unprepared: Option<Key>,
+    fetching: Option<Fetching>,
+    trouble: Option<(Pair, PackTrouble)>,
+    declined: Vec<Pair>,
+    renewed: Vec<Pair>,
+    held: Option<Vec<(Pair, u64)>>,
+    measuring: Option<Task<()>>,
+    stale: bool,
+}
+
+struct Work {
+    key: Key,
+    _task: Task<()>,
+}
+
+struct Fetching {
+    pair: Pair,
+    progress: Arc<Progress>,
+    _task: Task<()>,
+    _telling: Task<()>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackNote {
+    Fetching {
+        language: Language,
+        size: Option<u64>,
+        percent: Option<u32>,
+    },
+    Failed {
+        language: Language,
+        trouble: PackTrouble,
+    },
+}
+
+enum Plan {
+    Nothing,
+    Kept(Flat),
+    Make {
+        from: Language,
+        steps: Vec<Pair>,
+        missing: Vec<Pair>,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    from: String,
+    lines: Flat,
+}
+
+impl Translations {
+    pub fn new(settings: Entity<AppSettings>, io: Io, cx: &mut Context<Self>) -> Self {
+        let shop = Arc::new(Depot::standard(io));
+        Self::over(
+            settings,
+            shop,
+            storage::Cache::standard(),
+            Network::lost,
+            cx,
+        )
+    }
+
+    fn over(
+        settings: Entity<AppSettings>,
+        shop: Arc<dyn Shop>,
+        cache: storage::Cache,
+        lost: fn(&App) -> bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&settings, |this, _, cx| this.heed(cx)).detach();
+        Self {
+            to: wished(&settings, cx),
+            settings,
+            lyrics: None,
+            shop,
+            cache,
+            lost,
+            now: None,
+            ready: VecDeque::new(),
+            meanwhile: None,
+            work: None,
+            lacking: Vec::new(),
+            unprepared: None,
+            fetching: None,
+            trouble: None,
+            declined: Vec::new(),
+            renewed: Vec::new(),
+            held: None,
+            measuring: None,
+            stale: true,
+        }
+    }
+
+    pub fn follow(
+        &mut self,
+        lyrics: &Entity<Lyrics>,
+        queue: &Entity<Queue>,
+        playback: &Entity<Playback>,
+        network: &Entity<Network>,
+        cx: &mut Context<Self>,
+    ) {
+        self.lyrics = Some(lyrics.clone());
+        cx.observe(lyrics, |this, _, cx| {
+            this.stale = true;
+            this.glance(cx);
+        })
+        .detach();
+        cx.observe(queue, |this, _, _| this.stale = true).detach();
+        let ticks = playback.read(cx).ticks().clone();
+        cx.observe(&ticks, |this, _, _| this.stale = true).detach();
+        cx.subscribe(network, |this, _, _: &Reconnected, cx| {
+            this.stale = true;
+            this.trouble = None;
+            cx.notify();
+        })
+        .detach();
+    }
+
+    pub fn on(&self) -> bool {
+        self.to.is_some()
+    }
+
+    pub fn language(&self) -> Option<Language> {
+        self.to
+    }
+
+    pub fn wants_look(&self) -> bool {
+        self.stale && self.to.is_some()
+    }
+
+    pub fn look(&mut self, cx: &mut Context<Self>) {
+        self.heed(cx);
+        if !self.wants_look() {
+            return;
+        }
+        self.stale = false;
+        self.glance(cx);
+        let next = match (&self.now, &self.lyrics) {
+            (Some(now), Some(lyrics)) if self.known(&now.key).is_some() => {
+                let upcoming = lyrics.read(cx).upcoming(cx);
+                upcoming.map(|(take, sheet)| (now.song + 1, take, sheet.clone()))
+            }
+            _ => None,
+        };
+        let next = next.as_ref().map(|(song, take, sheet)| Page {
+            song: *song,
+            take: *take,
+            sheet,
+        });
+        self.advance(next, cx);
+    }
+
+    pub fn shown(&self, take: u64) -> Option<&Arc<Translation>> {
+        let now = self.now.as_ref().filter(|now| now.take == take)?;
+        match self.known(&now.key) {
+            Some(translation) => translation.as_ref(),
+            None => self
+                .meanwhile
+                .as_ref()
+                .filter(|(key, _)| *key == now.key)
+                .map(|(_, translation)| translation),
+        }
+    }
+
+    pub fn note(&self, cx: &App) -> Option<PackNote> {
+        self.to?;
+        if let Some(fetching) = &self.fetching {
+            let size = fetching.progress.size();
+            return Some(PackNote::Fetching {
+                language: fetching.pair.from,
+                size,
+                percent: size.map(|size| (fetching.progress.done() * 100 / size).min(100) as u32),
+            });
+        }
+        let (pair, trouble) = self.trouble?;
+        (self.lacking.contains(&pair) && !(self.lost)(cx)).then_some(PackNote::Failed {
+            language: pair.from,
+            trouble,
+        })
+    }
+
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        let trouble = self.trouble.take().map(|(pair, _)| pair);
+        if let Some(pair) = self.fetching.take().map(|now| now.pair).or(trouble) {
+            self.declined.push(pair);
+            cx.notify();
+        }
+    }
+
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        self.trouble = None;
+        self.fetch(cx);
+        cx.notify();
+    }
+
+    pub fn held(&self) -> Option<&[(Pair, u64)]> {
+        self.held.as_deref()
+    }
+
+    pub fn measure(&mut self, cx: &mut Context<Self>) {
+        let shop = self.shop.clone();
+        let held = cx.background_executor().spawn(async move { shop.held() });
+        self.measuring = Some(cx.spawn(async move |this, cx| {
+            let held = held.await;
+            this.update(cx, |this, cx| {
+                this.measuring = None;
+                if this.held.as_ref() != Some(&held) {
+                    this.held = Some(held);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    pub fn measuring(&self) -> bool {
+        self.measuring.is_some()
+    }
+
+    pub fn remove(&mut self, pair: Pair, cx: &mut Context<Self>) {
+        if let Some(held) = &mut self.held {
+            held.retain(|(one, _)| *one != pair);
+        }
+        let shop = self.shop.clone();
+        let removed = cx
+            .background_executor()
+            .spawn(async move { shop.remove(pair) });
+        cx.spawn(async move |this, cx| {
+            removed.await;
+            this.update(cx, |this, cx| this.measure(cx)).ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn heed(&mut self, cx: &mut Context<Self>) {
+        let to = wished(&self.settings, cx);
+        if to == self.to {
+            return;
+        }
+        self.to = to;
+        self.now = None;
+        self.meanwhile = None;
+        self.work = None;
+        self.lacking.clear();
+        self.unprepared = None;
+        self.fetching = None;
+        self.trouble = None;
+        self.declined.clear();
+        self.renewed.clear();
+        self.ready.clear();
+        self.stale = true;
+        cx.notify();
+    }
+
+    fn follows(&self, take: u64) -> bool {
+        self.now.as_ref().is_some_and(|now| now.take == take)
+    }
+
+    fn known(&self, key: &Key) -> Option<&Option<Arc<Translation>>> {
+        self.ready
+            .iter()
+            .find(|(held, _)| held == key)
+            .map(|(_, translation)| translation)
+    }
+
+    fn turn_to(&mut self, page: Option<Page<'_>>, cx: &mut Context<Self>) {
+        let Some(to) = self.to else {
+            return;
+        };
+        let Some(page) = page else {
+            if self.now.take().is_some() {
+                self.leave(None);
+                cx.notify();
+            }
+            return;
+        };
+        if self.follows(page.take) {
+            return;
+        }
+        let text = Text::new(&page, to);
+        let before = match self.now.take() {
+            Some(before) if before.key == text.key => {
+                self.now = Some(text);
+                cx.notify();
+                return;
+            }
+            before => before.filter(|before| before.song == text.song),
+        };
+        let told = before.and_then(|before| {
+            let translation = self
+                .known(&before.key)
+                .cloned()
+                .flatten()
+                .or_else(|| self.meanwhile.as_ref().map(|(_, now)| now.clone()))?;
+            Some(text.borrowed(&before, &translation))
+        });
+        self.leave(Some(&text.key));
+        if self.known(&text.key).is_none()
+            && let Some((flat, whole)) = told
+        {
+            let laid = text.laid(flat);
+            match (whole, laid) {
+                (true, laid) => self.keep(text.key.clone(), laid),
+                (false, Some(laid)) => self.meanwhile = Some((text.key.clone(), laid)),
+                (false, None) => {}
+            }
+        }
+        self.now = Some(text);
+        cx.notify();
+    }
+
+    fn leave(&mut self, next: Option<&Key>) {
+        self.work = self.work.take().filter(|work| Some(&work.key) == next);
+        self.lacking.clear();
+        self.unprepared = None;
+        self.meanwhile = None;
+    }
+
+    fn advance(&mut self, next: Option<Page<'_>>, cx: &mut Context<Self>) {
+        let (Some(to), Some(now)) = (self.to, &self.now) else {
+            return;
+        };
+        if self.known(&now.key).is_none() {
+            let working = self.work.as_ref().is_some_and(|work| work.key == now.key);
+            match (working, self.lacking.is_empty()) {
+                (true, _) => {}
+                (false, true) => self.start(now.clone(), to, cx),
+                (false, false) => self.fetch(cx),
+            }
+            return;
+        }
+        let Some(next) = next.filter(|_| self.work.is_none()) else {
+            return;
+        };
+        let next = Text::new(&next, to);
+        if self.known(&next.key).is_none() && self.unprepared.as_ref() != Some(&next.key) {
+            self.start(next, to, cx);
+        }
+    }
+
+    fn start(&mut self, text: Text, to: Language, cx: &mut Context<Self>) {
+        let (shop, cache) = (self.shop.clone(), self.cache.clone());
+        let key = text.key.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let background = cx.background_executor().clone();
+            let (stock, kept, asked) = (shop.clone(), cache.clone(), text.clone());
+            let plan = background
+                .spawn(async move { plan(&asked, to, stock.as_ref(), &kept) })
+                .await;
+            let (from, steps) = match plan {
+                Plan::Nothing => {
+                    this.update(cx, |this, cx| this.made(&text, None, cx)).ok();
+                    return;
+                }
+                Plan::Kept(flat) => {
+                    this.update(cx, |this, cx| this.made(&text, Some(flat), cx))
+                        .ok();
+                    return;
+                }
+                Plan::Make { missing, .. } if !missing.is_empty() => {
+                    this.update(cx, |this, cx| this.lacks(&text, missing, cx))
+                        .ok();
+                    return;
+                }
+                Plan::Make { from, steps, .. } => (from, steps),
+            };
+            match shop.make(&text.lines, from, to).await {
+                Ok(Some(flat)) => {
+                    let (key, kept) = (text.key.clone(), flat.clone());
+                    background
+                        .spawn(async move { store(&cache, &key, from, to, kept) })
+                        .detach();
+                    this.update(cx, |this, cx| this.made(&text, Some(flat), cx))
+                        .ok();
+                }
+                Ok(None) => {
+                    this.update(cx, |this, _| this.work = None).ok();
+                }
+                Err(error) => {
+                    log::warn!("translation: cannot translate a song: {error:#}");
+                    let weeded = background.spawn(async move { shop.weed(&steps) }).await;
+                    this.update(cx, |this, cx| this.broke(&text, weeded, cx))
+                        .ok();
+                }
+            }
+        });
+        self.work = Some(Work { key, _task: task });
+    }
+
+    fn made(&mut self, text: &Text, flat: Option<Flat>, cx: &mut Context<Self>) {
+        self.work = None;
+        self.stale = true;
+        let laid = flat.and_then(|flat| text.told(flat));
+        self.keep(text.key.clone(), laid);
+        cx.notify();
+    }
+
+    fn keep(&mut self, key: Key, laid: Option<Arc<Translation>>) {
+        self.ready.retain(|(held, _)| *held != key);
+        self.ready.push_front((key, laid));
+        self.ready.truncate(RECENT);
+    }
+
+    fn lacks(&mut self, text: &Text, missing: Vec<Pair>, cx: &mut Context<Self>) {
+        self.work = None;
+        match self.now.as_ref().is_some_and(|now| now.key == text.key) {
+            true => {
+                self.lacking = missing;
+                self.fetch(cx);
+            }
+            false => self.unprepared = Some(text.key.clone()),
+        }
+    }
+
+    fn broke(&mut self, text: &Text, weeded: Vec<Pair>, cx: &mut Context<Self>) {
+        self.work = None;
+        self.stale = true;
+        let again = weeded.iter().any(|pair| !self.renewed.contains(pair));
+        self.renewed.extend(weeded);
+        self.held = None;
+        if !again {
+            self.keep(text.key.clone(), None);
+        }
+        cx.notify();
+    }
+
+    fn fetch(&mut self, cx: &mut Context<Self>) {
+        let Some(&pair) = self.lacking.first() else {
+            return;
+        };
+        let refused = self.declined.contains(&pair)
+            || self.trouble.is_some_and(|(troubled, _)| troubled == pair);
+        if self.fetching.is_some() || refused || (self.lost)(cx) {
+            return;
+        }
+        let progress = Arc::new(Progress::default());
+        let bringing = self.shop.fetch(pair, progress.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let brought = bringing.await;
+            this.update(cx, |this, cx| this.fetched(pair, brought, cx))
+                .ok();
+        });
+        self.fetching = Some(Fetching {
+            pair,
+            progress,
+            _task: task,
+            _telling: Self::tell(cx),
+        });
+        cx.notify();
+    }
+
+    fn fetched(&mut self, pair: Pair, brought: Result<(), PackTrouble>, cx: &mut Context<Self>) {
+        self.fetching = None;
+        self.stale = true;
+        match brought {
+            Ok(()) => {
+                self.lacking.retain(|lacking| *lacking != pair);
+                self.unprepared = None;
+                self.measure(cx);
+                self.advance(None, cx);
+            }
+            Err(trouble) => self.trouble = Some((pair, trouble)),
+        }
+        cx.notify();
+    }
+
+    fn tell(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let mut told = 0;
+            loop {
+                cx.background_executor().timer(TELLING).await;
+                let telling = this.update(cx, |this, cx| {
+                    let Some(fetching) = &this.fetching else {
+                        return false;
+                    };
+                    let done = fetching.progress.done();
+                    if done != told {
+                        told = done;
+                        cx.notify();
+                    }
+                    true
+                });
+                if !telling.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn glance(&mut self, cx: &mut Context<Self>) {
+        let (Some(_), Some(lyrics)) = (self.to, self.lyrics.clone()) else {
+            return;
+        };
+        let lyrics = lyrics.read(cx);
+        let (song, take) = (lyrics.song(), lyrics.revision());
+        if self.follows(take) {
+            return;
+        }
+        let sheet = match lyrics.state() {
+            LyricsState::Ready => lyrics.current().map(|hit| hit.lyrics.clone()),
+            _ => None,
+        };
+        let page = sheet.as_ref().map(|sheet| Page { song, take, sheet });
+        self.turn_to(page, cx);
+    }
+}
+
+fn wished(settings: &Entity<AppSettings>, cx: &App) -> Option<Language> {
+    let settings = settings.read(cx);
+    settings
+        .lyrics_translation()
+        .then(|| match settings.lyrics_translation_language() {
+            Some(code) => Language::read(code),
+            None => app_language(),
+        })?
+}
+
+pub fn app_language() -> Option<Language> {
+    Language::read(i18n::language().id())
+}
+
+pub fn language_name(language: Language) -> SharedString {
+    i18n::lookup(
+        match language {
+            Language::Albanian => "language-sq",
+            Language::Catalan => "language-ca",
+            Language::ChineseSimplified => "language-zh-hans",
+            Language::ChineseTraditional => "language-zh-hant",
+            Language::Czech => "language-cs",
+            Language::English => "language-en",
+            Language::French => "language-fr",
+            Language::German => "language-de",
+            Language::Indonesian => "language-id",
+            Language::Italian => "language-it",
+            Language::Japanese => "language-ja",
+            Language::Korean => "language-ko",
+            Language::Persian => "language-fa",
+            Language::Polish => "language-pl",
+            Language::Portuguese => "language-pt",
+            Language::Russian => "language-ru",
+            Language::Spanish => "language-es",
+            Language::Turkish => "language-tr",
+            Language::Ukrainian => "language-uk",
+            Language::Vietnamese => "language-vi",
+        },
+        None,
+    )
+}
+
+fn plan(text: &Text, to: Language, shop: &dyn Shop, cache: &storage::Cache) -> Plan {
+    let Some(from) = detect_song(&text.lines) else {
+        return Plan::Nothing;
+    };
+    let Some(steps) = route(from, to) else {
+        return Plan::Nothing;
+    };
+    if let Some(flat) = recalled(cache, text, to) {
+        return Plan::Kept(flat);
+    }
+    Plan::Make {
+        from,
+        missing: shop.missing(&steps),
+        steps,
+    }
+}
+
+fn recalled(cache: &storage::Cache, text: &Text, to: Language) -> Option<Flat> {
+    let (made_by, value) = cache
+        .translation(text.key.as_str(), now())
+        .inspect_err(|error| log::warn!("translation: cannot recall a translation: {error:#}"))
+        .ok()??;
+    let kept: Kept = serde_json::from_str(&value).ok()?;
+    let from = Language::read(&kept.from)?;
+    (made_by == version(from, to) && kept.lines.len() == text.lines.len()).then_some(kept.lines)
+}
+
+fn store(cache: &storage::Cache, key: &Key, from: Language, to: Language, lines: Flat) {
+    let kept = Kept {
+        from: from.code().to_owned(),
+        lines,
+    };
+    let stored = serde_json::to_string(&kept)
+        .context("cannot write it down")
+        .and_then(|value| {
+            let version = version(from, to);
+            cache.keep_translation(key.as_str(), &version, &value, now(), KEPT_BYTES)
+        });
+    if let Err(error) = stored {
+        log::warn!("translation: cannot keep a translation: {error:#}");
+    }
+}
+
+fn version(from: Language, to: Language) -> String {
+    let mut version = ENGINE.to_string();
+    for step in route(from, to).unwrap_or_default() {
+        for file in step.files() {
+            write!(version, ":{}", &file.hash[..MARK]).ok();
+        }
+    }
+    version
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
+}

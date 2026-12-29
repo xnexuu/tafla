@@ -313,6 +313,15 @@ language-tr = Tiếng Thổ Nhĩ Kỳ
 language-uk = Tiếng Ukraina
 language-zh = Tiếng Trung
 language-zxx = Không có nội dung ngôn ngữ
+language-ca = Tiếng Catalan
+language-cs = Tiếng Séc
+language-fa = Tiếng Ba Tư
+language-id = Tiếng Indonesia
+language-pl = Tiếng Ba Lan
+language-sq = Tiếng Albania
+language-vi = Tiếng Việt
+language-zh-hans = Tiếng Trung (Giản thể)
+language-zh-hant = Tiếng Trung (Phồn thể)
 
 # counts
 count-songs =

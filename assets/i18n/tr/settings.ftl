@@ -91,6 +91,7 @@ settings-group-project = Proje
 settings-group-background = Arka plan
 settings-group-display = Görüntü
 settings-group-sources = Kaynaklar
+settings-group-translation = Çeviri
 settings-group-lyrics-order = Öncelik
 settings-group-playing = Çalma
 settings-group-cache = Çalınan parçalar
@@ -582,6 +583,13 @@ settings-lyrics-verse-fifth = Müzik çaldıkça yarın yok
 settings-romanized-lyrics = Latin harfli şarkı sözleri
 settings-romanized-lyrics-detail = Seçilen yazı sistemleri için yerel olarak üretilen okunuşu göster
 settings-romanization-writing-systems = Yazı sistemleri
+settings-translate-lyrics = Şarkı sözlerini çevir
+settings-translate-lyrics-detail = Her dizenin altında çevirisini gösterir. Çeviri bu bilgisayarda yapılır ve hiçbir yere bir şey gönderilmez. Otomatik olduğu için yanılabilir, en çok da argoda.
+settings-translate-to = Çeviri dili
+settings-translate-to-own = Uygulama dili ({ $language })
+settings-language-packs = İndirilen diller
+settings-language-pack = { $from } → { $to }
+settings-language-pack-remove = Bu dili sil
 settings-lyrics-priority = Servis önceliği
 settings-lyrics-priority-detail = Tafla, eşzamanlı şarkı sözlerini bunları sunan en yüksek öncelikli servisten gösterir
 settings-lyrics-word-synced-first = Sözcük düzeyinde eşzamanlı şarkı sözlerine öncelik ver
@@ -704,6 +712,7 @@ settings-origin = Sonora tabanlı
 # Under the team, beside the faces of a few of them.
 # Under the team, a link to the page about how the project uses AI tools.
 settings-notice = Copyright © 2026 Sonora Contributors, xNexu. Tafla, Sonora'nın değiştirilmiş bir sürümüdür. Tafla kesinlikle hiçbir garanti vermez. Bu özgür bir yazılımdır ve GNU Genel Kamu Lisansı sürüm 3 ya da sonrasının koşulları altında yeniden dağıtabilirsin. Tafla resmî olmayan bir istemcidir.
+settings-translation-credit = Şarkı sözleri, Mozilla’nın Mozilla Public License 2.0 ile lisanslanan Firefox Translations modelleriyle çevrilir.
 
 # themes
 theme-system = Sistem

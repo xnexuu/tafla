@@ -10,6 +10,7 @@ use gpui::{AnyElement, App, Entity, Hsla, Pixels, StyleRefinement, WeakEntity, W
 use state::RomanizationScripts;
 
 use super::sheet::{LyricsSheet, Sung, Touch};
+use super::verse::GlossLook;
 
 /// Everything one synced line of a sheet draws, worked out by the sheet each frame. Two equal
 /// looks of the same sheet draw the same row.
@@ -47,6 +48,7 @@ pub(super) struct RowLook {
     pub(super) wrap_width: Pixels,
     pub(super) verse_pad: Pixels,
     pub(super) scripts: Option<RomanizationScripts>,
+    pub(super) gloss: Option<GlossLook>,
 }
 
 /// A settled line of a sheet drawn as a view of its own, which the sheet embeds cached while the
@@ -109,6 +111,7 @@ impl PartialEq for RowLook {
             && self.wrap_width == other.wrap_width
             && self.verse_pad == other.verse_pad
             && self.scripts == other.scripts
+            && self.gloss == other.gloss
     }
 }
 

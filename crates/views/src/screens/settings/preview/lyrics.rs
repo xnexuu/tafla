@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{Context, Div, Pixels, Render, Window, div};
+use i18n::Language;
 use music::{LyricsLine, LyricsWord};
-use state::{RomanizationScripts, Sonora};
+use state::{RomanizationScripts, SongLanguage, Sonora};
 use ui::{ActiveTheme as _, Theme};
 
 use super::PreviewFrame;
@@ -55,6 +56,7 @@ struct Look {
     karaoke: bool,
     blur: bool,
     scripts: Option<RomanizationScripts>,
+    tongues: Option<(Language, Language)>,
 }
 
 impl LyricsPreview {
@@ -88,6 +90,11 @@ impl Render for LyricsPreview {
             scripts: settings
                 .romanized_lyrics()
                 .then(|| settings.romanization_scripts()),
+            tongues: Sonora::global(cx)
+                .translations
+                .read(cx)
+                .language()
+                .and_then(tongues),
         };
         let sizes = verse_sizes(false, settings.fullscreen_lyrics_scale(), &theme);
         let on = settings.lyrics_enabled();
@@ -109,7 +116,7 @@ impl Render for LyricsPreview {
 /// and lane sizes in `sizes`, over the whole of a parent `height` tall. The one being sung starts
 /// at `ANCHOR` of the height whatever the sizes, so a large text size never pushes it out of view.
 fn lines(look: Look, sizes: (Pixels, Pixels), height: Pixels, theme: &Theme) -> Div {
-    let lines = sample();
+    let lines = sample(look.tongues.map(|(sung, _)| sung));
     let (size, lane) = sizes;
     let gap = verse_gap(size);
     let position = lines[SUNG_LINE].start + SUNG.mul_f32(STILL);
@@ -120,8 +127,12 @@ fn lines(look: Look, sizes: (Pixels, Pixels), height: Pixels, theme: &Theme) -> 
             true => (distance / AROUND as f32).min(1.).powf(HAZE),
             false => 0.,
         };
+        let gloss = look
+            .tongues
+            .and_then(|(_, told)| i18n::find_in(told, SAMPLE[index]));
         verse(
             &lines[index],
+            gloss,
             VerseLook {
                 active: sung,
                 size,
@@ -169,12 +180,15 @@ fn lines(look: Look, sizes: (Pixels, Pixels), height: Pixels, theme: &Theme) -> 
 }
 
 /// The sample lines, timed so the third is being sung and the ones before it are over.
-fn sample() -> Vec<LyricsLine> {
+fn sample(sung: Option<Language>) -> Vec<LyricsLine> {
     SAMPLE
         .iter()
         .enumerate()
         .map(|(index, key)| {
-            let text = i18n::lookup(key, None).to_string();
+            let text = sung
+                .and_then(|language| i18n::find_in(language, key))
+                .unwrap_or_else(|| i18n::lookup(key, None))
+                .to_string();
             let start = SPACING * index as u32;
             LyricsLine {
                 start,
@@ -185,6 +199,20 @@ fn sample() -> Vec<LyricsLine> {
             }
         })
         .collect()
+}
+
+fn tongues(told: SongLanguage) -> Option<(Language, Language)> {
+    let own = i18n::language();
+    let speaks = |language: &Language| SongLanguage::read(language.id()) == Some(told);
+    let told = match speaks(&own) {
+        true => own,
+        false => Language::ALL.into_iter().find(speaks)?,
+    };
+    let sung = match told {
+        Language::English => Language::Spanish,
+        _ => Language::English,
+    };
+    Some((sung, told))
 }
 
 /// Splits a line into words sung one after another across `SUNG`, by its spaces where it has

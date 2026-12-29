@@ -37,6 +37,7 @@ use crate::shared::menus::{CardMenu, ItemMenu};
 use crate::shared::now_playing::{title_page, track_details};
 use crate::shared::seek::{EndClock, SeekTime, clock_ems, moved};
 use crate::shared::shell_swap::{COVER_FLIGHT, PANEL_FLIGHT, Phase, ShellSwap, panel_cover};
+use crate::shared::translation::toggle_translation;
 use crate::shared::transport::{LikeButton, Transport};
 use crate::shared::visualizer::{SpectrumLook, SpectrumView, VisualizerDrive, wave_only};
 use crate::shared::volume::{
@@ -1502,6 +1503,22 @@ impl FullscreenView {
             cx.notify();
         });
         let (current, centred) = (self.panel, self.centred);
+        let translated = self.settings.read(cx).lyrics_translation();
+        let translate = (current == Some(SideTab::Lyrics)).then(|| {
+            Button::new("fullscreen-translate")
+                .ghost()
+                .when(frosted, Button::frosted)
+                .small()
+                .icon("icons/languages.svg")
+                .tooltip_above("lyrics-translate")
+                .selected(translated)
+                .rounded(theme.radius)
+                .tint(match translated {
+                    true => theme.foreground,
+                    false => theme.muted_foreground,
+                })
+                .on_click(|_, _, cx| toggle_translation(cx))
+        });
         let tab = move |id: &'static str,
                         icon: &'static str,
                         hint: &'static str,
@@ -1528,8 +1545,12 @@ impl FullscreenView {
 
         div()
             .id("fullscreen-pill")
+            .flex()
             .flex_none()
+            .items_center()
+            .gap(px(CORNER_GAP))
             .on_hover(linger)
+            .children(translate)
             .child(
                 TabBar::new("fullscreen-pill-bar")
                     .name(t!("fullscreen-panels"))

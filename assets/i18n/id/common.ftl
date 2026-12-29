@@ -238,6 +238,15 @@ language-tr = Turki
 language-uk = Ukraina
 language-zh = Mandarin
 language-zxx = Tanpa konten linguistik
+language-ca = Katalan
+language-cs = Ceko
+language-fa = Persia
+language-id = Indonesia
+language-pl = Polandia
+language-sq = Albania
+language-vi = Vietnam
+language-zh-hans = Mandarin (Sederhana)
+language-zh-hant = Mandarin (Tradisional)
 
 # counts
 count-songs = { $count ->

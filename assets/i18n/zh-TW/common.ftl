@@ -304,6 +304,15 @@ language-tr = 土耳其語
 language-uk = 烏克蘭語
 language-zh = 中文
 language-zxx = 無語言內容
+language-ca = 加泰隆尼亞語
+language-cs = 捷克語
+language-fa = 波斯語
+language-id = 印尼語
+language-pl = 波蘭語
+language-sq = 阿爾巴尼亞語
+language-vi = 越南語
+language-zh-hans = 中文（簡體）
+language-zh-hant = 中文（繁體）
 
 # counts
 count-songs =

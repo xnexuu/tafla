@@ -871,6 +871,8 @@ struct Lyrics {
     romanized: bool,
     panel_scale: f32,
     fullscreen_scale: f32,
+    translate: bool,
+    translate_to: String,
     romanization: RomanizationScripts,
 }
 
@@ -1301,6 +1303,8 @@ impl Default for Lyrics {
             romanized: true,
             panel_scale: DEFAULT_LYRICS_SCALE,
             fullscreen_scale: DEFAULT_LYRICS_SCALE,
+            translate: false,
+            translate_to: String::new(),
             romanization: RomanizationScripts::default(),
         }
     }
@@ -2117,6 +2121,14 @@ impl AppSettings {
 
     pub fn romanized_lyrics(&self) -> bool {
         self.values.lyrics.romanized
+    }
+
+    pub fn lyrics_translation(&self) -> bool {
+        self.values.lyrics.translate
+    }
+
+    pub fn lyrics_translation_language(&self) -> Option<&str> {
+        Some(self.values.lyrics.translate_to.as_str()).filter(|code| !code.is_empty())
     }
 
     pub fn panel_lyrics_scale(&self) -> f32 {
@@ -3108,6 +3120,16 @@ impl AppSettings {
 
     pub fn set_romanized_lyrics(&mut self, romanized: bool, cx: &mut Context<Self>) {
         self.values.lyrics.romanized = romanized;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_lyrics_translation(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.values.lyrics.translate = on;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_lyrics_translation_language(&mut self, code: Option<&str>, cx: &mut Context<Self>) {
+        self.values.lyrics.translate_to = code.unwrap_or_default().to_owned();
         self.schedule_save(cx);
     }
 

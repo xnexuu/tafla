@@ -80,6 +80,7 @@ mod taskbar;
 mod toast;
 mod transfer;
 mod transition;
+mod translation;
 mod updates;
 mod usage;
 mod vault;
@@ -199,6 +200,10 @@ pub use tally::Tally;
 pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};
 pub use transfer::{Transfer, TransferProblem, TransferSource, TransferStage, TransferTarget};
 pub use transition::{TransitionKind, TransitionPick};
+pub use translation::{
+    LanguagePack, PackNote, PackTrouble, SongLanguage, Translation, Translations, app_language,
+    language_name,
+};
 pub use updates::{
     Channel, Release, UpdateState, Updates, commit, returned_unseen, start_staged, tended,
     updates_itself, version,
@@ -407,6 +412,7 @@ pub struct Sonora {
     pub follows: Entity<Follows>,
     pub history: Entity<History>,
     pub lyrics: Entity<Lyrics>,
+    pub translations: Entity<Translations>,
     pub network: Entity<Network>,
     pub news: Entity<News>,
     pub outputs: Entity<Outputs>,
@@ -602,6 +608,11 @@ pub fn init(
             cx,
         )
     });
+    let translations = cx.new(|cx| {
+        let mut translations = Translations::new(settings.clone(), io.clone(), cx);
+        translations.follow(&lyrics, &queue, &playback, &network, cx);
+        translations
+    });
     let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));
     let portraits = cx.new(|cx| Portraits::new(session.clone(), io.clone(), cx));
     let reposts = cx.new(|cx| Reposts::new(session.clone(), io.clone(), cx));
@@ -782,6 +793,7 @@ pub fn init(
         history,
         track_canvas,
         lyrics,
+        translations,
         network,
         outputs,
         phone,

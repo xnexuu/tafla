@@ -42,6 +42,7 @@ state = { path = "crates/state" }
 storage = { path = "crates/storage" }
 subsonic = { path = "crates/subsonic" }
 tidal = { path = "crates/tidal" }
+translate = { path = "crates/translate" }
 ui = { path = "crates/ui" }
 views = { path = "crates/views" }
 webview = { path = "crates/webview" }
@@ -114,6 +115,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 webview2-com = "0.39"
 interprocess = "2.4"
+whatlang = { version = "0.18", default-features = false }
 widestring = "1.2"
 if-addrs = "0.15"
 image = { version = "0.25", default-features = false, features = [
@@ -148,6 +150,7 @@ notify = "9.0"
 open = "5.4"
 pinyin = { version = "0.11", default-features = false, features = ["with_tone"] }
 block2 = "0.6"
+bytemuck = "1.25"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
@@ -379,6 +382,9 @@ opt-level = 2
 opt-level = 3
 
 [profile.dev.package.engine]
+opt-level = 3
+
+[profile.dev.package.translate]
 opt-level = 3
 
 [profile.dev.package.rodio]

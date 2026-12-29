@@ -121,6 +121,12 @@ lyrics-source = Lirik dari { $source }
 lyrics-source-local = Lirik dari file lokal
 lyrics-writers = Ditulis oleh { $writers }
 lyrics-instrumental-break = Jeda instrumental
+lyrics-translate = Terjemahkan lirik
+lyrics-pack-fetching = Mengunduh bahasa { $language }…
+lyrics-pack-fetching-size = Mengunduh bahasa { $language }, { $size } MB…
+lyrics-pack-failed = Bahasa { $language } gagal diunduh
+lyrics-pack-no-room = Ruang disk tidak cukup untuk bahasa { $language }
+lyrics-pack-stop = Hentikan unduhan
 
 player-previous-station = Stasiun sebelumnya
 player-next-station = Stasiun berikutnya
