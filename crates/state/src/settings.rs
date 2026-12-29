@@ -782,6 +782,7 @@ struct Equalizer {
     enabled: bool,
     /// Whether the output is limited under full scale while the equalizer is on, so a boost can
     /// play without a preamp turning everything down.
+    #[serde(rename = "level_limiter")]
     limiter: bool,
     spotify: bool,
     /// The name of the profile that plays, empty for the unnamed one presets load into. An older
