@@ -78,7 +78,12 @@ impl Exchange for Pretend {
         let (sender, answer) = oneshot::channel();
         let asked = (order, target, Some(sender));
         self.asked.lock().unwrap().push(asked);
-        async move { answer.await.unwrap_or(Err(TranslatorTrouble::Busy.into())) }.boxed()
+        async move {
+            answer
+                .await
+                .unwrap_or_else(|_| Err(TranslatorTrouble::Busy.into()))
+        }
+        .boxed()
     }
 }
 
@@ -601,6 +606,22 @@ fn offline_sends_nothing_until_the_network_is_back(cx: &mut TestAppContext) {
         .update(cx, |openrouter, _| openrouter.reconnected());
     bench.show(2, OTHER, cx);
     assert_eq!(bench.asked(), 1);
+}
+
+#[gpui::test]
+fn offline_neither_checks_a_key_nor_lists_models(cx: &mut TestAppContext) {
+    let bench = Bench::with(false, Small::default(), cx);
+    bench
+        .openrouter
+        .update(cx, |openrouter, _| openrouter.lost = |_| true);
+    let unchecked = (KeyState::Missing, Some(KeyTrouble::Unchecked));
+    assert_eq!(bench.save(KEY, cx), unchecked);
+    bench
+        .openrouter
+        .update(cx, |openrouter, cx| openrouter.visit(cx));
+    cx.run_until_parked();
+    assert_eq!(*bench.pretend.checked.lock().unwrap(), 0);
+    assert_eq!(*bench.pretend.listed.lock().unwrap(), 0);
 }
 
 #[gpui::test]

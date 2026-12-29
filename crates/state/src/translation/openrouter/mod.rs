@@ -15,7 +15,7 @@ use gpui::{App, Context, Entity, Task};
 use serde::{Deserialize, Serialize};
 
 use super::now;
-use crate::{AppSettings, Io, Translator};
+use crate::{AppSettings, Io, Network, Translator};
 use client::{Client, Exchange};
 use key::{ApiKey, Safe, Vault};
 use models::Catalogue;
@@ -39,6 +39,7 @@ pub struct OpenRouter {
     exchange: Arc<dyn Exchange>,
     safe: Rc<dyn Safe>,
     cache: storage::Cache,
+    lost: fn(&App) -> bool,
     held: Held,
     trouble: Option<KeyTrouble>,
     changing: Option<Task<()>>,
@@ -123,6 +124,7 @@ impl OpenRouter {
             exchange,
             safe,
             cache,
+            lost: Network::lost,
             held: Held::Unread,
             trouble: None,
             changing: None,
@@ -201,6 +203,11 @@ impl OpenRouter {
             cx.notify();
             return;
         };
+        if (self.lost)(cx) {
+            self.trouble = Some(KeyTrouble::Unchecked);
+            cx.notify();
+            return;
+        }
         self.trouble = None;
         let checking = self.exchange.check(key.clone());
         self.changing = Some(cx.spawn(async move |this, cx| {
@@ -325,7 +332,7 @@ impl OpenRouter {
             .list
             .as_ref()
             .is_some_and(|list| (0..fresh).contains(&(now() - list.at)));
-        if held || self.listing.is_some() {
+        if held || self.listing.is_some() || (self.lost)(cx) {
             return;
         }
         let (listing, cache) = (self.exchange.catalogue(), self.cache.clone());

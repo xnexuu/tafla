@@ -192,7 +192,7 @@ impl Client {
                 told,
                 setback: after,
             }),
-            None => Err(after.unwrap_or(TranslatorTrouble::Muddled.into())),
+            None => Err(after.unwrap_or_else(|| TranslatorTrouble::Muddled.into())),
         }
     }
 
@@ -245,7 +245,7 @@ impl Exchange for Client {
         async move {
             checking
                 .await
-                .unwrap_or(Err(TranslatorTrouble::Busy.into()))
+                .unwrap_or_else(|| Err(TranslatorTrouble::Busy.into()))
         }
         .boxed()
     }
@@ -264,7 +264,12 @@ impl Exchange for Client {
     ) -> BoxFuture<'static, Result<Reply, Setback>> {
         let client = self.clone();
         let working = self.run(async move { client.whole(&key, &order, &target).await });
-        async move { working.await.unwrap_or(Err(TranslatorTrouble::Busy.into())) }.boxed()
+        async move {
+            working
+                .await
+                .unwrap_or_else(|| Err(TranslatorTrouble::Busy.into()))
+        }
+        .boxed()
     }
 }
 
@@ -298,7 +303,7 @@ async fn answered(
     };
     tokio::time::timeout(patience, answer)
         .await
-        .unwrap_or(Err(TranslatorTrouble::Slow.into()))
+        .unwrap_or_else(|_| Err(TranslatorTrouble::Slow.into()))
 }
 
 fn failed(error: &reqwest::Error) -> Setback {
