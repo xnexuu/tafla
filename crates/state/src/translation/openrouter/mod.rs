@@ -3,8 +3,6 @@ mod client;
 mod key;
 mod models;
 mod request;
-#[cfg(test)]
-mod tests;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -51,8 +49,9 @@ pub struct OpenRouter {
     listing: Option<Task<()>>,
     choice: ModelChoice,
     gone: bool,
-    rest: Option<Rest>,
-    slips: u32,
+    translator: Translator,
+    picks: u64,
+    pauses: Vec<Pause>,
     told: Option<TranslatorTrouble>,
 }
 
@@ -64,9 +63,11 @@ enum Held {
     Kept(ApiKey),
 }
 
-enum Rest {
-    Until(Instant),
-    Changed,
+struct Pause {
+    mark: String,
+    trouble: TranslatorTrouble,
+    until: Option<Instant>,
+    slips: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,17 +110,26 @@ impl OpenRouter {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&settings, |this, settings, cx| {
-            let choice = settings.read(cx).lyrics_translation_model();
+            let settings = settings.read(cx);
+            let (choice, translator) = (
+                settings.lyrics_translation_model(),
+                settings.lyrics_translator(),
+            );
             if choice != this.choice {
-                this.choice = choice;
                 this.gone = false;
-                this.recover();
-                cx.notify();
+            } else if translator == this.translator {
+                return;
             }
+            this.choice = choice;
+            this.translator = translator;
+            this.picks += 1;
+            this.told = None;
+            cx.notify();
         })
         .detach();
         Self {
             choice: settings.read(cx).lyrics_translation_model(),
+            translator: settings.read(cx).lyrics_translator(),
             settings,
             exchange,
             safe,
@@ -135,8 +145,8 @@ impl OpenRouter {
             asked_fresh: None,
             listing: None,
             gone: false,
-            rest: None,
-            slips: 0,
+            picks: 0,
+            pauses: Vec::new(),
             told: None,
         }
     }
@@ -274,9 +284,12 @@ impl OpenRouter {
     }
 
     pub(super) fn wake(&mut self, cx: &mut Context<Self>) {
-        if !self.wanted(cx) {
-            return;
+        if self.wanted(cx) {
+            self.unlock(cx);
         }
+    }
+
+    pub fn unlock(&mut self, cx: &mut Context<Self>) {
         if matches!(self.held, Held::Unread) && self.reading.is_none() {
             let reading = self.safe.read(cx);
             self.reading = Some(cx.spawn(async move |this, cx| {
@@ -375,7 +388,7 @@ impl OpenRouter {
     pub(super) fn give_up_model(&mut self, cx: &mut Context<Self>) {
         self.choice = ModelChoice::Free;
         self.gone = true;
-        self.recover();
+        self.told = None;
         self.settings.update(cx, |settings, cx| {
             settings.set_lyrics_translation_model(&ModelChoice::Free, cx);
         });
@@ -390,40 +403,50 @@ impl OpenRouter {
         matches!(self.held, Held::Kept(_))
     }
 
-    pub(super) fn translate(&self, order: Order) -> Option<Translating> {
+    pub(super) fn translate(&self, choice: &ModelChoice, order: Order) -> Option<Translating> {
         let Held::Kept(key) = &self.held else {
             return None;
         };
-        let target = match (&self.list, &self.choice) {
-            (Some(list), choice) => list.models.target(choice),
-            (None, choice) => Catalogue::default().target(choice),
+        let target = match &self.list {
+            Some(list) => list.models.target(choice),
+            None => Catalogue::default().target(choice),
         };
         Some(self.exchange.translate(key.clone(), order, target))
     }
 
-    pub(super) fn rests(&self, cx: &App) -> bool {
-        match &self.rest {
-            None => false,
-            Some(Rest::Until(moment)) => cx.background_executor().now() < *moment,
-            Some(Rest::Changed) => true,
-        }
+    pub(super) fn rests(&self, mark: &str, cx: &App) -> Option<TranslatorTrouble> {
+        let now = cx.background_executor().now();
+        self.pauses
+            .iter()
+            .filter(|pause| pause.until.is_none_or(|until| now < until))
+            .find(|pause| pause.mark == mark || pause.trouble == TranslatorTrouble::WrongKey)
+            .map(|pause| pause.trouble)
     }
 
-    pub(super) fn slipped(&mut self, setback: Setback, cx: &App) {
+    pub(super) fn slipped(&mut self, mark: &str, setback: Setback, cx: &App) {
+        let now = cx.background_executor().now();
+        let slips = self
+            .pauses
+            .iter()
+            .find(|pause| pause.mark == mark)
+            .map_or(0, |pause| pause.slips);
         let of_the_song = matches!(
             setback.trouble,
             TranslatorTrouble::Refused | TranslatorTrouble::Muddled
         );
-        if of_the_song && setback.rest.is_none() && self.slips == 0 {
-            self.slips = 1;
-            return;
-        }
-        let backoff = LEAST_REST * 2_u32.pow(self.slips.min(DOUBLINGS));
+        let backoff = LEAST_REST * 2_u32.pow(slips.min(DOUBLINGS));
         let rest = setback.rest.unwrap_or_default().max(backoff.min(MOST_REST));
-        self.slips = self.slips.saturating_add(1);
-        self.rest = Some(match setback.trouble {
-            TranslatorTrouble::WrongKey => Rest::Changed,
-            _ => Rest::Until(cx.background_executor().now() + rest),
+        let until = match setback.trouble {
+            TranslatorTrouble::WrongKey => None,
+            _ if of_the_song && setback.rest.is_none() && slips == 0 => Some(now),
+            _ => Some(now + rest),
+        };
+        self.pauses.retain(|pause| pause.mark != mark);
+        self.pauses.push(Pause {
+            mark: mark.to_owned(),
+            trouble: setback.trouble,
+            until,
+            slips: slips.saturating_add(1),
         });
     }
 
@@ -431,19 +454,34 @@ impl OpenRouter {
         self.told.replace(trouble) != Some(trouble)
     }
 
-    pub(super) fn worked(&mut self) {
-        self.recover();
+    pub(super) fn worked(&mut self, mark: &str) {
+        self.pauses.retain(|pause| pause.mark != mark);
+        self.told = None;
+    }
+
+    pub(super) fn forgive(&mut self, mark: &str) {
+        self.pauses
+            .retain(|pause| pause.mark != mark || pause.trouble == TranslatorTrouble::Limit);
+        self.told = None;
     }
 
     pub(super) fn reconnected(&mut self) {
+        self.pauses
+            .retain(|pause| pause.trouble != TranslatorTrouble::Offline);
         if self.told == Some(TranslatorTrouble::Offline) {
-            self.recover();
+            self.told = None;
         }
     }
 
+    pub(super) fn picks(&self) -> u64 {
+        self.picks
+    }
+
     fn recover(&mut self) {
-        self.rest = None;
-        self.slips = 0;
+        self.pauses.clear();
         self.told = None;
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -8,7 +8,7 @@ mod text;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use gpui::{App, AppContext as _, BackgroundExecutor, Context, Entity, SharedString, Task};
@@ -35,7 +35,7 @@ const MARK: usize = 12;
 const LARGE_VERSION: &str = "openrouter:1";
 const SETTLE: Duration = Duration::from_millis(1200);
 const NOTICE: Duration = Duration::from_secs(12);
-const ASKS: usize = 2;
+const GLANCE: Duration = Duration::from_secs(3);
 const TURNED: usize = 64;
 
 pub struct Translations {
@@ -63,6 +63,11 @@ pub struct Translations {
     about: (String, String),
     asks: Vec<Ask>,
     turned: VecDeque<Turned>,
+    stopgaps: VecDeque<Key>,
+    song: Option<u64>,
+    picks: u64,
+    fresh: Option<Fresh>,
+    former: Option<(Key, Arc<Translation>)>,
     notice: Option<(TranslatorTrouble, Task<()>)>,
 }
 
@@ -72,9 +77,24 @@ enum Mode {
     Large,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recall {
+    Any,
+    Own,
+    Nothing,
+}
+
+struct Fresh {
+    song: u64,
+    at: Instant,
+    seen: bool,
+}
+
 struct Ask {
     key: Key,
     song: u64,
+    to: Language,
+    mark: String,
     sent: bool,
     _task: Task<()>,
 }
@@ -82,6 +102,7 @@ struct Ask {
 struct Turned {
     key: Key,
     song: u64,
+    mark: String,
     for_good: bool,
 }
 
@@ -196,6 +217,11 @@ impl Translations {
             about: Default::default(),
             asks: Vec::new(),
             turned: VecDeque::new(),
+            stopgaps: VecDeque::new(),
+            song: None,
+            picks: 0,
+            fresh: None,
+            former: None,
             notice: None,
         }
     }
@@ -246,6 +272,11 @@ impl Translations {
             return;
         }
         self.stale = false;
+        let now = cx.background_executor().now();
+        if let Some(fresh) = &mut self.fresh {
+            fresh.seen |= now.saturating_duration_since(fresh.at) <= GLANCE;
+        }
+        self.fresh.take_if(|fresh| !fresh.seen);
         self.glance(cx);
         let next = match (&self.now, &self.lyrics) {
             (Some(now), Some(lyrics)) if self.known(&now.key).is_some() => {
@@ -266,17 +297,17 @@ impl Translations {
         let now = self.now.as_ref().filter(|now| now.take == take)?;
         match self.known(&now.key) {
             Some(translation) => translation.as_ref(),
-            None => self
-                .meanwhile
-                .as_ref()
-                .filter(|(key, _)| *key == now.key)
+            None => [&self.meanwhile, &self.former]
+                .into_iter()
+                .flatten()
+                .find(|(key, _)| *key == now.key)
                 .map(|(_, translation)| translation),
         }
     }
 
     pub fn note(&self, cx: &App) -> Option<PackNote> {
         self.to?;
-        if self.asking().is_some() {
+        if self.asking(cx).is_some() {
             return Some(PackNote::Asking);
         }
         if let Some((trouble, _)) = &self.notice {
@@ -298,10 +329,10 @@ impl Translations {
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(at) = self.asking() {
-            self.asks.remove(at);
+        if let Some(at) = self.asking(cx) {
+            let ask = self.asks.remove(at);
             if let Some(now) = self.now.clone() {
-                self.turn(&now, true);
+                self.turn(&now, &ask.mark, true);
             }
             self.advance(None, cx);
             cx.notify();
@@ -316,6 +347,45 @@ impl Translations {
             self.declined.push(pair);
             cx.notify();
         }
+    }
+
+    pub fn can_repeat(&self) -> bool {
+        self.mode == Mode::Large && self.to.is_some() && self.now.is_some()
+    }
+
+    pub fn repeat(&mut self, cx: &mut Context<Self>) {
+        let (Some(to), Some(now), Some(openrouter)) =
+            (self.to, self.now.clone(), self.openrouter.clone())
+        else {
+            return;
+        };
+        if self.mode != Mode::Large || self.asking(cx).is_some() {
+            return;
+        }
+        let mark = self.mark(cx);
+        openrouter.update(cx, |openrouter, _| openrouter.forgive(&mark));
+        self.renew(cx);
+        self.consult(now, to, Recall::Nothing, cx);
+        cx.notify();
+    }
+
+    fn renew(&mut self, cx: &App) {
+        let mark = self.mark(cx);
+        self.former = self.now.as_ref().and_then(|now| {
+            let shown = self.shown(now.take).cloned()?;
+            Some((now.key.clone(), shown))
+        });
+        if let Some(now) = &self.now {
+            let ours = |one: &Turned| one.song == now.song || one.key == now.key;
+            self.turned.retain(|one| one.mark != mark || !ours(one));
+        }
+        self.ready.clear();
+        self.stopgaps.clear();
+        self.notice = None;
+        self.meanwhile = None;
+        self.work = None;
+        self.lacking.clear();
+        self.stale = true;
     }
 
     pub fn retry(&mut self, cx: &mut Context<Self>) {
@@ -370,13 +440,36 @@ impl Translations {
             openrouter.update(cx, |openrouter, cx| openrouter.wake(cx));
         }
         let mode = self.wished_mode(cx);
+        let openrouter = self.openrouter.as_ref().map(|one| one.read(cx));
+        let picks = openrouter.map_or(0, OpenRouter::picks);
+        let has_key = openrouter.is_some_and(OpenRouter::has_key);
+        let picked = std::mem::replace(&mut self.picks, picks) != picks;
+        if picked {
+            let at = cx.background_executor().now();
+            self.fresh = self.song.map(|song| Fresh {
+                song,
+                at,
+                seen: false,
+            });
+        }
         if (to, mode) == (self.to, self.mode) {
+            if picked && mode == Mode::Large {
+                self.asks.retain(|ask| ask.sent);
+                self.renew(cx);
+                cx.notify();
+            }
             return;
         }
+        let former = self.now.as_ref().filter(|_| to == self.to).and_then(|now| {
+            let shown = self.shown(now.take).cloned()?;
+            Some((now.key.clone(), shown))
+        });
+        self.former = former;
         self.to = to;
         self.mode = mode;
-        self.asks.clear();
+        self.asks.retain(|ask| has_key && ask.sent);
         self.turned.clear();
+        self.stopgaps.clear();
         self.notice = None;
         self.now = None;
         self.meanwhile = None;
@@ -410,26 +503,49 @@ impl Translations {
         })
     }
 
-    fn asking(&self) -> Option<usize> {
-        let now = self.now.as_ref()?;
-        self.asks
-            .iter()
-            .position(|ask| ask.key == now.key || ask.sent && ask.song == now.song)
+    fn mark(&self, cx: &App) -> String {
+        let choice = self.openrouter.as_ref().map(|one| one.read(cx).choice());
+        choice.map_or_else(String::new, |choice| choice.mark().to_owned())
     }
 
-    fn turn(&mut self, text: &Text, for_good: bool) {
+    fn asking(&self, cx: &App) -> Option<usize> {
+        let now = self.now.as_ref().filter(|_| self.mode == Mode::Large)?;
+        let (mark, own) = (self.mark(cx), self.wants_own(now, cx));
+        let ours = |ask: &Ask| ask.key == now.key || ask.sent && ask.song == now.song;
+        let counts = |ask: &Ask| ask.mark == mark || !own && ask.sent;
+        self.asks
+            .iter()
+            .position(|ask| Some(ask.to) == self.to && ours(ask) && counts(ask))
+    }
+
+    fn wants_own(&self, text: &Text, cx: &App) -> bool {
+        let fresh = self.fresh.as_ref();
+        fresh.is_some_and(|fresh| fresh.seen && fresh.song == text.song) && !self.turned(text, cx)
+    }
+
+    fn turn(&mut self, text: &Text, mark: &str, for_good: bool) {
         self.turned.push_front(Turned {
             key: text.key.clone(),
             song: text.song,
+            mark: mark.to_owned(),
             for_good,
         });
         self.turned.truncate(TURNED);
     }
 
-    fn turned(&self, text: &Text) -> bool {
+    fn turned(&self, text: &Text, cx: &App) -> bool {
+        let mark = self.mark(cx);
         self.turned
             .iter()
+            .filter(|one| one.mark == mark)
             .any(|one| one.song == text.song || one.for_good && one.key == text.key)
+    }
+
+    fn outgrow(&mut self, text: &Text, cx: &App) {
+        if self.mode == Mode::Large && self.stopgaps.contains(&text.key) && !self.turned(text, cx) {
+            self.stopgaps.retain(|key| *key != text.key);
+            self.ready.retain(|(key, _)| *key != text.key);
+        }
     }
 
     fn follows(&self, take: u64) -> bool {
@@ -447,6 +563,7 @@ impl Translations {
         let Some(to) = self.to else {
             return;
         };
+        self.song = page.as_ref().map(|page| page.song);
         let Some(page) = page else {
             if self.now.take().is_some() {
                 self.leave(None);
@@ -458,8 +575,12 @@ impl Translations {
             return;
         }
         let text = Text::new(&page, to);
+        let before_song = self.now.as_ref().map(|now| now.song);
         let before = match self.now.take() {
             Some(before) if before.key == text.key => {
+                if before.song != text.song {
+                    self.outgrow(&text, cx);
+                }
                 self.now = Some(text);
                 cx.notify();
                 return;
@@ -475,6 +596,9 @@ impl Translations {
             Some(text.borrowed(&before, &translation))
         });
         self.leave(Some(&text.key));
+        if before_song != Some(text.song) {
+            self.outgrow(&text, cx);
+        }
         if let Some(told) = told {
             self.borrow(&text, told);
         }
@@ -501,8 +625,8 @@ impl Translations {
         self.meanwhile = None;
         self.asks
             .retain(|ask| ask.sent || next.is_some_and(|next| *next == ask.key));
-        let old = self.asks.len().saturating_sub(ASKS);
-        self.asks.drain(..old);
+        self.former
+            .take_if(|(key, _)| next.is_none_or(|next| next != key));
     }
 
     fn advance(&mut self, next: Option<Page<'_>>, cx: &mut Context<Self>) {
@@ -511,12 +635,16 @@ impl Translations {
         };
         if self.known(&now.key).is_none() {
             let working = self.work.as_ref().is_some_and(|work| work.key == now.key)
-                || self.asking().is_some()
+                || self.asking(cx).is_some()
                 || self.waits(cx);
-            let large = self.mode == Mode::Large && !self.turned(now);
+            let large = self.mode == Mode::Large;
+            let recall = match self.wants_own(now, cx) {
+                true => Recall::Own,
+                false => Recall::Any,
+            };
             match (working, self.lacking.is_empty()) {
                 (true, _) => {}
-                (false, true) if large => self.consult(now.clone(), to, cx),
+                (false, true) if large => self.consult(now.clone(), to, recall, cx),
                 (false, true) => self.start(now.clone(), to, cx),
                 (false, false) => self.fetch(cx),
             }
@@ -532,15 +660,12 @@ impl Translations {
         }
     }
 
-    fn consult(&mut self, text: Text, to: Language, cx: &mut Context<Self>) {
-        let Some(openrouter) = &self.openrouter else {
-            return;
-        };
-        let mark = openrouter.read(cx).choice().mark().to_owned();
+    fn consult(&mut self, text: Text, to: Language, recall: Recall, cx: &mut Context<Self>) {
+        let mark = self.mark(cx);
         let (cache, asked, key) = (self.cache.clone(), text.clone(), text.key.clone());
         let plan = cx
             .background_executor()
-            .spawn(async move { large_plan(&asked, to, &mark, &cache) });
+            .spawn(async move { large_plan(&asked, to, &mark, recall, &cache) });
         let task = cx.spawn(async move |this, cx| {
             let plan = plan.await;
             this.update(cx, |this, cx| match plan {
@@ -548,7 +673,10 @@ impl Translations {
                 LargePlan::Kept(flat) => this.made(&text, Some(flat), cx),
                 LargePlan::Ask(from) => {
                     this.work = None;
-                    this.ask(text, from, to, cx);
+                    match this.turned(&text, cx) {
+                        true => this.start(text, to, cx),
+                        false => this.ask(text, from, to, cx),
+                    }
                 }
             })
             .ok();
@@ -560,13 +688,18 @@ impl Translations {
         let Some(openrouter) = self.openrouter.clone() else {
             return;
         };
-        if openrouter.read(cx).rests(cx) {
-            self.turn(&text, false);
-            self.start(text, to, cx);
+        let choice = openrouter.read(cx).choice().clone();
+        let mark = choice.mark().to_owned();
+        if let Some(trouble) = openrouter.read(cx).rests(&mark, cx) {
+            if openrouter.update(cx, |openrouter, _| openrouter.tells(trouble)) {
+                self.tell_trouble(trouble, cx);
+            }
+            self.turn(&text, &mark, false);
+            self.advance(None, cx);
             return;
         }
         if (self.lost)(cx) {
-            self.fail(&text, TranslatorTrouble::Offline.into(), cx);
+            self.fail(&text, &mark, TranslatorTrouble::Offline.into(), cx);
             return;
         }
         openrouter.update(cx, |openrouter, cx| openrouter.renew(cx));
@@ -586,20 +719,21 @@ impl Translations {
             known,
         };
         let (shop, cache) = (self.shop.clone(), self.cache.clone());
-        let (key, song) = (text.key.clone(), text.song);
+        let (key, song, asked) = (text.key.clone(), text.song, mark.clone());
         let task = cx.spawn(async move |this, cx| {
             let background = cx.background_executor().clone();
             background.timer(SETTLE).await;
             let sent = this.update(cx, |this, cx| {
-                let sending = this.asks.iter_mut().find(|ask| ask.key == text.key);
+                let sending = this
+                    .asks
+                    .iter_mut()
+                    .find(|ask| ask.key == text.key && ask.mark == mark && !ask.sent);
                 if let Some(ask) = sending {
                     ask.sent = true;
                 }
-                let openrouter = openrouter.read(cx);
-                let mark = openrouter.choice().mark().to_owned();
-                openrouter.translate(order).map(|sent| (sent, mark))
+                openrouter.read(cx).translate(&choice, order)
             });
-            let Ok(Some((translating, mark))) = sent else {
+            let Ok(Some(translating)) = sent else {
                 return;
             };
             let mut reply = translating.await;
@@ -623,6 +757,8 @@ impl Translations {
         self.asks.push(Ask {
             key,
             song,
+            to,
+            mark: asked,
             sent: false,
             _task: task,
         });
@@ -637,24 +773,38 @@ impl Translations {
         reply: Result<Reply, Setback>,
         cx: &mut Context<Self>,
     ) {
-        self.asks.retain(|ask| ask.key != text.key);
+        self.asks
+            .retain(|ask| ask.key != text.key || ask.mark != mark);
         self.stale = true;
         cx.notify();
         let Some(openrouter) = self.openrouter.clone() else {
             return;
         };
+        let current = self.mark(cx) == mark;
+        if self.mode != Mode::Large || self.to != Some(to) || !current && reply.is_err() {
+            openrouter.update(cx, |openrouter, cx| match reply {
+                Ok(Reply { setback: None, .. }) => openrouter.worked(mark),
+                Ok(Reply {
+                    setback: Some(setback),
+                    ..
+                })
+                | Err(setback) => {
+                    openrouter.slipped(mark, setback, cx);
+                }
+            });
+            self.advance(None, cx);
+            return;
+        }
         let reply = match reply {
             Ok(reply) => reply,
             Err(setback) => {
                 let paid = mark != ModelChoice::Free.mark();
                 if setback.trouble != TranslatorTrouble::Gone || !paid {
-                    self.fail(&text, setback, cx);
+                    self.fail(&text, mark, setback, cx);
                     return;
                 }
-                if openrouter.read(cx).choice().mark() == mark {
-                    openrouter.update(cx, |openrouter, cx| openrouter.give_up_model(cx));
-                    self.tell_trouble(TranslatorTrouble::Gone, cx);
-                }
+                openrouter.update(cx, |openrouter, cx| openrouter.give_up_model(cx));
+                self.tell_trouble(TranslatorTrouble::Gone, cx);
                 if self.now.as_ref().is_some_and(|now| now.key == text.key) {
                     self.ask(text, from, to, cx);
                 }
@@ -662,12 +812,26 @@ impl Translations {
             }
         };
         openrouter.update(cx, |openrouter, cx| match reply.setback {
-            Some(setback) => openrouter.slipped(setback, cx),
-            None => openrouter.worked(),
+            Some(setback) => openrouter.slipped(mark, setback, cx),
+            None => openrouter.worked(mark),
         });
         let laid = text.told(reply.told.flat);
-        self.keep(text.key.clone(), laid.clone());
         let now = self.now.clone();
+        if !current {
+            let own = now.as_ref().is_some_and(|now| self.wants_own(now, cx));
+            match now.filter(|now| now.key == text.key) {
+                Some(_) if own => {
+                    if let Some(laid) = laid {
+                        self.former = Some((text.key, laid));
+                    }
+                }
+                Some(_) => self.keep(text.key, laid),
+                None => {}
+            }
+            self.advance(None, cx);
+            return;
+        }
+        self.keep(text.key.clone(), laid.clone());
         if let Some(now) = now.filter(|now| now.song == text.song && now.key != text.key)
             && let Some(laid) = laid
         {
@@ -676,12 +840,12 @@ impl Translations {
         }
     }
 
-    fn fail(&mut self, text: &Text, setback: Setback, cx: &mut Context<Self>) {
+    fn fail(&mut self, text: &Text, mark: &str, setback: Setback, cx: &mut Context<Self>) {
         let Some(openrouter) = self.openrouter.clone() else {
             return;
         };
         let news = openrouter.update(cx, |openrouter, cx| {
-            openrouter.slipped(setback, cx);
+            openrouter.slipped(mark, setback, cx);
             openrouter.tells(setback.trouble)
         });
         if news {
@@ -691,7 +855,7 @@ impl Translations {
             setback.trouble,
             TranslatorTrouble::Refused | TranslatorTrouble::Muddled
         );
-        self.turn(text, for_good);
+        self.turn(text, mark, for_good);
         self.stale = true;
         self.advance(None, cx);
         cx.notify();
@@ -710,6 +874,10 @@ impl Translations {
     }
 
     fn start(&mut self, text: Text, to: Language, cx: &mut Context<Self>) {
+        if self.mode == Mode::Large && !self.stopgaps.contains(&text.key) {
+            self.stopgaps.push_front(text.key.clone());
+            self.stopgaps.truncate(RECENT);
+        }
         let (shop, cache) = (self.shop.clone(), self.cache.clone());
         let key = text.key.clone();
         let task = cx.spawn(async move |this, cx| {
@@ -770,6 +938,8 @@ impl Translations {
         self.ready.retain(|(held, _)| *held != key);
         self.ready.push_front((key, laid));
         self.ready.truncate(RECENT);
+        self.former
+            .take_if(|(key, _)| self.ready.front().is_some_and(|(kept, _)| kept == key));
     }
 
     fn lacks(&mut self, text: &Text, missing: Vec<Pair>, cx: &mut Context<Self>) {
@@ -938,11 +1108,17 @@ fn plan(text: &Text, to: Language, shop: &dyn Shop, cache: &storage::Cache) -> P
     }
 }
 
-fn large_plan(text: &Text, to: Language, mark: &str, cache: &storage::Cache) -> LargePlan {
+fn large_plan(
+    text: &Text,
+    to: Language,
+    mark: &str,
+    recall: Recall,
+    cache: &storage::Cache,
+) -> LargePlan {
     let Some(from) = detect_song(&text.lines).filter(|from| route(*from, to).is_some()) else {
         return LargePlan::Nothing;
     };
-    match recalled_large(cache, text, mark) {
+    match recalled_large(cache, text, mark, recall) {
         Some(flat) => LargePlan::Kept(flat),
         None => LargePlan::Ask(from),
     }
@@ -982,7 +1158,10 @@ fn large_key(key: &Key, mark: &str) -> String {
     format!("{}:openrouter:{mark}", key.as_str())
 }
 
-fn recalled_large(cache: &storage::Cache, text: &Text, mark: &str) -> Option<Flat> {
+fn recalled_large(cache: &storage::Cache, text: &Text, mark: &str, recall: Recall) -> Option<Flat> {
+    if recall == Recall::Nothing {
+        return None;
+    }
     let own = large_key(&text.key, mark);
     let any = large_key(&text.key, "");
     let read = |(version, value): (String, String)| {
@@ -994,6 +1173,9 @@ fn recalled_large(cache: &storage::Cache, text: &Text, mark: &str) -> Option<Fla
     };
     let found = cache.translation(&own, now()).inspect_err(warn).ok()?;
     found.and_then(read).or_else(|| {
+        if recall == Recall::Own {
+            return None;
+        }
         let found = cache.translation_under(&any, now()).inspect_err(warn);
         found.ok()?.and_then(read)
     })

@@ -14,7 +14,7 @@ use super::models::Target;
 use super::*;
 use crate::translation::depot::{PackTrouble, Progress, Shop};
 use crate::translation::text::{Flat, Page};
-use crate::translation::{NOTICE, PackNote, SETTLE, Translations};
+use crate::translation::{GLANCE, NOTICE, PackNote, SETTLE, Translations};
 
 const KEY: &str = "sk-or-v1-pretend-0000000000007f3a";
 const ENGLISH: &str = "I keep a lantern burning for the boats\nNobody told the harbour we were coming\n(ooh, ooh)\nMy pockets full of sand and little notes";
@@ -273,6 +273,32 @@ impl Bench {
         self.answer(at, Ok(reply), cx);
     }
 
+    fn answer_as(&self, at: usize, told: &str, cx: &mut TestAppContext) {
+        let lines = self.order(at).lines;
+        let told = Told {
+            flat: lines.iter().map(|_| Some(told.to_owned())).collect(),
+            missing: Vec::new(),
+        };
+        let reply = Reply {
+            told,
+            setback: None,
+        };
+        self.answer(at, Ok(reply), cx);
+    }
+
+    fn look(&self, cx: &mut TestAppContext) {
+        self.all.update(cx, |all, cx| {
+            all.stale = true;
+            all.look(cx);
+        });
+        cx.run_until_parked();
+    }
+
+    fn pick(&self, model: &str, cx: &mut TestAppContext) {
+        self.choose(model, cx);
+        self.look(cx);
+    }
+
     fn fail(&self, at: usize, trouble: TranslatorTrouble, cx: &mut TestAppContext) {
         self.answer(at, Err(trouble.into()), cx);
     }
@@ -454,37 +480,192 @@ fn a_song_left_after_it_was_sent_is_still_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn another_language_or_way_in_the_middle_stops_the_request(cx: &mut TestAppContext) {
+fn another_language_or_way_in_the_middle_pays_for_nothing_twice(cx: &mut TestAppContext) {
     let bench = Bench::new(cx);
+    let language = |code: &'static str, cx: &mut TestAppContext| {
+        bench.settings.update(cx, |settings, cx| {
+            settings.set_lyrics_translation_language(Some(code), cx);
+        });
+        cx.run_until_parked();
+    };
     bench.show(1, ENGLISH, cx);
-    bench.settings.update(cx, |settings, cx| {
-        settings.set_lyrics_translation_language(Some("de"), cx);
-    });
-    cx.run_until_parked();
-    assert!(bench.abandoned(0));
+    language("de", cx);
     bench.show(1, ENGLISH, cx);
     assert_eq!(bench.order(1).to, Language::German);
     bench.wear(Translator::Computer, cx);
-    assert!(bench.abandoned(1));
     bench.show(1, ENGLISH, cx);
-    assert_eq!((bench.asked(), bench.small(), bench.note(cx)), (2, 1, None));
+    assert_eq!((bench.small(), bench.note(cx)), (1, None));
+    bench.tell(0, &[], cx);
+    bench.tell(1, &[], cx);
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+    bench.wear(Translator::OpenRouter, cx);
+    for code in ["de", "pl"] {
+        language(code, cx);
+        bench.show(1, ENGLISH, cx);
+        assert_eq!(bench.line(1, 0, cx), big(first(ENGLISH)));
+    }
+    assert_eq!(bench.asked(), 2);
 }
 
 #[gpui::test]
-fn another_model_translates_only_from_now_on(cx: &mut TestAppContext) {
+fn another_model_translates_the_song_on_show_at_once(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.choose("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(0, "one", cx);
+
+    bench.pick("maker/two", cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.models(1), ["maker/two"]);
+    assert_eq!(bench.note(cx), Some(PackNote::Asking));
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    bench.answer_as(1, "two", cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("two"));
+
+    for (model, told) in [("maker/one", "one"), ("maker/two", "two")] {
+        bench.pick(model, cx);
+        bench.show(1, ENGLISH, cx);
+        assert_eq!(bench.line(1, 0, cx).as_deref(), Some(told));
+    }
+    assert_eq!((bench.asked(), bench.small()), (2, 0));
+}
+
+#[gpui::test]
+fn another_way_translates_the_song_on_show_at_once(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.choose("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(0, "one", cx);
+    bench.wear(Translator::Computer, cx);
+    bench.look(cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+    bench.wear(Translator::OpenRouter, cx);
+    bench.look(cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    assert_eq!((bench.asked(), bench.small()), (1, 1));
+}
+
+#[gpui::test]
+fn a_model_picked_while_the_first_still_works_waits_for_neither(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.choose("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.pick("maker/two", cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.asked(), 2);
+    bench.answer_as(0, "one", cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    assert_eq!(bench.note(cx), Some(PackNote::Asking));
+    bench.answer_as(1, "two", cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("two"));
+    bench.pick("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    assert_eq!(bench.asked(), 2);
+}
+
+#[gpui::test]
+fn other_songs_show_what_there_is_the_chosen_model_first(cx: &mut TestAppContext) {
     let mut bench = Bench::new(cx);
     bench.choose("maker/one", cx);
     bench.show(1, ENGLISH, cx);
+    bench.answer_as(0, "one", cx);
+    bench.pick("maker/two", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(1, "two", cx);
+    bench.show(2, OTHER, cx);
+    bench.answer_as(2, "two", cx);
+
+    bench.pick("maker/one", cx);
+    bench.reopen(cx);
+    for (song, text, told) in [(3, ENGLISH, "one"), (4, OTHER, "two")] {
+        bench.look(cx);
+        bench.show(song, text, cx);
+        assert_eq!(bench.line(song, 0, cx).as_deref(), Some(told));
+    }
+    bench.choose("maker/three", cx);
+    bench.show(5, OTHER, cx);
+    assert_eq!(bench.line(5, 0, cx).as_deref(), Some("two"));
+    assert_eq!((bench.asked(), bench.small()), (3, 0));
+}
+
+#[gpui::test]
+fn a_model_changed_behind_hidden_lyrics_sends_nothing(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.choose("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(0, "one", cx);
     bench.choose("maker/two", cx);
-    assert!(!bench.abandoned(0));
-    bench.tell(0, &[], cx);
+    cx.executor().advance_clock(GLANCE * 2);
+    bench.look(cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    assert_eq!(bench.asked(), 1);
+}
+
+#[gpui::test]
+fn a_translation_of_the_small_one_counts_as_missing(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.show(1, ENGLISH, cx);
+    bench.fail(0, TranslatorTrouble::Busy, cx);
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+    cx.executor().advance_clock(LEAST_REST);
+    for take in 1..4 {
+        bench.see(1, take, ENGLISH, cx);
+    }
+    assert_eq!(bench.asked(), 1);
+    bench.show(2, ENGLISH, cx);
+    assert_eq!(bench.asked(), 2);
+    bench.tell(1, &[], cx);
+    assert_eq!(bench.line(2, 0, cx), big(first(ENGLISH)));
+}
+
+#[gpui::test]
+fn a_model_that_fails_leaves_what_another_made(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.choose("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(0, "one", cx);
+    bench.pick("maker/two", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.fail(1, TranslatorTrouble::Limit, cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    for model in ["maker/one", "maker/two", "maker/one", "maker/two"] {
+        bench.pick(model, cx);
+        bench.show(1, ENGLISH, cx);
+        assert_eq!(bench.line(1, 0, cx).as_deref(), Some("one"));
+    }
+    let limit = Some(PackNote::Trouble(TranslatorTrouble::Limit));
+    assert_eq!(bench.note(cx), limit);
+    assert_eq!((bench.asked(), bench.small()), (2, 0));
+}
+
+#[gpui::test]
+fn asking_again_asks_once_and_replaces_what_was_kept(cx: &mut TestAppContext) {
+    let mut bench = Bench::new(cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(0, "first", cx);
+    let again = |bench: &Bench, cx: &mut TestAppContext| {
+        bench.all.update(cx, |all, cx| all.repeat(cx));
+        cx.run_until_parked();
+    };
+    again(&bench, cx);
+    again(&bench, cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("first"));
+    assert_eq!(bench.asked(), 2);
+    bench.answer_as(1, "second", cx);
     bench.reopen(cx);
     bench.show(2, ENGLISH, cx);
-    assert_eq!(bench.line(2, 0, cx), big(first(ENGLISH)));
-    bench.show(3, OTHER, cx);
-    assert_eq!(bench.asked(), 2);
-    assert_eq!(bench.models(0), ["maker/one"]);
-    assert_eq!(bench.models(1), ["maker/two"]);
+    assert_eq!(bench.line(2, 0, cx).as_deref(), Some("second"));
+
+    again(&bench, cx);
+    bench.settle(cx);
+    bench.fail(2, TranslatorTrouble::Busy, cx);
+    assert_eq!(bench.line(2, 0, cx).as_deref(), Some("second"));
+    assert_eq!((bench.asked(), bench.small()), (3, 0));
 }
 
 #[gpui::test]
