@@ -407,10 +407,10 @@ impl RenderOnce for OptionCard {
                         this.child(
                             div()
                                 .max_w_full()
-                                .truncate()
+                                .text_center()
                                 .text_size(theme.text(Text::Small))
                                 .text_color(theme.muted_foreground)
-                                .child(ClippedText::new("detail", detail).quiet(tipped)),
+                                .child(detail),
                         )
                     }),
             )
