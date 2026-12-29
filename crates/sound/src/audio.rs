@@ -396,6 +396,9 @@ impl<I: Source> Chained<I> {
         self.deck.set_format(rate, channels);
         self.audition.set_format(rate, channels);
         self.limiter.set_format(rate, channels);
+        if self.equalizer.limiting() {
+            self.limiter.start();
+        }
         self.probe.format(rate, channels);
         self.tap.format(rate, channels);
         self.lift.settle(self.tap.lifted(), rate);

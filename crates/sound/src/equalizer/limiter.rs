@@ -103,6 +103,13 @@ impl Limiter {
         }
     }
 
+    pub(crate) fn start(&mut self) {
+        self.set(true);
+        if self.on && self.frame == 0 {
+            self.mix = 1.;
+        }
+    }
+
     /// Feeds `sample`, channel `channel` of the frame under way, and returns what goes out in
     /// its place. Channels must arrive in order, each frame complete.
     pub(crate) fn process(&mut self, channel: usize, sample: f32) -> f32 {
