@@ -83,7 +83,10 @@ impl SettingsView {
 
         Row::switch(
             t!("settings-translate-lyrics"),
-            Switch::new("translate-lyrics", on).on_click(|_, _, cx| toggle_translation(cx)),
+            Switch::new("translate-lyrics", on).on_click(cx.listener(|this, _, _, cx| {
+                toggle_translation(cx);
+                this.visit_translator(cx);
+            })),
         )
         .status(match self.settings.read(cx).lyrics_translator() {
             Translator::Computer => t!("settings-translate-lyrics-detail"),

@@ -1,8 +1,10 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 use translate::{Language, sung};
 
+use super::answer::sendable;
 use super::models::{Shape, Target, Thinking};
 use crate::translation::text::Flat;
 
@@ -27,6 +29,8 @@ const SPARE_TOKENS: usize = 300;
 const THOUGHT_TOKENS: usize = 3_000;
 const MOST_TOKENS: usize = 16_000;
 const LONGEST_NAME: usize = 200;
+const MOST_LETTERS: usize = 20_000;
+const MOST_LINES: usize = 400;
 
 #[derive(Clone, Debug)]
 pub(in crate::translation) struct Order {
@@ -36,6 +40,26 @@ pub(in crate::translation) struct Order {
     pub(in crate::translation) to: Language,
     pub(in crate::translation) lines: Arc<[String]>,
     pub(in crate::translation) known: Flat,
+    pub(in crate::translation) gate: Gate,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(in crate::translation) struct Gate(Arc<AtomicBool>);
+
+impl Gate {
+    pub(in crate::translation) fn shut(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn is_shut(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+pub(in crate::translation) fn too_much(lines: &[String]) -> bool {
+    let sent = sendable(lines);
+    let letters = |&line: &usize| lines[line].chars().count();
+    sent.len() > MOST_LINES || sent.iter().map(letters).sum::<usize>() > MOST_LETTERS
 }
 
 pub(super) fn body(order: &Order, target: &Target, sent: &[usize], only: &[usize]) -> Value {
@@ -45,12 +69,16 @@ pub(super) fn body(order: &Order, target: &Target, sent: &[usize], only: &[usize
         .map(|(at, &line)| json!({ "n": at + 1, "text": order.lines[line].trim() }))
         .collect::<Vec<_>>();
     let mut song = json!({
-        "title": shortened(&order.title),
-        "artist": shortened(&order.artist),
         "from": english_name(order.from),
         "to": english_name(order.to),
         "lines": lines,
     });
+    for (field, name) in [("title", &order.title), ("artist", &order.artist)] {
+        let name = shortened(name);
+        if !name.is_empty() {
+            song[field] = json!(name);
+        }
+    }
     let worded = sent.iter().filter(|&&line| sung(&order.lines[line]));
     if only.len() < worded.count() {
         let numbers = sent

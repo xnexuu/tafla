@@ -80,6 +80,7 @@ impl SettingsView {
             KeyTrouble::Wrong => t!("settings-openrouter-key-wrong"),
             KeyTrouble::Unchecked => t!("settings-openrouter-key-unchecked"),
             KeyTrouble::Vault => t!("settings-openrouter-key-vault"),
+            KeyTrouble::Stuck => t!("settings-openrouter-key-stuck"),
         });
         let title = t!("settings-openrouter-key");
         if let KeyState::Kept(tail) = key {
@@ -212,6 +213,7 @@ impl SettingsView {
             this.remeasure(cx);
         }));
         let picker = Picker::new("translation-model", &self.popovers, name)
+            .on_open(cx.listener(|this, _, _, cx| this.visit_translator(cx)))
             .width(Picker::WIDE)
             .item(free)
             .items(offers)
@@ -270,15 +272,10 @@ impl SettingsView {
 
     fn save_other_model(&mut self, cx: &mut Context<Self>) {
         let typed = self.other_model.read(cx).text().trim().to_owned();
-        let Some(openrouter) = self.openrouter(cx) else {
-            return;
-        };
         if typed.is_empty() {
             return;
         }
-        let choice = ModelChoice::read(&typed)
-            .filter(|choice| openrouter.read(cx).has_model(choice.as_str()));
-        match choice {
+        match ModelChoice::read(&typed) {
             Some(choice) => {
                 self.other_model
                     .update(cx, |input, cx| input.set_text(String::new(), cx));

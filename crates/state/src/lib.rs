@@ -611,7 +611,8 @@ pub fn init(
     });
     let translations = cx.new(|cx| {
         let mut translations = Translations::new(settings.clone(), io.clone(), cx);
-        translations.follow(&lyrics, &queue, &playback, &network, cx);
+        let files = (&session, io.clone());
+        translations.follow(&lyrics, &queue, &playback, &network, files, cx);
         translations
     });
     let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));

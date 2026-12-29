@@ -1,4 +1,4 @@
-const LONGEST: usize = 600;
+pub const LONGEST_LINE: usize = 600;
 const SOUNDS: &[&str] = &[
     "a",
     "ah",
@@ -122,7 +122,7 @@ const SOUNDS: &[&str] = &[
 
 pub fn sung(line: &str) -> bool {
     let line = line.trim();
-    if line.chars().count() > LONGEST || !line.chars().any(char::is_alphabetic) {
+    if line.chars().count() > LONGEST_LINE || !line.chars().any(char::is_alphabetic) {
         return false;
     }
     if line.starts_with('[') && line.ends_with(']') {

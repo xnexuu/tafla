@@ -164,8 +164,9 @@ impl Client {
         let first = match self.ask(key, order, target, &sent, &wanted).await {
             Err(failed)
                 if failed.trouble == TranslatorTrouble::Gone
-                    && target.costs_nothing()
-                    && target.models.len() > 1 =>
+                    && target.swaps
+                    && !target.routed()
+                    && !order.gate.is_shut() =>
             {
                 target = &router;
                 self.ask(key, order, target, &sent, &wanted).await
@@ -179,7 +180,7 @@ impl Client {
         draft.take(&first);
         let mut left = draft.missing();
         let mut after = None;
-        if !left.is_empty() {
+        if !left.is_empty() && !order.gate.is_shut() {
             match self.ask(key, order, target, &sent, &left).await {
                 Ok(second) => draft.take(&second),
                 Err(failed) => after = Some(failed),
@@ -339,7 +340,15 @@ fn setback(code: u16, headers: &HeaderMap, told: &Value) -> Setback {
     let daily = message.contains("per-day") || message.contains("per day");
     let next_day = daily.then(|| Duration::from_secs(DAY - since_1970().as_secs() % DAY));
     let private = message.contains("data policy") || message.contains("privacy");
-    let unknown = message.contains("valid model") || message.contains("model not found");
+    let unknown = [
+        "valid model",
+        "model not found",
+        "does not exist",
+        "no longer available",
+        "no endpoints found for ",
+    ]
+    .iter()
+    .any(|sign| message.contains(sign));
     let trouble = match code {
         401 => TranslatorTrouble::WrongKey,
         402 if source == "openrouter_in_flight_budget" => TranslatorTrouble::Busy,
@@ -348,8 +357,7 @@ fn setback(code: u16, headers: &HeaderMap, told: &Value) -> Setback {
             TranslatorTrouble::NoCredits
         }
         404 if private => TranslatorTrouble::Privacy,
-        404 => TranslatorTrouble::Gone,
-        400 if unknown => TranslatorTrouble::Gone,
+        400 | 404 if unknown => TranslatorTrouble::Gone,
         400 | 403 | 413 | 422 => TranslatorTrouble::Refused,
         429 if daily || reset.is_some() || !source.is_empty() => TranslatorTrouble::Limit,
         408 | 504 => TranslatorTrouble::Slow,

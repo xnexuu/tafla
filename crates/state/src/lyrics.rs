@@ -233,9 +233,9 @@ impl Lyrics {
         self.song
     }
 
-    pub(crate) fn about(&self) -> Option<(&str, &str)> {
+    pub(crate) fn about(&self) -> Option<(&TrackId, &str, &str)> {
         let query = self.following_query.as_ref()?;
-        Some((&query.title, &query.artist))
+        Some((self.following.as_ref()?, &query.title, &query.artist))
     }
 
     pub fn hits(&self) -> &[LyricsHit] {

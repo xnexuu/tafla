@@ -2,12 +2,14 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 use serde_json::Value;
-use translate::{Language, detect_line, detect_song, sung};
+use translate::{LONGEST_LINE, Language, detect_line, detect_song, sung};
 
 use super::request::Order;
 use crate::translation::text::Flat;
 
-const QUIET_WORDS: usize = 3;
+const MOST_CONTENT: usize = 128 * 1024;
+const MOST_MISSES: usize = 64;
+const MOST_ACCENTS: usize = 2;
 const NAME_WORDS: usize = 4;
 const MOST_SPREAD: usize = 4;
 const SPARE_LETTERS: usize = 60;
@@ -18,6 +20,18 @@ const MARKS: [&str; 11] = [
 const BRACKETS: &[char] = &['(', '[', '{', '（', '【', '［'];
 const TURNS: std::ops::RangeInclusive<char> = '\u{202a}'..='\u{202e}';
 const ISOLATES: std::ops::RangeInclusive<char> = '\u{2066}'..='\u{2069}';
+const UNSEEN: [char; 7] = [
+    '\u{200e}', '\u{200f}', '\u{61c}', '\u{200b}', '\u{2060}', '\u{feff}', '\u{ad}',
+];
+const JOINERS: [char; 2] = ['\u{200c}', '\u{200d}'];
+const ACCENTS: [std::ops::RangeInclusive<char>; 6] = [
+    '\u{300}'..='\u{36f}',
+    '\u{64b}'..='\u{65f}',
+    '\u{1ab0}'..='\u{1aff}',
+    '\u{1dc0}'..='\u{1dff}',
+    '\u{20d0}'..='\u{20ff}',
+    '\u{fe20}'..='\u{fe2f}',
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Slot {
@@ -48,8 +62,6 @@ struct Entry {
 
 impl<'a> Draft<'a> {
     pub(super) fn new(order: &'a Order) -> Self {
-        let worded = |line: &&usize| order.lines[**line].chars().any(char::is_alphabetic);
-        let all = (0..order.lines.len()).collect::<Vec<_>>();
         let slots = order
             .lines
             .iter()
@@ -62,7 +74,7 @@ impl<'a> Draft<'a> {
             .collect();
         Self {
             order,
-            sent: all.iter().filter(worded).copied().collect(),
+            sent: sendable(&order.lines),
             slots,
             asked: 0,
         }
@@ -156,11 +168,7 @@ impl<'a> Draft<'a> {
         let told = told.split_whitespace().collect::<Vec<_>>().join(" ");
         let words = source.split_whitespace().count();
         if told.is_empty() {
-            return match words <= QUIET_WORDS && !source.chars().any(|letter| letter >= FIRST_WIDE)
-            {
-                true => Slot::Quiet,
-                false => Slot::Waiting,
-            };
+            return Slot::Quiet;
         }
         if told.to_lowercase() == source.to_lowercase() {
             let own = detect_line(source, self.order.from, &[self.order.to]) == self.order.to;
@@ -171,7 +179,7 @@ impl<'a> Draft<'a> {
         }
         match told.chars().any(char::is_alphanumeric)
             && told.chars().count() <= room(source)
-            && !marked(source, &told)
+            && !marked(source, &told, self.order.to)
         {
             true => Slot::Told(told),
             false => Slot::Waiting,
@@ -208,10 +216,21 @@ fn numbered(told: &Value) -> Option<usize> {
     usize::try_from(number).ok()?.checked_sub(1)
 }
 
+pub(super) fn sendable(lines: &[String]) -> Vec<usize> {
+    let worded = |line: &String| {
+        line.chars().any(char::is_alphabetic) && line.chars().count() <= LONGEST_LINE
+    };
+    (0..lines.len())
+        .filter(|&line| worded(&lines[line]))
+        .collect()
+}
+
 fn entries(content: &str, most: usize) -> Vec<Entry> {
     let mut found = Vec::new();
-    let mut rest = content;
+    let mut misses = 0;
+    let mut rest = &content[..content.floor_char_boundary(MOST_CONTENT)];
     while found.len() < most
+        && misses <= MOST_MISSES
         && let Some(at) = rest.find('{')
     {
         rest = &rest[at..];
@@ -221,7 +240,10 @@ fn entries(content: &str, most: usize) -> Vec<Entry> {
                 found.push(entry);
                 rest = &rest[stream.byte_offset()..];
             }
-            _ => rest = &rest[1..],
+            _ => {
+                misses += 1;
+                rest = &rest[1..];
+            }
         }
     }
     found
@@ -235,11 +257,29 @@ fn room(source: &str) -> usize {
     source.chars().map(weight).sum::<usize>() * MOST_SPREAD + SPARE_LETTERS
 }
 
-fn marked(source: &str, told: &str) -> bool {
-    let steers =
-        |letter: char| letter.is_control() || TURNS.contains(&letter) || ISOLATES.contains(&letter);
+fn piled(told: &str) -> bool {
+    let mut pile = 0;
+    told.chars().any(|letter| {
+        pile = match ACCENTS.iter().any(|accents| accents.contains(&letter)) {
+            true => pile + 1,
+            false => 0,
+        };
+        pile > MOST_ACCENTS
+    })
+}
+
+fn marked(source: &str, told: &str, to: Language) -> bool {
+    let joins = to == Language::Persian;
+    let steers = |letter: char| {
+        letter.is_control()
+            || TURNS.contains(&letter)
+            || ISOLATES.contains(&letter)
+            || UNSEEN.contains(&letter)
+            || JOINERS.contains(&letter) && !joins && !source.contains(letter)
+    };
     let tagged = told.contains('<') && told.contains('>') && !source.contains('<');
     tagged
+        || piled(told)
         || told.chars().any(steers)
         || told.contains(BRACKETS) && !source.contains(BRACKETS)
         || MARKS
@@ -270,6 +310,7 @@ mod tests {
             to: Language::Polish,
             lines: lines.iter().map(|line| (*line).to_owned()).collect(),
             known: Vec::new(),
+            gate: Default::default(),
         }
     }
 
@@ -342,8 +383,14 @@ mod tests {
         let order = order(&SONG);
         let long = "bardzo ".repeat(60);
         for strange in [
-            "",
             "...",
+            "Nikt mi nie\u{200e} mówił",
+            "Nikt mi nie\u{200f} mówił",
+            "Nikt mi nie\u{61c} mówił",
+            "Nikt mi nie\u{200b} mówił",
+            "Nikt mi nie\u{200c} mówił",
+            "Nikt mi nie\u{feff} mówił",
+            "Nikt mi ni\u{301}\u{302}\u{303}\u{304}e mówił",
             "<b>Nikt mi nie mówił</b>",
             "**Nikt** mi nie mówił",
             "Nikt mi nie mówił (przypis: most to przenośnia)",
@@ -360,12 +407,49 @@ mod tests {
     }
 
     #[test]
-    fn a_short_line_of_sound_may_stay_empty() {
-        let order = order(&["Skrrt pow", "Nobody told me that the bridge was closed"]);
+    fn a_line_answered_with_nothing_is_answered() {
+        let order = order(&[
+            "Skrrt pow brra bada boom",
+            "Nobody told me that the bridge was closed",
+        ]);
         let mut draft = Draft::new(&order);
         draft.take(&told(&[(1, ""), (2, BRIDGE)]));
         assert!(draft.missing().is_empty());
         assert_eq!(draft.finish().unwrap().flat[0], None);
+    }
+
+    #[test]
+    fn a_language_keeps_the_marks_it_needs() {
+        let mut order = order(&["Nobody told me that the bridge was closed"]);
+        order.to = Language::Persian;
+        let mut draft = Draft::new(&order);
+        draft.take(&told(&[(1, "هیچ‌کس به من نگفت که پل بسته است")]));
+        assert!(draft.missing().is_empty());
+        order.to = Language::Vietnamese;
+        let mut draft = Draft::new(&order);
+        draft.take(&told(&[(
+            1,
+            "Không ai nói với tôi là cầu đã đóng ê\u{301}",
+        )]));
+        assert!(draft.missing().is_empty());
+    }
+
+    #[test]
+    fn a_line_too_long_to_be_sung_is_not_sent() {
+        let long = "la nuit ".repeat(100);
+        let order = order(&[SONG[0], &long]);
+        assert_eq!(Draft::new(&order).sent(), [0]);
+    }
+
+    #[test]
+    fn a_hostile_answer_is_given_up_soon() {
+        let order = order(&SONG);
+        let good = told(&[(1, LAMPS), (3, BRIDGE), (4, TOWN)]);
+        for before in ["{\"x\": 1} ".repeat(500), " ".repeat(200_000)] {
+            let mut draft = Draft::new(&order);
+            draft.take(&format!("{before}{good}"));
+            assert_eq!(draft.missing().len(), 4);
+        }
     }
 
     #[test]

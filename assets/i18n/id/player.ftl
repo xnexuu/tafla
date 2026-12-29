@@ -139,7 +139,7 @@ lyrics-large-offline = OpenRouter tidak dapat dijangkau, jadi komputer ini yang 
 lyrics-large-refused = Model menolak lirik ini, jadi komputer ini yang menerjemahkan
 lyrics-large-privacy = Pengaturan privasi di OpenRouter tidak mengizinkan model ini, jadi komputer ini yang menerjemahkan
 lyrics-large-muddled = Jawaban model tidak masuk akal, jadi komputer ini yang menerjemahkan
-lyrics-large-gone = Model yang dipilih sudah tidak ada, jadi sekarang model gratis yang menerjemahkan
+lyrics-large-gone = Model yang dipilih sudah tidak ada, jadi komputer ini yang menerjemahkan. Pilih model lain di pengaturan.
 
 player-previous-station = Stasiun sebelumnya
 player-next-station = Stasiun berikutnya

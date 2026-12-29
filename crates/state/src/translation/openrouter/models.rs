@@ -88,6 +88,7 @@ pub(super) struct Target {
     pub(super) shape: Shape,
     pub(super) thinking: Thinking,
     pub(super) most: Option<u64>,
+    pub(super) swaps: bool,
 }
 
 #[derive(Deserialize)]
@@ -104,7 +105,7 @@ struct Wire {
     #[serde(default)]
     top_provider: Option<WireLimit>,
     #[serde(default)]
-    supported_parameters: Vec<String>,
+    supported_parameters: Option<Vec<String>>,
     #[serde(default)]
     reasoning: Option<WireThinking>,
     #[serde(default)]
@@ -221,11 +222,6 @@ impl Catalogue {
         self.models.iter().find(|model| model.id == id)
     }
 
-    pub(super) fn holds(&self, id: &str) -> bool {
-        let variant = !id.ends_with(FREE) && self.find(base(id)).is_some();
-        id.starts_with('@') || self.find(id).is_some() || variant
-    }
-
     pub(super) fn offer(&self, id: &str) -> Option<ModelOffer> {
         let model = self.find(id).or_else(|| self.find(base(id)))?;
         Some(ModelOffer {
@@ -298,6 +294,7 @@ impl Catalogue {
                     false => Thinking::Off,
                 },
                 most: free.iter().filter_map(|model| model.answer).min(),
+                swaps: true,
             };
         };
         match self.find(id).or_else(|| self.find(base(id))) {
@@ -306,9 +303,11 @@ impl Catalogue {
                 shape: model.shape,
                 thinking: model.thinking.clone(),
                 most: model.answer,
+                swaps: false,
             },
             None => Target {
                 models: vec![id.clone()],
+                swaps: false,
                 ..Target::router()
             },
         }
@@ -322,15 +321,12 @@ impl Target {
             shape: Shape::Schema,
             thinking: Thinking::Least("low".to_owned()),
             most: None,
+            swaps: true,
         }
     }
 
     pub(super) fn routed(&self) -> bool {
         self.models.iter().any(|model| model == ROUTER)
-    }
-
-    pub(super) fn costs_nothing(&self) -> bool {
-        self.routed() || self.models.iter().all(|model| model.ends_with(FREE))
     }
 }
 
@@ -348,7 +344,8 @@ impl Wire {
         if !writes || prompt < 0. || completion < 0. {
             return None;
         }
-        let takes = |name: &str| self.supported_parameters.iter().any(|one| one == name);
+        let taken = self.supported_parameters.unwrap_or_default();
+        let takes = |name: &str| taken.iter().any(|one| one == name);
         let shape = match (takes("structured_outputs"), takes("response_format")) {
             (true, _) => Shape::Schema,
             (false, true) => Shape::Json,
@@ -523,7 +520,7 @@ mod tests {
         let list = catalogue(vec![small, paid, fair, trap, good]);
         let target = list.target(&ModelChoice::Free);
         assert_eq!(target.models, ["good/two:free", "fair/four:free"]);
-        assert!(target.costs_nothing() && !target.routed());
+        assert!(target.swaps && !target.routed());
         assert_eq!(
             Catalogue::default().target(&ModelChoice::Free),
             Target::router()
@@ -553,10 +550,20 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_of_a_listed_model_is_not_taken_for_a_missing_one() {
-        let list = catalogue(vec![model("a/b", "1", "1", 1)]);
-        assert!(list.holds("a/b") && list.holds("a/b:nitro") && list.holds("@preset/mine"));
-        assert!(!list.holds("a/c") && !list.holds("a/b:free"));
+    fn a_chosen_model_is_asked_for_whatever_the_list_says() {
+        let list = catalogue(vec![
+            model("a/b:free", "0", "0", 1),
+            with(
+                model("a/c", "1", "1", 1),
+                "supported_parameters",
+                Value::Null,
+            ),
+        ]);
+        for id in ["a/b:free", "a/c", "a/unlisted", "@preset/mine"] {
+            let target = list.target(&ModelChoice::Model(id.to_owned()));
+            assert_eq!((target.models, target.swaps), (vec![id.to_owned()], false));
+        }
+        assert_eq!(list.offer("a/c").unwrap().name, "a/c");
     }
 
     #[test]

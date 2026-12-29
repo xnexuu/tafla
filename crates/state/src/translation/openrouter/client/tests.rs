@@ -6,6 +6,7 @@ use tokio::net::TcpListener;
 use translate::Language;
 
 use super::super::models::{ModelChoice, Shape, Thinking};
+use super::super::request::Gate;
 use super::*;
 
 const KEY: &str = "sk-or-v1-pretend-0000000000007f3a";
@@ -127,6 +128,7 @@ fn order() -> Order {
         to: Language::Polish,
         lines: SONG.iter().map(|line| (*line).to_owned()).collect(),
         known: Vec::new(),
+        gate: Gate::default(),
     }
 }
 
@@ -136,6 +138,7 @@ fn paid() -> Target {
         shape: Shape::Schema,
         thinking: Thinking::Least("minimal".to_owned()),
         most: None,
+        swaps: false,
     }
 }
 
@@ -331,6 +334,18 @@ fn every_refusal_is_understood_and_nothing_is_asked_again() {
             &none,
             Gone,
         ),
+        (
+            "404 Not Found",
+            "No endpoints found that support this",
+            &none,
+            Busy,
+        ),
+        (
+            "404 Not Found",
+            "No allowed providers are available",
+            &none,
+            Busy,
+        ),
         ("400 Bad Request", "context is too long", &none, Refused),
         ("408 Request Timeout", "late", &none, Slow),
         (
@@ -394,8 +409,56 @@ fn a_limit_says_how_long_it_lasts() {
 }
 
 #[test]
+fn a_chosen_free_model_that_is_gone_goes_nowhere_else() {
+    let gone = refusal(
+        "404 Not Found",
+        &[],
+        "No endpoints found for a/one:free.",
+        json!({}),
+    );
+    let bench = Bench::new(vec![gone]);
+    let chosen = Target {
+        models: vec!["a/one:free".to_owned()],
+        ..paid()
+    };
+    let failed = bench.translate(chosen).unwrap_err();
+    assert_eq!(failed.trouble, TranslatorTrouble::Gone);
+    assert_eq!(bench.heard().len(), 1);
+}
+
+#[test]
+fn a_shut_gate_holds_back_the_second_request() {
+    let bench = Bench::new(vec![lines(&[(1, POLISH[0])])]);
+    let order = order();
+    order.gate.shut();
+    let reply = bench.translate_order(order, paid()).unwrap();
+    assert_eq!((reply.told.missing, reply.setback), (vec![2, 3], None));
+    assert_eq!(bench.heard().len(), 1);
+}
+
+#[test]
+fn a_song_without_tags_goes_out_without_a_name() {
+    let bench = Bench::new(vec![everything()]);
+    let nameless = Order {
+        title: String::new(),
+        artist: " ".to_owned(),
+        ..order()
+    };
+    bench.translate_order(nameless, paid()).unwrap();
+    let song = bench.song(0);
+    assert!(song.get("title").is_none() && song.get("artist").is_none());
+}
+
+#[test]
 fn a_free_model_that_is_gone_leaves_it_to_the_router_once() {
-    let gone = || refusal("404 Not Found", &[], "No endpoints found", json!({}));
+    let gone = || {
+        refusal(
+            "404 Not Found",
+            &[],
+            "No endpoints found for a/one.",
+            json!({}),
+        )
+    };
     let bench = Bench::new(vec![gone(), everything()]);
     bench.translate(free()).unwrap();
     assert_eq!(bench.sent(0)["models"], json!(["a/one:free", "b/two:free"]));
@@ -465,7 +528,7 @@ fn the_list_of_models_is_asked_for_without_the_key() {
         let listing = bench.client.catalogue();
         bench.client.io.handle().block_on(listing)
     };
-    assert!(ask().unwrap().holds("~maker/some-latest"));
+    assert!(ask().unwrap().offer("~maker/some-latest").is_some());
     assert!(ask().is_err());
     let heard = bench.heard().concat().to_lowercase();
     assert!(!heard.contains("authorization") && !heard.contains("sk-or"));

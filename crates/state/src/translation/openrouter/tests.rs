@@ -14,7 +14,7 @@ use super::models::Target;
 use super::*;
 use crate::translation::depot::{PackTrouble, Progress, Shop};
 use crate::translation::text::{Flat, Page};
-use crate::translation::{GLANCE, NOTICE, PackNote, SETTLE, Translations};
+use crate::translation::{About, GLANCE, NOTICE, PackNote, SETTLE, Translations};
 
 const KEY: &str = "sk-or-v1-pretend-0000000000007f3a";
 const ENGLISH: &str = "I keep a lantern burning for the boats\nNobody told the harbour we were coming\n(ooh, ooh)\nMy pockets full of sand and little notes";
@@ -202,7 +202,11 @@ impl Bench {
             let small = small.clone();
             let mut all = Translations::over(settings.clone(), small, cache, |_| false, cx);
             all.join(openrouter.clone(), cx);
-            all.about = ("Lantern".to_owned(), "The Nobodies".to_owned());
+            all.about = About {
+                title: "Lantern".to_owned(),
+                artist: "The Nobodies".to_owned(),
+                file: None,
+            };
             all
         });
         all.update(cx, |all, cx| all.look(cx));
@@ -643,6 +647,37 @@ fn a_model_that_fails_leaves_what_another_made(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn going_back_to_a_model_that_refused_does_not_ask_it_again(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.choose("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.fail(0, TranslatorTrouble::Muddled, cx);
+    bench.pick("maker/two", cx);
+    bench.show(1, ENGLISH, cx);
+    bench.answer_as(1, "two", cx);
+    bench.pick("maker/one", cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx).as_deref(), Some("two"));
+    assert_eq!(bench.asked(), 2);
+    bench.all.update(cx, |all, cx| all.repeat(cx));
+    bench.settle(cx);
+    assert_eq!(bench.asked(), 3);
+}
+
+#[gpui::test]
+fn the_menu_lists_models_only_for_a_kept_key(cx: &mut TestAppContext) {
+    for key in [true, false] {
+        let mut bench = Bench::with(key, Small::default(), cx);
+        bench.wear(Translator::Computer, cx);
+        bench.reopen(cx);
+        let openrouter = &bench.openrouter;
+        openrouter.update(cx, |openrouter, cx| openrouter.open_menu(cx));
+        cx.run_until_parked();
+        assert_eq!(*bench.pretend.listed.lock().unwrap(), usize::from(key));
+    }
+}
+
+#[gpui::test]
 fn asking_again_asks_once_and_replaces_what_was_kept(cx: &mut TestAppContext) {
     let mut bench = Bench::new(cx);
     bench.show(1, ENGLISH, cx);
@@ -836,26 +871,30 @@ fn stopping_leaves_the_song_to_the_small_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_model_that_is_gone_leaves_its_place_to_a_free_one(cx: &mut TestAppContext) {
+fn a_model_that_is_gone_is_never_replaced_by_another(cx: &mut TestAppContext) {
     let bench = Bench::new(cx);
     bench.choose("maker/gone", cx);
     bench.show(1, ENGLISH, cx);
     bench.fail(0, TranslatorTrouble::Gone, cx);
     bench.settle(cx);
-    assert_eq!(bench.asked(), 2);
-    assert_eq!(bench.models(1), ["openrouter/free"]);
-    bench.tell(1, &[], cx);
     let gone = Some(PackNote::Trouble(TranslatorTrouble::Gone));
     assert_eq!(bench.note(cx), gone);
-    assert_eq!(bench.line(1, 0, cx), big(first(ENGLISH)));
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+    bench.show(2, OTHER, cx);
+    assert_eq!(bench.asked(), 1);
     let model = |settings: &AppSettings, _: &App| settings.lyrics_translation_model();
-    assert_eq!(bench.settings.read_with(cx, model), ModelChoice::Free);
+    let kept = ModelChoice::Model("maker/gone".to_owned());
+    assert_eq!(bench.settings.read_with(cx, model), kept);
     let gone = |openrouter: &OpenRouter, _: &App| openrouter.model_gone();
     assert!(bench.openrouter.read_with(cx, gone));
+    bench.pick("maker/here", cx);
+    assert!(!bench.openrouter.read_with(cx, gone));
+    bench.show(2, OTHER, cx);
+    assert_eq!(bench.models(1), ["maker/here"]);
 }
 
 #[gpui::test]
-fn the_list_is_kept_and_a_new_one_drops_a_missing_model(cx: &mut TestAppContext) {
+fn the_list_is_kept_and_decides_nothing_alone(cx: &mut TestAppContext) {
     let mut bench = Bench::new(cx);
     let listed = |bench: &Bench| *bench.pretend.listed.lock().unwrap();
     bench.choose("maker/old", cx);
@@ -874,16 +913,226 @@ fn the_list_is_kept_and_a_new_one_drops_a_missing_model(cx: &mut TestAppContext)
     visit(&bench, cx);
     assert_eq!(listed(&bench), 1);
     bench.openrouter.update(cx, |openrouter, cx| {
-        assert!(openrouter.has_model("maker/old") && !openrouter.model_gone());
         openrouter.list.as_mut().unwrap().at -= LIST_FRESH;
         openrouter.visit(cx);
     });
     cx.run_until_parked();
-    bench.openrouter.read_with(cx, |openrouter, _| {
-        assert!(openrouter.model_gone());
-        assert_eq!(openrouter.choice(), &ModelChoice::Free);
-    });
     assert_eq!(listed(&bench), 2);
+    bench.openrouter.read_with(cx, |openrouter, _| {
+        assert!(!openrouter.model_gone());
+        assert_eq!(openrouter.choice().as_str(), "maker/old");
+    });
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.models(0), ["maker/old"]);
+}
+
+#[gpui::test]
+fn what_waits_is_held_back_when_a_limit_or_offline_comes(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.show(1, ENGLISH, cx);
+    bench.see(2, 2, OTHER, cx);
+    bench.fail(0, TranslatorTrouble::Limit, cx);
+    bench.settle(cx);
+    assert_eq!(bench.asked(), 1);
+    assert_eq!(bench.line(2, 0, cx), little(first(OTHER)));
+
+    let bench = Bench::new(cx);
+    bench.see(1, 1, ENGLISH, cx);
+    bench.all.update(cx, |all, _| all.lost = |_| true);
+    bench.settle(cx);
+    assert_eq!(bench.asked(), 0);
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+}
+
+#[gpui::test]
+fn a_song_left_behind_keeps_its_answer_however_many_follow(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    let songs =
+        ["baker", "painter", "sailor", "farmer", "teacher"].map(|who| OTHER.replace("baker", who));
+    for (at, text) in songs.iter().enumerate() {
+        bench.show(at as u64, text, cx);
+    }
+    for at in 0..songs.len() {
+        assert!(!bench.abandoned(at), "{at}");
+        bench.tell(at, &[], cx);
+    }
+    for (at, text) in songs.iter().enumerate() {
+        let song = 10 + at as u64;
+        bench.show(song, text, cx);
+        assert_eq!(bench.line(song, 0, cx), big(first(text)));
+    }
+    assert_eq!(bench.asked(), songs.len());
+}
+
+#[gpui::test]
+fn a_full_disk_makes_nothing_paid_for_twice(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    let cache = storage::Cache::at(bench.root.path().join("cache.sqlite"));
+    let fails = |what: &str| {
+        format!(
+            "CREATE TRIGGER full_{what} BEFORE {what} ON lyrics_translations
+             BEGIN SELECT RAISE(FAIL, 'disk full'); END;"
+        )
+    };
+    let again = |bench: &Bench, cx: &mut TestAppContext| {
+        bench.wear(Translator::Computer, cx);
+        bench.wear(Translator::OpenRouter, cx);
+    };
+    bench.show(1, ENGLISH, cx);
+    bench.tell(0, &[], cx);
+    cache
+        .open()
+        .unwrap()
+        .execute_batch(&fails("UPDATE"))
+        .unwrap();
+    again(&bench, cx);
+    bench.show(2, ENGLISH, cx);
+    assert_eq!(bench.line(2, 0, cx), big(first(ENGLISH)));
+    assert_eq!(bench.asked(), 1);
+
+    cache
+        .open()
+        .unwrap()
+        .execute_batch(&fails("INSERT"))
+        .unwrap();
+    bench.show(3, OTHER, cx);
+    bench.tell(1, &[], cx);
+    again(&bench, cx);
+    bench.choose("maker/another", cx);
+    bench.show(4, OTHER, cx);
+    assert_eq!(bench.line(4, 0, cx), big(first(OTHER)));
+    assert_eq!(bench.asked(), 2);
+}
+
+#[gpui::test]
+fn a_file_goes_out_only_when_files_may_and_named_by_its_tags(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    let switch = |on: bool, cx: &mut TestAppContext| {
+        bench.settings.update(cx, |settings, cx| {
+            settings.set_lyrics_for_local_files(on, cx);
+        });
+        cx.run_until_parked();
+    };
+    let file = music::TrackId::from("local:C:/private folder/diary.mp3".to_owned());
+    assert!(file.is_local());
+    bench.all.update(cx, |all, _| all.about.file = Some(file));
+    switch(false, cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+    bench.all.update(cx, |all, cx| all.repeat(cx));
+    bench.settle(cx);
+    assert_eq!((bench.asked(), bench.note(cx)), (0, None));
+
+    switch(true, cx);
+    bench.see(2, 2, OTHER, cx);
+    switch(false, cx);
+    bench.settle(cx);
+    assert_eq!(bench.asked(), 0);
+
+    switch(true, cx);
+    bench.show(3, ENGLISH, cx);
+    let order = bench.order(0);
+    assert_eq!((order.title.as_str(), order.artist.as_str()), ("", ""));
+    bench.all.update(cx, |all, _| {
+        let tagged = || Task::ready(("Tagged".to_owned(), String::new()));
+        all.names = Some(Rc::new(move |_, _| tagged()));
+    });
+    bench.show(4, OTHER, cx);
+    let order = bench.order(1);
+    assert_eq!(
+        (order.title.as_str(), order.artist.as_str()),
+        ("Tagged", "")
+    );
+}
+
+#[gpui::test]
+fn offline_mode_clears_what_waits_and_stops_what_runs(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.show(1, ENGLISH, cx);
+    bench.see(2, 2, OTHER, cx);
+    bench.all.update(cx, |all, cx| {
+        all.lost = |_| true;
+        all.halt(cx);
+    });
+    bench.settle(cx);
+    assert!(bench.abandoned(0));
+    assert_eq!(bench.asked(), 1);
+    assert_eq!(bench.line(2, 0, cx), little(first(OTHER)));
+}
+
+#[gpui::test]
+fn a_whole_book_stays_on_this_computer(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    let long = [ENGLISH; 101].join("\n");
+    let wide = ["the harbour lights are burning low tonight "
+        .repeat(12)
+        .as_str(); 45]
+        .join("\n");
+    for (song, text) in [(1, &long), (2, &wide)] {
+        bench.show(song, text, cx);
+        assert_eq!(bench.asked(), 0);
+        assert!(bench.line(song, 0, cx).is_some());
+    }
+}
+
+#[gpui::test]
+fn with_translation_off_the_settings_page_asks_nobody(cx: &mut TestAppContext) {
+    let mut bench = Bench::new(cx);
+    let turn = |bench: &Bench, on: bool, cx: &mut TestAppContext| {
+        bench.settings.update(cx, |settings, cx| {
+            settings.set_lyrics_translation(on, cx);
+        });
+        cx.run_until_parked();
+    };
+    turn(&bench, false, cx);
+    bench.drawer.read.set(0);
+    bench.reopen(cx);
+    let visit = |bench: &Bench, cx: &mut TestAppContext| {
+        bench
+            .openrouter
+            .update(cx, |openrouter, cx| openrouter.visit(cx));
+        cx.run_until_parked();
+        (
+            bench.drawer.read.get(),
+            *bench.pretend.listed.lock().unwrap(),
+        )
+    };
+    assert_eq!(visit(&bench, cx), (0, 0));
+    turn(&bench, true, cx);
+    assert_eq!(visit(&bench, cx), (1, 1));
+}
+
+#[gpui::test]
+fn a_vault_that_did_not_open_is_tried_again(cx: &mut TestAppContext) {
+    let mut bench = Bench::new(cx);
+    bench.drawer.locked.set(true);
+    bench.reopen(cx);
+    bench.show(1, ENGLISH, cx);
+    assert_eq!(bench.line(1, 0, cx), little(first(ENGLISH)));
+    assert_eq!((bench.asked(), bench.drawer.read.get()), (0, 2));
+    bench.drawer.locked.set(false);
+    cx.executor().advance_clock(LEAST_REST);
+    bench.look(cx);
+    assert_eq!(bench.key(cx), (KeyState::Kept("7f3a".to_owned()), None));
+    bench.show(2, ENGLISH, cx);
+    assert_eq!(bench.asked(), 1);
+}
+
+#[gpui::test]
+fn a_key_that_cannot_be_deleted_is_forgotten_all_the_same(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.show(1, ENGLISH, cx);
+    bench.drawer.locked.set(true);
+    bench
+        .openrouter
+        .update(cx, |openrouter, cx| openrouter.remove_key(cx));
+    cx.run_until_parked();
+    let (state, trouble) = bench.key(cx);
+    assert_eq!(state, KeyState::Missing);
+    assert!(trouble.is_some());
+    assert!(bench.abandoned(0));
+    bench.show(2, OTHER, cx);
+    assert_eq!(bench.asked(), 1);
 }
 
 #[gpui::test]

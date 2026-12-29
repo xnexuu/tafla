@@ -15,6 +15,6 @@ mod wording;
 pub use catalog::{Language, PackFile, Pair, route};
 pub use detect::{line as detect_line, song as detect_song};
 pub use job::{Job, Order, Translation};
-pub use lines::sung;
+pub use lines::{LONGEST_LINE, sung};
 pub use pack::Pack;
 pub use thread::Priority;

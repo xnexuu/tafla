@@ -22,7 +22,7 @@ pub use client::TranslatorTrouble;
 pub use models::{ModelChoice, ModelOffer};
 
 pub(super) use client::{Reply, Setback};
-pub(super) use request::Order;
+pub(super) use request::{Gate, Order, too_much};
 
 pub const KEYS_PAGE: &str = "https://openrouter.ai/settings/keys";
 const KEPT_LIST: &str = "openrouter-models";
@@ -41,7 +41,9 @@ pub struct OpenRouter {
     held: Held,
     trouble: Option<KeyTrouble>,
     changing: Option<Task<()>>,
+    checking: bool,
     reading: Option<Task<()>>,
+    menu_opened: bool,
     list: Option<List>,
     recalled: bool,
     recalling: Option<Task<()>>,
@@ -60,6 +62,7 @@ type Translating = BoxFuture<'static, Result<Reply, Setback>>;
 enum Held {
     Unread,
     Missing,
+    Shut(Instant),
     Kept(ApiKey),
 }
 
@@ -75,6 +78,7 @@ pub enum KeyTrouble {
     Wrong,
     Unchecked,
     Vault,
+    Stuck,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,7 +142,9 @@ impl OpenRouter {
             held: Held::Unread,
             trouble: None,
             changing: None,
+            checking: false,
             reading: None,
+            menu_opened: false,
             list: None,
             recalled: false,
             recalling: None,
@@ -154,7 +160,7 @@ impl OpenRouter {
     pub fn key(&self) -> KeyState {
         match &self.held {
             Held::Unread => KeyState::Reading,
-            Held::Missing => KeyState::Missing,
+            Held::Missing | Held::Shut(_) => KeyState::Missing,
             Held::Kept(key) => KeyState::Kept(key.tail().to_owned()),
         }
     }
@@ -188,10 +194,6 @@ impl OpenRouter {
         self.list.as_ref()?.models.offer(id)
     }
 
-    pub fn has_model(&self, id: &str) -> bool {
-        self.list.as_ref().is_none_or(|list| list.models.holds(id))
-    }
-
     pub fn choose(&mut self, choice: ModelChoice, cx: &mut Context<Self>) {
         self.gone = false;
         self.settings.update(cx, |settings, cx| {
@@ -201,8 +203,20 @@ impl OpenRouter {
     }
 
     pub fn visit(&mut self, cx: &mut Context<Self>) {
-        self.wake(cx);
         if self.wanted(cx) {
+            self.unlock(cx);
+            self.refresh(LIST_FRESH, cx);
+        }
+    }
+
+    pub fn open_menu(&mut self, cx: &mut Context<Self>) {
+        self.unlock(cx);
+        self.menu_opened = true;
+        self.list_for_menu(cx);
+    }
+
+    fn list_for_menu(&mut self, cx: &mut Context<Self>) {
+        if self.has_key() && std::mem::take(&mut self.menu_opened) {
             self.refresh(LIST_FRESH, cx);
         }
     }
@@ -219,9 +233,12 @@ impl OpenRouter {
             return;
         }
         self.trouble = None;
+        self.checking = true;
         let checking = self.exchange.check(key.clone());
         self.changing = Some(cx.spawn(async move |this, cx| {
-            let trouble = match checking.await {
+            let checked = checking.await;
+            this.update(cx, |this, _| this.checking = false).ok();
+            let trouble = match checked {
                 Ok(()) => {
                     let writing = this.update(cx, |this, cx| this.safe.write(&key, cx));
                     let Ok(writing) = writing else {
@@ -257,20 +274,18 @@ impl OpenRouter {
 
     pub fn remove_key(&mut self, cx: &mut Context<Self>) {
         let removing = self.safe.remove(cx);
+        self.held = Held::Missing;
+        self.reading = None;
+        self.checking = false;
         self.trouble = None;
+        self.recover();
         self.changing = Some(cx.spawn(async move |this, cx| {
             let removed = removing.await;
             this.update(cx, |this, cx| {
                 this.changing = None;
-                match removed {
-                    Ok(()) => {
-                        this.held = Held::Missing;
-                        this.recover();
-                    }
-                    Err(error) => {
-                        log::warn!("translation: the key was not removed: {error:#}");
-                        this.trouble = Some(KeyTrouble::Vault);
-                    }
+                if let Err(error) = removed {
+                    log::warn!("translation: the key was not removed: {error:#}");
+                    this.trouble = Some(KeyTrouble::Stuck);
                 }
                 cx.notify();
             })
@@ -279,32 +294,50 @@ impl OpenRouter {
         cx.notify();
     }
 
+    pub(super) fn halt(&mut self, cx: &mut Context<Self>) {
+        let listing = self.listing.take().is_some();
+        let checking = std::mem::take(&mut self.checking);
+        if checking {
+            self.changing = None;
+            self.trouble = Some(KeyTrouble::Unchecked);
+        }
+        if listing || checking {
+            cx.notify();
+        }
+    }
+
     pub(super) fn wanted(&self, cx: &App) -> bool {
-        self.settings.read(cx).lyrics_translator() == Translator::OpenRouter
+        let settings = self.settings.read(cx);
+        settings.lyrics_translation() && settings.lyrics_translator() == Translator::OpenRouter
     }
 
     pub(super) fn wake(&mut self, cx: &mut Context<Self>) {
-        if self.wanted(cx) {
+        let now = cx.background_executor().now();
+        let shut = matches!(self.held, Held::Shut(until) if now < until);
+        if self.wanted(cx) && !shut {
             self.unlock(cx);
         }
     }
 
-    pub fn unlock(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.held, Held::Unread) && self.reading.is_none() {
+    fn unlock(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.held, Held::Unread | Held::Shut(_)) && self.reading.is_none() {
             let reading = self.safe.read(cx);
             self.reading = Some(cx.spawn(async move |this, cx| {
                 let read = reading.await;
                 this.update(cx, |this, cx| {
                     this.reading = None;
                     this.held = match read {
-                        Ok(Some(key)) => Held::Kept(key),
-                        Ok(None) => Held::Missing,
+                        Ok(key) => {
+                            this.trouble = None;
+                            key.map_or(Held::Missing, Held::Kept)
+                        }
                         Err(error) => {
                             log::warn!("translation: the key cannot be read: {error:#}");
                             this.trouble = Some(KeyTrouble::Vault);
-                            Held::Missing
+                            Held::Shut(cx.background_executor().now() + LEAST_REST)
                         }
                     };
+                    this.list_for_menu(cx);
                     cx.notify();
                 })
                 .ok();
@@ -367,7 +400,6 @@ impl OpenRouter {
                                 }
                             })
                             .detach();
-                        this.miss(cx);
                     }
                     Err(error) => log::warn!("translation: cannot list the models: {error:#}"),
                 }
@@ -375,24 +407,6 @@ impl OpenRouter {
             })
             .ok();
         }));
-    }
-
-    fn miss(&mut self, cx: &mut Context<Self>) {
-        if let ModelChoice::Model(id) = &self.choice
-            && !self.has_model(id)
-        {
-            self.give_up_model(cx);
-        }
-    }
-
-    pub(super) fn give_up_model(&mut self, cx: &mut Context<Self>) {
-        self.choice = ModelChoice::Free;
-        self.gone = true;
-        self.told = None;
-        self.settings.update(cx, |settings, cx| {
-            settings.set_lyrics_translation_model(&ModelChoice::Free, cx);
-        });
-        cx.notify();
     }
 
     pub(super) fn reading_key(&self) -> bool {
@@ -438,9 +452,11 @@ impl OpenRouter {
         let rest = setback.rest.unwrap_or_default().max(backoff.min(MOST_REST));
         let until = match setback.trouble {
             TranslatorTrouble::WrongKey => None,
+            TranslatorTrouble::Gone => Some(now + rest.max(MOST_REST)),
             _ if of_the_song && setback.rest.is_none() && slips == 0 => Some(now),
             _ => Some(now + rest),
         };
+        self.gone |= setback.trouble == TranslatorTrouble::Gone && self.choice.mark() == mark;
         self.pauses.retain(|pause| pause.mark != mark);
         self.pauses.push(Pause {
             mark: mark.to_owned(),
@@ -456,6 +472,7 @@ impl OpenRouter {
 
     pub(super) fn worked(&mut self, mark: &str) {
         self.pauses.retain(|pause| pause.mark != mark);
+        self.gone &= self.choice.mark() != mark;
         self.told = None;
     }
 

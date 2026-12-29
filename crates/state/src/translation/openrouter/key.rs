@@ -63,16 +63,21 @@ impl Safe for Vault {
     }
 
     fn remove(&self, cx: &App) -> Task<Result<()>> {
-        let (held, removed) = (
-            cx.read_credentials(VAULT_URL),
-            cx.delete_credentials(VAULT_URL),
-        );
-        cx.background_executor().spawn(async move {
-            match held.await? {
-                Some(_) => removed.await,
-                None => Ok(()),
-            }
+        let deleting = cx.delete_credentials(VAULT_URL);
+        cx.spawn(async move |cx| {
+            let read = async || cx.update(|cx| cx.read_credentials(VAULT_URL)).await;
+            deleted(deleting.await, read).await
         })
+    }
+}
+
+async fn deleted<T>(told: Result<()>, read: impl AsyncFnOnce() -> Result<Option<T>>) -> Result<()> {
+    let Err(error) = told else {
+        return Ok(());
+    };
+    match read().await {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) | Err(_) => Err(error),
     }
 }
 
@@ -88,6 +93,19 @@ mod tests {
         let header = key.header().unwrap();
         assert!(!format!("{header:?}").contains("0123"));
         assert_eq!(header.to_str().unwrap(), "Bearer sk-or-v1-0123456789abcdef");
+    }
+
+    #[test]
+    fn a_failed_deletion_is_a_failure_only_while_the_key_is_there() {
+        let told = |told: Result<()>, held: Result<Option<()>>| {
+            let done = deleted(told, async || held);
+            futures::executor::block_on(done).is_ok()
+        };
+        let failed = || Err(anyhow::anyhow!("no such item"));
+        assert!(told(Ok(()), Err(anyhow::anyhow!("busy"))));
+        assert!(told(failed(), Ok(None)));
+        assert!(!told(failed(), Ok(Some(()))));
+        assert!(!told(failed(), Err(anyhow::anyhow!("busy"))));
     }
 
     #[test]

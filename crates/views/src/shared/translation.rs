@@ -37,7 +37,7 @@ pub(crate) fn offered_models(openrouter: &OpenRouter) -> Vec<ModelOffer> {
 pub(crate) fn unlock_translator(cx: &mut App) {
     let translations = Sonora::global(cx).translations.clone();
     if let Some(openrouter) = translations.read(cx).openrouter().cloned() {
-        openrouter.update(cx, |openrouter, cx| openrouter.unlock(cx));
+        openrouter.update(cx, |openrouter, cx| openrouter.open_menu(cx));
     }
 }
 
