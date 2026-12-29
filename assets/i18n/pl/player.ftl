@@ -236,6 +236,7 @@ lyrics-pack-no-room = Za mało miejsca na dysku na { $language }
 lyrics-pack-stop = Przerwij pobieranie
 lyrics-translating = Tłumaczę…
 lyrics-translating-stop = Przerwij i tłumacz na tym komputerze
+lyrics-translate-again = Przetłumacz jeszcze raz
 lyrics-large-wrong-key = OpenRouter nie przyjmuje klucza, więc tłumaczy ten komputer
 lyrics-large-no-credits = Skończyły się środki w OpenRouter, więc tłumaczy ten komputer
 lyrics-large-limit = Limit w OpenRouter jest wyczerpany, więc na razie tłumaczy ten komputer

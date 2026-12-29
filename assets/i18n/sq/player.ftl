@@ -210,6 +210,7 @@ lyrics-pack-no-room = Nuk ka vend të mjaftueshëm në disk për: { $language }
 lyrics-pack-stop = Ndalo shkarkimin
 lyrics-translating = Po përkthehet…
 lyrics-translating-stop = Ndalo dhe përkthe në këtë kompjuter
+lyrics-translate-again = Përkthe sërish
 lyrics-large-wrong-key = OpenRouter nuk e pranon çelësin, ndaj përkthen ky kompjuter
 lyrics-large-no-credits = Kredia në OpenRouter ka mbaruar, ndaj përkthen ky kompjuter
 lyrics-large-limit = Kufiri i OpenRouter u arrit, ndaj tani për tani përkthen ky kompjuter

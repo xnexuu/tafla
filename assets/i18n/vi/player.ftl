@@ -198,6 +198,7 @@ lyrics-pack-no-room = Không đủ dung lượng đĩa cho { $language }
 lyrics-pack-stop = Dừng tải
 lyrics-translating = Đang dịch…
 lyrics-translating-stop = Dừng và dịch trên máy tính này
+lyrics-translate-again = Dịch lại
 lyrics-large-wrong-key = OpenRouter không chấp nhận khóa nên máy tính này sẽ dịch
 lyrics-large-no-credits = Tín dụng OpenRouter đã hết nên máy tính này sẽ dịch
 lyrics-large-limit = Đã đạt giới hạn của OpenRouter nên tạm thời máy tính này sẽ dịch

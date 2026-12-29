@@ -12,8 +12,8 @@ use gpui::prelude::*;
 use gpui::accesskit::Role;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Div, Entity, Font, FontWeight,
-    MouseUpEvent, Pixels, Render, ScrollHandle, SharedString, Size, SpringState, Stateful,
-    StyleRefinement, Task, Window, canvas, div, ease_in_out, px,
+    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString,
+    Size, SpringState, Stateful, StyleRefinement, Task, Window, canvas, div, ease_in_out, px,
 };
 use i18n::t;
 use music::{LyricsAttribution, LyricsHit, LyricsLine, Voice};
@@ -22,12 +22,15 @@ use state::{
     Queue, RomanizationScripts, Sonora, Translation, Translations,
 };
 use ui::{
-    ActiveTheme as _, Button, Glass as _, Label, Motion, Scrollbar, Scroller, Springs, Text,
+    ActiveTheme as _, Button, Glass as _, Label, Motion, Popup, Scrollbar, Scroller, Springs, Text,
     ease_out_cubic, mix, snapped,
 };
 
 use crate::chrome::{Chrome, PlayerBar, softened};
-use crate::shared::translation::{megabytes, spoken_language, toggle_translation, trouble_text};
+use crate::shared::translation::{
+    megabytes, spoken_language, toggle_translation, translator_menu, trouble_text,
+    unlock_translator, without_key,
+};
 use crate::shared::{effects, quiet};
 use ui::beat::Follow;
 
@@ -225,6 +228,7 @@ pub(crate) struct LyricsSheet {
     playback: Entity<Playback>,
     lyrics: Entity<Lyrics>,
     translations: Entity<Translations>,
+    translator_menu: Option<Point<Pixels>>,
     settings: Entity<AppSettings>,
     verse_bar: Entity<Scrollbar>,
     followed: Option<usize>,
@@ -439,6 +443,7 @@ impl LyricsSheet {
             playback,
             lyrics,
             translations,
+            translator_menu: None,
             settings,
             verse_bar,
             followed: None,
@@ -586,21 +591,34 @@ impl LyricsSheet {
             .items_center()
             .gap_1()
             .child(
-                Button::new("lyrics-translate")
-                    .ghost()
-                    .small()
-                    .icon("icons/languages.svg")
-                    .size(side)
-                    .px_0()
-                    .rounded(softened(side / 2., cx))
-                    .when(!on, |this| this.panel_surface(cx))
-                    .selected(on)
-                    .tint(match on {
-                        true => theme.foreground,
-                        false => theme.muted_foreground,
-                    })
-                    .tooltip("lyrics-translate")
-                    .on_click(|_, _, cx| toggle_translation(cx)),
+                div()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            unlock_translator(cx);
+                            this.translator_menu = Some(event.position);
+                            this.panel.redraw(cx);
+                        }),
+                    )
+                    .child(
+                        Button::new("lyrics-translate")
+                            .ghost()
+                            .small()
+                            .icon("icons/languages.svg")
+                            .size(side)
+                            .px_0()
+                            .rounded(softened(side / 2., cx))
+                            .when(!on, |this| this.panel_surface(cx))
+                            .selected(on)
+                            .tint(match on {
+                                true => theme.foreground,
+                                false => theme.muted_foreground,
+                            })
+                            .tooltip("lyrics-translate")
+                            .on_click(|_, _, cx| toggle_translation(cx)),
+                    ),
             )
             .child(self.expand(cx))
     }
@@ -2545,12 +2563,20 @@ impl Render for LyricsSheet {
             self.perch_drawn.set(None);
             cx.emit(PerchMoved);
         }
+        self.translator_menu.take_if(|_| without_key(cx));
+        let menu = self.translator_menu.zip(translator_menu(cx));
         div()
             .flex()
             .flex_col()
             .size_full()
             .min_h_0()
             .min_w_0()
+            .when_some(menu, |this, (at, menu)| {
+                this.child(Popup::new(at, menu).on_close(cx.listener(|this, _, _, cx| {
+                    this.translator_menu = None;
+                    this.panel.redraw(cx);
+                })))
+            })
             .when(self.panel.titled, |this| {
                 this.child(PanelHeader::new("lyrics-title").controls(self.controls(cx)))
             })

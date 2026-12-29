@@ -2,13 +2,12 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Entity, SharedString, div};
 use i18n::t;
-use state::{KEYS_PAGE, KeyState, KeyTrouble, ModelChoice, ModelOffer, OpenRouter, Translator};
+use state::{KEYS_PAGE, KeyState, KeyTrouble, ModelChoice, OpenRouter, Translator};
 use ui::{ActiveTheme as _, Button, Field, Form, Label, MenuItem, Picker, Text};
 
-use super::{Row, SettingsView, Slot};
+use crate::shared::translation::{offered_models, song_price};
 
-const LEAST_PRICE: f64 = 0.001;
-const CENT: f64 = 0.01;
+use super::{Row, SettingsView, Slot};
 
 impl SettingsView {
     pub(super) fn translator_slots(&self, cx: &App) -> Vec<Slot> {
@@ -164,20 +163,11 @@ impl SettingsView {
         };
         let openrouter = openrouter.read(cx);
         let (chosen, gone) = (openrouter.choice().clone(), openrouter.model_gone());
-        let mut offers = openrouter.offers();
         let current = match &chosen {
             ModelChoice::Free => None,
             ModelChoice::Model(id) => openrouter.offer(id),
         };
-        if let ModelChoice::Model(id) = &chosen
-            && !offers.iter().any(|offer| offer.choice == chosen)
-        {
-            offers.push(current.clone().unwrap_or_else(|| ModelOffer {
-                choice: chosen.clone(),
-                name: id.clone(),
-                cost: f64::NAN,
-            }));
-        }
+        let offers = offered_models(openrouter);
         let name = match (&chosen, &current) {
             (ModelChoice::Free, _) => t!("settings-translation-model-free"),
             (_, Some(offer)) => SharedString::from(offer.name.clone()),
@@ -206,7 +196,7 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.choose_translation_model(offer.choice.clone(), cx);
                 }));
-            match price(offer.cost) {
+            match song_price(offer.cost) {
                 Some(price) => item.detail(detail(price)),
                 None => item,
             }
@@ -229,7 +219,7 @@ impl SettingsView {
             .item(other);
         let status = match (gone, current) {
             (true, _) => Some(t!("settings-translation-model-gone")),
-            (false, Some(offer)) => price(offer.cost),
+            (false, Some(offer)) => song_price(offer.cost),
             (false, None) if chosen == ModelChoice::Free => {
                 Some(t!("settings-translation-model-free-detail"))
             }
@@ -304,38 +294,4 @@ impl SettingsView {
 
 fn spaced(row: Row) -> AnyElement {
     div().py_2().child(row).into_any_element()
-}
-
-fn price(cost: f64) -> Option<SharedString> {
-    let written = |cost: f64, places: usize| {
-        let separator = i18n::language().decimal_separator().to_string();
-        format!("{cost:.places$}").replace('.', &separator)
-    };
-    if !cost.is_finite() {
-        return None;
-    }
-    Some(match cost {
-        cost if cost < LEAST_PRICE / 2. => {
-            t!(
-                "settings-translation-price-least",
-                price = written(LEAST_PRICE, 3)
-            )
-        }
-        cost if cost < CENT => t!("settings-translation-price", price = written(cost, 3)),
-        cost => t!("settings-translation-price", price = written(cost, 2)),
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_price_is_told_in_as_few_digits_as_it_needs() {
-        let told = |cost| price(cost).map(|told| told.replace(['\u{2068}', '\u{2069}'], ""));
-        assert_eq!(told(0.000_12).unwrap(), "Less than $0.001 a song");
-        assert_eq!(told(0.000_95).unwrap(), "About $0.001 a song");
-        assert_eq!(told(0.029).unwrap(), "About $0.03 a song");
-        assert_eq!(told(f64::NAN), None);
-    }
 }

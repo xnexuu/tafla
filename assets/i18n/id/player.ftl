@@ -129,6 +129,7 @@ lyrics-pack-no-room = Ruang disk tidak cukup untuk bahasa { $language }
 lyrics-pack-stop = Hentikan unduhan
 lyrics-translating = Menerjemahkan…
 lyrics-translating-stop = Hentikan dan terjemahkan di komputer ini
+lyrics-translate-again = Terjemahkan lagi
 lyrics-large-wrong-key = OpenRouter tidak menerima kuncinya, jadi komputer ini yang menerjemahkan
 lyrics-large-no-credits = Kredit OpenRouter habis, jadi komputer ini yang menerjemahkan
 lyrics-large-limit = Batas OpenRouter tercapai, jadi untuk sementara komputer ini yang menerjemahkan

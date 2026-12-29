@@ -210,6 +210,7 @@ lyrics-pack-no-room = { $language } için diskte yeterli yer yok
 lyrics-pack-stop = İndirmeyi durdur
 lyrics-translating = Çevriliyor…
 lyrics-translating-stop = Durdur ve bu bilgisayarda çevir
+lyrics-translate-again = Yeniden çevir
 lyrics-large-wrong-key = OpenRouter anahtarı kabul etmiyor, bu yüzden bu bilgisayar çeviriyor
 lyrics-large-no-credits = OpenRouter kredisi bitti, bu yüzden bu bilgisayar çeviriyor
 lyrics-large-limit = OpenRouter sınırına ulaşıldı, bu yüzden şimdilik bu bilgisayar çeviriyor

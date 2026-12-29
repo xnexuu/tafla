@@ -178,6 +178,7 @@ lyrics-pack-no-room = { $language }を保存する空き容量が足りません
 lyrics-pack-stop = ダウンロードを中止
 lyrics-translating = 翻訳中…
 lyrics-translating-stop = 中止してこのコンピューターで翻訳
+lyrics-translate-again = もう一度翻訳
 lyrics-large-wrong-key = OpenRouterがキーを受け付けないため、このコンピューターで翻訳します
 lyrics-large-no-credits = OpenRouterのクレジットがなくなったため、このコンピューターで翻訳します
 lyrics-large-limit = OpenRouterの上限に達したため、しばらくこのコンピューターで翻訳します

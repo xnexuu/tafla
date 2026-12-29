@@ -193,6 +193,7 @@ lyrics-pack-no-room = 磁碟空間不足，無法下載{ $language }
 lyrics-pack-stop = 停止下載
 lyrics-translating = 正在翻譯…
 lyrics-translating-stop = 停止並在這台電腦上翻譯
+lyrics-translate-again = 重新翻譯
 lyrics-large-wrong-key = OpenRouter 不接受這組金鑰，因此由這台電腦翻譯
 lyrics-large-no-credits = OpenRouter 餘額已用完，因此由這台電腦翻譯
 lyrics-large-limit = 已達到 OpenRouter 的上限，因此暫時由這台電腦翻譯
