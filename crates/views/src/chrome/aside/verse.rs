@@ -14,7 +14,7 @@ use gpui::{
     SpringState, Stateful, Window, div, ease_in_out, point, px, relative, size,
 };
 use music::{LyricsLane, LyricsLine, LyricsWord, Voice};
-use state::{RomanizationScripts, Translation};
+use state::RomanizationScripts;
 use ui::{Motion, Motioned as _, Springs, Text, Vacancy, ease_out_expo, mix, motion, snapped};
 use unicode_bidi::{BidiClass, Direction};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -128,6 +128,7 @@ const LANE_SLACK: f32 = 0.25;
 const PLAIN_LYRICS_GROWTH: f32 = 1.15;
 
 const GLOSS_SHARE: f32 = 0.6;
+const LANE_GLOSS_SHARE: f32 = 0.92;
 const GLOSS_LIT: f32 = 0.74;
 const GLOSS_QUIET: f32 = 0.9;
 const GLOSS_ROOM: f32 = 0.5;
@@ -331,7 +332,7 @@ pub(crate) fn verse(
                 )
                 .children(gloss.map(|gloss| {
                     let focus = f32::from(u8::from(look.active));
-                    let size = gloss_size(look.size, look.lane);
+                    let size = GlossSize::new(look.size, look.lane).own;
                     let rest = match ended {
                         true => quiet(theme).opacity(PAST),
                         false => quiet(theme).opacity(AHEAD),
@@ -1192,24 +1193,29 @@ pub(super) struct Gloss {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct GlossSize {
+    pub(super) own: Pixels,
+    pub(super) lane: Pixels,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct GlossLook {
     pub(super) take: u64,
-    pub(super) size: Pixels,
+    pub(super) size: GlossSize,
     pub(super) tint: gpui::Hsla,
     pub(super) open: f32,
     pub(super) shown: f32,
 }
 
 impl Gloss {
-    pub(super) fn new(
-        translation: &Translation,
-        line: usize,
-        lanes: usize,
-        size: Pixels,
+    pub(super) fn new<'a>(
+        own: Option<&SharedString>,
+        lanes: impl Iterator<Item = Option<&'a SharedString>>,
+        look: GlossSize,
         width: Pixels,
         window: &mut Window,
     ) -> Self {
-        let mut wrapped = |text: Option<&SharedString>| {
+        let mut wrapped = |text: Option<&SharedString>, size: Pixels| {
             let Some(text) = text else {
                 return Vec::new();
             };
@@ -1219,10 +1225,8 @@ impl Gloss {
                 .unwrap_or_else(|| vec![text.clone()])
         };
         Self {
-            own: wrapped(translation.line(line)),
-            lanes: (0..lanes)
-                .map(|lane| wrapped(translation.lane(line, lane)))
-                .collect(),
+            own: wrapped(own, look.own),
+            lanes: lanes.map(|lane| wrapped(lane, look.lane)).collect(),
         }
     }
 
@@ -1256,8 +1260,13 @@ impl GlossLook {
     }
 }
 
-pub(super) fn gloss_size(verse: Pixels, lane: Pixels) -> Pixels {
-    stepped_size((verse * GLOSS_SHARE).max(lane.min(verse)))
+impl GlossSize {
+    pub(super) fn new(verse: Pixels, lane: Pixels) -> Self {
+        Self {
+            own: stepped_size((verse * GLOSS_SHARE).max(lane.min(verse))),
+            lane: stepped_size(lane * LANE_GLOSS_SHARE),
+        }
+    }
 }
 
 pub(super) fn gloss_gap(window: &Window) -> Pixels {
@@ -1270,6 +1279,7 @@ fn gloss_room(rows: usize, size: Pixels) -> Pixels {
 
 pub(super) fn gloss_lane(
     rows: &[SharedString],
+    size: Pixels,
     look: GlossLook,
     lean: Lean,
     gap: Pixels,
@@ -1289,13 +1299,13 @@ pub(super) fn gloss_lane(
             .flex()
             .flex_col()
             .flex_none()
-            .text_size(look.size)
-            .line_height(look.size * ui::LEADING)
+            .text_size(size)
+            .line_height(size * ui::LEADING)
             .font_weight(FontWeight::MEDIUM)
             .text_color(look.tint)
             .when(look.open < 1., |this| {
                 this.overflow_hidden()
-                    .h(gloss_room(rows.len(), look.size) * look.open)
+                    .h(gloss_room(rows.len(), size) * look.open)
                     .mt(-gap * (1. - look.open))
             })
             .when(look.shown < 1., |this| this.opacity(look.shown))
@@ -2388,6 +2398,10 @@ fn joins_across_clusters(text: &str) -> bool {
             )
         })
 }
+
+#[cfg(test)]
+#[path = "gloss_tests.rs"]
+mod gloss_tests;
 
 #[cfg(test)]
 mod tests {

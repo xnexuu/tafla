@@ -36,11 +36,11 @@ use super::interlude::{Interlude, Stand};
 use super::placed::Placed;
 use super::rows::{RowLook, VerseRow, VerseRows};
 use super::verse::{
-    Drag, Gloss, GlossLook, Haze as _, LaidRows, Leaning as _, Pin, RowSlot, Wrapped,
+    Drag, Gloss, GlossLook, GlossSize, Haze as _, LaidRows, Leaning as _, Pin, RowSlot, Wrapped,
     active_instrumental, active_lyrics_row, active_verse_size, adrift, anchored_lyrics_offset,
     arrival, arrive_span, background_line_singing, departure, duet, elapsed, fixed_lyrics_lane,
-    font_key, gloss_gap, gloss_lane, gloss_size, has_right_to_left, instrumental_gap_before,
-    karaoke_lane, karaoke_tint, lag_spring, lanes_room, leave_span, letter_rise, line_has_passed,
+    font_key, gloss_gap, gloss_lane, has_right_to_left, instrumental_gap_before, karaoke_lane,
+    karaoke_tint, lag_spring, lanes_room, leave_span, letter_rise, line_has_passed,
     lyric_row_count, lyrics_frame_scale, lyrics_parts, lyrics_wrap_rows, next_turn, own_sung_end,
     pace_limit, paced_spring, plain_lyrics, primary_karaoke_visible, progress_between, ramp,
     reads_right_to_left, romanized_lyrics_lane, secondary_lyrics_lane, seek_landed,
@@ -274,6 +274,7 @@ pub(crate) struct LyricsSheet {
     gained: HashSet<usize>,
     glossed: Instant,
     gloss_open: f32,
+    held_still: bool,
     seen: Pixels,
     /// Whether the rows took new heights last frame, when the hold moved the scroll to keep the
     /// sheet in place. The rows do not lag behind that move, since the sheet did not slide.
@@ -476,6 +477,7 @@ impl LyricsSheet {
             gained: HashSet::new(),
             glossed: Instant::now(),
             gloss_open: 1.,
+            held_still: false,
             seen: px(0.),
             reflowed: false,
             flying: false,
@@ -590,6 +592,7 @@ impl LyricsSheet {
                     .size(side)
                     .px_0()
                     .rounded(softened(side / 2., cx))
+                    .when(!on, |this| this.panel_surface(cx))
                     .selected(on)
                     .tint(match on {
                         true => theme.foreground,
@@ -913,16 +916,16 @@ impl LyricsSheet {
         &mut self,
         line: usize,
         lanes: usize,
-        size: Pixels,
+        size: GlossSize,
         width: Pixels,
         window: &mut Window,
     ) -> Option<&Gloss> {
         let translation = self.translation.clone()?;
-        Some(
-            self.glosses
-                .entry(line)
-                .or_insert_with(|| Gloss::new(&translation, line, lanes, size, width, window)),
-        )
+        Some(self.glosses.entry(line).or_insert_with(|| {
+            let own = translation.line(line);
+            let lanes = (0..lanes).map(|lane| translation.lane(line, lane));
+            Gloss::new(own, lanes, size, width, window)
+        }))
     }
 
     // only automatic scrolls
@@ -1201,6 +1204,10 @@ impl LyricsSheet {
             }
             false => sheet_padding,
         };
+        if std::mem::take(&mut self.held_still) {
+            let at = scroll.offset().y;
+            self.verse_bar.update(cx, |bar, _| bar.remember_offset(at));
+        }
         let animations = ui::motion::animates(cx);
         if !animations {
             self.drifts.clear();
@@ -1245,7 +1252,7 @@ impl LyricsSheet {
                 window.request_animation_frame();
             }
         }
-        let gloss_size = gloss_size(verse, lane_size);
+        let gloss_size = GlossSize::new(verse, lane_size);
         let above = gloss_gap(window);
         self.gloss_rooms.clear();
 
@@ -1478,7 +1485,7 @@ impl LyricsSheet {
                     if let Some(gloss) = self.gloss(index, lanes, gloss_size, wrap_width, window)
                         && !gloss.own.is_empty()
                     {
-                        let room = (gloss.room(gloss_size) + above) * open;
+                        let room = (gloss.room(gloss_size.own) + above) * open;
                         self.gloss_rooms.insert(row, room);
                     }
                     let along = laid_rows.along(row, view, drag.downward);
@@ -1718,7 +1725,13 @@ impl LyricsSheet {
                                 },
                             };
                             let rows = &self.glosses.get(&index)?.own;
-                            let lane = gloss_lane(rows, look, sung.lean(Voice::Lead), px(0.))?;
+                            let lane = gloss_lane(
+                                rows,
+                                look.size.own,
+                                look,
+                                sung.lean(Voice::Lead),
+                                px(0.),
+                            )?;
                             Some(lane.into_any_element())
                         };
                         let glosses = self
@@ -1796,6 +1809,12 @@ impl LyricsSheet {
             Some(lines) => self.verse_slack(lyric_row_count(lines), &slots, window, cx),
             None => (px(REST), px(REST)),
         };
+        let closing = self
+            .departing_line
+            .zip(lines.as_ref())
+            .and_then(|(line, lines)| lines.get(line))
+            .is_some_and(|line| animations && !line.secondary.is_empty());
+        self.held_still = reglossed || closing;
         // A sheet following the sung line holds that line in place when it reflows, in the same
         // frame, and a sheet the listener scrolled holds its top.
         let kept = self.followed.filter(|_| self.pinned && lines.is_some());
@@ -1806,7 +1825,7 @@ impl LyricsSheet {
             under,
             kept,
             hold: !self.pinned || kept.is_some() || reglossed,
-            rewrapped: rewrapped || reglossed,
+            rewrapped: rewrapped || reglossed || closing,
             bottom_inset: self.panel.bottom(cx),
             bar_clearance: self.panel.bar_clearance,
             gap: phrase_gap,
@@ -2159,14 +2178,17 @@ impl LyricsSheet {
                         window,
                     ) + told
                         .as_ref()
-                        .map_or(px(0.), |(look, gloss)| gloss.lanes_room(look.size))
+                        .map_or(px(0.), |(look, gloss)| gloss.lanes_room(look.size.lane))
                 });
                 let arriving = tag == "lane-in";
                 let group = div().flex().flex_col().gap_1().children(
                     line.secondary.iter().enumerate().map(|(at, lane)| {
                         let gloss = told.as_ref().and_then(|(look, gloss)| {
                             let rows = gloss.lanes.get(at)?;
-                            Some(gloss_lane(rows, *look, lean, px(0.))?.into_any_element())
+                            Some(
+                                gloss_lane(rows, look.size.lane, *look, lean, px(0.))?
+                                    .into_any_element(),
+                            )
                         });
                         let plan = has_right_to_left(&lane.text)
                             .then(|| {
@@ -2229,7 +2251,7 @@ impl LyricsSheet {
             || told.as_ref().is_some_and(|(_, gloss)| gloss.own.len() > 1);
         let under = told
             .as_ref()
-            .and_then(|(look, gloss)| gloss_lane(&gloss.own, *look, lean, gap));
+            .and_then(|(look, gloss)| gloss_lane(&gloss.own, look.size.own, *look, lean, gap));
         let content = div()
             .flex()
             .flex_col()
