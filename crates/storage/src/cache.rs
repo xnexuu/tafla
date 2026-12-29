@@ -35,7 +35,14 @@ const SCHEMA: &str = "
         stored INTEGER NOT NULL,
         value TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS lyrics_stored ON lyrics (stored DESC);";
+    CREATE INDEX IF NOT EXISTS lyrics_stored ON lyrics (stored DESC);
+    CREATE TABLE IF NOT EXISTS lyrics_translations (
+        key TEXT PRIMARY KEY,
+        version TEXT NOT NULL,
+        used INTEGER NOT NULL,
+        value TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS lyrics_translations_used ON lyrics_translations (used DESC);";
 
 const READ: &str = "SELECT value FROM snapshots WHERE key = ?";
 const WRITE: &str = "INSERT INTO snapshots (key, value, saved_at) VALUES (?, ?, ?)
@@ -44,6 +51,12 @@ const WRITE: &str = "INSERT INTO snapshots (key, value, saved_at) VALUES (?, ?, 
 /// Drops all but the most recently stored lyrics, walking `lyrics_stored` rather than sorting.
 const TRIM_LYRICS: &str = "DELETE FROM lyrics WHERE key NOT IN
      (SELECT key FROM lyrics ORDER BY stored DESC LIMIT ?)";
+
+const TRIM_TRANSLATIONS: &str = "DELETE FROM lyrics_translations WHERE key IN (
+     SELECT key FROM (
+         SELECT key, SUM(LENGTH(CAST(value AS BLOB))) OVER (ORDER BY used DESC, key) AS total
+         FROM lyrics_translations)
+     WHERE total > ?)";
 
 /// The cache every part of the app shares, so they share its connections too.
 static STANDARD: LazyLock<Cache> = LazyLock::new(|| {
@@ -236,6 +249,53 @@ impl Cache {
             .execute("DELETE FROM lyrics WHERE version <> ?", params![version])
             .context("cannot drop outdated cached lyrics")?;
         Ok(())
+    }
+
+    pub fn translation(&self, key: &str, now: i64) -> Result<Option<(String, String)>> {
+        let connection = self.open()?;
+        let found = connection
+            .prepare_cached("SELECT version, value FROM lyrics_translations WHERE key = ?")
+            .context("cannot read a kept translation")?
+            .query_row(params![key], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()
+            .context("cannot read a kept translation")?;
+        if found.is_some() {
+            connection
+                .execute(
+                    "UPDATE lyrics_translations SET used = MAX(used, ?) WHERE key = ?",
+                    params![now, key],
+                )
+                .context("cannot note the use of a kept translation")?;
+        }
+        Ok(found)
+    }
+
+    pub fn keep_translation(
+        &self,
+        key: &str,
+        version: &str,
+        value: &str,
+        now: i64,
+        most: u64,
+    ) -> Result<()> {
+        let mut connection = self.open()?;
+        let transaction = connection
+            .transaction()
+            .context("cannot start keeping a translation")?;
+        transaction
+            .execute(
+                "INSERT OR REPLACE INTO lyrics_translations (key, version, used, value)
+                 VALUES (?, ?, ?, ?)",
+                params![key, version, now, value],
+            )
+            .context("cannot keep a translation")?;
+        transaction
+            .execute(
+                TRIM_TRANSLATIONS,
+                params![i64::try_from(most).unwrap_or(i64::MAX)],
+            )
+            .context("cannot trim the kept translations")?;
+        transaction.commit().context("cannot keep a translation")
     }
 
     /// A connection with every cache table in place, lent from the pool until it is dropped. The

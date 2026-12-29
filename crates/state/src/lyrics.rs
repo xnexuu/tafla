@@ -241,6 +241,14 @@ impl Lyrics {
         self.hits.get(self.chosen)
     }
 
+    pub(crate) fn upcoming(&self, cx: &App) -> Option<(u64, &music::Lyrics)> {
+        let queue = self.playback.read(cx).shown_queue(cx);
+        let id = queue.track(QueuePosition::Upcoming(0), cx)?.id?;
+        let (_, found) = self.recent.iter().find(|(held, _)| *held == id)?;
+        let best = found.shown.as_ref()?.hits.first()?;
+        Some((found.stamp, &best.lyrics))
+    }
+
     /// Looks up the lyrics for a song without changing the sheet the player follows.
     pub(crate) fn for_song(
         &self,
