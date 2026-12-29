@@ -10,7 +10,9 @@ use crate::catalog::{FIRST_OTHER_SCRIPT, Language, Pair, route};
 use crate::detect;
 use crate::lines::sung;
 use crate::pack::Pack;
+use crate::slang::Glossary;
 use crate::thread::Priority;
+use crate::wording;
 
 const MOST_THREADS: usize = 8;
 const COPIED_WORDS: usize = 4;
@@ -121,6 +123,11 @@ impl Order {
             return Ok(!cancelled.load(Ordering::Relaxed));
         }
         let pack = Pack::load(Path::new(&self.folder), step)?;
+        let reader = Reader::new(
+            &pack,
+            step,
+            waiting.iter().map(|&at| texts[at].now.as_str()),
+        );
         let next = AtomicUsize::new(0);
         let found = Mutex::new(Vec::with_capacity(waiting.len()));
         let work = || {
@@ -128,10 +135,7 @@ impl Order {
                 if cancelled.load(Ordering::Relaxed) {
                     break;
                 }
-                let line = &texts[at].now;
-                let text = pack
-                    .translate(line, cancelled)
-                    .map(|text| without_copy(line, text, step.to));
+                let text = reader.translate(&texts[at].now, cancelled);
                 found
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -174,6 +178,73 @@ fn same(left: &str, right: &str) -> bool {
     letters(left) == letters(right)
 }
 
+struct Reader<'a> {
+    pack: &'a Pack,
+    step: Pair,
+    glossary: Option<&'static Glossary>,
+    slangy: bool,
+}
+
+impl<'a> Reader<'a> {
+    fn new<'b>(pack: &'a Pack, step: Pair, lines: impl Iterator<Item = &'b str>) -> Self {
+        let mut reader = Self {
+            pack,
+            step,
+            glossary: Glossary::of(step.from),
+            slangy: false,
+        };
+        if let Some(glossary) = reader.glossary {
+            let lines = lines.map(|line| reader.spelled(line)).collect::<Vec<_>>();
+            reader.slangy = glossary.slangy(lines.iter().map(String::as_str));
+        }
+        reader
+    }
+
+    fn spelled(&self, line: &str) -> String {
+        wording::spelled(line, self.step.from, |word| self.pack.knows(word))
+    }
+
+    fn translate(&self, line: &str, cancelled: &AtomicBool) -> Option<String> {
+        let mut out = String::new();
+        for part in wording::parts(line) {
+            if !part.sung {
+                out.push_str(&part.text);
+                continue;
+            }
+            let text = self.part(&part.text, cancelled)?;
+            let goes_on = part.text.starts_with(char::is_lowercase)
+                || part.text.starts_with("I ")
+                || part.text.starts_with("I'");
+            match !out.is_empty() && goes_on {
+                true => out.push_str(&wording::small(&text, self.step.to)),
+                false => out.push_str(&text),
+            }
+        }
+        Some(out)
+    }
+
+    fn part(&self, text: &str, cancelled: &AtomicBool) -> Option<String> {
+        if wording::shouted(text) {
+            let calm = wording::calm(text);
+            return Some(wording::shout(&self.part(&calm, cancelled)?, self.step.to));
+        }
+        if let Some((unit, gaps)) = wording::repeated(text) {
+            let unit = tidy(unit, &self.plain(unit, cancelled)?);
+            return Some(wording::repeat(&unit, &gaps, self.step.to));
+        }
+        self.plain(text, cancelled)
+    }
+
+    fn plain(&self, text: &str, cancelled: &AtomicBool) -> Option<String> {
+        let mut line = self.spelled(text);
+        if let Some(glossary) = self.glossary {
+            line = glossary.plain(&line, self.slangy);
+        }
+        let translation = self.pack.translate(&line, cancelled)?;
+        Some(without_copy(&line, translation, self.step.to))
+    }
+}
+
 fn without_copy(line: &str, translation: String, to: Language) -> String {
     if to.is_latin() {
         return translation;
@@ -202,6 +273,11 @@ fn tidy(line: &str, translation: &str) -> String {
     let mut shown = translation.to_owned();
     if !line.contains(quotes) {
         shown.retain(|letter| !quotes.contains(&letter));
+    }
+    for (open, close) in [('\u{bf}', '?'), ('\u{a1}', '!')] {
+        if !shown.contains(close) {
+            shown.retain(|letter| letter != open);
+        }
     }
     if line.trim_end().ends_with(char::is_alphanumeric) {
         shown.truncate(shown.trim_end_matches(['.', '。', ',', ' ']).len());
@@ -237,6 +313,7 @@ mod tests {
             "Mom said, Son"
         );
         assert_eq!(tidy("Koniec.", "The end."), "The end.");
+        assert_eq!(tidy("You broke", "\u{bf}Te rompiste"), "Te rompiste");
         assert_eq!(tidy("\"Tak\" mówi", "\"Yes\" he says"), "\"Yes\" he says");
     }
 

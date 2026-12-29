@@ -99,6 +99,10 @@ impl Vocabulary {
                 .is_some_and(|piece| matches!(piece.kind, Kind::Text | Kind::Byte(_)))
     }
 
+    pub fn knows(&self, word: &str) -> bool {
+        self.ids.contains_key(format!("{SPACE}{word}").as_str())
+    }
+
     pub fn encode(&self, line: &str) -> Vec<u32> {
         let text = self.normalizer.apply(line);
         let words = text.split_whitespace().collect::<Vec<_>>();

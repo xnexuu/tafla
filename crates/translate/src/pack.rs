@@ -76,6 +76,10 @@ impl Pack {
         self.target.as_ref().unwrap_or(&self.source)
     }
 
+    pub(crate) fn knows(&self, word: &str) -> bool {
+        self.source.knows(word)
+    }
+
     pub fn translate(&self, line: &str, cancelled: &AtomicBool) -> Option<String> {
         let mut tokens = self.source.encode(line);
         if tokens.is_empty() || tokens.len() > MOST_TOKENS {
