@@ -260,12 +260,13 @@ impl Cache {
             .optional()
             .context("cannot read a kept translation")?;
         if found.is_some() {
-            connection
-                .execute(
-                    "UPDATE lyrics_translations SET used = MAX(used, ?) WHERE key = ?",
-                    params![now, key],
-                )
-                .context("cannot note the use of a kept translation")?;
+            let noted = connection.execute(
+                "UPDATE lyrics_translations SET used = MAX(used, ?) WHERE key = ?",
+                params![now, key],
+            );
+            if let Err(error) = noted {
+                log::warn!("cache: cannot note the use of a kept translation: {error}");
+            }
         }
         Ok(found)
     }
