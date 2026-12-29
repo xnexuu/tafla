@@ -1555,13 +1555,17 @@ impl LyricsSheet {
                     if standing.is_some() && !on_view {
                         self.gained.remove(&index);
                     }
-                    let (open, lit) = self.opening(index);
+                    let (mut open, lit) = self.opening(index);
                     let lanes = line.secondary.len();
+                    let over_sung = self.followed.is_some_and(|followed| row < followed);
                     if let Some(gloss) = self.gloss(index, lanes, gloss_size, wrap_width, window)
                         && !gloss.own.is_empty()
                     {
-                        let room = (gloss.room(gloss_size.own) + above) * open;
-                        self.gloss_rooms.insert(row, room);
+                        let whole = gloss.room(gloss_size.own) + above;
+                        if over_sung && open < 1. {
+                            open = snapped(whole * open, window) / whole;
+                        }
+                        self.gloss_rooms.insert(row, whole * open);
                     }
                     let along = laid_rows.along(row, view, drag.downward);
                     let drift = self.dragged(row, along, drag);
