@@ -610,7 +610,7 @@ impl Translations {
                         write_down(&cache, &key, LARGE_VERSION, from, flat);
                     })
                 };
-                keep(reply.told.flat.clone()).detach();
+                keep(reply.told.flat.clone()).await;
                 if fill(reply, &text, (from, to), shop, &background).await {
                     keep(reply.told.flat.clone()).detach();
                 }
