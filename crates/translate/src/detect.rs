@@ -12,6 +12,20 @@ const ALBANIAN: &[&str] = &[
     "asnjë", "dhe", "dua", "është", "janë", "jam", "kam", "më", "mua", "në", "nga", "një", "nuk",
     "për", "që", "s'ka", "se", "si", "të", "ti", "unë", "zemër", "zemra", "ç'",
 ];
+const ENGLISH: &[&str] = &[
+    "the", "you", "your", "my", "is", "it", "it's", "and", "of", "was", "when", "what", "what's",
+    "this", "that", "that's", "with", "love", "got", "get", "gotta", "gonna", "wanna", "ain't",
+    "don't", "can't", "i'm", "i'll", "i've", "we", "she", "he", "they", "down", "out", "up",
+    "baby", "money", "bad", "feel", "lost", "how",
+];
+const POLISH: &[&str] = &[
+    "się", "nie", "jest", "na", "że", "mnie", "co", "jak", "ten", "ta", "moja", "mój", "moje",
+    "już", "bo", "po", "za", "tu", "wszystko", "jestem", "mam",
+];
+const SPANISH: &[&str] = &[
+    "que", "qué", "el", "la", "y", "mi", "tu", "tú", "te", "con", "los", "las", "una", "un", "yo",
+    "por", "para", "más", "eres", "está",
+];
 const SIMPLIFIED: &str = "们这说时爱梦个对来为没过还后里听见泪风让开关门问间觉记忆给边远进无会东车长飞热难欢乐谁变从现头发红绿灯离别伤";
 const TRADITIONAL: &str = "們這說時愛夢個對來為沒過還後裡聽見淚風讓開關門問間覺記憶給邊遠進無會東車長飛熱難歡樂誰變從現頭髮紅綠燈離別傷";
 
@@ -34,6 +48,15 @@ pub fn song(lines: &[String]) -> Option<Language> {
 
 pub fn line(text: &str, song: Language, others: &[Language]) -> Language {
     if text.chars().filter(|letter| letter.is_alphabetic()).count() < LINE_LETTERS {
+        return song;
+    }
+    let own: &[&str] = match song {
+        Language::English => ENGLISH,
+        Language::Polish => POLISH,
+        Language::Spanish => SPANISH,
+        _ => &[],
+    };
+    if words(text).iter().any(|word| own.contains(&word.as_str())) {
         return song;
     }
     let Some(own) = known(song) else {
@@ -65,15 +88,19 @@ pub fn line(text: &str, song: Language, others: &[Language]) -> Language {
         .unwrap_or(song)
 }
 
-fn albanian(text: &str) -> bool {
-    let words = text
-        .split_whitespace()
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace()
         .map(|word| {
             word.trim_matches(|letter: char| !letter.is_alphabetic())
+                .replace('\u{2019}', "'")
                 .to_lowercase()
         })
         .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+fn albanian(text: &str) -> bool {
+    let words = words(text);
     let marked = words.iter().filter(|word| word.contains('ë')).count();
     let known = words
         .iter()
@@ -139,6 +166,29 @@ mod tests {
         assert_eq!(found[1], Language::English);
         assert_eq!(found[2], Language::Polish);
         assert_eq!(found[4], Language::Polish);
+    }
+
+    #[test]
+    fn a_short_english_line_is_not_taken_for_another_language() {
+        for text in [
+            "Wanna smash?",
+            "Homie, I got you",
+            "I lost my love, my home, my name",
+        ] {
+            for to in Language::ALL {
+                assert_eq!(line(text, Language::English, &[to]), Language::English);
+            }
+        }
+        let numer = "Ten numer to sztos";
+        assert_eq!(
+            line(numer, Language::Polish, &[Language::English]),
+            Language::Polish
+        );
+        let polish = "Wracam do domu nad ranem";
+        assert_eq!(
+            line(polish, Language::English, &[Language::Polish]),
+            Language::Polish
+        );
     }
 
     #[test]
