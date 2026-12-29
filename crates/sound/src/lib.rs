@@ -25,3 +25,4 @@ pub mod speed;
 pub mod stream;
 pub mod takeover;
 pub mod trim;
+mod weighting;
