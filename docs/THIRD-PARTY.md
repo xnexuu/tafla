@@ -23,6 +23,11 @@ The binary embeds:
 - Chromium CDM interface headers — BSD 3-Clause License by The Chromium Authors, `crates/widevine/shim/cdm/LICENSE`
 - Headphone list from AutoEq — MIT License by Jaakko Pasanen, names and file paths only; corrections are downloaded when picked and were computed from measurements by the people and sites named in `assets/headphones/LICENSE`
 
+Lyrics are translated by models of the Firefox Translations project — Mozilla Public License 2.0 by
+Mozilla, <https://github.com/mozilla/translations>. The binary holds only their list of files. The
+models are downloaded when a language is first needed, from the release the app names, unmodified
+apart from being packed again; the license stands beside them there.
+
 Several dependencies are covered by the Mozilla Public License 2.0 — notably the
 Symphonia decoders, `option-ext` and `priority-queue`. Symphonia is built from
 <https://github.com/sonorahq/Symphonia>, whose FLAC decoder is modified to read
