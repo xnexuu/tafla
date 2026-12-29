@@ -129,6 +129,14 @@ impl Limiter {
         out
     }
 
+    #[cfg(test)]
+    pub(crate) fn reduction(&self) -> f32 {
+        match self.running {
+            true => self.gain,
+            false => 1.,
+        }
+    }
+
     /// Takes in the frame just fed: the gain it needs joins the window, the gain for the frame
     /// that goes out next is worked out, and the mix steps toward where it is headed.
     fn complete(&mut self) {

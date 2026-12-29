@@ -144,7 +144,7 @@ impl EqualizerWriter {
 
     pub fn own_preamp_db(&self) -> f64 {
         match (self.limiter, self.curve().preamp()) {
-            (true, Preamp::Auto) => 0.,
+            (true, Preamp::Auto) => self.curve().level_db(),
             _ => self.curve().preamp_db(),
         }
     }
@@ -326,14 +326,16 @@ mod tests {
     use crate::equalizer::Preset;
 
     #[test]
-    fn the_limiter_makes_room_instead_of_an_automatic_preamp() {
+    fn the_limiter_lets_an_automatic_preamp_keep_the_loudness() {
         let boosted = Preset::BassBoost.curve();
         let mut writer = EqualizerWriter::new(true, false, boosted.clone());
-        assert!(writer.preamp_db() < -1.);
-        assert_eq!(writer.own_preamp_db(), writer.preamp_db());
+        let safe = writer.preamp_db();
+        assert!(safe < -1.);
+        assert_eq!(writer.own_preamp_db(), safe);
         writer.set_limiter(true);
-        assert_eq!(writer.preamp_db(), 0.);
-        assert_eq!(writer.own_preamp_db(), 0.);
+        let level = writer.preamp_db();
+        assert!(level > safe + 3. && level < 0., "{level}");
+        assert_eq!(writer.own_preamp_db(), level);
         let manual = Curve::new(Preamp::Manual(-4.), boosted.filters().to_vec()).unwrap();
         writer.set_curve(manual, Edit::Replace);
         assert_eq!(writer.preamp_db(), -4.);
@@ -392,11 +394,13 @@ mod tests {
         writer.set_correction(Some(correction.clone()));
         assert!((writer.preamp_db() + correction.room()).abs() < 1e-9);
         writer.set_curve(Preset::BassBoost.curve(), Edit::Replace);
-        assert!((writer.preamp_db() + correction.room()).abs() < 1e-9);
+        let own = writer.own_preamp_db();
+        assert!(own < 0.);
+        assert!((writer.preamp_db() + correction.room() - own).abs() < 1e-9);
         writer.set_curve(Curve::bands(&[-24.; 10]), Edit::Replace);
         assert!(writer.preamp_db() > -correction.room());
         writer.set_correction(None);
-        assert_eq!(writer.preamp_db(), 0.);
+        assert_eq!(writer.preamp_db(), writer.own_preamp_db());
         assert_eq!(writer.played(), writer.shaped());
     }
 

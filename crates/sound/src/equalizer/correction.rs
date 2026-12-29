@@ -66,11 +66,7 @@ impl Layers {
     pub(super) fn preamp_db(&self, limiter: bool) -> f64 {
         match (limiter, self.played.preamp) {
             (true, Preamp::Auto) => {
-                let room = self.correction.as_ref().map_or(0., Correction::room);
-                match room > 0. {
-                    true => 0. - room.min(self.played.boost()),
-                    false => 0.,
-                }
+                self.shaped.level_db() - self.correction.as_ref().map_or(0., Correction::room)
             }
             _ => self.played.preamp_db(),
         }

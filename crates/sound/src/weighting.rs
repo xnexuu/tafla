@@ -1,4 +1,4 @@
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Ear {
@@ -46,6 +46,10 @@ impl Ear {
         self.floor.run(shelved)
     }
 
+    pub(crate) fn power(&self, turn: f64) -> f64 {
+        self.shelf.power(turn) * self.floor.power(turn)
+    }
+
     pub(crate) fn rest(&mut self) {
         self.shelf.held = [0.; 2];
         self.floor.held = [0.; 2];
@@ -53,6 +57,15 @@ impl Ear {
 }
 
 impl Section {
+    fn power(&self, turn: f64) -> f64 {
+        let size = |[zero, one, two]: [f64; 3]| {
+            let (sin, cos) = (TAU * turn).sin_cos();
+            let (sin_twice, cos_twice) = (2. * TAU * turn).sin_cos();
+            (zero + one * cos + two * cos_twice).powi(2) + (one * sin + two * sin_twice).powi(2)
+        };
+        size(self.b) / size([1., self.a[0], self.a[1]])
+    }
+
     #[inline]
     fn run(&mut self, x: f64) -> f64 {
         let y = self.b[0] * x + self.held[0];

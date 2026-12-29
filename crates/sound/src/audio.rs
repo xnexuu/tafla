@@ -387,6 +387,11 @@ impl<I: Source> Chained<I> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn reduction(&self) -> f32 {
+        self.limiter.reduction()
+    }
+
     /// Takes up a new format. Every stage learns it, and the ramp keeps its length in time.
     fn resync(&mut self) {
         let rate = self.speed.rate();

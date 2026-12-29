@@ -5,6 +5,7 @@
 pub mod apo;
 mod correction;
 mod design;
+mod level;
 mod limiter;
 mod shared;
 mod stage;
@@ -272,8 +273,8 @@ impl Filter {
     }
 }
 
-/// How the level is lowered to make room for a curve's boosts: by the curve's own highest
-/// boost, or by what the user or an imported file says.
+/// How the level is set for a curve: by the curve itself, or by what the user or an imported
+/// file says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Preamp {
     Auto,
@@ -337,7 +338,7 @@ impl Curve {
         &mut self.filters
     }
 
-    /// The preamp in decibels the filter stage applies. An automatic one is lowered by the curve's
+    /// The preamp in decibels without the limiter. An automatic one is lowered by the curve's
     /// highest boost at any rate it may play at, so no steady tone leaves above full scale.
     pub fn preamp_db(&self) -> f64 {
         match self.preamp {
@@ -399,6 +400,7 @@ impl Curve {
         }
         let room = match (self.preamp, limiter) {
             (Preamp::Auto, false) => self.preamp_db(),
+            (Preamp::Auto, true) => self.level_db(),
             _ => set,
         };
         let preamp = ((MOST_LIFT - lift).min(room) * 10.).floor() / 10.;
