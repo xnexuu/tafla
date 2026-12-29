@@ -130,6 +130,8 @@ fn a_song_skipped_early_is_paid_for_only_as_far_as_it_came(cx: &mut TestAppConte
     assert_eq!((bench.asked(), bench.told(3, cx)), (2, 2));
     let order = bench.order(1);
     assert_eq!(order.lines.len(), 5);
+    let waiting = |all: &Translations, cx: &App| all.waiting(3, 1..4, cx);
+    assert_eq!(bench.all.read_with(cx, waiting), (2, 3));
     let known = order.known.iter().map(Option::is_some).collect::<Vec<_>>();
     assert_eq!(known, [true, true, false, false, false]);
     bench.part(1, 4, Some(true), cx);

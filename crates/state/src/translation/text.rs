@@ -234,6 +234,19 @@ mod tests {
     }
 
     #[test]
+    fn a_row_changes_with_any_of_its_voices() {
+        let text = page(&sung(&[
+            ("one", &["back"]),
+            ("two", &[]),
+            ("three", &["low"]),
+        ]));
+        let old = text.told(told(&["1", "", "2", "", ""])).unwrap();
+        let new = text.told(told(&["1", "b", "2", "3", ""])).unwrap();
+        let alike = (0..4).map(|row| old.alike(&new, row)).collect::<Vec<_>>();
+        assert_eq!(alike, [false, true, false, false]);
+    }
+
+    #[test]
     fn plain_lyrics_are_told_line_by_line() {
         let text = page(&lyrics::plain("one\n\ntwo"));
         let told = text.told(told(&["1", "", "2"])).unwrap();

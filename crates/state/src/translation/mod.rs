@@ -401,7 +401,9 @@ impl Translations {
             return (0, 0);
         };
         let own = ask.part.told.as_ref().filter(|_| ask.key == now.key);
-        let shown = |line: usize| self.arriving.as_ref().and_then(|(_, all)| all.at(line));
+        let mut kept = [&self.arriving, &self.meanwhile].into_iter().flatten();
+        let kept = kept.find(|(key, _)| *key == now.key);
+        let shown = |line: usize| kept.and_then(|(_, all)| all.at(line));
         let lines = rows.flat_map(|row| now.flat_lines(row));
         let lines = lines.filter(|&line| sung(&now.lines[line]));
         lines.fold((0, 0), |(waiting, all), line| {
