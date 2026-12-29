@@ -315,6 +315,15 @@ language-tr = ترکی
 language-uk = اوکراینی
 language-zh = چینی
 language-zxx = بدون محتوای زبانی
+language-ca = کاتالان
+language-cs = چکی
+language-fa = فارسی
+language-id = اندونزیایی
+language-pl = لهستانی
+language-sq = آلبانیایی
+language-vi = ویتنامی
+language-zh-hans = چینی (ساده‌شده)
+language-zh-hant = چینی (سنتی)
 
 # counts
 count-songs =

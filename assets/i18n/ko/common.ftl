@@ -314,6 +314,15 @@ language-tr = 튀르키예어
 language-uk = 우크라이나어
 language-zh = 중국어
 language-zxx = 언어 콘텐츠 없음
+language-ca = 카탈루냐어
+language-cs = 체코어
+language-fa = 페르시아어
+language-id = 인도네시아어
+language-pl = 폴란드어
+language-sq = 알바니아어
+language-vi = 베트남어
+language-zh-hans = 중국어(간체)
+language-zh-hant = 중국어(번체)
 
 # counts
 count-songs =

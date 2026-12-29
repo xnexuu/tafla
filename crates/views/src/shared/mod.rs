@@ -60,6 +60,7 @@ pub(crate) mod track_card;
 pub(crate) mod tracks;
 pub(crate) mod transfer;
 pub(crate) mod transition;
+pub(crate) mod translation;
 pub(crate) mod transport;
 pub(crate) mod trouble;
 pub(crate) mod unfold;

@@ -14,7 +14,7 @@ use gpui::{
     SpringState, Stateful, Window, div, ease_in_out, point, px, relative, size,
 };
 use music::{LyricsLane, LyricsLine, LyricsWord, Voice};
-use state::RomanizationScripts;
+use state::{RomanizationScripts, Translation};
 use ui::{Motion, Motioned as _, Springs, Text, Vacancy, ease_out_expo, mix, motion, snapped};
 use unicode_bidi::{BidiClass, Direction};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -126,6 +126,11 @@ const LANE_GAP_REM: f32 = 0.25;
 const LANE_SLACK: f32 = 0.25;
 /// How much larger than the lane text unsynced lyrics are set, while staying below a synced verse.
 const PLAIN_LYRICS_GROWTH: f32 = 1.15;
+
+const GLOSS_SHARE: f32 = 0.6;
+const GLOSS_LIT: f32 = 0.74;
+const GLOSS_QUIET: f32 = 0.9;
+const GLOSS_ROOM: f32 = 0.5;
 
 /// When something is sung, from its start to its end.
 type Span = (Duration, Duration);
@@ -245,6 +250,7 @@ pub(super) fn fixed_lyrics_lane(rows: &[SharedString], voice: Voice, sung: &Sung
 /// its romanized lane, but without the sheet's pointer handling, drift or growth animations.
 pub(crate) fn verse(
     line: &LyricsLine,
+    gloss: Option<SharedString>,
     look: VerseLook,
     position: Duration,
     theme: &ui::Theme,
@@ -322,7 +328,23 @@ pub(crate) fn verse(
                 .when_some(
                     selected_romanization(&line.romanized, look.scripts),
                     |this, text| this.child(romanized_lyrics_lane(text, look.lane, theme)),
-                ),
+                )
+                .children(gloss.map(|gloss| {
+                    let focus = f32::from(u8::from(look.active));
+                    let size = gloss_size(look.size, look.lane);
+                    let rest = match ended {
+                        true => quiet(theme).opacity(PAST),
+                        false => quiet(theme).opacity(AHEAD),
+                    };
+                    div()
+                        .w_full()
+                        .lean_text(sung.lean(line.voice))
+                        .text_size(size)
+                        .line_height(size * ui::LEADING)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(GlossLook::tint(rest, theme.foreground, focus))
+                        .child(gloss)
+                })),
         )
         .haze(haze, look.size * BLUR * haze)
 }
@@ -332,6 +354,7 @@ pub(crate) fn verse(
 pub(super) fn plain_lyrics(
     text: &str,
     romanized: Option<String>,
+    glosses: Option<&dyn Fn(usize) -> Option<AnyElement>>,
     width: Pixels,
     sung: &Sung,
     window: &mut Window,
@@ -366,26 +389,30 @@ pub(super) fn plain_lyrics(
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(sung.theme.foreground)
         .lean_text(sung.lean(Voice::Lead))
-        .map(|this| match (&rows, romanized.is_some()) {
-            (None, false) => this.child(SharedString::from(text.to_owned())),
-            _ => this.children(text.lines().enumerate().map(|(index, line)| {
-                let spoken = match &rows {
-                    Some(rows) => fixed_lyrics_lane(&rows[index], Voice::Lead, sung),
-                    None => div().child(SharedString::from(line.to_owned())),
-                };
-                let romanized = romanized_lines.get(index).filter(|line| !line.is_empty());
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(spoken)
-                    .when_some(romanized, |this, line| {
-                        this.child(
-                            romanized_lyrics_lane((*line).to_owned(), sung.lane, &sung.theme)
-                                .font_weight(FontWeight::NORMAL),
-                        )
-                    })
-            })),
-        })
+        .map(
+            |this| match (&rows, romanized.is_some() || glosses.is_some()) {
+                (None, false) => this.child(SharedString::from(text.to_owned())),
+                _ => this.children(text.lines().enumerate().map(|(index, line)| {
+                    let spoken = match &rows {
+                        Some(rows) => fixed_lyrics_lane(&rows[index], Voice::Lead, sung),
+                        None => div().child(SharedString::from(line.to_owned())),
+                    };
+                    let romanized = romanized_lines.get(index).filter(|line| !line.is_empty());
+                    let line = div()
+                        .flex()
+                        .flex_col()
+                        .child(spoken)
+                        .when_some(romanized, |this, line| {
+                            this.child(
+                                romanized_lyrics_lane((*line).to_owned(), sung.lane, &sung.theme)
+                                    .font_weight(FontWeight::NORMAL),
+                            )
+                        })
+                        .children(glosses.and_then(|glosses| glosses(index)));
+                    ui::held(("plain-line", index), line)
+                })),
+            },
+        )
 }
 
 /// The verse and lane sizes the sheet sets at `scale`, in the side panel or in Now playing,
@@ -1098,6 +1125,7 @@ pub(super) fn secondary_lyrics_lane(
     dimming: Option<u64>,
     voice: Voice,
     sung: &Sung,
+    gloss: Option<AnyElement>,
 ) -> gpui::AnyElement {
     let theme = &sung.theme;
     let passed = line_passed || lane.sung_end().is_some_and(|end| position >= end);
@@ -1153,7 +1181,126 @@ pub(super) fn secondary_lyrics_lane(
             selected_romanization(&lane.romanized, sung.scripts),
             |this, text| this.child(romanized_lyrics_lane(text, size, theme)),
         )
+        .children(gloss)
         .into_any_element()
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Gloss {
+    pub(super) own: Vec<SharedString>,
+    pub(super) lanes: Vec<Vec<SharedString>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct GlossLook {
+    pub(super) take: u64,
+    pub(super) size: Pixels,
+    pub(super) tint: gpui::Hsla,
+    pub(super) open: f32,
+    pub(super) shown: f32,
+}
+
+impl Gloss {
+    pub(super) fn new(
+        translation: &Translation,
+        line: usize,
+        lanes: usize,
+        size: Pixels,
+        width: Pixels,
+        window: &mut Window,
+    ) -> Self {
+        let mut wrapped = |text: Option<&SharedString>| {
+            let Some(text) = text else {
+                return Vec::new();
+            };
+            lyrics_wrap_rows(&lyrics_parts(text, None), size, width, window)
+                .map(|plan| plan.text)
+                .filter(|rows| !rows.is_empty())
+                .unwrap_or_else(|| vec![text.clone()])
+        };
+        Self {
+            own: wrapped(translation.line(line)),
+            lanes: (0..lanes)
+                .map(|lane| wrapped(translation.lane(line, lane)))
+                .collect(),
+        }
+    }
+
+    pub(super) fn room(&self, size: Pixels) -> Pixels {
+        gloss_room(self.own.len(), size)
+    }
+
+    pub(super) fn lanes_room(&self, size: Pixels) -> Pixels {
+        self.lanes
+            .iter()
+            .map(|rows| gloss_room(rows.len(), size))
+            .fold(px(0.), |sum, room| sum + room)
+    }
+}
+
+impl GlossLook {
+    pub(super) fn opening(progress: f32) -> (f32, f32) {
+        let share = |from: f32, to: f32| ((progress - from) / (to - from)).clamp(0., 1.);
+        (
+            ease_in_out(share(0., GLOSS_ROOM)),
+            ease_in_out(share(GLOSS_ROOM, 1.)),
+        )
+    }
+
+    pub(super) fn tint(rest: gpui::Hsla, foreground: gpui::Hsla, focus: f32) -> gpui::Hsla {
+        mix(
+            rest.opacity(GLOSS_QUIET),
+            foreground.opacity(GLOSS_LIT),
+            focus,
+        )
+    }
+}
+
+pub(super) fn gloss_size(verse: Pixels, lane: Pixels) -> Pixels {
+    stepped_size((verse * GLOSS_SHARE).max(lane.min(verse)))
+}
+
+pub(super) fn gloss_gap(window: &Window) -> Pixels {
+    window.rem_size() * LANE_GAP_REM
+}
+
+fn gloss_room(rows: usize, size: Pixels) -> Pixels {
+    size * ui::LEADING * rows as f32
+}
+
+pub(super) fn gloss_lane(
+    rows: &[SharedString],
+    look: GlossLook,
+    lean: Lean,
+    gap: Pixels,
+) -> Option<Div> {
+    if rows.is_empty() {
+        return None;
+    }
+    let lines = rows.iter().map(|row| {
+        div()
+            .w_full()
+            .whitespace_nowrap()
+            .lean_text(lean)
+            .child(row.clone())
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .text_size(look.size)
+            .line_height(look.size * ui::LEADING)
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(look.tint)
+            .when(look.open < 1., |this| {
+                this.overflow_hidden()
+                    .h(gloss_room(rows.len(), look.size) * look.open)
+                    .mt(-gap * (1. - look.open))
+            })
+            .when(look.shown < 1., |this| this.opacity(look.shown))
+            .children(lines),
+    )
 }
 
 pub(super) fn selected_romanization(

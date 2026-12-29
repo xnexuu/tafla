@@ -314,6 +314,15 @@ language-tr = Türkçe
 language-uk = Ukraynaca
 language-zh = Çince
 language-zxx = Sözsüz
+language-ca = Katalanca
+language-cs = Çekçe
+language-fa = Farsça
+language-id = Endonezce
+language-pl = Lehçe
+language-sq = Arnavutça
+language-vi = Vietnamca
+language-zh-hans = Çince (Basitleştirilmiş)
+language-zh-hant = Çince (Geleneksel)
 
 # counts
 count-songs =

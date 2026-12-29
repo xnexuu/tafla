@@ -314,6 +314,15 @@ language-tr = Turc
 language-uk = Ucraïnès
 language-zh = Xinès
 language-zxx = Sense contingut lingüístic
+language-ca = Català
+language-cs = Txec
+language-fa = Persa
+language-id = Indonesi
+language-pl = Polonès
+language-sq = Albanès
+language-vi = Vietnamita
+language-zh-hans = Xinès (simplificat)
+language-zh-hant = Xinès (tradicional)
 
 # counts
 count-songs =

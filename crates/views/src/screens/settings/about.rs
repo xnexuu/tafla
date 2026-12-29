@@ -225,13 +225,24 @@ impl SettingsView {
     pub(super) fn notice(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
 
+        let paragraph = |id: &'static str, text: SharedString| {
+            div()
+                .id(id)
+                .role(gpui::accesskit::Role::Paragraph)
+                .aria_label(text.clone())
+                .child(text)
+        };
         div()
-            .id("settings-notice")
-            .role(gpui::accesskit::Role::Paragraph)
-            .aria_label(t!("settings-notice"))
+            .flex()
+            .flex_col()
+            .gap_2()
             .text_color(theme.muted_foreground)
             .text_size(theme.text(Text::Small))
-            .child(t!("settings-notice"))
+            .child(paragraph("settings-notice", t!("settings-notice")))
+            .child(paragraph(
+                "settings-translation-credit",
+                t!("settings-translation-credit"),
+            ))
     }
 
     pub(super) fn team(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -91,6 +91,7 @@ settings-group-project = 프로젝트
 settings-group-background = 배경
 settings-group-display = 디스플레이
 settings-group-sources = 소스
+settings-group-translation = 번역
 settings-group-lyrics-order = 우선순위
 settings-group-playing = 재생 중
 settings-group-cache = 재생된 트랙
@@ -581,6 +582,13 @@ settings-lyrics-verse-fifth = 음악이 흐르는 동안 내일은 없어
 settings-romanized-lyrics = 로마자 발음 표기
 settings-romanized-lyrics-detail = 선택한 문자 체계에 대해 로컬에서 생성된 발음 표기를 표시합니다.
 settings-romanization-writing-systems = 문자 체계
+settings-translate-lyrics = 가사 번역
+settings-translate-lyrics-detail = 각 줄 아래에 번역을 보여 줍니다. 번역은 이 컴퓨터에서 이루어지며 아무것도 외부로 전송되지 않습니다. 자동 번역이라 틀릴 수 있으며, 특히 속어에서 그렇습니다.
+settings-translate-to = 번역할 언어
+settings-translate-to-own = 앱 언어({ $language })
+settings-language-packs = 다운로드한 언어
+settings-language-pack = { $from } → { $to }
+settings-language-pack-remove = 이 언어 삭제
 settings-lyrics-priority = 제공업체 우선순위
 settings-lyrics-priority-detail = 동기화된 가사를 보유한 가장 높은 우선순위의 소스에서 가사를 표시합니다.
 settings-lyrics-word-synced-first = 단어별 동기화 가사 우선
@@ -702,6 +710,7 @@ settings-origin = Sonora 기반
 # Under the team, beside the faces of a few of them.
 # Under the team, a link to the page about how the project uses AI tools.
 settings-notice = Copyright © 2026 Sonora Contributors, xNexu. Tafla는 Sonora를 수정한 버전입니다. Tafla는 어떠한 보증도 제공하지 않습니다. 본 프로그램은 자유 소프트웨어이며 GNU 일반 공중 사용 허가서(GPL) 버전 3 이상의 조건에 따라 재배포할 수 있습니다. Tafla는 비공식 클라이언트입니다.
+settings-translation-credit = 가사 번역에는 Mozilla Public License 2.0으로 제공되는 Mozilla의 Firefox Translations 모델을 사용합니다.
 
 # themes
 theme-system = 시스템

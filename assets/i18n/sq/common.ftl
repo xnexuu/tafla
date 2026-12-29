@@ -314,6 +314,15 @@ language-tr = Turqisht
 language-uk = Ukrainisht
 language-zh = Kinezisht
 language-zxx = Pa përmbajtje gjuhësore
+language-ca = Katalanisht
+language-cs = Çekisht
+language-fa = Persisht
+language-id = Indonezisht
+language-pl = Polonisht
+language-sq = Shqip
+language-vi = Vietnamisht
+language-zh-hans = Kinezisht (e thjeshtuar)
+language-zh-hant = Kinezisht (tradicionale)
 
 # counts
 count-songs =

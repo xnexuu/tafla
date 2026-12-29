@@ -91,6 +91,7 @@ settings-group-project = پروژه
 settings-group-background = پس‌زمینه
 settings-group-display = نمایش
 settings-group-sources = منابع
+settings-group-translation = ترجمه
 settings-group-lyrics-order = اولویت
 settings-group-playing = پخش
 settings-group-cache = آهنگ‌های پخش‌شده
@@ -584,6 +585,13 @@ settings-lyrics-verse-fifth = تا موسیقی می‌نوازد، فردایی
 settings-romanized-lyrics = متن ترانه به خط لاتین
 settings-romanized-lyrics-detail = تلفظ تولیدشده به‌صورت محلی را برای سیستم‌های نوشتاری انتخاب‌شده نشان می‌دهد
 settings-romanization-writing-systems = سیستم‌های نوشتاری
+settings-translate-lyrics = ترجمهٔ متن ترانه
+settings-translate-lyrics-detail = زیر هر سطر ترجمه‌اش را نشان می‌دهد. ترجمه روی همین رایانه انجام می‌شود و چیزی به جایی فرستاده نمی‌شود. چون خودکار است ممکن است اشتباه کند، به‌ویژه در زبان عامیانه.
+settings-translate-to = ترجمه به
+settings-translate-to-own = زبان برنامه ({ $language })
+settings-language-packs = زبان‌های دانلودشده
+settings-language-pack = { $from } ← { $to }
+settings-language-pack-remove = حذف این زبان
 settings-lyrics-priority = اولویت سرویس‌دهنده‌ها
 settings-lyrics-priority-detail = Tafla متن ترانهٔ همگام‌شده را از بالاترین منبعی که آن را دارد نشان می‌دهد
 settings-lyrics-word-synced-first = اولویت با متن کلمه‌به‌کلمه
@@ -707,6 +715,7 @@ settings-origin = بر پایهٔ Sonora
 # Under the team, beside the faces of a few of them.
 # Under the team, a link to the page about how the project uses AI tools.
 settings-notice = حق نشر © ۲۰۲۶ مشارکت‌کنندگان Sonora, xNexu. Tafla نسخهٔ تغییریافتهٔ Sonora است. Tafla هیچ ضمانتی ندارد. این نرم‌افزار آزاد است و می‌توانید آن را تحت شرایط مجوز عمومی گنو نسخهٔ ۳ یا جدیدتر بازنشر کنید. Tafla یک کلاینت غیررسمی است.
+settings-translation-credit = متن ترانه‌ها با مدل‌های Firefox Translations از موزیلا با مجوز Mozilla Public License 2.0 ترجمه می‌شود.
 
 # themes
 theme-system = سیستم

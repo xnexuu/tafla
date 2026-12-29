@@ -315,6 +315,15 @@ language-tr = Turco
 language-uk = Ucraniano
 language-zh = Chinês
 language-zxx = Sem conteúdo linguístico
+language-ca = Catalão
+language-cs = Checo
+language-fa = Persa
+language-id = Indonésio
+language-pl = Polaco
+language-sq = Albanês
+language-vi = Vietnamita
+language-zh-hans = Chinês (simplificado)
+language-zh-hant = Chinês (tradicional)
 
 # counts
 count-songs =

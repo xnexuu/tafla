@@ -91,6 +91,7 @@ settings-group-project = Project
 settings-group-background = Background
 settings-group-display = Display
 settings-group-sources = Sources
+settings-group-translation = Translation
 settings-group-lyrics-order = Priority
 settings-group-playing = Playing
 settings-group-cache = Played tracks
@@ -583,6 +584,13 @@ settings-lyrics-verse-fifth = No tomorrow while the music plays
 settings-romanized-lyrics = Romanized lyrics
 settings-romanized-lyrics-detail = Show locally generated pronunciation for selected writing systems
 settings-romanization-writing-systems = Writing systems
+settings-translate-lyrics = Translate lyrics
+settings-translate-lyrics-detail = Shows a translation under every line. It is made on this computer and nothing is sent anywhere. It is automatic, so it can be wrong, most of all with slang.
+settings-translate-to = Translate into
+settings-translate-to-own = App language ({ $language })
+settings-language-packs = Downloaded languages
+settings-language-pack = { $from } → { $to }
+settings-language-pack-remove = Delete this language
 settings-lyrics-priority = Provider priority
 settings-lyrics-priority-detail = Tafla shows synced lyrics from the highest source that has them
 settings-lyrics-word-synced-first = Prioritize word-synced lyrics
@@ -706,6 +714,7 @@ settings-origin = Based on Sonora
 # Under the team, beside the faces of a few of them.
 # Under the team, a link to the page about how the project uses AI tools.
 settings-notice = Copyright © 2026 Sonora Contributors, xNexu. Tafla is a modified version of Sonora. Tafla comes with absolutely no warranty. It is free software, and you are welcome to redistribute it under the terms of the GNU General Public License version 3 or later. Tafla is an unofficial client.
+settings-translation-credit = Lyrics are translated with the Firefox Translations models by Mozilla, licensed under the Mozilla Public License 2.0.
 
 # themes
 theme-system = System

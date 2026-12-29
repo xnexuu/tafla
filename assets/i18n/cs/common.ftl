@@ -315,6 +315,15 @@ language-tr = Turečtina
 language-uk = Ukrajinština
 language-zh = Čínština
 language-zxx = Bez jazykového obsahu
+language-ca = Katalánština
+language-cs = Čeština
+language-fa = Perština
+language-id = Indonéština
+language-pl = Polština
+language-sq = Albánština
+language-vi = Vietnamština
+language-zh-hans = Čínština (zjednodušená)
+language-zh-hant = Čínština (tradiční)
 
 # counts
 count-songs =
