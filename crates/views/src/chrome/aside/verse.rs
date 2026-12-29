@@ -1218,7 +1218,10 @@ impl Gloss {
                 return Vec::new();
             };
             lyrics_wrap_rows(&lyrics_parts(text, None), size, width, window)
-                .map(|plan| plan.text)
+                .map(|plan| {
+                    let trimmed = |row: &SharedString| SharedString::from(row.trim().to_owned());
+                    plan.text.iter().map(trimmed).collect::<Vec<_>>()
+                })
                 .filter(|rows| !rows.is_empty())
                 .unwrap_or_else(|| vec![text.clone()])
         };

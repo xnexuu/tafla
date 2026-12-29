@@ -172,8 +172,10 @@ fn translations_in_any_script_wrap_without_losing_a_word(cx: &mut TestAppContext
         let gloss = cx
             .update(|window, _| Gloss::new(Some(&text), lanes.into_iter(), size, px(150.), window));
         assert!(gloss.own.len() > 1, "{text}");
-        assert_eq!(gloss.own.concat(), text.as_ref());
-        assert_eq!(gloss.lanes[0].concat(), text.as_ref());
+        let letters = |rows: &[SharedString]| rows.concat().replace(' ', "");
+        assert_eq!(letters(&gloss.own), text.replace(' ', ""));
+        assert_eq!(letters(&gloss.lanes[0]), text.replace(' ', ""));
+        assert!(gloss.own.iter().all(|row| row.trim() == row.as_ref()));
         assert!(gloss.lanes[1].is_empty());
         let rows = gloss.own.len() as f32;
         assert_eq!(gloss.room(size.own), size.own * ui::LEADING * rows);
