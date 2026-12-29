@@ -34,9 +34,13 @@ fn power(db: f64) -> f64 {
 }
 
 impl Curve {
-    pub(super) fn level_db(&self) -> f64 {
+    pub(super) fn level_db(&self, limiter: bool) -> f64 {
         let (loudness, reach) = self.heard();
-        let level = (0. - loudness).min(LEAN - reach).min(MOST_RAISED);
+        let highest = match limiter {
+            true => MOST_RAISED.min(LEAN - reach),
+            false => MOST_RAISED,
+        };
+        let level = (0. - loudness).min(highest);
         (level * 10.).round() / 10. + 0.
     }
 

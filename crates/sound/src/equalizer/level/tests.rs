@@ -297,17 +297,47 @@ fn a_ready_sound_is_as_loud_as_the_music_without_it() {
             "old" => (2.2, vec![1.]),
             _ => (1.7, vec![1.]),
         };
-        for volume in volumes {
+        for (volume, limiter) in volumes
+            .iter()
+            .flat_map(|volume| [true, false].map(|limiter| (*volume, limiter)))
+        {
             let plain = loudness(&music[FRAMES * 2..]) + decibels(volume);
             for preset in Preset::ALL {
-                let writer = EqualizerWriter::new(true, true, preset.curve());
+                let writer = EqualizerWriter::new(true, limiter, preset.curve());
                 let change = loudness(play(&writer, volume, &music).steady()) - plain;
                 assert!(
                     change.abs() < nearly,
-                    "{name} at {volume}, {preset:?}: {change:+.2} dB"
+                    "{name} at {volume}, limiter {limiter}, {preset:?}: {change:+.2} dB"
                 );
             }
         }
+    }
+}
+
+#[test]
+fn without_the_limiter_only_what_is_over_full_scale_is_cut() {
+    let music = mix(4, 1.5);
+    let loud = held(&Preset::BassBoost.curve(), 6., false);
+    let quiet = play(&loud, 0.1, &music).samples;
+    let out = play(&loud, 1., &music);
+    assert!(out.reduction.iter().all(|reduction| *reduction == 0.));
+    let mut cut = 0;
+    for (sample, quiet) in out.samples.iter().zip(quiet) {
+        let whole = quiet * 10.;
+        assert!(
+            (sample - whole.clamp(-1., 1.)).abs() < 1e-5,
+            "{sample} {whole}"
+        );
+        cut += usize::from(whole.abs() > 1.);
+    }
+    assert!(cut > 1_000);
+}
+
+#[test]
+fn a_flat_sound_leaves_music_untouched_without_the_limiter() {
+    for (name, music) in signals() {
+        let writer = EqualizerWriter::new(true, false, Preset::Flat.curve());
+        assert!(play(&writer, 1., &music).samples == music, "{name}");
     }
 }
 
@@ -387,10 +417,12 @@ fn changing_the_sound_while_music_plays_makes_no_jump() {
 
 #[test]
 fn only_so_much_is_made_up_for_a_sound_that_only_cuts() {
-    assert_eq!(Preset::Flat.curve().level_db(), 0.);
-    let reduced = Preset::BassReducer.curve().level_db();
-    assert!(reduced > 0. && reduced < MOST_RAISED, "{reduced}");
-    assert_eq!(Curve::bands(&[-12.; 10]).level_db(), MOST_RAISED);
+    for limiter in [true, false] {
+        assert_eq!(Preset::Flat.curve().level_db(limiter), 0.);
+        let reduced = Preset::BassReducer.curve().level_db(limiter);
+        assert!(reduced > 0. && reduced < MOST_RAISED, "{reduced}");
+        assert_eq!(Curve::bands(&[-12.; 10]).level_db(limiter), MOST_RAISED);
+    }
 }
 
 #[test]
@@ -409,7 +441,7 @@ fn table() {
                 (-curve.boost(), held(&curve, -curve.boost(), false)),
                 (0., held(&curve, 0., true)),
                 (
-                    curve.level_db(),
+                    curve.level_db(true),
                     EqualizerWriter::new(true, true, curve.clone()),
                 ),
             ];
@@ -426,6 +458,36 @@ fn table() {
                 );
             }
             println!("|");
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn table_without_the_limiter() {
+    for (name, music) in signals() {
+        let plain = loudness(&music[FRAMES * 2..]);
+        println!(
+            "\n{name}: {plain:.1} LUFS, {:.1} dBFS",
+            decibels(highest(&music))
+        );
+        for preset in Preset::ALL {
+            let writer = EqualizerWriter::new(true, false, preset.curve());
+            let out = play(&writer, 1., &music);
+            let whole: Vec<f32> = play(&writer, 0.1, &music)
+                .steady()
+                .iter()
+                .map(|sample| sample * 10.)
+                .collect();
+            let cut = whole.iter().filter(|sample| sample.abs() > 1.).count();
+            println!(
+                "| {} | {:+.1} | {:+.1} | {:.1} | {:.3} |",
+                preset.id(),
+                writer.preamp_db(),
+                loudness(out.steady()) - plain,
+                decibels(highest(&whole)).max(0.),
+                cut as f64 / whole.len() as f64 * 100.,
+            );
         }
     }
 }

@@ -502,6 +502,7 @@ impl<I: Source> Iterator for Chained<I> {
 
         Some(match self.clamped {
             true => output.clamp(-1., FULL_SCALE),
+            false if self.equalizer.cutting() => output.clamp(-1., 1.),
             false => output,
         })
     }

@@ -64,11 +64,11 @@ impl Layers {
     }
 
     pub(super) fn preamp_db(&self, limiter: bool) -> f64 {
-        match (limiter, self.played.preamp) {
-            (true, Preamp::Auto) => {
-                self.shaped.level_db() - self.correction.as_ref().map_or(0., Correction::room)
-            }
-            _ => self.played.preamp_db(),
+        let room = self.correction.as_ref().map_or(0., Correction::room);
+        match (self.curve.preamp, limiter) {
+            (Preamp::Auto, _) => self.shaped.level_db(limiter) - room,
+            (Preamp::Manual(db), false) => db - room,
+            (Preamp::Manual(_), true) => self.played.preamp_db(),
         }
     }
 }

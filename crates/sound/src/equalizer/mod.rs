@@ -338,8 +338,9 @@ impl Curve {
         &mut self.filters
     }
 
-    /// The preamp in decibels without the limiter. An automatic one is lowered by the curve's
-    /// highest boost at any rate it may play at, so no steady tone leaves above full scale.
+    /// The preamp in decibels for a player that cuts nothing, as an exported file names it. An
+    /// automatic one is lowered by the curve's highest boost at any rate it may play at, so no
+    /// steady tone leaves above full scale.
     pub fn preamp_db(&self) -> f64 {
         match self.preamp {
             Preamp::Manual(db) => db,
@@ -398,10 +399,9 @@ impl Curve {
             filter.enabled = false;
             lift = self.lift();
         }
-        let room = match (self.preamp, limiter) {
-            (Preamp::Auto, false) => self.preamp_db(),
-            (Preamp::Auto, true) => self.level_db(),
-            _ => set,
+        let room = match self.preamp {
+            Preamp::Auto => self.level_db(limiter),
+            Preamp::Manual(_) => set,
         };
         let preamp = ((MOST_LIFT - lift).min(room) * 10.).floor() / 10.;
         self.preamp = Preamp::Manual(preamp.clamp(lowest, highest));

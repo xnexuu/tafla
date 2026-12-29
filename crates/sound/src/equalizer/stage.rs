@@ -49,6 +49,7 @@ pub(crate) struct FilterStage {
     /// Whether the latest snapshot asks for the output to be limited, which it only does while
     /// the equalizer is on.
     limiting: bool,
+    cutting: bool,
 }
 
 /// One filter's place in the chain and the transition it is in.
@@ -116,6 +117,7 @@ impl FilterStage {
             frame: 0,
             bypass: false,
             limiting: false,
+            cutting: false,
         };
         loop {
             if let Some((seq, snapshot)) = engine.reader.poll(engine.seen) {
@@ -171,6 +173,10 @@ impl FilterStage {
         self.limiting
     }
 
+    pub(crate) fn cutting(&self) -> bool {
+        self.cutting
+    }
+
     #[inline]
     pub(crate) fn process(&mut self, channel: usize, sample: f32) -> f32 {
         if !self.active || self.bypass {
@@ -223,6 +229,7 @@ impl FilterStage {
         let force = snapshot.replaces != self.replaces;
         self.replaces = snapshot.replaces;
         self.limiting = snapshot.enabled && snapshot.limiter;
+        self.cutting = snapshot.enabled && !snapshot.limiter;
         let target = |index: usize| {
             let filter = &snapshot.filters[index];
             (snapshot.enabled && filter.enabled).then(|| Shape::of(filter))
@@ -824,7 +831,7 @@ mod tests {
             .chain(row.from_off.then_some(&row.start))
             .chain(row.edits.iter().map(|(_, curve, _)| curve))
             .collect();
-            let preamps: Vec<f64> = points.iter().map(|curve| curve.preamp_db()).collect();
+            let preamps: Vec<f64> = points.iter().map(|curve| played_at(curve)).collect();
             let responses: Vec<_> = points.iter().map(|curve| curve.response(RATE)).collect();
             let targets: Vec<Option<Shape>> = points.iter().map(|curve| slot0(curve)).collect();
             // Slot 0's path under the preamp, which runs with a sweep except that a rise waits
@@ -1013,11 +1020,11 @@ mod tests {
                 row.name
             );
             assert!(
-                (preamp_db(&engine) - latest.preamp_db()).abs() <= TOLERANCE_DB,
+                (preamp_db(&engine) - played_at(latest)).abs() <= TOLERANCE_DB,
                 "{}: the preamp rests at {} dB, not {} dB",
                 row.name,
                 preamp_db(&engine),
-                latest.preamp_db()
+                played_at(latest)
             );
         }
     }
@@ -1129,6 +1136,10 @@ mod tests {
         through(&mut engine, &mut seed, "flat and on");
     }
 
+    fn played_at(curve: &Curve) -> f64 {
+        EqualizerWriter::new(true, false, curve.clone()).preamp_db()
+    }
+
     fn correction() -> Correction {
         let filter = |kind, frequency, gain, q| {
             Filter::new(kind, frequency, gain, Width::Q(q), true).unwrap()
@@ -1145,7 +1156,10 @@ mod tests {
     #[test]
     fn a_corrected_strong_preset_keeps_every_full_scale_tone_under_full_scale() {
         for preset in [Preset::BassBoost, Preset::Rock, Preset::TrebleBoost] {
-            let (mut writer, mut engine) = build(true, preset.curve(), 1);
+            let sound = preset.curve();
+            let safe = Preamp::Manual(sound.preamp_db());
+            let sound = Curve::new(safe, sound.filters().to_vec()).unwrap();
+            let (mut writer, mut engine) = build(true, sound, 1);
             writer.set_correction(Some(correction()));
             play(&mut engine, RATE / 2, || 0.);
             for step in 0..60 {
