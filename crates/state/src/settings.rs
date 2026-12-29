@@ -53,6 +53,7 @@ use crate::phone::Pick;
 use crate::pins::PinSort;
 use crate::queue::{Resume, gap_target};
 use crate::transition::{CROSSFADE_SECONDS, TransitionKind};
+use crate::translation::ModelChoice;
 use crate::updates::{Channel, updates_itself};
 use crate::{Hit, Outcome, Repeat, Shuffle, Sonora, Toast, Toasts};
 
@@ -88,6 +89,15 @@ impl ConnectName {
             Self::Custom => "settings-spotify-connect-name-custom",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Translator {
+    #[default]
+    Computer,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
 }
 
 /// The small picture on the Discord status's cover. `Provider` is the service the track came
@@ -873,6 +883,8 @@ struct Lyrics {
     fullscreen_scale: f32,
     translate: bool,
     translate_to: String,
+    translator: Translator,
+    translation_model: String,
     romanization: RomanizationScripts,
 }
 
@@ -1305,6 +1317,8 @@ impl Default for Lyrics {
             fullscreen_scale: DEFAULT_LYRICS_SCALE,
             translate: false,
             translate_to: String::new(),
+            translator: Translator::default(),
+            translation_model: String::new(),
             romanization: RomanizationScripts::default(),
         }
     }
@@ -2129,6 +2143,14 @@ impl AppSettings {
 
     pub fn lyrics_translation_language(&self) -> Option<&str> {
         Some(self.values.lyrics.translate_to.as_str()).filter(|code| !code.is_empty())
+    }
+
+    pub fn lyrics_translator(&self) -> Translator {
+        self.values.lyrics.translator
+    }
+
+    pub fn lyrics_translation_model(&self) -> ModelChoice {
+        ModelChoice::read(&self.values.lyrics.translation_model).unwrap_or_default()
     }
 
     pub fn panel_lyrics_scale(&self) -> f32 {
@@ -3130,6 +3152,16 @@ impl AppSettings {
 
     pub fn set_lyrics_translation_language(&mut self, code: Option<&str>, cx: &mut Context<Self>) {
         self.values.lyrics.translate_to = code.unwrap_or_default().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_lyrics_translator(&mut self, translator: Translator, cx: &mut Context<Self>) {
+        self.values.lyrics.translator = translator;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_lyrics_translation_model(&mut self, model: &ModelChoice, cx: &mut Context<Self>) {
+        self.values.lyrics.translation_model = model.as_str().to_owned();
         self.schedule_save(cx);
     }
 

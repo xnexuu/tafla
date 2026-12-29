@@ -1,4 +1,5 @@
 mod depot;
+mod openrouter;
 mod room;
 #[cfg(test)]
 mod tests;
@@ -10,15 +11,19 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
-use gpui::{App, Context, Entity, SharedString, Task};
+use gpui::{App, AppContext as _, BackgroundExecutor, Context, Entity, SharedString, Task};
 use serde::{Deserialize, Serialize};
 use translate::{Language, Pair, detect_song, route};
 
 use crate::{AppSettings, Io, Lyrics, LyricsState, Network, Playback, Queue, Reconnected};
 use depot::{Depot, Progress, Shop};
+use openrouter::{Order, Reply, Setback};
 use text::{Flat, Key, Page, Text};
 
 pub use depot::PackTrouble;
+pub use openrouter::{
+    KEYS_PAGE, KeyState, KeyTrouble, ModelChoice, ModelOffer, OpenRouter, TranslatorTrouble,
+};
 pub use text::Translation;
 pub use translate::{Language as SongLanguage, Pair as LanguagePack};
 
@@ -27,6 +32,11 @@ const RECENT: usize = 8;
 const KEPT_BYTES: u64 = 8 * 1024 * 1024;
 const TELLING: Duration = Duration::from_millis(400);
 const MARK: usize = 12;
+const LARGE_VERSION: &str = "openrouter:1";
+const SETTLE: Duration = Duration::from_millis(1200);
+const NOTICE: Duration = Duration::from_secs(12);
+const ASKS: usize = 2;
+const TURNED: usize = 64;
 
 pub struct Translations {
     settings: Entity<AppSettings>,
@@ -48,6 +58,31 @@ pub struct Translations {
     held: Option<Vec<(Pair, u64)>>,
     measuring: Option<Task<()>>,
     stale: bool,
+    openrouter: Option<Entity<OpenRouter>>,
+    mode: Mode,
+    about: (String, String),
+    asks: Vec<Ask>,
+    turned: VecDeque<Turned>,
+    notice: Option<(TranslatorTrouble, Task<()>)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Computer,
+    Large,
+}
+
+struct Ask {
+    key: Key,
+    song: u64,
+    sent: bool,
+    _task: Task<()>,
+}
+
+struct Turned {
+    key: Key,
+    song: u64,
+    for_good: bool,
 }
 
 struct Work {
@@ -73,6 +108,14 @@ pub enum PackNote {
         language: Language,
         trouble: PackTrouble,
     },
+    Asking,
+    Trouble(TranslatorTrouble),
+}
+
+enum LargePlan {
+    Nothing,
+    Kept(Flat),
+    Ask(Language),
 }
 
 enum Plan {
@@ -93,14 +136,31 @@ struct Kept {
 
 impl Translations {
     pub fn new(settings: Entity<AppSettings>, io: Io, cx: &mut Context<Self>) -> Self {
-        let shop = Arc::new(Depot::standard(io));
-        Self::over(
+        let shop = Arc::new(Depot::standard(io.clone()));
+        let openrouter = cx.new(|cx| OpenRouter::new(settings.clone(), io, cx));
+        let mut all = Self::over(
             settings,
             shop,
             storage::Cache::standard(),
             Network::lost,
             cx,
-        )
+        );
+        all.join(openrouter, cx);
+        all
+    }
+
+    fn join(&mut self, openrouter: Entity<OpenRouter>, cx: &mut Context<Self>) {
+        cx.observe(&openrouter, |this, _, cx| {
+            this.heed(cx);
+            this.stale = true;
+            cx.notify();
+        })
+        .detach();
+        self.openrouter = Some(openrouter);
+    }
+
+    pub fn openrouter(&self) -> Option<&Entity<OpenRouter>> {
+        self.openrouter.as_ref()
     }
 
     fn over(
@@ -131,6 +191,12 @@ impl Translations {
             held: None,
             measuring: None,
             stale: true,
+            openrouter: None,
+            mode: Mode::Computer,
+            about: Default::default(),
+            asks: Vec::new(),
+            turned: VecDeque::new(),
+            notice: None,
         }
     }
 
@@ -154,6 +220,9 @@ impl Translations {
         cx.subscribe(network, |this, _, _: &Reconnected, cx| {
             this.stale = true;
             this.trouble = None;
+            if let Some(openrouter) = &this.openrouter {
+                openrouter.update(cx, |openrouter, _| openrouter.reconnected());
+            }
             cx.notify();
         })
         .detach();
@@ -207,6 +276,12 @@ impl Translations {
 
     pub fn note(&self, cx: &App) -> Option<PackNote> {
         self.to?;
+        if self.asking().is_some() {
+            return Some(PackNote::Asking);
+        }
+        if let Some((trouble, _)) = &self.notice {
+            return Some(PackNote::Trouble(*trouble));
+        }
         if let Some(fetching) = &self.fetching {
             let size = fetching.progress.size();
             return Some(PackNote::Fetching {
@@ -223,6 +298,19 @@ impl Translations {
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
+        if let Some(at) = self.asking() {
+            self.asks.remove(at);
+            if let Some(now) = self.now.clone() {
+                self.turn(&now, true);
+            }
+            self.advance(None, cx);
+            cx.notify();
+            return;
+        }
+        if self.notice.take().is_some() {
+            cx.notify();
+            return;
+        }
         let trouble = self.trouble.take().map(|(pair, _)| pair);
         if let Some(pair) = self.fetching.take().map(|now| now.pair).or(trouble) {
             self.declined.push(pair);
@@ -278,10 +366,18 @@ impl Translations {
 
     fn heed(&mut self, cx: &mut Context<Self>) {
         let to = wished(&self.settings, cx);
-        if to == self.to {
+        if let Some(openrouter) = self.openrouter.clone().filter(|_| to.is_some()) {
+            openrouter.update(cx, |openrouter, cx| openrouter.wake(cx));
+        }
+        let mode = self.wished_mode(cx);
+        if (to, mode) == (self.to, self.mode) {
             return;
         }
         self.to = to;
+        self.mode = mode;
+        self.asks.clear();
+        self.turned.clear();
+        self.notice = None;
         self.now = None;
         self.meanwhile = None;
         self.work = None;
@@ -294,6 +390,46 @@ impl Translations {
         self.ready.clear();
         self.stale = true;
         cx.notify();
+    }
+
+    fn wished_mode(&self, cx: &App) -> Mode {
+        let large = self.openrouter.as_ref().is_some_and(|openrouter| {
+            let openrouter = openrouter.read(cx);
+            openrouter.wanted(cx) && openrouter.has_key()
+        });
+        match large {
+            true => Mode::Large,
+            false => Mode::Computer,
+        }
+    }
+
+    fn waits(&self, cx: &App) -> bool {
+        self.openrouter.as_ref().is_some_and(|openrouter| {
+            let openrouter = openrouter.read(cx);
+            openrouter.wanted(cx) && openrouter.reading_key()
+        })
+    }
+
+    fn asking(&self) -> Option<usize> {
+        let now = self.now.as_ref()?;
+        self.asks
+            .iter()
+            .position(|ask| ask.key == now.key || ask.sent && ask.song == now.song)
+    }
+
+    fn turn(&mut self, text: &Text, for_good: bool) {
+        self.turned.push_front(Turned {
+            key: text.key.clone(),
+            song: text.song,
+            for_good,
+        });
+        self.turned.truncate(TURNED);
+    }
+
+    fn turned(&self, text: &Text) -> bool {
+        self.turned
+            .iter()
+            .any(|one| one.song == text.song || one.for_good && one.key == text.key)
     }
 
     fn follows(&self, take: u64) -> bool {
@@ -339,18 +475,23 @@ impl Translations {
             Some(text.borrowed(&before, &translation))
         });
         self.leave(Some(&text.key));
-        if self.known(&text.key).is_none()
-            && let Some((flat, whole)) = told
-        {
-            let laid = text.laid(flat);
-            match (whole, laid) {
-                (true, laid) => self.keep(text.key.clone(), laid),
-                (false, Some(laid)) => self.meanwhile = Some((text.key.clone(), laid)),
-                (false, None) => {}
-            }
+        if let Some(told) = told {
+            self.borrow(&text, told);
         }
         self.now = Some(text);
         cx.notify();
+    }
+
+    fn borrow(&mut self, text: &Text, (flat, whole): (Vec<Option<SharedString>>, bool)) {
+        if self.known(&text.key).is_some() {
+            return;
+        }
+        let laid = text.laid(flat);
+        match (whole, laid) {
+            (true, laid) => self.keep(text.key.clone(), laid),
+            (false, Some(laid)) => self.meanwhile = Some((text.key.clone(), laid)),
+            (false, None) => {}
+        }
     }
 
     fn leave(&mut self, next: Option<&Key>) {
@@ -358,6 +499,10 @@ impl Translations {
         self.lacking.clear();
         self.unprepared = None;
         self.meanwhile = None;
+        self.asks
+            .retain(|ask| ask.sent || next.is_some_and(|next| *next == ask.key));
+        let old = self.asks.len().saturating_sub(ASKS);
+        self.asks.drain(..old);
     }
 
     fn advance(&mut self, next: Option<Page<'_>>, cx: &mut Context<Self>) {
@@ -365,21 +510,203 @@ impl Translations {
             return;
         };
         if self.known(&now.key).is_none() {
-            let working = self.work.as_ref().is_some_and(|work| work.key == now.key);
+            let working = self.work.as_ref().is_some_and(|work| work.key == now.key)
+                || self.asking().is_some()
+                || self.waits(cx);
+            let large = self.mode == Mode::Large && !self.turned(now);
             match (working, self.lacking.is_empty()) {
                 (true, _) => {}
+                (false, true) if large => self.consult(now.clone(), to, cx),
                 (false, true) => self.start(now.clone(), to, cx),
                 (false, false) => self.fetch(cx),
             }
             return;
         }
-        let Some(next) = next.filter(|_| self.work.is_none()) else {
+        let ahead = self.mode == Mode::Computer && self.work.is_none();
+        let Some(next) = next.filter(|_| ahead) else {
             return;
         };
         let next = Text::new(&next, to);
         if self.known(&next.key).is_none() && self.unprepared.as_ref() != Some(&next.key) {
             self.start(next, to, cx);
         }
+    }
+
+    fn consult(&mut self, text: Text, to: Language, cx: &mut Context<Self>) {
+        let Some(openrouter) = &self.openrouter else {
+            return;
+        };
+        let mark = openrouter.read(cx).choice().mark().to_owned();
+        let (cache, asked, key) = (self.cache.clone(), text.clone(), text.key.clone());
+        let plan = cx
+            .background_executor()
+            .spawn(async move { large_plan(&asked, to, &mark, &cache) });
+        let task = cx.spawn(async move |this, cx| {
+            let plan = plan.await;
+            this.update(cx, |this, cx| match plan {
+                LargePlan::Nothing => this.made(&text, None, cx),
+                LargePlan::Kept(flat) => this.made(&text, Some(flat), cx),
+                LargePlan::Ask(from) => {
+                    this.work = None;
+                    this.ask(text, from, to, cx);
+                }
+            })
+            .ok();
+        });
+        self.work = Some(Work { key, _task: task });
+    }
+
+    fn ask(&mut self, text: Text, from: Language, to: Language, cx: &mut Context<Self>) {
+        let Some(openrouter) = self.openrouter.clone() else {
+            return;
+        };
+        if openrouter.read(cx).rests(cx) {
+            self.turn(&text, false);
+            self.start(text, to, cx);
+            return;
+        }
+        if (self.lost)(cx) {
+            self.fail(&text, TranslatorTrouble::Offline.into(), cx);
+            return;
+        }
+        openrouter.update(cx, |openrouter, cx| openrouter.renew(cx));
+        let known = self
+            .meanwhile
+            .as_ref()
+            .filter(|(key, _)| *key == text.key)
+            .map(|(_, translation)| translation.flat())
+            .unwrap_or_default();
+        let (title, artist) = self.about.clone();
+        let order = Order {
+            title,
+            artist,
+            from,
+            to,
+            lines: text.lines.clone(),
+            known,
+        };
+        let (shop, cache) = (self.shop.clone(), self.cache.clone());
+        let (key, song) = (text.key.clone(), text.song);
+        let task = cx.spawn(async move |this, cx| {
+            let background = cx.background_executor().clone();
+            background.timer(SETTLE).await;
+            let sent = this.update(cx, |this, cx| {
+                let sending = this.asks.iter_mut().find(|ask| ask.key == text.key);
+                if let Some(ask) = sending {
+                    ask.sent = true;
+                }
+                let openrouter = openrouter.read(cx);
+                let mark = openrouter.choice().mark().to_owned();
+                openrouter.translate(order).map(|sent| (sent, mark))
+            });
+            let Ok(Some((translating, mark))) = sent else {
+                return;
+            };
+            let mut reply = translating.await;
+            if let Ok(reply) = &mut reply {
+                let keep = |flat: Flat| {
+                    let (cache, key) = (cache.clone(), large_key(&text.key, &mark));
+                    background.spawn(async move {
+                        write_down(&cache, &key, LARGE_VERSION, from, flat);
+                    })
+                };
+                keep(reply.told.flat.clone()).detach();
+                if fill(reply, &text, (from, to), shop, &background).await {
+                    keep(reply.told.flat.clone()).detach();
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.asked(text, (from, to), &mark, reply, cx);
+            })
+            .ok();
+        });
+        self.asks.push(Ask {
+            key,
+            song,
+            sent: false,
+            _task: task,
+        });
+        cx.notify();
+    }
+
+    fn asked(
+        &mut self,
+        text: Text,
+        (from, to): (Language, Language),
+        mark: &str,
+        reply: Result<Reply, Setback>,
+        cx: &mut Context<Self>,
+    ) {
+        self.asks.retain(|ask| ask.key != text.key);
+        self.stale = true;
+        cx.notify();
+        let Some(openrouter) = self.openrouter.clone() else {
+            return;
+        };
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(setback) => {
+                let paid = mark != ModelChoice::Free.mark();
+                if setback.trouble != TranslatorTrouble::Gone || !paid {
+                    self.fail(&text, setback, cx);
+                    return;
+                }
+                if openrouter.read(cx).choice().mark() == mark {
+                    openrouter.update(cx, |openrouter, cx| openrouter.give_up_model(cx));
+                    self.tell_trouble(TranslatorTrouble::Gone, cx);
+                }
+                if self.now.as_ref().is_some_and(|now| now.key == text.key) {
+                    self.ask(text, from, to, cx);
+                }
+                return;
+            }
+        };
+        openrouter.update(cx, |openrouter, cx| match reply.setback {
+            Some(setback) => openrouter.slipped(setback, cx),
+            None => openrouter.worked(),
+        });
+        let laid = text.told(reply.told.flat);
+        self.keep(text.key.clone(), laid.clone());
+        let now = self.now.clone();
+        if let Some(now) = now.filter(|now| now.song == text.song && now.key != text.key)
+            && let Some(laid) = laid
+        {
+            let told = now.borrowed(&text, &laid);
+            self.borrow(&now, told);
+        }
+    }
+
+    fn fail(&mut self, text: &Text, setback: Setback, cx: &mut Context<Self>) {
+        let Some(openrouter) = self.openrouter.clone() else {
+            return;
+        };
+        let news = openrouter.update(cx, |openrouter, cx| {
+            openrouter.slipped(setback, cx);
+            openrouter.tells(setback.trouble)
+        });
+        if news {
+            self.tell_trouble(setback.trouble, cx);
+        }
+        let for_good = matches!(
+            setback.trouble,
+            TranslatorTrouble::Refused | TranslatorTrouble::Muddled
+        );
+        self.turn(text, for_good);
+        self.stale = true;
+        self.advance(None, cx);
+        cx.notify();
+    }
+
+    fn tell_trouble(&mut self, trouble: TranslatorTrouble, cx: &mut Context<Self>) {
+        let fading = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTICE).await;
+            this.update(cx, |this, cx| {
+                this.notice = None;
+                cx.notify();
+            })
+            .ok();
+        });
+        self.notice = Some((trouble, fading));
     }
 
     fn start(&mut self, text: Text, to: Language, cx: &mut Context<Self>) {
@@ -536,6 +863,9 @@ impl Translations {
             return;
         };
         let lyrics = lyrics.read(cx);
+        if let Some((title, artist)) = lyrics.about() {
+            self.about = (title.to_owned(), artist.to_owned());
+        }
         let (song, take) = (lyrics.song(), lyrics.revision());
         if self.follows(take) {
             return;
@@ -608,6 +938,67 @@ fn plan(text: &Text, to: Language, shop: &dyn Shop, cache: &storage::Cache) -> P
     }
 }
 
+fn large_plan(text: &Text, to: Language, mark: &str, cache: &storage::Cache) -> LargePlan {
+    let Some(from) = detect_song(&text.lines).filter(|from| route(*from, to).is_some()) else {
+        return LargePlan::Nothing;
+    };
+    match recalled_large(cache, text, mark) {
+        Some(flat) => LargePlan::Kept(flat),
+        None => LargePlan::Ask(from),
+    }
+}
+
+async fn fill(
+    reply: &mut Reply,
+    text: &Text,
+    (from, to): (Language, Language),
+    shop: Arc<dyn Shop>,
+    background: &BackgroundExecutor,
+) -> bool {
+    let steps = route(from, to).unwrap_or_default();
+    if reply.told.missing.is_empty() {
+        return false;
+    }
+    let stock = shop.clone();
+    let lacking = background.spawn(async move { stock.missing(&steps) }).await;
+    if !lacking.is_empty() {
+        return false;
+    }
+    let left = |(at, line): (usize, &String)| match reply.told.missing.contains(&at) {
+        true => line.clone(),
+        false => String::new(),
+    };
+    let lines = text.lines.iter().enumerate().map(left).collect::<Vec<_>>();
+    let Ok(Some(small)) = shop.make(&lines, from, to).await else {
+        return false;
+    };
+    for &line in &reply.told.missing {
+        reply.told.flat[line] = small.get(line).cloned().flatten();
+    }
+    true
+}
+
+fn large_key(key: &Key, mark: &str) -> String {
+    format!("{}:openrouter:{mark}", key.as_str())
+}
+
+fn recalled_large(cache: &storage::Cache, text: &Text, mark: &str) -> Option<Flat> {
+    let own = large_key(&text.key, mark);
+    let any = large_key(&text.key, "");
+    let read = |(version, value): (String, String)| {
+        let kept = serde_json::from_str::<Kept>(&value).ok()?;
+        (version == LARGE_VERSION && kept.lines.len() == text.lines.len()).then_some(kept.lines)
+    };
+    let warn = |error: &anyhow::Error| {
+        log::warn!("translation: cannot recall a translation: {error:#}");
+    };
+    let found = cache.translation(&own, now()).inspect_err(warn).ok()?;
+    found.and_then(read).or_else(|| {
+        let found = cache.translation_under(&any, now()).inspect_err(warn);
+        found.ok()?.and_then(read)
+    })
+}
+
 fn recalled(cache: &storage::Cache, text: &Text, to: Language) -> Option<Flat> {
     let (made_by, value) = cache
         .translation(text.key.as_str(), now())
@@ -619,16 +1010,17 @@ fn recalled(cache: &storage::Cache, text: &Text, to: Language) -> Option<Flat> {
 }
 
 fn store(cache: &storage::Cache, key: &Key, from: Language, to: Language, lines: Flat) {
+    write_down(cache, key.as_str(), &version(from, to), from, lines);
+}
+
+fn write_down(cache: &storage::Cache, key: &str, version: &str, from: Language, lines: Flat) {
     let kept = Kept {
         from: from.code().to_owned(),
         lines,
     };
     let stored = serde_json::to_string(&kept)
         .context("cannot write it down")
-        .and_then(|value| {
-            let version = version(from, to);
-            cache.keep_translation(key.as_str(), &version, &value, now(), KEPT_BYTES)
-        });
+        .and_then(|value| cache.keep_translation(key, version, &value, now(), KEPT_BYTES));
     if let Err(error) = stored {
         log::warn!("translation: cannot keep a translation: {error:#}");
     }

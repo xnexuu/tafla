@@ -134,6 +134,11 @@ impl Translation {
         self.flat.get(at).filter(|_| inside)?.as_ref()
     }
 
+    pub(super) fn flat(&self) -> Flat {
+        let line = |line: &Option<SharedString>| line.as_ref().map(ToString::to_string);
+        self.flat.iter().map(line).collect()
+    }
+
     pub fn lines(&self) -> usize {
         self.starts.len()
     }

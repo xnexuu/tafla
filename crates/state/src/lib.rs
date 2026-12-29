@@ -177,8 +177,8 @@ pub use settings::{
     AppSettings, AppStyle, ConnectName, DiscordBadge, DiscordName, FilterValue,
     FullscreenControlsAutohide, LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout,
     Reloaded, RomanizationScripts, SYSTEM_FONT, SideTab, SoundView, ThemeDraft, ThemeFamily,
-    ThemeOffer, ThemeVariant, VisualizerScreens, equalizer_profile_label, mini_player_placement,
-    remember_mini_player, remember_window, window_placement,
+    ThemeOffer, ThemeVariant, Translator, VisualizerScreens, equalizer_profile_label,
+    mini_player_placement, remember_mini_player, remember_window, window_placement,
 };
 pub use side_pages::{SideCredit, SidePage, SidePages, SidePlace, SideStop};
 pub use side_shelves::{
@@ -201,7 +201,8 @@ pub use toast::{Outcome, Target, Toast, ToastAction, Toasts};
 pub use transfer::{Transfer, TransferProblem, TransferSource, TransferStage, TransferTarget};
 pub use transition::{TransitionKind, TransitionPick};
 pub use translation::{
-    LanguagePack, PackNote, PackTrouble, SongLanguage, Translation, Translations, app_language,
+    KEYS_PAGE, KeyState, KeyTrouble, LanguagePack, ModelChoice, ModelOffer, OpenRouter, PackNote,
+    PackTrouble, SongLanguage, Translation, Translations, TranslatorTrouble, app_language,
     language_name,
 };
 pub use updates::{

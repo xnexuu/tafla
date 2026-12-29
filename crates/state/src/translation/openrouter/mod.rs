@@ -1,0 +1,434 @@
+mod answer;
+mod client;
+mod key;
+mod models;
+mod request;
+#[cfg(test)]
+mod tests;
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::future::BoxFuture;
+use gpui::{App, Context, Entity, Task};
+use serde::{Deserialize, Serialize};
+
+use super::now;
+use crate::{AppSettings, Io, Translator};
+use client::{Client, Exchange};
+use key::{ApiKey, Safe, Vault};
+use models::Catalogue;
+
+pub use client::TranslatorTrouble;
+pub use models::{ModelChoice, ModelOffer};
+
+pub(super) use client::{Reply, Setback};
+pub(super) use request::Order;
+
+pub const KEYS_PAGE: &str = "https://openrouter.ai/settings/keys";
+const KEPT_LIST: &str = "openrouter-models";
+const LIST_FRESH: i64 = 24 * 60 * 60;
+const LIST_STALE: i64 = 7 * LIST_FRESH;
+const LEAST_REST: Duration = Duration::from_secs(60);
+const MOST_REST: Duration = Duration::from_secs(60 * 60);
+const DOUBLINGS: u32 = 6;
+
+pub struct OpenRouter {
+    settings: Entity<AppSettings>,
+    exchange: Arc<dyn Exchange>,
+    safe: Rc<dyn Safe>,
+    cache: storage::Cache,
+    held: Held,
+    trouble: Option<KeyTrouble>,
+    changing: Option<Task<()>>,
+    reading: Option<Task<()>>,
+    list: Option<List>,
+    recalled: bool,
+    recalling: Option<Task<()>>,
+    asked_fresh: Option<i64>,
+    listing: Option<Task<()>>,
+    choice: ModelChoice,
+    gone: bool,
+    rest: Option<Rest>,
+    slips: u32,
+    told: Option<TranslatorTrouble>,
+}
+
+type Translating = BoxFuture<'static, Result<Reply, Setback>>;
+
+enum Held {
+    Unread,
+    Missing,
+    Kept(ApiKey),
+}
+
+enum Rest {
+    Until(Instant),
+    Changed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyTrouble {
+    Wrong,
+    Unchecked,
+    Vault,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyState {
+    Reading,
+    Missing,
+    Kept(String),
+}
+
+#[derive(Serialize, Deserialize)]
+struct List {
+    at: i64,
+    models: Catalogue,
+}
+
+impl OpenRouter {
+    pub(super) fn new(settings: Entity<AppSettings>, io: Io, cx: &mut Context<Self>) -> Self {
+        let exchange = Arc::new(Client::standard(io));
+        Self::over(
+            settings,
+            exchange,
+            Rc::new(Vault),
+            storage::Cache::standard(),
+            cx,
+        )
+    }
+
+    fn over(
+        settings: Entity<AppSettings>,
+        exchange: Arc<dyn Exchange>,
+        safe: Rc<dyn Safe>,
+        cache: storage::Cache,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&settings, |this, settings, cx| {
+            let choice = settings.read(cx).lyrics_translation_model();
+            if choice != this.choice {
+                this.choice = choice;
+                this.gone = false;
+                this.recover();
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            choice: settings.read(cx).lyrics_translation_model(),
+            settings,
+            exchange,
+            safe,
+            cache,
+            held: Held::Unread,
+            trouble: None,
+            changing: None,
+            reading: None,
+            list: None,
+            recalled: false,
+            recalling: None,
+            asked_fresh: None,
+            listing: None,
+            gone: false,
+            rest: None,
+            slips: 0,
+            told: None,
+        }
+    }
+
+    pub fn key(&self) -> KeyState {
+        match &self.held {
+            Held::Unread => KeyState::Reading,
+            Held::Missing => KeyState::Missing,
+            Held::Kept(key) => KeyState::Kept(key.tail().to_owned()),
+        }
+    }
+
+    pub fn key_trouble(&self) -> Option<KeyTrouble> {
+        self.trouble
+    }
+
+    pub fn changing(&self) -> bool {
+        self.changing.is_some()
+    }
+
+    pub fn choice(&self) -> &ModelChoice {
+        &self.choice
+    }
+
+    pub fn model_gone(&self) -> bool {
+        self.gone
+    }
+
+    pub fn listing(&self) -> bool {
+        self.recalling.is_some() || self.listing.is_some()
+    }
+
+    pub fn offers(&self) -> Vec<ModelOffer> {
+        let list = self.list.as_ref();
+        list.map(|list| list.models.offers()).unwrap_or_default()
+    }
+
+    pub fn offer(&self, id: &str) -> Option<ModelOffer> {
+        self.list.as_ref()?.models.offer(id)
+    }
+
+    pub fn has_model(&self, id: &str) -> bool {
+        self.list.as_ref().is_none_or(|list| list.models.holds(id))
+    }
+
+    pub fn choose(&mut self, choice: ModelChoice, cx: &mut Context<Self>) {
+        self.gone = false;
+        self.settings.update(cx, |settings, cx| {
+            settings.set_lyrics_translation_model(&choice, cx);
+        });
+        cx.notify();
+    }
+
+    pub fn visit(&mut self, cx: &mut Context<Self>) {
+        self.wake(cx);
+        if self.wanted(cx) {
+            self.refresh(LIST_FRESH, cx);
+        }
+    }
+
+    pub fn save_key(&mut self, typed: &str, cx: &mut Context<Self>) {
+        let Some(key) = ApiKey::read(typed) else {
+            self.trouble = Some(KeyTrouble::Wrong);
+            cx.notify();
+            return;
+        };
+        self.trouble = None;
+        let checking = self.exchange.check(key.clone());
+        self.changing = Some(cx.spawn(async move |this, cx| {
+            let trouble = match checking.await {
+                Ok(()) => {
+                    let writing = this.update(cx, |this, cx| this.safe.write(&key, cx));
+                    let Ok(writing) = writing else {
+                        return;
+                    };
+                    match writing.await {
+                        Ok(()) => None,
+                        Err(error) => {
+                            log::warn!("translation: the key was not kept: {error:#}");
+                            Some(KeyTrouble::Vault)
+                        }
+                    }
+                }
+                Err(failed) if failed.trouble == TranslatorTrouble::WrongKey => {
+                    Some(KeyTrouble::Wrong)
+                }
+                Err(_) => Some(KeyTrouble::Unchecked),
+            };
+            this.update(cx, |this, cx| {
+                this.changing = None;
+                this.trouble = trouble;
+                if trouble.is_none() {
+                    this.reading = None;
+                    this.held = Held::Kept(key);
+                    this.recover();
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    pub fn remove_key(&mut self, cx: &mut Context<Self>) {
+        let removing = self.safe.remove(cx);
+        self.trouble = None;
+        self.changing = Some(cx.spawn(async move |this, cx| {
+            let removed = removing.await;
+            this.update(cx, |this, cx| {
+                this.changing = None;
+                match removed {
+                    Ok(()) => {
+                        this.held = Held::Missing;
+                        this.recover();
+                    }
+                    Err(error) => {
+                        log::warn!("translation: the key was not removed: {error:#}");
+                        this.trouble = Some(KeyTrouble::Vault);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn wanted(&self, cx: &App) -> bool {
+        self.settings.read(cx).lyrics_translator() == Translator::OpenRouter
+    }
+
+    pub(super) fn wake(&mut self, cx: &mut Context<Self>) {
+        if !self.wanted(cx) {
+            return;
+        }
+        if matches!(self.held, Held::Unread) && self.reading.is_none() {
+            let reading = self.safe.read(cx);
+            self.reading = Some(cx.spawn(async move |this, cx| {
+                let read = reading.await;
+                this.update(cx, |this, cx| {
+                    this.reading = None;
+                    this.held = match read {
+                        Ok(Some(key)) => Held::Kept(key),
+                        Ok(None) => Held::Missing,
+                        Err(error) => {
+                            log::warn!("translation: the key cannot be read: {error:#}");
+                            this.trouble = Some(KeyTrouble::Vault);
+                            Held::Missing
+                        }
+                    };
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        if !self.recalled {
+            self.recalled = true;
+            let cache = self.cache.clone();
+            let recalled = cx.background_executor().spawn(async move {
+                let read = |value: &str| serde_json::from_str::<List>(value).ok();
+                cache.read(KEPT_LIST, read).ok().flatten().flatten()
+            });
+            self.recalling = Some(cx.spawn(async move |this, cx| {
+                let recalled = recalled.await;
+                this.update(cx, |this, cx| {
+                    this.recalling = None;
+                    this.list = recalled;
+                    if let Some(fresh) = this.asked_fresh.take() {
+                        this.refresh(fresh, cx);
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+    }
+
+    pub(super) fn renew(&mut self, cx: &mut Context<Self>) {
+        self.refresh(LIST_STALE, cx);
+    }
+
+    fn refresh(&mut self, fresh: i64, cx: &mut Context<Self>) {
+        if self.recalling.is_some() {
+            self.asked_fresh = Some(fresh);
+            return;
+        }
+        let held = self
+            .list
+            .as_ref()
+            .is_some_and(|list| (0..fresh).contains(&(now() - list.at)));
+        if held || self.listing.is_some() {
+            return;
+        }
+        let (listing, cache) = (self.exchange.catalogue(), self.cache.clone());
+        self.listing = Some(cx.spawn(async move |this, cx| {
+            let listed = listing.await;
+            this.update(cx, |this, cx| {
+                this.listing = None;
+                match listed {
+                    Ok(models) => {
+                        let list = List { at: now(), models };
+                        let kept = serde_json::to_string(&list).ok();
+                        let at = list.at;
+                        this.list = Some(list);
+                        cx.background_executor()
+                            .spawn(async move {
+                                let written = kept.map(|kept| cache.write(KEPT_LIST, &kept, at));
+                                if let Some(Err(error)) = written {
+                                    log::warn!("translation: cannot keep the models: {error:#}");
+                                }
+                            })
+                            .detach();
+                        this.miss(cx);
+                    }
+                    Err(error) => log::warn!("translation: cannot list the models: {error:#}"),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn miss(&mut self, cx: &mut Context<Self>) {
+        if let ModelChoice::Model(id) = &self.choice
+            && !self.has_model(id)
+        {
+            self.give_up_model(cx);
+        }
+    }
+
+    pub(super) fn give_up_model(&mut self, cx: &mut Context<Self>) {
+        self.choice = ModelChoice::Free;
+        self.gone = true;
+        self.recover();
+        self.settings.update(cx, |settings, cx| {
+            settings.set_lyrics_translation_model(&ModelChoice::Free, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn reading_key(&self) -> bool {
+        matches!(self.held, Held::Unread)
+    }
+
+    pub(super) fn has_key(&self) -> bool {
+        matches!(self.held, Held::Kept(_))
+    }
+
+    pub(super) fn translate(&self, order: Order) -> Option<Translating> {
+        let Held::Kept(key) = &self.held else {
+            return None;
+        };
+        let target = match (&self.list, &self.choice) {
+            (Some(list), choice) => list.models.target(choice),
+            (None, choice) => Catalogue::default().target(choice),
+        };
+        Some(self.exchange.translate(key.clone(), order, target))
+    }
+
+    pub(super) fn rests(&self, cx: &App) -> bool {
+        match &self.rest {
+            None => false,
+            Some(Rest::Until(moment)) => cx.background_executor().now() < *moment,
+            Some(Rest::Changed) => true,
+        }
+    }
+
+    pub(super) fn slipped(&mut self, setback: Setback, cx: &App) {
+        let backoff = LEAST_REST * 2_u32.pow(self.slips.min(DOUBLINGS));
+        let rest = setback.rest.unwrap_or_default().max(backoff.min(MOST_REST));
+        self.slips = self.slips.saturating_add(1);
+        self.rest = Some(match setback.trouble {
+            TranslatorTrouble::WrongKey => Rest::Changed,
+            _ => Rest::Until(cx.background_executor().now() + rest),
+        });
+    }
+
+    pub(super) fn tells(&mut self, trouble: TranslatorTrouble) -> bool {
+        self.told.replace(trouble) != Some(trouble)
+    }
+
+    pub(super) fn worked(&mut self) {
+        self.recover();
+    }
+
+    pub(super) fn reconnected(&mut self) {
+        if self.told == Some(TranslatorTrouble::Offline) {
+            self.recover();
+        }
+    }
+
+    fn recover(&mut self) {
+        self.rest = None;
+        self.slips = 0;
+        self.told = None;
+    }
+}
