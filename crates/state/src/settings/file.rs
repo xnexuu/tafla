@@ -21,8 +21,6 @@ const EARLIER_HEADER: &str = "\
 /// How many characters a list may take on one line before each item gets a line of its own.
 const LONG_LIST: usize = 60;
 
-const RETIRED: [&str; 1] = ["equalizer.limiter"];
-
 /// One table of the file and the comment above it. An open table is a map whose keys are
 /// whatever the user put there, such as shortcut ids, rather than fixed settings.
 struct Section {
@@ -168,8 +166,7 @@ pub(super) fn unknown(text: &str) -> Vec<String> {
                 table
                     .iter()
                     .filter(|(inner, _)| default[key].get(inner).is_none())
-                    .map(|(inner, _)| format!("{key}.{inner}"))
-                    .filter(|key| !RETIRED.contains(&key.as_str())),
+                    .map(|(inner, _)| format!("{key}.{inner}")),
             ),
             (Some(_), _) => {}
         }
@@ -638,23 +635,6 @@ mod tests {
         let text = write(&values, "").unwrap();
         assert!(text.contains("limiter = false"), "{text}");
         assert!(!read(&text).unwrap().equalizer.limiter);
-    }
-
-    #[test]
-    fn a_limiter_switched_off_before_it_kept_the_loudness_comes_back_on_once() {
-        let old = "[equalizer]\nenabled = true\nlimiter = false\nprofile = \"Mine\"\n";
-        assert!(unknown(old).is_empty());
-        let mut values = read(old).unwrap();
-        assert!(values.equalizer.limiter);
-        assert_eq!(values.equalizer.profile, "Mine");
-        let kept = write(&values, old).unwrap();
-        assert!(kept.contains("\nlimiter = false\n"), "{kept}");
-
-        values.equalizer.limiter = false;
-        let off = write(&values, &kept).unwrap();
-        assert!(!read(&off).unwrap().equalizer.limiter, "{off}");
-        assert!(off.contains("\nlimiter = false\n"), "{off}");
-        assert!(unknown(&off).is_empty());
     }
 
     #[test]
