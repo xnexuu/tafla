@@ -340,7 +340,7 @@ impl Render for Input {
             spread_radius: RING_WIDTH * shown,
             inset: false,
         });
-        let empty = self.selected_range.is_empty();
+        let kept = self.masked || self.selected_range.is_empty();
         let context_menu = self.context_menu.map(|position| {
             let paste = cx
                 .read_from_clipboard()
@@ -352,7 +352,7 @@ impl Render for Input {
                     .item(
                         MenuItem::new("cut", t!("common-cut"))
                             .icon("icons/scissors.svg")
-                            .when(empty, MenuItem::disabled)
+                            .when(kept, MenuItem::disabled)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.cut(&Cut, window, cx);
                                 this.context_menu = None;
@@ -362,7 +362,7 @@ impl Render for Input {
                     .item(
                         MenuItem::new("copy", t!("common-copy"))
                             .icon("icons/copy.svg")
-                            .when(empty, MenuItem::disabled)
+                            .when(kept, MenuItem::disabled)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.copy(&Copy, window, cx);
                                 this.context_menu = None;

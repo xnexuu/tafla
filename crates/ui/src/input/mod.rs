@@ -740,7 +740,7 @@ impl Input {
 
     fn write_selection(&self, cx: &mut Context<Self>) -> bool {
         let range = clamp_range(&self.content, &self.selected_range);
-        if range.is_empty() {
+        if self.masked || range.is_empty() {
             return false;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(self.content[range].to_owned()));
@@ -1004,6 +1004,9 @@ impl EntityInputHandler for Input {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
+        if self.masked {
+            return None;
+        }
         let range = clamp_range(&self.content, &self.range_from_utf16(&range_utf16));
         actual.replace(self.range_to_utf16(&range));
         Some(self.content[range].to_string())
@@ -1189,5 +1192,33 @@ mod tests {
         assert_eq!(offset_to_utf16("😀a", 99), 3);
         assert_eq!(offset_from_utf16("", 25), 0);
         assert_eq!(offset_to_utf16("", 25), 0);
+    }
+
+    #[gpui::test]
+    fn a_hidden_text_can_be_pasted_but_never_taken_out(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.set_global(crate::Theme::dark()));
+        let (input, cx) = cx.add_window_view(|_, cx| Input::new("common-search", cx).masked());
+        cx.write_to_clipboard(ClipboardItem::new_string("before".to_owned()));
+        input.update_in(cx, |input, window, cx| {
+            input.set_text("secret", cx);
+            input.selected_range = 0..6;
+            input.copy(&Copy, window, cx);
+            input.cut(&Cut, window, cx);
+            assert_eq!(input.text(), "secret");
+            let told = input.text_for_range(0..6, &mut None, window, cx);
+            assert!(told.is_none_or(|told| !told.contains("secret")));
+        });
+        let held = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(held.as_deref(), Some("before"));
+        input.update_in(cx, |input, window, cx| {
+            input.paste(&Paste, window, cx);
+            assert_eq!(input.text(), "before");
+            input.set_masked(false, cx);
+            input.set_text("open", cx);
+            input.selected_range = 0..4;
+            input.copy(&Copy, window, cx);
+        });
+        let held = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(held.as_deref(), Some("open"));
     }
 }
