@@ -6,7 +6,7 @@ use gpui::{
 };
 use i18n::t;
 use state::{Change, Equalizer, FLOAT_BITS, OutputLevel, Signal};
-use ui::{ActiveTheme as _, Button, Label, LevelMeter, Perch, Text, Tipped as _};
+use ui::{ActiveTheme as _, Button, LevelMeter, Perch, Text, Tipped as _};
 
 use super::rows::figure;
 use ui::beat::Follow;
@@ -211,6 +211,16 @@ impl Render for OutputMeter {
                     .w(theme.metrics.cover * METER_WIDTH),
             )
             .when_some(self.warning, |this, warning| {
+                let (over, said) = match warning.db < SLIGHT_OVERLOAD {
+                    true => (
+                        format!("< {} dB", figure(0.1, 1)),
+                        t!("equalizer-overload-slight"),
+                    ),
+                    false => {
+                        let db = figure(warning.db, 1);
+                        (format!("+{db} dB"), t!("equalizer-overload", db = db))
+                    }
+                };
                 this.child(
                     svg()
                         .path(icons::path("icons/triangle-alert.svg"))
@@ -219,15 +229,15 @@ impl Render for OutputMeter {
                         .text_color(theme.danger),
                 )
                 .child(
-                    Label::new(match warning.db < SLIGHT_OVERLOAD {
-                        true => t!("equalizer-overload-slight"),
-                        false => t!("equalizer-overload", db = figure(warning.db, 1)),
-                    })
-                    .spoken("equalizer-overload")
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.danger),
+                    div()
+                        .id("equalizer-overload")
+                        .role(Role::Label)
+                        .aria_value(said.clone())
+                        .flex_none()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.danger)
+                        .child(over)
+                        .tip_label(said, Perch::Below),
                 )
                 .when(warning.fixable, |this| {
                     this.child(
