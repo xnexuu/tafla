@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Read a translation under every line of the lyrics, made on your computer.
+- Have a large AI model translate lyrics with your own OpenRouter key.
 - Songs you do not have get their own shelf on Home.
 - The sleep timer fades the music out before it pauses, and keeps your volume.
 - See your own song at the top of Friend activity.
