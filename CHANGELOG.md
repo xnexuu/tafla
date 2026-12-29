@@ -87,6 +87,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- An equalizer sound now changes how music sounds and hardly how loud it plays.
 - Tafla's own themes are named in your language.
 - The account menu is shorter and shows what you need now.
 - Quick picks made from your library hold albums too.
