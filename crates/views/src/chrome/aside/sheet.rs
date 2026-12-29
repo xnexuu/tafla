@@ -27,7 +27,7 @@ use ui::{
 };
 
 use crate::chrome::{Chrome, PlayerBar, softened};
-use crate::shared::translation::{megabytes, spoken_language, toggle_translation};
+use crate::shared::translation::{megabytes, spoken_language, toggle_translation, trouble_text};
 use crate::shared::{effects, quiet};
 use ui::beat::Follow;
 
@@ -629,10 +629,12 @@ impl LyricsSheet {
                 };
                 (text, true)
             }
+            PackNote::Asking => (t!("lyrics-translating"), false),
+            PackNote::Trouble(trouble) => (trouble_text(trouble), true),
         };
         let percent = match note {
             PackNote::Fetching { percent, .. } => percent,
-            PackNote::Failed { .. } => None,
+            PackNote::Failed { .. } | PackNote::Asking | PackNote::Trouble(_) => None,
         };
         let translations = self.translations.clone();
         let stop = Button::new("lyrics-pack-stop")
@@ -643,11 +645,12 @@ impl LyricsSheet {
             .rounded_full()
             .tooltip(match failed {
                 true => "common-dismiss",
+                false if note == PackNote::Asking => "lyrics-translating-stop",
                 false => "lyrics-pack-stop",
             })
             .on_click(move |_, _, cx| translations.update(cx, |all, cx| all.stop(cx)));
         let translations = self.translations.clone();
-        let retry = failed.then(|| {
+        let retry = matches!(note, PackNote::Failed { .. }).then(|| {
             Button::new("lyrics-pack-retry")
                 .ghost()
                 .small()

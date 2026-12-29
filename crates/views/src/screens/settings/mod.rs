@@ -56,6 +56,7 @@ mod storage;
 mod style;
 mod theme_editor;
 mod themes;
+mod translator;
 mod window;
 
 pub(crate) use accounts::add_server;
@@ -144,6 +145,10 @@ enum Slot {
     Romanized,
     TranslateLyrics,
     TranslateTo,
+    Translator,
+    OpenRouterKey,
+    TranslationModel,
+    OtherTranslationModel,
     LanguagePacks,
     PanelLyricsSize,
     FullscreenLyricsSize,
@@ -311,6 +316,10 @@ pub struct SettingsView {
     drm: Entity<Drm>,
     soloist: Entity<Soloist>,
     translations: Entity<Translations>,
+    openrouter_key: Entity<Input>,
+    other_model: Entity<Input>,
+    other_model_open: bool,
+    other_model_wrong: bool,
     equalizer: Entity<Equalizer>,
     settings: Entity<AppSettings>,
     outputs: Entity<Outputs>,
@@ -474,8 +483,18 @@ impl SettingsView {
         cx.observe(&soloist, |this, _, cx| this.remeasure(cx))
             .detach();
         let translations = Sonora::global(cx).translations.clone();
-        cx.observe(&translations, |this, _, cx| this.remeasure(cx))
-            .detach();
+        cx.observe(&translations, |this, _, cx| {
+            this.forget_typed_key(cx);
+            this.remeasure(cx);
+        })
+        .detach();
+        let openrouter_key = cx.new(|cx| {
+            Input::new("settings-openrouter-key-hint", cx)
+                .compact()
+                .masked()
+        });
+        let other_model =
+            cx.new(|cx| Input::new("settings-translation-model-other-hint", cx).compact());
         cx.observe(&equalizer, |this, _, cx| this.remeasure(cx))
             .detach();
         cx.observe(&outputs, |this, _, cx| this.remeasure(cx))
@@ -686,6 +705,10 @@ impl SettingsView {
             connect_name,
             sessions_server,
             cover_server,
+            openrouter_key,
+            other_model,
+            other_model_open: false,
+            other_model_wrong: false,
             scrobble_prompt: None,
             languages,
             typefaces,
@@ -712,6 +735,7 @@ impl SettingsView {
         if matches!(shown, Destination::Settings(SettingsPage::Lyrics)) {
             self.translations
                 .update(cx, |translations, cx| translations.measure(cx));
+            self.visit_translator(cx);
         }
         let playback =
             matches!(shown, Destination::Settings(page) if page.tab() == SettingsTab::Playback);
@@ -1360,6 +1384,22 @@ impl SettingsView {
                 t!("settings-translate-to"),
                 t!("settings-translate-lyrics-detail"),
             ),
+            Slot::Translator => (
+                t!("settings-translator"),
+                t!("settings-translator-large-detail"),
+            ),
+            Slot::OpenRouterKey => (
+                t!("settings-openrouter-key"),
+                t!("settings-openrouter-key-missing"),
+            ),
+            Slot::TranslationModel => (
+                t!("settings-translation-model"),
+                t!("settings-translation-model-free-detail"),
+            ),
+            Slot::OtherTranslationModel => (
+                t!("settings-translation-model-other-name"),
+                SharedString::default(),
+            ),
             Slot::LanguagePacks => (
                 t!("settings-language-packs"),
                 t!("settings-language-pack-remove"),
@@ -1724,6 +1764,10 @@ impl SettingsView {
             Slot::Romanized => self.romanized_lyrics_row(cx),
             Slot::TranslateLyrics => self.translate_lyrics_row(cx),
             Slot::TranslateTo => self.translate_to_row(cx),
+            Slot::Translator => self.translator_row(cx),
+            Slot::OpenRouterKey => self.openrouter_key_row(cx),
+            Slot::TranslationModel => self.translation_model_row(cx),
+            Slot::OtherTranslationModel => self.other_translation_model_row(cx),
             Slot::LanguagePacks => self.language_packs(cx),
             Slot::LyricsForLocal => self.lyrics_for_local_files_row(cx),
             Slot::SpotifyConnect => self.spotify_connect_row(cx),

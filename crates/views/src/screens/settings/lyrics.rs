@@ -6,7 +6,10 @@ use gpui::{
 use i18n::t;
 use music::WritingSystem;
 use router::{Destination, SettingsPage, navigate};
-use state::{AppSettings, LYRICS_SOURCES, LanguagePack, SongLanguage, app_language, language_name};
+use state::{
+    AppSettings, LYRICS_SOURCES, LanguagePack, SongLanguage, Translator, app_language,
+    language_name,
+};
 use ui::{
     ActiveTheme as _, Button, Ghost, Label, MAX_LYRICS_SCALE, MIN_LYRICS_SCALE, MenuItem, Picker,
     Switch, Text, drop_gap, drop_marker, grip, tabular,
@@ -50,6 +53,10 @@ impl SettingsView {
             Group::new("settings-group-translation")
                 .rows([Slot::TranslateLyrics])
                 .rows(translations.on().then_some(Slot::TranslateTo))
+                .rows(match translations.on() {
+                    true => self.translator_slots(cx),
+                    false => Vec::new(),
+                })
                 .rows(kept.then_some(Slot::LanguagePacks)),
         );
         groups.push(
@@ -78,7 +85,10 @@ impl SettingsView {
             t!("settings-translate-lyrics"),
             Switch::new("translate-lyrics", on).on_click(|_, _, cx| toggle_translation(cx)),
         )
-        .status(t!("settings-translate-lyrics-detail"))
+        .status(match self.settings.read(cx).lyrics_translator() {
+            Translator::Computer => t!("settings-translate-lyrics-detail"),
+            Translator::OpenRouter => t!("settings-translate-lyrics-large"),
+        })
         .into_any_element()
     }
 
