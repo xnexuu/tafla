@@ -27,6 +27,8 @@ crates/
   lyrics/     LRC and TTML parsing, romanisation and the ranking of what every source found
   lyric-sources/
               the standalone lyrics sources: LRCLIB, NetEase, Kugou, lrc.red, Unison and Genius
+  translate/  lyrics translated on this computer: Firefox's language packs, the engine that reads
+              them, language recognition and the background job (no GPUI, no network)
   artwork/    public cover lookup and upload for a track whose own art cannot be shared
   probe/      ignored live tests against real accounts, and the lyrics probing examples
   storage/    the state.sqlite and cache.sqlite paths, schema and connection setup
