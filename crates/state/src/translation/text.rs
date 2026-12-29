@@ -83,9 +83,23 @@ impl Text {
     pub(super) fn told(&self, flat: Flat) -> Option<Arc<Translation>> {
         let flat = flat
             .into_iter()
+            .map(|line| line.filter(|line| !line.is_empty()))
             .map(|line| line.map(SharedString::from))
             .collect();
         self.laid(flat)
+    }
+
+    pub(super) fn over(&self, new: Vec<Option<SharedString>>, old: &Translation) -> Flat {
+        new.into_iter()
+            .zip(&old.flat)
+            .map(|(new, old)| new.or_else(|| old.clone()).map(|line| line.to_string()))
+            .collect()
+    }
+
+    pub(super) fn flat_lines(&self, row: usize) -> std::ops::Range<usize> {
+        let end = self.lines.len();
+        let start = |row: usize| self.starts.get(row).copied().unwrap_or(end);
+        start(row)..start(row + 1)
     }
 
     pub(super) fn laid(&self, flat: Vec<Option<SharedString>>) -> Option<Arc<Translation>> {
@@ -132,6 +146,21 @@ impl Translation {
         let at = self.starts.get(line)? + 1 + lane;
         let inside = self.starts.get(line + 1).is_none_or(|next| at < *next);
         self.flat.get(at).filter(|_| inside)?.as_ref()
+    }
+
+    pub fn alike(&self, other: &Self, row: usize) -> bool {
+        self.told(row)
+            .is_some_and(|told| other.told(row) == Some(told))
+    }
+
+    fn told(&self, row: usize) -> Option<&[Option<SharedString>]> {
+        let end = self.starts.get(row + 1).copied();
+        self.flat
+            .get(*self.starts.get(row)?..end.unwrap_or(self.flat.len()))
+    }
+
+    pub(super) fn at(&self, flat: usize) -> Option<&SharedString> {
+        self.flat.get(flat)?.as_ref()
     }
 
     pub(super) fn flat(&self) -> Flat {

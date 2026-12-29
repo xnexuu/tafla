@@ -271,15 +271,20 @@ impl Cache {
         Ok(found)
     }
 
-    pub fn translation_under(&self, prefix: &str, now: i64) -> Result<Option<(String, String)>> {
+    pub fn translation_under(
+        &self,
+        prefix: &str,
+        version: &str,
+        now: i64,
+    ) -> Result<Option<(String, String)>> {
         let connection = self.open()?;
         let newest = connection
             .prepare_cached(
                 "SELECT key FROM lyrics_translations WHERE key >= ?1 AND key < ?1 || char(1114111)
-                 ORDER BY used DESC LIMIT 1",
+                 AND version = ?2 ORDER BY used DESC LIMIT 1",
             )
             .context("cannot look for a kept translation")?
-            .query_row(params![prefix], |row| row.get::<_, String>(0))
+            .query_row(params![prefix, version], |row| row.get::<_, String>(0))
             .optional()
             .context("cannot look for a kept translation")?;
         drop(connection);

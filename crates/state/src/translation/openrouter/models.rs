@@ -167,6 +167,13 @@ impl ModelChoice {
         }
     }
 
+    fn is_free(&self) -> bool {
+        match self {
+            Self::Free => true,
+            Self::Model(id) => id.ends_with(FREE),
+        }
+    }
+
     pub(in crate::translation) fn mark(&self) -> &str {
         match self {
             Self::Free => "free",
@@ -231,6 +238,11 @@ impl Catalogue {
         })
     }
 
+    pub(super) fn costs_nothing(&self, choice: &ModelChoice) -> bool {
+        let listed = self.find(choice.as_str());
+        choice.is_free() || listed.is_some_and(|model| model.cost() == 0.)
+    }
+
     pub(super) fn offers(&self) -> Vec<ModelOffer> {
         let mut offers = self.tier(&CHEAP, 0., CHEAP_MOST);
         offers.extend(self.tier(&STRONG, CHEAP_MOST, STRONG_MOST));
@@ -285,7 +297,7 @@ impl Catalogue {
             if free.is_empty() {
                 return Target::router();
             }
-            let least = |model: &&Model| matches!(model.thinking, Thinking::Least(_));
+            let least = |model: &&Model| matches!(&model.thinking, Thinking::Least(effort) if effort != "none");
             return Target {
                 models: free.iter().map(|model| model.id.clone()).collect(),
                 shape: Shape::Schema,
@@ -525,6 +537,28 @@ mod tests {
             Catalogue::default().target(&ModelChoice::Free),
             Target::router()
         );
+    }
+
+    #[test]
+    fn free_models_think_only_when_one_of_them_must() {
+        let thinking = |mandatory: bool| {
+            let free = |id: &str, mandatory: bool| {
+                let reasoning = json!({ "mandatory": mandatory, "supported_efforts": ["none"] });
+                with(model(id, "0", "0", 1), "reasoning", reasoning)
+            };
+            let list = catalogue(vec![free("a/b:free", false), free("a/c:free", mandatory)]);
+            list.target(&ModelChoice::Free).thinking
+        };
+        assert_eq!(thinking(false), Thinking::Off);
+        assert_eq!(thinking(true), Thinking::Least("low".to_owned()));
+    }
+
+    #[test]
+    fn what_costs_nothing_is_known_by_its_price() {
+        let list = catalogue(vec![model("a/b", "0", "0", 1), model("a/c", "1", "1", 1)]);
+        let nothing = |id: &str| list.costs_nothing(&ModelChoice::read(id).unwrap());
+        assert!(nothing("") && nothing("a/b") && nothing("a/c:free"));
+        assert!(!nothing("a/c") && !nothing("a/unlisted"));
     }
 
     #[test]
