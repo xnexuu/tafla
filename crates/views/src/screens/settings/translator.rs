@@ -1,6 +1,6 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Entity, Pixels, SharedString, div, px};
+use gpui::{AnyElement, App, Context, Entity, SharedString, div};
 use i18n::t;
 use state::{KEYS_PAGE, KeyState, KeyTrouble, ModelChoice, ModelOffer, OpenRouter, Translator};
 use ui::{ActiveTheme as _, Button, Field, Form, Label, MenuItem, Picker, Text};
@@ -9,7 +9,6 @@ use super::{Row, SettingsView, Slot};
 
 const LEAST_PRICE: f64 = 0.001;
 const CENT: f64 = 0.01;
-const MODELS_WIDTH: Pixels = px(360.);
 
 impl SettingsView {
     pub(super) fn translator_slots(&self, cx: &App) -> Vec<Slot> {
@@ -184,16 +183,22 @@ impl SettingsView {
             (_, Some(offer)) => SharedString::from(offer.name.clone()),
             (ModelChoice::Model(id), None) => SharedString::from(id.clone()),
         };
+        let theme = *cx.theme();
+        let detail = |text: SharedString| {
+            div()
+                .text_color(theme.muted_foreground)
+                .text_size(theme.text(Text::Small))
+                .child(text)
+        };
         let free = MenuItem::new(
             "translation-model-free",
             t!("settings-translation-model-free"),
         )
+        .detail(detail(t!("settings-translation-model-free-detail")))
         .selected(chosen == ModelChoice::Free)
         .on_click(cx.listener(|this, _, _, cx| {
             this.choose_translation_model(ModelChoice::Free, cx);
         }));
-        let theme = *cx.theme();
-        let (muted, small) = (theme.muted_foreground, theme.text(Text::Small));
         let offers = offers.into_iter().map(|offer| {
             let id = SharedString::from(offer.choice.as_str().to_owned());
             let item = MenuItem::new(id, SharedString::from(offer.name))
@@ -202,7 +207,7 @@ impl SettingsView {
                     this.choose_translation_model(offer.choice.clone(), cx);
                 }));
             match price(offer.cost) {
-                Some(price) => item.detail(div().text_color(muted).text_size(small).child(price)),
+                Some(price) => item.detail(detail(price)),
                 None => item,
             }
         });
@@ -217,7 +222,7 @@ impl SettingsView {
             this.remeasure(cx);
         }));
         let picker = Picker::new("translation-model", &self.popovers, name)
-            .width(MODELS_WIDTH)
+            .width(Picker::WIDE)
             .item(free)
             .items(offers)
             .item(MenuItem::separator("translation-model-end"))
