@@ -7,8 +7,10 @@ mod lines;
 mod model;
 mod network;
 mod pack;
+mod slang;
 mod thread;
 mod vocabulary;
+mod wording;
 
 pub use catalog::{Language, PackFile, Pair, route};
 pub use detect::{line as detect_line, song as detect_song};

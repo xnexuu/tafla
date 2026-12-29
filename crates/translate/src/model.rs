@@ -264,35 +264,36 @@ impl Embedding {
         }
     }
 
-    pub fn best(
+    pub fn scores(
         &self,
         store: &Store,
         kernel: Kernel,
         input: (&[f32], f32),
         words: &[u32],
         bias: &[f32],
-    ) -> Option<u32> {
+    ) -> Vec<f32> {
         let (input, input_scale) = input;
-        let mut small = vec![0; self.width];
+        let mut small = vec![0; input.len()];
         kernel.quantize(input, input_scale, &mut small);
         let factor = 1.0 / (input_scale * self.scale);
         let weights = store.values(&self.place);
-        let mut best = None;
-        let mut most = f32::NEG_INFINITY;
-        for words in words.chunks(4) {
+        let mut scores = vec![0.0; input.len() / self.width * words.len()];
+        for (at, chunk) in words.chunks(4).enumerate() {
             let row = |at: usize| {
-                let start = words[at.min(words.len() - 1)] as usize * self.width;
+                let start = chunk[at.min(chunk.len() - 1)] as usize * self.width;
                 &weights[start..start + self.width]
             };
-            let sums = kernel.dot4(&small, [row(0), row(1), row(2), row(3)]);
-            for (&word, sum) in words.iter().zip(sums) {
-                let score = sum as f32 * factor + bias[word as usize];
-                if score > most {
-                    most = score;
-                    best = Some(word);
+            let rows = [row(0), row(1), row(2), row(3)];
+            for (input, scores) in small
+                .chunks_exact(self.width)
+                .zip(scores.chunks_exact_mut(words.len()))
+            {
+                let sums = kernel.dot4(input, rows);
+                for ((score, sum), &word) in scores[at * 4..].iter_mut().zip(sums).zip(chunk) {
+                    *score = sum as f32 * factor + bias[word as usize];
                 }
             }
         }
-        best
+        scores
     }
 }
