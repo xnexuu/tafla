@@ -75,7 +75,7 @@ en!	chasing paper,chasin paper,chasing that paper,chasing the paper	chasing mone
 en!	chase paper,chase that paper	chase money		wind
 en!	get that paper,getting paper,gettin paper,get paper,getting that paper,get this paper	make money		pen,printer,shop,store,desk,office,write,towel,towels,sign,signed,glue,scissors,draw
 en!	paper long,paper tall	a lot of money
-en	paper	money	*	pen,pens,write,wrote,written,writing,read,news,sheet,sheets,plane,planes,bag,bags,cup,cups,sign,signed,printer,letter,letters,page,ink,words,draw,wall,cut,skin,fold,folded,moon,hearts,heart,towel,rolling,on,apart,torn,tear,>thin,>boat,>man,burn,burned
+en	paper	money	*	pen,pens,write,wrote,written,writing,read,news,sheet,sheets,plane,planes,bag,bags,cup,cups,sign,signed,printer,letter,XX,draw,wall,cut,skin,fold,folded,moon,hearts,heart,towel,rolling,on,apart,torn,tear,book,books,school,smell,smells,>thin,>boat,>man,burn,burned
 en	racks on racks	stacks and stacks of cash
 en	racks	stacks of cash	<hundred,<blue,<ten,<fifty,<twenty,<couple,<got,<them,<these,<my,<throw,<spend,<in,*	wine,coat,coats,clothes,dish,dishes,bike,bikes,gun,guns,shelf,shelves,empty,magazine,shoes,he,she,it,pain,drying
 en	ten bands,10 bands	ten thousand dollars		played,play,playing,rock,stage,festival,music,rubber,sing
@@ -121,6 +121,19 @@ en!	squash the beef,squashed the beef	end the feud
 en	fuck 12,fuck the 12	fuck the police
 en	twelve on my tail,12 on my tail,12 behind me	police behind me
 en	jakes	police	<the
+en!	twelve in the rearview,12 in the rearview,twelve in my rearview,12 in my rearview	police in the rearview mirror
+en!	that crib,a crib	a house	<buy her,<buy my mama,<buy mama,<buy you,<bought her,<bought my mama,<bought mama,*	baby,sleeping,sleeps,asleep,nursery,wooden,newborn,crying,infant
+en!	a fed	an undercover cop	<you,<he,<he's,<you're,*	up,well,by
+en!	bally	ski mask	<my,<the,<a,*
+en!	ballies	ski masks
+en!	caught him lacking,caught him lackin	caught him off guard
+en!	caught me lacking,caught me lackin,catch me lacking,catch me lackin	catch me off guard
+en!	caught lacking,caught lackin	caught off guard
+en!	loosies	single cigarettes
+en	old heads	older guys
+en	biting my style,bitin my style,bite my style	copying my style
+en	pen to the pad,pen to pad	writing in my notebook
+en	kick knowledge,kicking knowledge	share wisdom
 en!	cop me a,cop me some	buy myself	*,>new,>~	a cop
 en!	copped a,copped me a,just copped a,copped the,copped that	bought a		plea,feel,attitude,out,>feel,>plea
 en!	gonna cop,gon' cop,finna cop,wanna cop,tryna cop	want to buy		>car,>out,>a plea,be a,become,>like
@@ -242,7 +255,7 @@ en!	trapper,trap star,trapstar	drug dealer		fur,canada,beaver,cabin,mountain
 en!	trap phone,trapline,burner phone	dealer phone
 en!	dope boy,d boy,dope dealer	drug dealer
 en!	dope boys,d boys	drug dealers
-en!	the plug,my plug,a plug	my dealer	*,>said,>called,>call,>just,>is,>got,>on,>hit,<call,<called,<hit,<from,<met,<with	pull,pulled,pulling,socket,wall,bath,electric,cable,sink,hair,spark,cord,outlet,tv,machine,life,drain,charger,tub,power,<pull
+en!	the plug,my plug,a plug	my dealer	*,>said,>called,>call,>just,>is,>got,>on,>hit,<call,<called,<hit,<from,<met,<with	pull,pulled,pulling,socket,wall,bath,electric,cable,sink,hair,spark,cord,outlet,tv,machine,life,drain,charger,tub,power,fell,lights,light,dark,<pull
 en!	i'm the plug	I'm the dealer
 en!	been grinding,been grindin,been on my grind	been working hard		teeth,coffee,beans,stone,pepper,gears,axe,salt,knife,down,on me,against
 en!	i'm grinding,we grinding,we grindin,i'm grindin,still grinding,still grindin,always grinding,always grindin,grinding every day,grindin every day,on the grind,on my grind,on that grind,grind all day	working hard		teeth,coffee,beans,stone,pepper,gears,axe,salt,knife,down,on me,against,hips,rail,skateboard
@@ -587,7 +600,7 @@ en!	hit a lick,hitting licks,hittin licks,hit licks	pulled off a robbery		lollip
 en!	stunting,stuntin	showing off	<i'm,<we,<still,<been,<keep,<she,<he,<always,<just,*	growth,plant,development
 en!	stunt on	show off to	>em,>'em,>them,>these,>my,>you,>haters
 en!	droptop,drop top	convertible
-en!	in the foreign,in a foreign,new foreign,push a foreign	in a foreign car	>~	country,land,office,army
+en!	in the foreign,in a foreign,new foreign,push a foreign	in a foreign car	>~,>and,>with,>like,>on	country,land,office,army
 en!	pour up a four,pouring up a four,pourin up a four,poured up a four,pour a four	pouring codeine syrup
 en!	muddy cup	cup of codeine syrup		coffee,river
 en!	off the henny,off that henny,off henny	drunk on Hennessy
@@ -785,7 +798,7 @@ es!	bellaquear,bellaqueando	follar
 es!	perreo	baile sensual
 es!	perreito	baile sensual
 es!	perrear,perrearte	bailar pegados
-es!	perreando	bailando pegados
+es!	perreando	bailando muy juntos
 es!	perrea	baila sensualmente
 es!	perreamos	bailamos pegados
 es!	bailas pegada,bailas pegadita,bailas pegá	bailas muy cerca de mí
