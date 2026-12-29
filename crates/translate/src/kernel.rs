@@ -84,6 +84,27 @@ impl Kernel {
         }
     }
 
+    pub fn likeliest(self, scores: &[f32], count: usize) -> Vec<(usize, f32)> {
+        let total = match self {
+            #[cfg(target_arch = "x86_64")]
+            Self::Avx2 => unsafe { x86::total(scores) },
+            _ => total(scores),
+        };
+        let mut best: Vec<(usize, f32)> = Vec::with_capacity(count + 1);
+        for (at, &score) in scores.iter().enumerate() {
+            if best.len() == count && best.last().is_some_and(|last| score <= last.1) {
+                continue;
+            }
+            let place = best.partition_point(|other| other.1 >= score);
+            best.insert(place, (at, score));
+            best.truncate(count);
+        }
+        best.retain(|(_, score)| score.is_finite());
+        best.into_iter()
+            .map(|(at, score)| (at, score - total))
+            .collect()
+    }
+
     pub fn sigmoid(self, values: &mut [f32]) {
         match self {
             #[cfg(target_arch = "x86_64")]
@@ -181,6 +202,33 @@ fn softmax(values: &mut [f32]) {
 }
 
 #[inline(always)]
+fn total(values: &[f32]) -> f32 {
+    let (chunks, tail) = values.as_chunks::<LANES>();
+    let mut tops = [f32::NEG_INFINITY; LANES];
+    for chunk in chunks {
+        for lane in 0..LANES {
+            tops[lane] = if chunk[lane] > tops[lane] {
+                chunk[lane]
+            } else {
+                tops[lane]
+            };
+        }
+    }
+    let top = tops
+        .iter()
+        .chain(tail)
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
+    let mut lanes = [0.0; LANES];
+    for chunk in chunks {
+        for lane in 0..LANES {
+            lanes[lane] += exp(chunk[lane] - top);
+        }
+    }
+    top + (sum(lanes) + tail.iter().map(|&value| exp(value - top)).sum::<f32>()).ln()
+}
+
+#[inline(always)]
 fn sigmoid(values: &mut [f32]) {
     for value in values {
         *value = 1.0 / (1.0 + exp(-*value));
@@ -263,6 +311,11 @@ mod x86 {
     }
 
     #[target_feature(enable = "avx2")]
+    pub fn total(values: &[f32]) -> f32 {
+        super::total(values)
+    }
+
+    #[target_feature(enable = "avx2")]
     pub fn sigmoid(values: &mut [f32]) {
         super::sigmoid(values);
     }
@@ -328,6 +381,20 @@ mod tests {
             let sums = Kernel::best().dot4(&input, [&row; 4]);
             assert_eq!(sums, [left * right * 2048; 4]);
         }
+    }
+
+    #[test]
+    fn the_likeliest_words_come_first() {
+        let mut scores = vec![0.0; 100];
+        (scores[17], scores[63], scores[99]) = (5.0, 7.0, 6.0);
+        let best = Kernel::best().likeliest(&scores, 3);
+        assert_eq!(
+            best.iter().map(|best| best.0).collect::<Vec<_>>(),
+            [63, 99, 17]
+        );
+        assert!(best.iter().all(|best| best.1 < 0.0));
+        assert_eq!(best, Kernel::Portable.likeliest(&scores, 3));
+        assert!(Kernel::best().likeliest(&[f32::NAN; 9], 3).is_empty());
     }
 
     #[test]

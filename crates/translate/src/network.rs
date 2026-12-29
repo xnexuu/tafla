@@ -8,6 +8,7 @@ use crate::vocabulary::Vocabulary;
 
 const WIDEST: usize = 4096;
 const DEEPEST: usize = 24;
+const PATHS: usize = 4;
 
 struct Norm {
     scale: Vec<f32>,
@@ -177,6 +178,12 @@ struct DecoderLayer {
     feed: Feed,
 }
 
+#[derive(Default)]
+struct Path {
+    written: Vec<u32>,
+    score: f32,
+}
+
 pub struct Network {
     store: Store,
     kernel: Kernel,
@@ -294,40 +301,84 @@ impl Network {
             .map(|layer| layer.attention.remember(&self.store, self.kernel, &context))
             .collect::<Vec<_>>();
         let mut states = vec![vec![0.0; self.width]; self.decoder.len()];
-        let mut written = Vec::new();
-        let mut last = None;
+        let mut paths = vec![Path::default()];
+        let mut done: Option<Path> = None;
         for at in 0..most {
             if cancelled.load(Ordering::Relaxed) {
                 return None;
             }
-            let mut value = vec![0.0; self.width];
-            if let Some(last) = last {
-                self.target.write(&self.store, last, &mut value);
+            let mut values = vec![0.0; paths.len() * self.width];
+            for (path, value) in paths.iter().zip(values.chunks_exact_mut(self.width)) {
+                if let Some(&last) = path.written.last() {
+                    self.target.write(&self.store, last, value);
+                }
+                place(value, at);
             }
-            place(&mut value, at);
             for ((layer, state), memory) in self.decoder.iter().zip(&mut states).zip(&memories) {
                 layer
                     .recurrent
-                    .apply(&self.store, self.kernel, state, &mut value);
+                    .apply(&self.store, self.kernel, state, &mut values);
                 layer
                     .attention
-                    .apply(&self.store, self.kernel, &mut value, memory);
-                layer.feed.apply(&self.store, self.kernel, &mut value);
+                    .apply(&self.store, self.kernel, &mut values, memory);
+                layer.feed.apply(&self.store, self.kernel, &mut values);
             }
-            let token = self.target.best(
+            let scores = self.target.scores(
                 &self.store,
                 self.kernel,
-                (&value, self.out_scale),
+                (&values, self.out_scale),
                 words,
                 &self.out_bias,
-            )?;
-            if token == Vocabulary::END {
-                return Some(written);
+            );
+            let mut next = Vec::with_capacity(PATHS * PATHS);
+            for (from, scores) in scores.chunks_exact(words.len()).enumerate() {
+                next.extend(
+                    self.kernel
+                        .likeliest(scores, PATHS)
+                        .into_iter()
+                        .map(|(word, chance)| (paths[from].score + chance, from, words[word])),
+                );
             }
-            written.push(token);
-            last = Some(token);
+            next.sort_by(|a, b| b.0.total_cmp(&a.0));
+            next.truncate(PATHS);
+            let mut kept = Vec::with_capacity(PATHS);
+            for (score, from, token) in next {
+                let mut path = Path {
+                    written: paths[from].written.clone(),
+                    score,
+                };
+                if token == Vocabulary::END {
+                    path.score /= (at + 1) as f32;
+                    if done.as_ref().is_none_or(|done| path.score > done.score) {
+                        done = Some(path);
+                    }
+                    continue;
+                }
+                path.written.push(token);
+                kept.push((from, path));
+            }
+            let top = kept
+                .first()
+                .map_or(f32::NEG_INFINITY, |(_, path)| path.score);
+            if done
+                .as_ref()
+                .is_some_and(|done| done.score >= top / (at + 2) as f32)
+            {
+                break;
+            }
+            if kept.is_empty() {
+                break;
+            }
+            for state in &mut states {
+                *state = kept
+                    .iter()
+                    .flat_map(|(from, _)| &state[from * self.width..(from + 1) * self.width])
+                    .copied()
+                    .collect();
+            }
+            paths = kept.into_iter().map(|(_, path)| path).collect();
         }
-        None
+        done.map(|path| path.written)
     }
 }
 
