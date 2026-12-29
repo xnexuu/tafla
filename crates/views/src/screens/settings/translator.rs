@@ -1,14 +1,15 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Entity, SharedString, div};
+use gpui::{AnyElement, App, Context, Entity, Pixels, SharedString, div, px};
 use i18n::t;
 use state::{KEYS_PAGE, KeyState, KeyTrouble, ModelChoice, ModelOffer, OpenRouter, Translator};
-use ui::{ActiveTheme as _, Button, Field, Form, Label, MenuItem, Picker};
+use ui::{ActiveTheme as _, Button, Field, Form, Label, MenuItem, Picker, Text};
 
 use super::{Row, SettingsView, Slot};
 
 const LEAST_PRICE: f64 = 0.001;
 const CENT: f64 = 0.01;
+const MODELS_WIDTH: Pixels = px(360.);
 
 impl SettingsView {
     pub(super) fn translator_slots(&self, cx: &App) -> Vec<Slot> {
@@ -68,7 +69,7 @@ impl SettingsView {
             Translator::Computer => row,
             Translator::OpenRouter => row.status(t!("settings-translator-large-detail")),
         }
-        .into_any_element()
+        .map(spaced)
     }
 
     pub(super) fn openrouter_key_row(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -136,25 +137,15 @@ impl SettingsView {
             .note(t!("settings-openrouter-key-missing"))
             .error(trouble);
         let form = Form::new("settings-openrouter-key-form")
-            .flex_1()
-            .min_w_0()
-            .max_w(Picker::WIDE)
             .field(field)
             .on_submit(cx.listener(|this, _, _, cx| this.save_openrouter_key(cx)));
-        Row::new(
-            title,
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_start()
-                .justify_end()
-                .gap_2()
-                .child(get)
-                .child(form),
-        )
-        .yielding()
-        .into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .pb_2()
+            .child(Row::new(title, get))
+            .child(form)
+            .into_any_element()
     }
 
     fn save_openrouter_key(&mut self, cx: &mut Context<Self>) {
@@ -197,11 +188,12 @@ impl SettingsView {
             "translation-model-free",
             t!("settings-translation-model-free"),
         )
-        .description(t!("settings-translation-model-free-detail"))
         .selected(chosen == ModelChoice::Free)
         .on_click(cx.listener(|this, _, _, cx| {
             this.choose_translation_model(ModelChoice::Free, cx);
         }));
+        let theme = *cx.theme();
+        let (muted, small) = (theme.muted_foreground, theme.text(Text::Small));
         let offers = offers.into_iter().map(|offer| {
             let id = SharedString::from(offer.choice.as_str().to_owned());
             let item = MenuItem::new(id, SharedString::from(offer.name))
@@ -210,7 +202,7 @@ impl SettingsView {
                     this.choose_translation_model(offer.choice.clone(), cx);
                 }));
             match price(offer.cost) {
-                Some(price) => item.description(price),
+                Some(price) => item.detail(div().text_color(muted).text_size(small).child(price)),
                 None => item,
             }
         });
@@ -225,7 +217,7 @@ impl SettingsView {
             this.remeasure(cx);
         }));
         let picker = Picker::new("translation-model", &self.popovers, name)
-            .width(Picker::WIDE)
+            .width(MODELS_WIDTH)
             .item(free)
             .items(offers)
             .item(MenuItem::separator("translation-model-end"))
@@ -243,7 +235,7 @@ impl SettingsView {
             Some(status) => row.status(status),
             None => row,
         }
-        .into_any_element()
+        .map(spaced)
     }
 
     fn choose_translation_model(&mut self, choice: ModelChoice, cx: &mut Context<Self>) {
@@ -303,6 +295,10 @@ impl SettingsView {
             }
         }
     }
+}
+
+fn spaced(row: Row) -> AnyElement {
+    div().py_2().child(row).into_any_element()
 }
 
 fn price(cost: f64) -> Option<SharedString> {
