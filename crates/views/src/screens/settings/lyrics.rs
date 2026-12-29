@@ -99,7 +99,7 @@ impl SettingsView {
         languages.sort_by_cached_key(|(_, name)| name.to_lowercase());
         let current = chosen.map_or_else(|| own.clone(), language_name);
         let picker = Picker::new("translate-to", &self.popovers, current)
-            .width(Picker::REGULAR)
+            .width(Picker::WIDE)
             .item(
                 MenuItem::new("translate-to-own", own)
                     .selected(chosen.is_none())

@@ -50,6 +50,7 @@ sonora → views → state → logic → lyrics → music → sound
          sonora → lyric-sources → lyrics
          providers, state, views → lyrics
          state → artwork → music
+         state → translate
          spotify → soloist → music
          spotify → spotifyapis
          state, views → soloist, scrobble → music
