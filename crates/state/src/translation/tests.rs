@@ -15,13 +15,14 @@ const SPANISH: &str = "La noche está buena y no quiero perder\nTengo la botella
 const POLISH: &str = "Wracam do domu nad ranem\nA w oknach gasną ostatnie światła\nNikt nie czeka na mnie przy drzwiach";
 
 type Brought = oneshot::Sender<Result<(), PackTrouble>>;
+type Asked = (Pair, Arc<Progress>, Option<Brought>);
 type Made = oneshot::Sender<Result<Option<Flat>>>;
 
 #[derive(Default)]
 struct Counter {
     held: Mutex<Vec<Pair>>,
     broken: Mutex<Vec<Pair>>,
-    asked: Mutex<Vec<(Pair, Arc<Progress>, Option<Brought>)>>,
+    asked: Mutex<Vec<Asked>>,
     made: Mutex<Vec<(Vec<String>, Option<Made>)>>,
     looked: Mutex<usize>,
 }

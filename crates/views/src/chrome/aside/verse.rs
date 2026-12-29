@@ -1126,7 +1126,6 @@ pub(super) fn secondary_lyrics_lane(
     dimming: Option<u64>,
     voice: Voice,
     sung: &Sung,
-    gloss: Option<AnyElement>,
 ) -> gpui::AnyElement {
     let theme = &sung.theme;
     let passed = line_passed || lane.sung_end().is_some_and(|end| position >= end);
@@ -1182,7 +1181,6 @@ pub(super) fn secondary_lyrics_lane(
             selected_romanization(&lane.romanized, sung.scripts),
             |this, text| this.child(romanized_lyrics_lane(text, size, theme)),
         )
-        .children(gloss)
         .into_any_element()
 }
 

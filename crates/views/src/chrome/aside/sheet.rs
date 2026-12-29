@@ -107,6 +107,7 @@ const KARAOKE_FRAME: Duration = Duration::from_nanos(1_000_000_000 / KARAOKE_HZ 
 /// are drawn at.
 const RISE_STEP: f32 = 0.125;
 
+const PLAIN_GAP: f32 = 0.35;
 const GLOSS_SPAN: Duration = Duration::from_millis(520);
 
 /// A place in the sheet the pointer can be over: a verse, or the melody break
@@ -650,8 +651,9 @@ impl LyricsSheet {
             Button::new("lyrics-pack-retry")
                 .ghost()
                 .small()
+                .icon("icons/refresh-cw.svg")
                 .rounded_full()
-                .label(t!("trouble-retry"))
+                .tooltip("trouble-retry")
                 .on_click(move |_, _, cx| translations.update(cx, |all, cx| all.retry(cx)))
         });
         Some(
@@ -671,7 +673,7 @@ impl LyricsSheet {
                         .min_w_0()
                         .pl_3()
                         .pr_1()
-                        .rounded_full()
+                        .rounded(softened(theme.metrics.control_small / 2., cx))
                         .border_1()
                         .border_color(theme.border)
                         .panel_surface(cx)
@@ -682,7 +684,8 @@ impl LyricsSheet {
                             Label::new(text)
                                 .spoken("lyrics-pack-note")
                                 .min_w_0()
-                                .truncate(),
+                                .whitespace_normal()
+                                .py_1(),
                         )
                         .children(percent.map(|percent| {
                             Label::new(t!("unit-percent", value = percent))
@@ -898,7 +901,7 @@ impl LyricsSheet {
         self.glosses.clear();
         self.lane_rooms.clear();
         self.gained.clear();
-        if renewed || self.drawn.elapsed() >= AWAY {
+        if renewed {
             return false;
         }
         if let Some(now) = &self.translation {
@@ -1732,7 +1735,8 @@ impl LyricsSheet {
                                 sung.lean(Voice::Lead),
                                 px(0.),
                             )?;
-                            Some(lane.into_any_element())
+                            let after = verse * PLAIN_GAP * look.open;
+                            Some(lane.mb(after).into_any_element())
                         };
                         let glosses = self
                             .translation
@@ -2197,7 +2201,7 @@ impl LyricsSheet {
                             })
                             .flatten();
                         let sung_by_end = line.sung_end().is_some_and(|end| end >= lane.start);
-                        secondary_lyrics_lane(
+                        let spoken = secondary_lyrics_lane(
                             lane,
                             plan.as_ref(),
                             line_has_ended,
@@ -2205,8 +2209,13 @@ impl LyricsSheet {
                             dimming.filter(|_| sung_by_end),
                             line.voice,
                             &sung,
-                            gloss,
-                        )
+                        );
+                        div()
+                            .flex()
+                            .flex_col()
+                            .lean_column(lean)
+                            .child(spoken)
+                            .children(gloss)
                     }),
                 );
                 match animated {

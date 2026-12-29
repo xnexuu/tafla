@@ -129,8 +129,8 @@ impl SettingsView {
         let held = self.translations.read(cx).held().unwrap_or_default();
         let count = held.len();
         let rows = held
-            .to_vec()
-            .into_iter()
+            .iter()
+            .copied()
             .enumerate()
             .map(|(index, (pack, size))| {
                 let name = pack_name(pack);
