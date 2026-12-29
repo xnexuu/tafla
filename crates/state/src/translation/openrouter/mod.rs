@@ -2,7 +2,10 @@ mod answer;
 mod client;
 mod key;
 mod models;
+mod parts;
+mod reader;
 mod request;
+mod stream;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,7 +24,9 @@ use models::Catalogue;
 pub use client::TranslatorTrouble;
 pub use models::{ModelChoice, ModelOffer};
 
+pub(super) use answer::Told;
 pub(super) use client::{Reply, Setback};
+pub(super) use parts::{Part, Parts, Tries};
 pub(super) use request::{Gate, Order, too_much};
 
 pub const KEYS_PAGE: &str = "https://openrouter.ai/settings/keys";
@@ -426,6 +431,16 @@ impl OpenRouter {
             None => Catalogue::default().target(choice),
         };
         Some(self.exchange.translate(key.clone(), order, target))
+    }
+
+    pub(super) fn greet(&self) {
+        self.exchange.greet();
+    }
+
+    pub(super) fn costs_nothing(&self, choice: &ModelChoice) -> bool {
+        let none = Catalogue::default();
+        let models = self.list.as_ref().map_or(&none, |list| &list.models);
+        models.costs_nothing(choice)
     }
 
     pub(super) fn rests(&self, mark: &str, cx: &App) -> Option<TranslatorTrouble> {

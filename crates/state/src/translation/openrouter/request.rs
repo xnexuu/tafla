@@ -6,9 +6,10 @@ use translate::{Language, sung};
 
 use super::answer::sendable;
 use super::models::{Shape, Target, Thinking};
+use super::parts::{Parts, Tries};
 use crate::translation::text::Flat;
 
-pub(super) const INSTRUCTION: &str = r#"You translate song lyrics. The user message is JSON with the title, the artist, the language the song is mostly in ("from"), the language to translate into ("to") and the numbered lines of the song. Reply with JSON only, in this form: {"lines":[{"n":1,"text":"..."}]}. Give one entry for every line, with the number of the line it translates.
+pub(super) const INSTRUCTION: &str = r#"You translate song lyrics. The user message is JSON with the title, the artist, the language the song is mostly in ("from"), the language to translate into ("to") and the numbered lines of the song. Reply with JSON only, in this form: {"lines":["1|...","2|..."]}. Give one entry for every line, from the first to the last: the number of the line it translates, the sign | and the translation.
 
 How to translate:
 - Read the whole song first. Say what each line means in this song, not its words one by one.
@@ -17,7 +18,7 @@ How to translate:
 - Keep swear words as strong as they are: never softer and never stronger.
 - Leave nothing out and add nothing: no notes, no explanations, no other versions, no markup.
 - Never join, split or move lines. A sentence that runs over several lines stays spread over the same lines.
-- A line that is only sound, such as "oh", "la la la" or "yeah", gets an empty text.
+- A line that is only sound, such as "oh", "la la la" or "yeah", gets an empty text, as in "4|".
 - A line that is already in the target language is given back unchanged.
 
 If the message has "only", reply with those numbers alone. The other lines are there so that you know the song.
@@ -41,6 +42,8 @@ pub(in crate::translation) struct Order {
     pub(in crate::translation) lines: Arc<[String]>,
     pub(in crate::translation) known: Flat,
     pub(in crate::translation) gate: Gate,
+    pub(in crate::translation) tries: Tries,
+    pub(in crate::translation) parts: Parts,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -94,7 +97,7 @@ pub(super) fn body(order: &Order, target: &Target, sent: &[usize], only: &[usize
             { "role": "system", "content": INSTRUCTION },
             { "role": "user", "content": song.to_string() },
         ],
-        "stream": false,
+        "stream": true,
         "max_tokens": most_tokens(order, target, only),
     });
     match target.models.as_slice() {
@@ -128,13 +131,8 @@ fn schema() -> Value {
                     "lines": {
                         "type": "array",
                         "items": {
-                            "type": "object",
-                            "properties": {
-                                "n": { "type": "integer", "description": "The number of the line" },
-                                "text": { "type": "string", "description": "Its translation" },
-                            },
-                            "required": ["n", "text"],
-                            "additionalProperties": false,
+                            "type": "string",
+                            "description": "The number of the line, the sign | and its translation",
                         },
                     },
                 },

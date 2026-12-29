@@ -1,27 +1,27 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Deserialize;
 use serde_json::Value;
 use translate::{LONGEST_LINE, Language, detect_line, detect_song, sung};
 
+use super::reader::{Entry, Reader};
 use super::request::Order;
 use crate::translation::text::Flat;
 
-const MOST_CONTENT: usize = 128 * 1024;
-const MOST_MISSES: usize = 64;
+const MOST_ENTRIES: usize = 4;
+const TELLING_LETTERS: usize = 12;
 const MOST_ACCENTS: usize = 2;
 const NAME_WORDS: usize = 4;
 const MOST_SPREAD: usize = 4;
 const SPARE_LETTERS: usize = 60;
 const FIRST_WIDE: char = '\u{2e80}';
-const MARKS: [&str; 11] = [
-    "```", "**", "__", "{\"", "\"n\":", "</", "<br", "&amp;", "&quot;", "&#", "://",
+const MARKS: [&str; 12] = [
+    "```", "**", "__", "{\"", "\"n\":", "</", "<br", "&amp;", "&quot;", "&#", "://", "|",
 ];
 const BRACKETS: &[char] = &['(', '[', '{', '（', '【', '［'];
 const TURNS: std::ops::RangeInclusive<char> = '\u{202a}'..='\u{202e}';
 const ISOLATES: std::ops::RangeInclusive<char> = '\u{2066}'..='\u{2069}';
-const UNSEEN: [char; 7] = [
-    '\u{200e}', '\u{200f}', '\u{61c}', '\u{200b}', '\u{2060}', '\u{feff}', '\u{ad}',
+const UNSEEN: [char; 8] = [
+    '\u{200e}', '\u{200f}', '\u{61c}', '\u{200b}', '\u{2060}', '\u{feff}', '\u{ad}', '\u{fffd}',
 ];
 const JOINERS: [char; 2] = ['\u{200c}', '\u{200d}'];
 const ACCENTS: [std::ops::RangeInclusive<char>; 6] = [
@@ -44,20 +44,22 @@ pub(super) struct Draft<'a> {
     order: &'a Order,
     sent: Vec<usize>,
     slots: Vec<Slot>,
+    before: Vec<Slot>,
+    reader: Reader,
+    told: BTreeMap<usize, Answer>,
     asked: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+struct Answer {
+    text: String,
+    slot: Slot,
+    twice: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::translation) struct Told {
     pub(in crate::translation) flat: Flat,
     pub(in crate::translation) missing: Vec<usize>,
-}
-
-#[derive(Deserialize)]
-struct Entry {
-    n: Value,
-    #[serde(default)]
-    text: Option<String>,
 }
 
 impl<'a> Draft<'a> {
@@ -67,17 +69,25 @@ impl<'a> Draft<'a> {
             .iter()
             .enumerate()
             .map(|(at, line)| match order.known.get(at).cloned().flatten() {
+                Some(known) if known.is_empty() => Slot::Quiet,
                 Some(known) => Slot::Told(known),
                 None if sung(line) => Slot::Waiting,
                 None => Slot::Quiet,
             })
-            .collect();
+            .collect::<Vec<_>>();
         Self {
             order,
             sent: sendable(&order.lines),
+            before: slots.clone(),
             slots,
+            reader: Reader::default(),
+            told: BTreeMap::new(),
             asked: 0,
         }
+    }
+
+    pub(super) fn order(&self) -> &'a Order {
+        self.order
     }
 
     pub(super) fn sent(&self) -> &[usize] {
@@ -92,75 +102,123 @@ impl<'a> Draft<'a> {
             .collect()
     }
 
-    pub(super) fn take(&mut self, content: &str) {
+    pub(super) fn wanted(&self) -> Vec<usize> {
+        let mut asked = HashSet::new();
+        let mut wanted = self.missing();
+        wanted.retain(|&line| asked.insert(self.order.lines[line].trim()));
+        wanted
+    }
+
+    pub(super) fn begin(&mut self) {
         self.asked += 1;
-        let mut told = HashMap::<usize, Option<String>>::new();
-        for entry in entries(content, self.sent.len() * 4) {
+        self.before = self.slots.clone();
+        self.reader = Reader::new(self.sent.len() * MOST_ENTRIES);
+        self.told.clear();
+    }
+
+    pub(super) fn push(&mut self, piece: &str) -> bool {
+        let entries = self.reader.push(piece);
+        !entries.is_empty() && self.enter(entries, false)
+    }
+
+    pub(super) fn end(&mut self) -> bool {
+        let entries = self.reader.end();
+        self.enter(entries, true)
+    }
+
+    pub(super) fn answered(&self) -> bool {
+        self.reader.found() > 0
+    }
+
+    pub(super) fn full(&self) -> bool {
+        self.reader.full()
+    }
+
+    #[cfg(test)]
+    pub(super) fn take(&mut self, content: &str) {
+        self.begin();
+        self.push(content);
+        self.end();
+    }
+
+    fn enter(&mut self, entries: Vec<Entry>, ended: bool) -> bool {
+        for entry in entries {
             let Some(&line) = numbered(&entry.n).and_then(|at| self.sent.get(at)) else {
                 continue;
             };
             let text = entry.text.unwrap_or_default();
-            told.entry(line)
-                .and_modify(|had| {
-                    if had.as_ref().is_some_and(|had| had.trim() != text.trim()) {
-                        *had = None;
-                    }
-                })
-                .or_insert(Some(text));
-        }
-        let mut fresh = Vec::new();
-        for line in self.missing() {
-            let Some(Some(text)) = told.get(&line) else {
+            if let Some(had) = self.told.get_mut(&line) {
+                had.twice |= had.text.trim() != text.trim();
                 continue;
-            };
-            let slot = self.weighed(&self.order.lines[line], text);
-            if slot != Slot::Waiting {
-                fresh.push((line, slot));
             }
+            let slot = match self.before[line] {
+                Slot::Waiting => self.weighed(&self.order.lines[line], &text),
+                _ => Slot::Waiting,
+            };
+            let answer = Answer {
+                text,
+                slot,
+                twice: false,
+            };
+            self.told.insert(line, answer);
         }
-        if self.astray(&fresh) {
-            return;
-        }
-        for (line, slot) in fresh {
-            self.slots[line] = slot;
-        }
-        self.repeat();
+        let fresh = self
+            .told
+            .iter()
+            .filter(|(_, answer)| !answer.twice && answer.slot != Slot::Waiting)
+            .map(|(&line, answer)| (line, answer.slot.clone()))
+            .collect::<Vec<_>>();
+        let slots = match self.trusted(&fresh, ended) {
+            Some(false) => self.before.clone(),
+            None => return false,
+            Some(true) => {
+                let mut slots = self.before.clone();
+                for (line, slot) in fresh {
+                    slots[line] = slot;
+                }
+                self.repeated(slots)
+            }
+        };
+        let changed = slots != self.slots;
+        self.slots = slots;
+        changed
     }
 
-    pub(super) fn finish(self) -> Option<Told> {
-        let told = |slot: &Slot| matches!(slot, Slot::Told(_));
-        if !self.slots.iter().any(told) {
-            return None;
-        }
-        Some(Told {
+    pub(super) fn told(&self) -> Told {
+        Told {
             missing: self.missing(),
             flat: self
                 .slots
-                .into_iter()
+                .iter()
                 .map(|slot| match slot {
-                    Slot::Told(text) => Some(text),
+                    Slot::Told(text) => Some(text.clone()),
                     Slot::Waiting | Slot::Quiet => None,
                 })
                 .collect(),
-        })
+        }
     }
 
-    fn repeat(&mut self) {
+    pub(super) fn finish(self) -> Option<Told> {
+        Some(self.told()).filter(|told| told.flat.iter().any(Option::is_some))
+    }
+
+    fn repeated(&self, mut slots: Vec<Slot>) -> Vec<Slot> {
         let known = self
             .order
             .lines
             .iter()
-            .zip(&self.slots)
+            .zip(&slots)
             .filter(|(line, slot)| sung(line) && **slot != Slot::Waiting)
             .map(|(line, slot)| (line.trim(), slot.clone()))
             .collect::<HashMap<_, _>>();
-        for (line, slot) in self.order.lines.iter().zip(&mut self.slots) {
+        for (line, slot) in self.order.lines.iter().zip(&mut slots) {
             if *slot == Slot::Waiting
                 && let Some(known) = known.get(line.trim())
             {
                 *slot = known.clone();
             }
         }
+        slots
     }
 
     fn weighed(&self, source: &str, told: &str) -> Slot {
@@ -186,7 +244,7 @@ impl<'a> Draft<'a> {
         }
     }
 
-    fn astray(&self, fresh: &[(usize, Slot)]) -> bool {
+    fn trusted(&self, fresh: &[(usize, Slot)], ended: bool) -> Option<bool> {
         let to = self.order.to;
         let texts = fresh
             .iter()
@@ -195,9 +253,18 @@ impl<'a> Draft<'a> {
                 Slot::Waiting | Slot::Quiet => None,
             })
             .collect::<Vec<_>>();
-        detect_song(&texts)
+        let letters = texts.iter().flat_map(|text| text.chars());
+        let letters = letters.filter(|letter| letter.is_alphabetic());
+        if !ended && !texts.is_empty() && letters.take(TELLING_LETTERS).count() < TELLING_LETTERS {
+            return None;
+        }
+        let astray = detect_song(&texts)
             .filter(|found| !found.understood_by(to))
-            .is_some_and(|found| foreign(&texts, to, found) * 2 > texts.len())
+            .is_some_and(|found| foreign(&texts, to, found) * 2 > texts.len());
+        match (astray, ended) {
+            (true, false) => None,
+            (astray, _) => Some(!astray),
+        }
     }
 }
 
@@ -223,30 +290,6 @@ pub(super) fn sendable(lines: &[String]) -> Vec<usize> {
     (0..lines.len())
         .filter(|&line| worded(&lines[line]))
         .collect()
-}
-
-fn entries(content: &str, most: usize) -> Vec<Entry> {
-    let mut found = Vec::new();
-    let mut misses = 0;
-    let mut rest = &content[..content.floor_char_boundary(MOST_CONTENT)];
-    while found.len() < most
-        && misses <= MOST_MISSES
-        && let Some(at) = rest.find('{')
-    {
-        rest = &rest[at..];
-        let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<Entry>();
-        match stream.next() {
-            Some(Ok(entry)) => {
-                found.push(entry);
-                rest = &rest[stream.byte_offset()..];
-            }
-            _ => {
-                misses += 1;
-                rest = &rest[1..];
-            }
-        }
-    }
-    found
 }
 
 fn room(source: &str) -> usize {
@@ -311,6 +354,8 @@ mod tests {
             lines: lines.iter().map(|line| (*line).to_owned()).collect(),
             known: Vec::new(),
             gate: Default::default(),
+            tries: Default::default(),
+            parts: Default::default(),
         }
     }
 

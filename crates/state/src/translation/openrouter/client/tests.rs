@@ -1,3 +1,5 @@
+mod streams;
+
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
@@ -129,6 +131,8 @@ fn order() -> Order {
         lines: SONG.iter().map(|line| (*line).to_owned()).collect(),
         known: Vec::new(),
         gate: Gate::default(),
+        tries: Default::default(),
+        parts: Default::default(),
     }
 }
 
