@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -212,8 +213,9 @@ struct SheetLayout {
     rem: Pixels,
     scale: f32,
     font: u64,
-    gloss: (u64, f32),
 }
+
+struct Watching;
 
 #[derive(Clone, Copy)]
 struct Sought {
@@ -276,9 +278,10 @@ pub(crate) struct LyricsSheet {
     translation_take: u64,
     glosses: HashMap<usize, Gloss>,
     gloss_rooms: HashMap<usize, Pixels>,
-    gained: HashSet<usize>,
-    glossed: Instant,
-    gloss_open: f32,
+    gained: HashMap<usize, Instant>,
+    altered: HashSet<usize>,
+    on_view: Range<usize>,
+    note_gone: bool,
     held_still: bool,
     seen: Pixels,
     /// Whether the rows took new heights last frame, when the hold moved the scroll to keep the
@@ -480,9 +483,10 @@ impl LyricsSheet {
             translation_take: 0,
             glosses: HashMap::new(),
             gloss_rooms: HashMap::new(),
-            gained: HashSet::new(),
-            glossed: Instant::now(),
-            gloss_open: 1.,
+            gained: HashMap::new(),
+            altered: HashSet::new(),
+            on_view: 0..0,
+            note_gone: false,
             held_still: false,
             seen: px(0.),
             reflowed: false,
@@ -623,8 +627,8 @@ impl LyricsSheet {
             .child(self.expand(cx))
     }
 
-    fn pack_note(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let note = self.translations.read(cx).note(cx)?;
+    fn pack_note(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let note = self.note(cx)?;
         let theme = *cx.theme();
         let (text, failed) = match note {
             PackNote::Fetching { language, size, .. } => {
@@ -919,21 +923,58 @@ impl LyricsSheet {
         }
         let before = std::mem::replace(&mut self.translation, next);
         self.translation_take = self.translation_take.wrapping_add(1);
-        self.glosses.clear();
-        self.lane_rooms.clear();
-        self.gained.clear();
+        let (old, now) = (before.as_ref(), self.translation.as_ref());
+        let lines = [old, now].into_iter().flatten().map(|all| all.lines());
+        for line in 0..lines.max().unwrap_or_default() {
+            let alike = match (old, now) {
+                (Some(old), Some(now)) => old.alike(now, line),
+                _ => false,
+            };
+            if !alike {
+                self.altered.insert(line);
+                self.glosses.remove(&line);
+                self.lane_rooms.remove(&line);
+                self.gained.remove(&line);
+            }
+        }
         if renewed {
+            self.gained.clear();
             return false;
         }
-        if let Some(now) = &self.translation {
-            let had = |line: usize| {
-                let before = before.as_ref();
-                before.is_some_and(|before| before.line(line).is_some())
-            };
-            self.gained = (0..now.lines()).filter(|&line| !had(line)).collect();
-            self.glossed = Instant::now();
+        let told = |all: Option<&Arc<Translation>>, line: usize| {
+            all.is_some_and(|all| all.line(line).is_some())
+        };
+        let at = Instant::now();
+        for &line in &self.altered {
+            if told(now, line) && !told(old, line) {
+                self.gained.insert(line, at);
+            }
         }
         true
+    }
+
+    fn opening(&self, line: usize) -> (f32, f32) {
+        let span = ui::motion::paced(GLOSS_SPAN).as_secs_f32();
+        let progress = self.gained.get(&line).map_or(1., |at| {
+            (at.elapsed().as_secs_f32() / span.max(f32::EPSILON)).clamp(0., 1.)
+        });
+        GlossLook::opening(progress)
+    }
+
+    fn note(&mut self, cx: &App) -> Option<PackNote> {
+        let translations = self.translations.read(cx);
+        let note = translations.note(cx);
+        if note != Some(PackNote::Asking) {
+            self.note_gone = false;
+            return note;
+        }
+        let (waiting, all) = translations.waiting(self.verse_take, self.on_view.clone(), cx);
+        self.note_gone = match waiting {
+            _ if all == 0 => self.note_gone,
+            0 => true,
+            waiting => self.note_gone && waiting < all,
+        };
+        note.filter(|_| !self.note_gone)
     }
 
     fn gloss(
@@ -1177,6 +1218,7 @@ impl LyricsSheet {
             self.anchor_verse();
         }
         self.showed = shown;
+        self.altered.clear();
         let retold = self.take_translation(take, renewed, cx);
 
         let empty = |key: &'static str| {
@@ -1259,19 +1301,19 @@ impl LyricsSheet {
             window.request_animation_frame();
         }
 
-        let progress = match animations && !self.gained.is_empty() {
-            true => elapsed(self.glossed, ui::motion::paced(GLOSS_SPAN), window),
-            false => 1.,
-        };
-        if progress >= 1. {
-            self.gained.clear();
+        let opening = !self.gained.is_empty();
+        self.altered.extend(self.gained.keys());
+        let span = ui::motion::paced(GLOSS_SPAN);
+        self.gained
+            .retain(|_, at| animations && at.elapsed() < span);
+        if !self.gained.is_empty() {
+            window.request_animation_frame();
         }
-        let (open, lit) = GlossLook::opening(progress);
-        let opened = std::mem::replace(&mut self.gloss_open, open) != open;
-        let reglossed = retold || opened;
+        let reglossed = retold || opening;
         if reglossed {
             self.reflowed = true;
-            if self.pinned && open >= 1. {
+            self.put = None;
+            if self.pinned && self.translation.is_none() {
                 self.aiming |= lines.is_some();
                 window.request_animation_frame();
             }
@@ -1289,7 +1331,6 @@ impl LyricsSheet {
             rem: window.rem_size(),
             scale: window.scale_factor(),
             font: font_key(self.settings.read(cx).font()),
-            gloss: (self.translation_take, open),
         };
         let laid = self.laid.replace(false);
         let measured = laid && self.sheet_layout == Some(layout);
@@ -1398,6 +1439,7 @@ impl LyricsSheet {
                     self.rewritten.clear();
                 }
 
+                self.on_view = 0..0;
                 for (index, line) in lines.iter().enumerate() {
                     let gap = instrumental_gap_before(lines, index);
                     let instrumental_start = line.start.saturating_sub(gap);
@@ -1501,10 +1543,19 @@ impl LyricsSheet {
                     }
 
                     let row = items.len();
-                    let (open, lit) = match self.gained.contains(&index) {
-                        true => (open, lit),
-                        false => (1., 1.),
-                    };
+                    let standing = laid_rows.place(row, view, presentation);
+                    let on_view = standing
+                        .as_ref()
+                        .is_some_and(|place| place.top < full && place.top + place.height > px(0.));
+                    match (on_view, self.on_view.is_empty()) {
+                        (true, true) => self.on_view = index..index + 1,
+                        (true, false) => self.on_view.end = index + 1,
+                        (false, _) => {}
+                    }
+                    if standing.is_some() && !on_view {
+                        self.gained.remove(&index);
+                    }
+                    let (open, lit) = self.opening(index);
                     let lanes = line.secondary.len();
                     if let Some(gloss) = self.gloss(index, lanes, gloss_size, wrap_width, window)
                         && !gloss.own.is_empty()
@@ -1534,8 +1585,12 @@ impl LyricsSheet {
                     }
                     // A settled row far off screen is only a spacer of the height it had last frame,
                     // which is the height it would have now.
-                    let settled =
-                        !active && !departing && !karaoke && !self.handled(Warm::Verse(index));
+                    let altered = self.altered.contains(&index);
+                    let settled = !active
+                        && !departing
+                        && !karaoke
+                        && !altered
+                        && !self.handled(Warm::Verse(index));
                     let spared = (measured && settled && self.was_settled.get(row) == Some(&true))
                         .then(|| laid_rows.place(row, view, translation))
                         .flatten()
@@ -1703,6 +1758,7 @@ impl LyricsSheet {
                     });
                     let live_height = (look.position.is_some()
                         && measured
+                        && !altered
                         && laid_alike
                         && !traded
                         && translation == px(0.)
@@ -1732,21 +1788,20 @@ impl LyricsSheet {
                         for index in 0..self.translation.as_ref().map_or(0, |all| all.lines()) {
                             self.gloss(index, 0, gloss_size, wrap_width, window);
                         }
-                        let look = GlossLook {
-                            take: self.translation_take,
-                            size: gloss_size,
-                            tint: GlossLook::tint(quiet(&theme), theme.foreground, 0.),
-                            open,
-                            shown: lit,
-                        };
+                        let all = text.lines().count() as f32;
+                        let (above, view) = (-scroll.offset().y, scroll.bounds().size.height);
+                        let whole = (scroll.max_offset().y + view).max(px(1.));
+                        let first = (all * (above / whole)).floor().max(0.) as usize;
+                        let last = (all * ((above + view) / whole)).ceil().min(all) as usize;
+                        self.on_view = first..last.max(first);
                         let gloss = |index: usize| {
-                            let look = match self.gained.contains(&index) {
-                                true => look,
-                                false => GlossLook {
-                                    open: 1.,
-                                    shown: 1.,
-                                    ..look
-                                },
+                            let (open, shown) = self.opening(index);
+                            let look = GlossLook {
+                                take: self.translation_take,
+                                size: gloss_size,
+                                tint: GlossLook::tint(quiet(&theme), theme.foreground, 0.),
+                                open,
+                                shown,
                             };
                             let rows = &self.glosses.get(&index)?.own;
                             let lane = gloss_lane(
@@ -2554,6 +2609,13 @@ impl LyricsSheet {
 impl Render for LyricsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.panel.remeasure.wanted.set(false);
+        let translations = self.translations.clone();
+        window.use_keyed_state("lyrics-watched", cx, |_, cx| {
+            translations.update(cx, |all, cx| all.watched(cx));
+            cx.on_release(move |_, cx| translations.update(cx, |all, cx| all.unwatched(cx)))
+                .detach();
+            Watching
+        });
         let verses = self.verses(window, cx).into_any_element();
         if self
             .perch_drawn
