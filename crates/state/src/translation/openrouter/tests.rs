@@ -562,6 +562,23 @@ fn no_error_ever_makes_a_loop(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn one_song_turned_down_does_not_hold_up_the_next(cx: &mut TestAppContext) {
+    let bench = Bench::new(cx);
+    bench.show(1, ENGLISH, cx);
+    bench.fail(0, TranslatorTrouble::Refused, cx);
+    bench.show(2, OTHER, cx);
+    assert_eq!(bench.asked(), 2);
+    bench.fail(1, TranslatorTrouble::Muddled, cx);
+    bench.show(3, &OTHER.replace("baker", "painter"), cx);
+    assert_eq!(bench.asked(), 2);
+    cx.executor().advance_clock(LEAST_REST * 2);
+    bench.show(4, ENGLISH, cx);
+    assert_eq!(bench.asked(), 2);
+    bench.show(5, &OTHER.replace("baker", "sailor"), cx);
+    assert_eq!(bench.asked(), 3);
+}
+
+#[gpui::test]
 fn after_a_limit_nothing_is_asked_until_it_is_over(cx: &mut TestAppContext) {
     let bench = Bench::new(cx);
     bench.show(1, ENGLISH, cx);

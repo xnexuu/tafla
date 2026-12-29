@@ -410,6 +410,14 @@ impl OpenRouter {
     }
 
     pub(super) fn slipped(&mut self, setback: Setback, cx: &App) {
+        let of_the_song = matches!(
+            setback.trouble,
+            TranslatorTrouble::Refused | TranslatorTrouble::Muddled
+        );
+        if of_the_song && setback.rest.is_none() && self.slips == 0 {
+            self.slips = 1;
+            return;
+        }
         let backoff = LEAST_REST * 2_u32.pow(self.slips.min(DOUBLINGS));
         let rest = setback.rest.unwrap_or_default().max(backoff.min(MOST_REST));
         self.slips = self.slips.saturating_add(1);
