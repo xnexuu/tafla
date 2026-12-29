@@ -301,6 +301,7 @@ impl SettingsView {
                 },
             )),
         )
+        .detail(t!("settings-lyrics-for-local-files-detail"))
         .into_any_element()
     }
 
